@@ -96,7 +96,27 @@ extension ContentView {
             .disabled(selectedIds.isEmpty)
         }
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
+        .modifier(SelectionToolbarSurface())
+    }
+
+    private struct SelectionToolbarSurface: ViewModifier {
+        @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+        func body(content: Content) -> some View {
+            if #available(iOS 26.0, *) {
+                content.background(.ultraThinMaterial)
+            } else if liquidGlassEnabled {
+                let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+                content
+                    .padding(.horizontal, 6)
+                    .clipShape(shape)
+                    .modifier(LiquidGlassSurface(shape: shape, style: .composer))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            } else {
+                content.background(.ultraThinMaterial)
+            }
+        }
     }
 
     /// Force-sync the given sessions: bumps each session, its messages,

@@ -380,58 +380,103 @@ extension ContentView {
         }
         ToolbarItem(placement: .topBarTrailing) {
             if !isSelecting {
-                Menu {
+                if #available(iOS 26.0, *) {
+                    terminalToolsNativeMenu
+                } else if LiquidGlassLegacySettings.isEnabledNow {
                     Button {
-                        showTerminal = true
+                        var sections: [LiquidGlassMenuSection] = [
+                            LiquidGlassMenuSection(items: [
+                                LiquidGlassMenuItem(title: AppLocalized("Shell Terminal"), systemImage: "terminal") {
+                                    showTerminal = true
+                                },
+                                LiquidGlassMenuItem(title: AppLocalized("Rootfs Management"), systemImage: "externaldrive") {
+                                    activeToolSheet = .rootfsManagement
+                                },
+                            ]),
+                            LiquidGlassMenuSection(items: [
+                                LiquidGlassMenuItem(title: AppLocalized("Open Browser"), systemImage: "globe") {
+                                    activeToolSheet = .browser
+                                },
+                                LiquidGlassMenuItem(title: AppLocalized("Browser Settings"), systemImage: "globe.badge.chevron.backward") {
+                                    activeToolSheet = .browserManagement
+                                },
+                            ]),
+                        ]
+                        #if DEBUG
+                        sections.append(LiquidGlassMenuSection(items: [
+                            LiquidGlassMenuItem(
+                                title: AppLocalized("Keep Screen Awake"),
+                                systemImage: keepScreenAwake ? "checkmark.circle.fill" : "sun.max",
+                                isSelected: keepScreenAwake
+                            ) {
+                                keepScreenAwake.toggle()
+                                IdleTimerLease.set(.debugMenu, held: keepScreenAwake, reason: "debug menu")
+                            }
+                        ]))
+                        #endif
+                        LiquidGlassPopoverMenu.present(sections: sections)
                     } label: {
-                        Label("Shell Terminal", systemImage: "terminal")
+                        Image(uiImage: Self.terminalCircleIcon)
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
-                    Button {
-                        activeToolSheet = .rootfsManagement
-                    } label: {
-                        Label("Rootfs Management", systemImage: "externaldrive")
-                    }
-                    Divider()
-                    Button {
-                        activeToolSheet = .browser
-                    } label: {
-                        Label("Open Browser", systemImage: "globe")
-                    }
-                    Button {
-                        activeToolSheet = .browserManagement
-                    } label: {
-                        Label("Browser Settings", systemImage: "globe.badge.chevron.backward")
-                    }
-                    #if DEBUG
-                    Divider()
-                    // [debug] Keep Screen Awake — disables auto-lock while the app
-                    // is foregrounded. Tap toggles; a checkmark shows the current
-                    // state. Memory-only (not persisted). DEBUG builds only.
-                    Button {
-                        keepScreenAwake.toggle()
-                        IdleTimerLease.set(.debugMenu, held: keepScreenAwake, reason: "debug menu")
-                    } label: {
-                        Label("Keep Screen Awake", systemImage: keepScreenAwake ? "checkmark.circle.fill" : "sun.max")
-                    }
-                    #endif
-                } label: {
-                    // [T-ios-mac-toolbar-image-intrinsic] TerminalCircle is a
-                    // 200x200 bitmap. SwiftUI's `.frame` only constrains the
-                    // SwiftUI view; when this label is bridged to a
-                    // UIBarButtonItem (Mac / iPad navigation bar) UIKit builds
-                    // the button from the IMAGE's intrinsic size, so it came out
-                    // 200pt wide and squeezed the `.principal` title down to
-                    // 60pt (measured on a 416pt sidebar navbar: gear 44 + this
-                    // item 212 + sidebar toggle 44, leaving 60 for the title,
-                    // which truncated the SOUL name to "Minif..."). Every other
-                    // toolbar item uses an SF Symbol, whose intrinsic size is
-                    // already correct — which is why only this one broke.
-                    // A pre-scaled UIImage makes the intrinsic size 24pt at the
-                    // source, independent of SwiftUI layout.
-                    Image(uiImage: Self.terminalCircleIcon)
-                        .modifier(LiquidGlassNavBarIconChrome())
+                } else {
+                    terminalToolsNativeMenu
                 }
             }
+        }
+    }
+
+    private var terminalToolsNativeMenu: some View {
+        Menu {
+            Button {
+                showTerminal = true
+            } label: {
+                Label("Shell Terminal", systemImage: "terminal")
+            }
+            Button {
+                activeToolSheet = .rootfsManagement
+            } label: {
+                Label("Rootfs Management", systemImage: "externaldrive")
+            }
+            Divider()
+            Button {
+                activeToolSheet = .browser
+            } label: {
+                Label("Open Browser", systemImage: "globe")
+            }
+            Button {
+                activeToolSheet = .browserManagement
+            } label: {
+                Label("Browser Settings", systemImage: "globe.badge.chevron.backward")
+            }
+            #if DEBUG
+            Divider()
+            // [debug] Keep Screen Awake — disables auto-lock while the app
+            // is foregrounded. Tap toggles; a checkmark shows the current
+            // state. Memory-only (not persisted). DEBUG builds only.
+            Button {
+                keepScreenAwake.toggle()
+                IdleTimerLease.set(.debugMenu, held: keepScreenAwake, reason: "debug menu")
+            } label: {
+                Label("Keep Screen Awake", systemImage: keepScreenAwake ? "checkmark.circle.fill" : "sun.max")
+            }
+            #endif
+        } label: {
+            // [T-ios-mac-toolbar-image-intrinsic] TerminalCircle is a
+            // 200x200 bitmap. SwiftUI's `.frame` only constrains the
+            // SwiftUI view; when this label is bridged to a
+            // UIBarButtonItem (Mac / iPad navigation bar) UIKit builds
+            // the button from the IMAGE's intrinsic size, so it came out
+            // 200pt wide and squeezed the `.principal` title down to
+            // 60pt (measured on a 416pt sidebar navbar: gear 44 + this
+            // item 212 + sidebar toggle 44, leaving 60 for the title,
+            // which truncated the SOUL name to "Minif..."). Every other
+            // toolbar item uses an SF Symbol, whose intrinsic size is
+            // already correct — which is why only this one broke.
+            // A pre-scaled UIImage makes the intrinsic size 24pt at the
+            // source, independent of SwiftUI layout.
+            Image(uiImage: Self.terminalCircleIcon)
+                .modifier(LiquidGlassNavBarIconChrome())
         }
     }
 }

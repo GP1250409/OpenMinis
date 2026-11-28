@@ -41,27 +41,57 @@ enum MinisToast {
                                 systemImage: String = "checkmark.circle.fill") {
         guard let window = keyWindow() else { return }
 
+        let usesLegacyGlass = LiquidGlassLegacySettings.isEnabledNow
+
         let label = UILabel()
         label.text = message
         label.font = .preferredFont(forTextStyle: .subheadline)
         label.adjustsFontForContentSizeCategory = true
-        label.textColor = .white
+        label.textColor = usesLegacyGlass ? .label : .white
         // Wraps instead of truncating: a hint that names where to find a
         // setting is useless cut off. Short messages still take one line.
         label.numberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
 
         let check = UIImageView(image: UIImage(systemName: systemImage))
-        check.tintColor = .white
+        check.tintColor = usesLegacyGlass ? .label : .white
         check.contentMode = .scaleAspectFit
         check.translatesAutoresizingMaskIntoConstraints = false
 
         let capsule = UIView()
-        capsule.backgroundColor = UIColor.black.withAlphaComponent(0.8)
         capsule.layer.cornerRadius = 18
         capsule.layer.cornerCurve = .continuous
         capsule.translatesAutoresizingMaskIntoConstraints = false
         capsule.alpha = 0
+
+        if usesLegacyGlass {
+            capsule.backgroundColor = .clear
+            capsule.layer.shadowColor = UIColor.black.cgColor
+            capsule.layer.shadowOpacity = 0.16
+            capsule.layer.shadowRadius = 12
+            capsule.layer.shadowOffset = CGSize(width: 0, height: 4)
+
+            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+            blur.layer.cornerRadius = 18
+            blur.layer.cornerCurve = .continuous
+            blur.clipsToBounds = true
+            blur.layer.borderWidth = 0.85
+            blur.layer.borderColor = UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(white: 1, alpha: 0.30)
+                    : UIColor(white: 1, alpha: 0.85)
+            }.cgColor
+            blur.translatesAutoresizingMaskIntoConstraints = false
+            capsule.addSubview(blur)
+            NSLayoutConstraint.activate([
+                blur.topAnchor.constraint(equalTo: capsule.topAnchor),
+                blur.bottomAnchor.constraint(equalTo: capsule.bottomAnchor),
+                blur.leadingAnchor.constraint(equalTo: capsule.leadingAnchor),
+                blur.trailingAnchor.constraint(equalTo: capsule.trailingAnchor),
+            ])
+        } else {
+            capsule.backgroundColor = UIColor.black.withAlphaComponent(0.8)
+        }
 
         capsule.addSubview(check)
         capsule.addSubview(label)

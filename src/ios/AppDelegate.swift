@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // can change when the user switches in-app language.
         Task { @MainActor in
             QuickActionRouter.registerShortcutItems()
+            LiquidGlassNavBarAppearanceManager.shared.install()
         }
         logger.info("didFinishLaunching (scene-based; shortcut routing happens in SceneDelegate)")
         // In a scene-based SwiftUI app, `launchOptions[.shortcutItem]`

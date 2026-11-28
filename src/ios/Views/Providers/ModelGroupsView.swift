@@ -149,24 +149,67 @@ struct ModelGroupsView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        showCreateGroup = true
-                        newGroupName = ""
-                    } label: {
-                        Label(AppLocalized("New Group"), systemImage: "plus")
-                    }
-                    if #available(iOS 17.0, *), iCloudSyncEnabled {
-                        Divider()
+                if #available(iOS 26.0, *) {
+                    Menu {
                         Button {
-                            Task { await forceSyncGroups() }
+                            showCreateGroup = true
+                            newGroupName = ""
                         } label: {
-                            Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                            Label(AppLocalized("New Group"), systemImage: "plus")
                         }
+                        if #available(iOS 17.0, *), iCloudSyncEnabled {
+                            Divider()
+                            Button {
+                                Task { await forceSyncGroups() }
+                            } label: {
+                                Label(AppLocalized("Force iCloud Sync"),
+                                      systemImage: "arrow.triangle.2.circlepath.icloud")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "plus")
                     }
-                } label: {
-                    Image(systemName: "plus")
+                } else if LiquidGlassLegacySettings.isEnabledNow {
+                    Button {
+                        var sections = [LiquidGlassMenuSection(items: [
+                            LiquidGlassMenuItem(title: AppLocalized("New Group"), systemImage: "plus") {
+                                showCreateGroup = true
+                                newGroupName = ""
+                            }
+                        ])]
+                        if #available(iOS 17.0, *), iCloudSyncEnabled {
+                            sections.append(LiquidGlassMenuSection(items: [
+                                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
+                                    Task { await forceSyncGroups() }
+                                }
+                            ]))
+                        }
+                        LiquidGlassPopoverMenu.present(sections: sections)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
+                    }
+                } else {
+                    Menu {
+                        Button {
+                            showCreateGroup = true
+                            newGroupName = ""
+                        } label: {
+                            Label(AppLocalized("New Group"), systemImage: "plus")
+                        }
+                        if #available(iOS 17.0, *), iCloudSyncEnabled {
+                            Divider()
+                            Button {
+                                Task { await forceSyncGroups() }
+                            } label: {
+                                Label(AppLocalized("Force iCloud Sync"),
+                                      systemImage: "arrow.triangle.2.circlepath.icloud")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                    }
                 }
             }
         }

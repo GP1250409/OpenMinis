@@ -434,8 +434,8 @@ struct AppearanceSettingsView: View {
                 } footer: {
                     Text(
                         Locale.preferredLanguages.first?.hasPrefix("zh") == true
-                            ? "在 iOS 16–25 上为悬浮按钮、输入框、搜索栏、弹出菜单、消息气泡与顶部导航栏启用半透明液态玻璃质感。关闭后恢复原版不透明样式。"
-                            : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, popups, user bubbles, and the top navigation bar on iOS 16–25. Turn off to restore the original opaque style."
+                            ? "在 iOS 16–18 上为悬浮按钮、输入框、搜索栏、弹出菜单、消息气泡、顶部导航栏与设置页启用半透明液态玻璃质感。关闭后恢复原版不透明样式。"
+                            : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–18. Turn off to restore the original opaque style."
                     )
                 }
             }

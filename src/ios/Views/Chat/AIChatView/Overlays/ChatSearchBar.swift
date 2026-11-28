@@ -84,13 +84,35 @@ struct ChatSearchBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
+        .modifier(ChatSearchBarSurface())
         .overlay(alignment: .bottom) { noticeView.offset(y: 34) }
         .onAppear { fieldFocused = true }
         .onChange(of: search.focusRequest) { _ in fieldFocused = true }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatSearchBar")
+    }
+
+    private struct ChatSearchBarSurface: ViewModifier {
+        @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+        func body(content: Content) -> some View {
+            if #available(iOS 26.0, *) {
+                content
+                    .background(.bar)
+                    .overlay(alignment: .bottom) { Divider() }
+            } else if liquidGlassEnabled {
+                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                content
+                    .clipShape(shape)
+                    .modifier(LiquidGlassSurface(shape: shape, style: .composer))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+            } else {
+                content
+                    .background(.bar)
+                    .overlay(alignment: .bottom) { Divider() }
+            }
+        }
     }
 
     @ViewBuilder
