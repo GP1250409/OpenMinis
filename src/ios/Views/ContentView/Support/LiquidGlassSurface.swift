@@ -363,7 +363,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
                 // nudge balances the visible top and bottom margins inside the
                 // fixed 42pt capsule without growing its height.
                 .offset(y: 2)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 10)
                 .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
                 .frame(maxWidth: maxWidth)
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))

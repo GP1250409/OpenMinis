@@ -95,14 +95,11 @@ struct NavBarStyleModifier: ViewModifier {
                 .modifier(MacOS27OpaqueNavigationBar(background: ChatColors.background))
         } else if liquidGlassEnabled {
             // [MOD ios16-liquid-glass] Extend message list behind the transparent
-            // navbar + feathered frosted-glass backdrop so scrolling messages blur
-            // smoothly behind the centered title and floating glass buttons (iOS 26 style).
+            // navbar with NO extra gradient/color backing behind the three
+            // independent floating glass capsules.
             content
                 .ignoresSafeArea(.container, edges: .top)
                 .toolbarBackground(.hidden, for: .navigationBar)
-                .overlay(alignment: .top) {
-                    LiquidGlassNavBarTopFade(backgroundColor: ChatColors.background, extraHeight: 44)
-                }
                 .overlay(alignment: .top) {
                     if measuresSafeArea {
                         Color.clear

@@ -51,7 +51,7 @@ extension AIChatView {
         // the cap). This is a MITIGATION of the system snapshot behavior, not
         // a fix of it: the top-crop of the snapshot itself is UIKit-level and
         // out of SwiftUI's reach.
-        let cap = max(120, UIScreen.main.bounds.width - 128)
+        let cap = max(120, UIScreen.main.bounds.width - 116)
         if #available(iOS 19, *) {
             titleView
                 .frame(maxWidth: cap)
@@ -444,7 +444,7 @@ extension AIChatView {
                     }
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, (legacyLayout && LiquidGlassLegacySettings.isEnabledNow) ? 3 : 8)
             // [T-navbar-title-model-gap] 3 → 2 on legacy: part of the
             // height-neutral trade that funds the wider title→model gap.
             .padding(.vertical, legacyLayout ? 2 : 3)

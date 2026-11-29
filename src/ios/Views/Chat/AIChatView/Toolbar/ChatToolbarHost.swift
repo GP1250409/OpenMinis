@@ -264,7 +264,7 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                             }
                         }
                         .frame(
-                            width: max(280, UIScreen.main.bounds.width - 24),
+                            width: max(280, UIScreen.main.bounds.width - 16),
                             height: LiquidGlassNavBarMetrics.chatCapsuleHeight
                         )
                     }
