@@ -376,36 +376,12 @@ extension AIChatView {
                     // badge keeps its intrinsic size and always shows in full.
                     HStack(spacing: compactGlassTitle ? 0 : 4) {
                         if compactGlassTitle {
-                            Button {
-                                showModelPicker = true
-                            } label: {
-                                HStack(spacing: 4) {
-                                    ModelQuotaStatusDot(isAuthed: isAuthed,
-                                                        instanceId: currentEntry?.providerInstanceId,
-                                                        modelId: currentEntry?.baseModel.id)
-                                    if let symbol = displayedSpeedTier.badgeSymbol {
-                                        Image(systemName: symbol)
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(height: ceil(UIFont.systemFont(ofSize: 10).capHeight))
-                                            .foregroundStyle(ChatColors.warning)
-                                            .accessibilityLabel(Text(verbatim: displayedSpeedTier.title))
-                                    }
-                                    Text("\(detail.providerLabel) · \(detail.modelName)")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(ChatColors.secondaryText)
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .layoutPriority(-1)
-                                }
-                                .padding(.top, 2)
-                                .padding(.bottom, 6)
-                                .padding(.leading, 4)
-                                .padding(.trailing, 4)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                            compactGlassModelButton(
+                                isAuthed: isAuthed,
+                                instanceId: currentEntry?.providerInstanceId,
+                                modelId: currentEntry?.baseModel.id,
+                                detailText: "\(detail.providerLabel) · \(detail.modelName)"
+                            )
                         } else {
                             // [T-codex-fast-mode] Speed badge in front of the resolved
                             // model line (row 3) while a faster tier applies.
@@ -536,6 +512,43 @@ extension AIChatView {
         .blur(radius: titleIsVisuallyLocked ? 8 : 0)
         .allowsHitTesting(!titleIsVisuallyLocked)
         .animation(.easeInOut(duration: 0.15), value: titleIsVisuallyLocked)
+    }
+
+    @ViewBuilder
+    private func compactGlassModelButton(
+        isAuthed: Bool,
+        instanceId: String?,
+        modelId: String?,
+        detailText: String
+    ) -> some View {
+        Button {
+            showModelPicker = true
+        } label: {
+            HStack(spacing: 4) {
+                ModelQuotaStatusDot(isAuthed: isAuthed, instanceId: instanceId, modelId: modelId)
+                if let symbol = displayedSpeedTier.badgeSymbol {
+                    Image(systemName: symbol)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: ceil(UIFont.systemFont(ofSize: 10).capHeight))
+                        .foregroundStyle(ChatColors.warning)
+                        .accessibilityLabel(Text(verbatim: displayedSpeedTier.title))
+                }
+                Text(detailText)
+                    .font(.system(size: 10))
+                    .foregroundStyle(ChatColors.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(-1)
+            }
+            .padding(.top, 2)
+            .padding(.bottom, 6)
+            .padding(.leading, 4)
+            .padding(.trailing, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
