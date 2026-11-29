@@ -351,8 +351,8 @@ struct LiquidGlassNavBarTopFade: View {
             // below the navbar edge is never blurred.
             LinearGradient(
                 stops: [
-                    .init(color: backgroundColor.opacity(0.88), location: 0.0),
-                    .init(color: backgroundColor.opacity(0.62), location: 0.68),
+                    .init(color: backgroundColor.opacity(0.52), location: 0.0),
+                    .init(color: backgroundColor.opacity(0.22), location: 0.65),
                     .init(color: backgroundColor.opacity(0.0), location: 1.0)
                 ],
                 startPoint: .top,
