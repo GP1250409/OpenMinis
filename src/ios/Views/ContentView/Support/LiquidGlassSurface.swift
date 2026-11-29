@@ -143,9 +143,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                 endPoint: .bottom
             )
         } else {
-            let top: Double = (style == .bubble || style == .menu) ? 0.42 : 0.58
-            let mid: Double = (style == .bubble || style == .menu) ? 0.14 : 0.22
-            let bottom: Double = (style == .bubble || style == .menu) ? 0.24 : 0.34
+            let top: Double = (style == .menu) ? 0.28 : ((style == .bubble) ? 0.42 : 0.58)
+            let mid: Double = (style == .menu) ? 0.06 : ((style == .bubble) ? 0.14 : 0.22)
+            let bottom: Double = (style == .menu) ? 0.14 : ((style == .bubble) ? 0.24 : 0.34)
             return LinearGradient(
                 stops: [
                     .init(color: .white.opacity(top), location: 0.0),

@@ -144,6 +144,15 @@ private struct LiquidGlassPopoverOverlayView: View {
         }
     }
 
+    private var estimatedRowCount: Int {
+        sections.reduce(0) { total, section in
+            total + section.items.reduce(0) { sub, item in
+                let childCount = (expandedSubmenuID == item.id) ? (item.children?.count ?? 0) : 0
+                return sub + 1 + childCount
+            }
+        }
+    }
+
     @ViewBuilder
     private func menuPanel(maxHeight: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -168,13 +177,22 @@ private struct LiquidGlassPopoverOverlayView: View {
         }
         .padding(.vertical, 6)
 
-        ViewThatFits(in: .vertical) {
-            menuContent
-            ScrollView(.vertical, showsIndicators: false) {
+        // Pure VStack when items fit (zero extra space on iOS 16); only wrap in
+        // ScrollView when the estimated height actually exceeds `maxHeight`.
+        let estimatedHeight = CGFloat(estimatedRowCount) * 46
+            + CGFloat(max(0, sections.count - 1)) * 5
+            + 16
+
+        Group {
+            if estimatedHeight > maxHeight {
+                ScrollView(.vertical, showsIndicators: false) {
+                    menuContent
+                }
+                .frame(height: maxHeight)
+            } else {
                 menuContent
             }
         }
-        .frame(maxHeight: maxHeight)
         .clipShape(shape)
         .modifier(LiquidGlassSurface(shape: shape, style: .menu))
     }
