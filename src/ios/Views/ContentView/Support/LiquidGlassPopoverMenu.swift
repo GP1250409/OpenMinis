@@ -491,58 +491,173 @@ final class LiquidGlassNavBarAppearanceManager {
 
 // MARK: - Long-Press Liquid Glass Context Menu Helper (iOS 16–25)
 
-/// Holds a weak reference to an invisible UIKit anchor view so the live
-/// window-coordinate rect can be read on demand at the exact moment a long
-/// press fires — even after arbitrary scrolling without SwiftUI re-layout.
-private final class LiquidGlassAnchorBox {
-    weak var view: UIView?
+/// Bridges a native UIKit `UILongPressGestureRecognizer` onto the enclosing
+/// hosting view while keeping `probe.isUserInteractionEnabled = false`.
+///
+/// Why UIKit instead of SwiftUI `.simultaneousGesture(LongPressGesture)`:
+/// On iOS 16, a SwiftUI `LongPressGesture` inside a `UIHostingController` cell
+/// hosted by `UICollectionView` (`NativeAccordionList`) blocks the outer
+/// `UIScrollView.panGestureRecognizer`, freezing vertical scrolling.
+/// A UIKit `UILongPressGestureRecognizer` with `cancelsTouchesInView = false`
+/// and `shouldRecognizeSimultaneouslyWith = true` coexists cleanly with
+/// `UICollectionView` scrolling, `Button` taps, and `DraggableFAB` drags.
+private struct LiquidGlassLongPressBridge: UIViewRepresentable {
+    let onLongPress: @MainActor (CGRect?) -> Void
 
     @MainActor
-    var liveGlobalRect: CGRect? {
-        guard let v = view, let window = v.window else { return nil }
-        let r = v.convert(v.bounds, to: window)
-        return r.isEmpty ? nil : r
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onLongPress: @MainActor (CGRect?) -> Void
+        weak var probeView: UIView?
+        weak var attachedHostView: UIView?
+        var recognizer: UILongPressGestureRecognizer?
+
+        init(onLongPress: @escaping @MainActor (CGRect?) -> Void) {
+            self.onLongPress = onLongPress
+        }
+
+        private func findInteractiveHost(from probe: UIView) -> UIView? {
+            var current = probe.superview
+            while let v = current {
+                if v.isUserInteractionEnabled {
+                    return v
+                }
+                current = v.superview
+            }
+            return nil
+        }
+
+        func attach(to probe: UIView) {
+            probeView = probe
+            guard let host = findInteractiveHost(from: probe) else { return }
+            if attachedHostView === host, recognizer != nil { return }
+            detach()
+
+            let gr = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+            gr.minimumPressDuration = 0.42
+            gr.allowableMovement = 10
+            gr.cancelsTouchesInView = false
+            gr.delaysTouchesBegan = false
+            gr.delaysTouchesEnded = false
+            gr.delegate = self
+            host.addGestureRecognizer(gr)
+            attachedHostView = host
+            recognizer = gr
+        }
+
+        func detach() {
+            if let gr = recognizer, let host = attachedHostView {
+                host.removeGestureRecognizer(gr)
+            }
+            recognizer = nil
+            attachedHostView = nil
+        }
+
+        @objc private func handleLongPress(_ gr: UILongPressGestureRecognizer) {
+            guard gr.state == .began else { return }
+            let rect: CGRect? = {
+                guard let v = probeView, let window = v.window else { return nil }
+                let r = v.convert(v.bounds, to: window)
+                return r.isEmpty ? nil : r
+            }()
+            onLongPress(rect)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let probe = probeView, !probe.isHidden, probe.window != nil else { return false }
+            let pt = touch.location(in: probe)
+            return probe.bounds.contains(pt)
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            var current = probeView?.superview
+            while let v = current {
+                if let scrollView = v as? UIScrollView,
+                   scrollView.isDragging || scrollView.isDecelerating {
+                    return false
+                }
+                current = v.superview
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
     }
-}
 
-private struct LiquidGlassAnchorProbe: UIViewRepresentable {
-    let box: LiquidGlassAnchorBox
+    final class ProbeView: UIView {
+        var onAttach: ((UIView) -> Void)?
+        var onDetach: (() -> Void)?
 
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView()
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                onAttach?(self)
+            } else {
+                onDetach?()
+            }
+        }
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            if window != nil && superview != nil {
+                onAttach?(self)
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onLongPress: onLongPress)
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let v = ProbeView()
         v.backgroundColor = .clear
         v.isUserInteractionEnabled = false
-        box.view = v
+        v.onAttach = { [weak coordinator = context.coordinator] probe in
+            coordinator?.attach(to: probe)
+        }
+        v.onDetach = { [weak coordinator = context.coordinator] in
+            coordinator?.detach()
+        }
         return v
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
-        box.view = uiView
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        context.coordinator.onLongPress = onLongPress
+        if uiView.window != nil {
+            context.coordinator.attach(to: uiView)
+        }
+    }
+
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: Coordinator) {
+        coordinator.detach()
     }
 }
 
-/// Attaches a long-press gesture that presents `LiquidGlassPopoverMenu` anchored
-/// to the pressed view's live window frame. Intended for iOS 16–25 when
-/// `liquidGlassLegacyEnabled` is ON, replacing system `.contextMenu` whose blur
-/// and borders cannot be customized before iOS 26.
+/// Attaches a scroll-safe UIKit long-press gesture that presents
+/// `LiquidGlassPopoverMenu` anchored to the pressed view's live window frame.
+/// Intended for iOS 16–25 when `liquidGlassLegacyEnabled` is ON, replacing
+/// system `.contextMenu` whose blur and borders cannot be customized before iOS 26.
 struct LiquidGlassLongPressMenuModifier: ViewModifier {
     let buildSections: () -> [LiquidGlassMenuSection]
-    @State private var anchorBox = LiquidGlassAnchorBox()
 
     func body(content: Content) -> some View {
         content
-            .background(LiquidGlassAnchorProbe(box: anchorBox).allowsHitTesting(false))
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.42, maximumDistance: 12)
-                    .onEnded { _ in
-                        let sections = buildSections()
-                        guard !sections.isEmpty else { return }
-                        LiquidGlassPopoverMenu.present(
-                            sections: sections,
-                            anchorRect: anchorBox.liveGlobalRect,
-                            hapticStyle: .medium
-                        )
-                    }
+            .background(
+                LiquidGlassLongPressBridge { anchorRect in
+                    let sections = buildSections()
+                    guard !sections.isEmpty else { return }
+                    LiquidGlassPopoverMenu.present(
+                        sections: sections,
+                        anchorRect: anchorRect,
+                        hapticStyle: .medium
+                    )
+                }
+                .allowsHitTesting(false)
             )
     }
 }
