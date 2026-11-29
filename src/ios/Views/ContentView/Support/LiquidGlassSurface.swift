@@ -97,7 +97,12 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
         content
             .background {
                 ZStack {
-                    if reduceTransparency {
+                    if style == .bubble {
+                        // Zero-blur glass-styled fill for scrolling message cells:
+                        // avoids per-cell CABackdropLayer readbacks on iOS 16–18
+                        // while preserving the luminous glass aesthetic and rim.
+                        shape.fill(bubbleStaticFillColor)
+                    } else if reduceTransparency {
                         shape.fill(opaqueFallbackColor)
                     } else {
                         shape.fill(style.material)
@@ -118,6 +123,12 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                 .allowsHitTesting(false)
             }
             .modifier(LiquidGlassShadow(style: style, colorScheme: colorScheme))
+    }
+
+    private var bubbleStaticFillColor: Color {
+        colorScheme == .dark
+            ? Color(UIColor(red: 44/255.0, green: 44/255.0, blue: 46/255.0, alpha: 0.92))
+            : Color(UIColor(red: 242/255.0, green: 242/255.0, blue: 247/255.0, alpha: 0.92))
     }
 
     private var opaqueFallbackColor: Color {
@@ -207,50 +218,31 @@ private struct LiquidGlassShadow: ViewModifier {
     func body(content: Content) -> some View {
         switch style {
         case .bubble:
+            // Zero offscreen shadow pass inside scrolling message cells.
             content
-                .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.22 : 0.05),
-                    radius: 4, x: 0, y: 1.5
-                )
         case .navBarButton:
             content
                 .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.36 : 0.09),
+                    color: .black.opacity(colorScheme == .dark ? 0.36 : 0.10),
                     radius: 6, x: 0, y: 2
-                )
-                .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.18 : 0.04),
-                    radius: 1.5, x: 0, y: 0.5
                 )
         case .floatingButton, .pill:
             content
                 .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.44 : 0.12),
+                    color: .black.opacity(colorScheme == .dark ? 0.44 : 0.13),
                     radius: 10, x: 0, y: 4
-                )
-                .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.20 : 0.05),
-                    radius: 2, x: 0, y: 1
                 )
         case .composer:
             content
                 .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.46 : 0.11),
+                    color: .black.opacity(colorScheme == .dark ? 0.46 : 0.12),
                     radius: 12, x: 0, y: 4
-                )
-                .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.26 : 0.04),
-                    radius: 3, x: 0, y: 1
                 )
         case .popup, .menu:
             content
                 .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.48 : 0.13),
-                    radius: 18, x: 0, y: 8
-                )
-                .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.22 : 0.06),
-                    radius: 2.5, x: 0, y: 1
+                    color: .black.opacity(colorScheme == .dark ? 0.48 : 0.14),
+                    radius: 16, x: 0, y: 7
                 )
         }
     }
