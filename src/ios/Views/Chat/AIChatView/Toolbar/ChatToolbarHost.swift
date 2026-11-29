@@ -280,7 +280,6 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
     var body: some View {
         if isActive {
             ZStack(alignment: .center) {
-                title()
                 HStack(spacing: 0) {
                     Button {
                         dismiss()
@@ -302,6 +301,7 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                         )
                     }
                 }
+                title()
             }
             .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight)
             .padding(.horizontal, 10)
