@@ -147,32 +147,36 @@ private struct LiquidGlassPopoverOverlayView: View {
     @ViewBuilder
     private func menuPanel(maxHeight: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 0) {
-                ForEach(Array(sections.enumerated()), id: \.element.id) { sectionIdx, section in
-                    if sectionIdx > 0 {
+        let menuContent = VStack(spacing: 0) {
+            ForEach(Array(sections.enumerated()), id: \.element.id) { sectionIdx, section in
+                if sectionIdx > 0 {
+                    Rectangle()
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09))
+                        .frame(height: 5)
+                        .opacity(0.45)
+                }
+                ForEach(Array(section.items.enumerated()), id: \.element.id) { itemIdx, item in
+                    if itemIdx > 0 {
                         Rectangle()
-                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
-                            .frame(height: 6)
-                            .opacity(0.45)
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
+                            .frame(height: 0.5)
+                            .padding(.leading, 16)
                     }
-                    ForEach(Array(section.items.enumerated()), id: \.element.id) { itemIdx, item in
-                        if itemIdx > 0 {
-                            Rectangle()
-                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
-                                .frame(height: 0.5)
-                                .padding(.leading, 16)
-                        }
-                        menuRow(item)
-                    }
+                    menuRow(item)
                 }
             }
-            .padding(.vertical, 6)
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 6)
+
+        ViewThatFits(in: .vertical) {
+            menuContent
+            ScrollView(.vertical, showsIndicators: false) {
+                menuContent
+            }
+        }
         .frame(maxHeight: maxHeight)
         .clipShape(shape)
-        .modifier(LiquidGlassSurface(shape: shape, style: .popup))
+        .modifier(LiquidGlassSurface(shape: shape, style: .menu))
     }
 
     @ViewBuilder

@@ -53,6 +53,8 @@ enum LiquidGlassStyle {
     case composer
     /// Floating popups (`/` and `@` pickers) and tool status bar.
     case popup
+    /// Floating dropdown popover menus (Telegram-style translucent glass panel).
+    case menu
     /// Floating pill / segmented switch (share sheet controls).
     case pill
     /// User message bubble in Default Theme (lightweight rim + subtle depth).
@@ -60,7 +62,7 @@ enum LiquidGlassStyle {
 
     var material: Material {
         switch self {
-        case .floatingButton, .navBarButton, .pill, .bubble:
+        case .floatingButton, .navBarButton, .pill, .bubble, .menu:
             return .ultraThinMaterial
         case .composer:
             return .thinMaterial
@@ -73,7 +75,7 @@ enum LiquidGlassStyle {
         switch self {
         case .bubble: return 0.75
         case .navBarButton, .pill: return 1.0
-        case .floatingButton, .composer, .popup: return 1.0
+        case .floatingButton, .composer, .popup, .menu: return 1.0
         }
     }
 }
@@ -141,9 +143,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                 endPoint: .bottom
             )
         } else {
-            let top: Double = (style == .bubble) ? 0.42 : 0.58
-            let mid: Double = (style == .bubble) ? 0.14 : 0.22
-            let bottom: Double = (style == .bubble) ? 0.24 : 0.34
+            let top: Double = (style == .bubble || style == .menu) ? 0.42 : 0.58
+            let mid: Double = (style == .bubble || style == .menu) ? 0.14 : 0.22
+            let bottom: Double = (style == .bubble || style == .menu) ? 0.24 : 0.34
             return LinearGradient(
                 stops: [
                     .init(color: .white.opacity(top), location: 0.0),
@@ -240,7 +242,7 @@ private struct LiquidGlassShadow: ViewModifier {
                     color: .black.opacity(colorScheme == .dark ? 0.26 : 0.04),
                     radius: 3, x: 0, y: 1
                 )
-        case .popup:
+        case .popup, .menu:
             content
                 .shadow(
                     color: .black.opacity(colorScheme == .dark ? 0.48 : 0.13),
