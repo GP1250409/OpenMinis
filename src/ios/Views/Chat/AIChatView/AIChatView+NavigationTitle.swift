@@ -51,7 +51,7 @@ extension AIChatView {
         // the cap). This is a MITIGATION of the system snapshot behavior, not
         // a fix of it: the top-crop of the snapshot itself is UIKit-level and
         // out of SwiftUI's reach.
-        let cap = max(120, UIScreen.main.bounds.width - 116)
+        let cap = max(120, UIScreen.main.bounds.width - 120)
         if #available(iOS 19, *) {
             titleView
                 .frame(maxWidth: cap)

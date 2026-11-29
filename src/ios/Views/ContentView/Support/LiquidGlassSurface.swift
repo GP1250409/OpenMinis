@@ -339,14 +339,41 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
     }
 }
 
+/// Native iOS 16 `Layout` that hugs its child's natural (untruncated) width
+/// whenever `idealWidth <= maxWidth`, and only clamps to `maxWidth` (triggering
+/// ellipsis truncation) when the widest line actually exceeds `maxWidth`.
+/// Unlike `.frame(maxWidth:)`, it never greedily stretches a short/medium
+/// title capsule to `maxWidth`.
+private struct MaxWidthHuggingLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let cap = min(proposal.width ?? maxWidth, maxWidth)
+        let ideal = child.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height))
+        if ideal.width <= cap {
+            return CGSize(width: ideal.width, height: ideal.height)
+        }
+        return child.sizeThatFits(ProposedViewSize(width: cap, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        child.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY),
+            anchor: .center,
+            proposal: ProposedViewSize(bounds.size)
+        )
+    }
+}
+
 /// Wraps the chat page's central multi-line title block (session title +
 /// model/group row + provider/thinking row) in ONE unified, horizontally
 /// centered Liquid Glass capsule on iOS 16–18 (Telegram chat header style).
 ///
-/// Width hugs the widest visible line plus horizontal padding (`minHeight: 34`
-/// to stay visually balanced with the 34pt `<` and `...` buttons) and caps at
-/// `maxWidth` so long titles truncate cleanly without overlapping side buttons.
-/// No-op on iOS 26+ or when `liquidGlassLegacyEnabled` is OFF.
+/// Width hugs the widest visible line plus horizontal padding (via
+/// `MaxWidthHuggingLayout`) and caps at `maxWidth` so long titles truncate
+/// cleanly without overlapping side buttons. No-op on iOS 26+ or when OFF.
 struct LiquidGlassNavTitleCapsule: ViewModifier {
     let maxWidth: CGFloat
     var legacyTopPadding: CGFloat = 6
@@ -356,18 +383,19 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
         if #available(iOS 26.0, *) {
             content.frame(maxWidth: maxWidth)
         } else if glassEnabled {
-            content
-                // Optical vertical centering: `titleView` has 0pt top padding on
-                // row 1 but ~3pt bottom padding (inner VStack + row 3 bottom) plus
-                // descender clearance (~4pt total asymmetry), so a +2pt downward
-                // nudge balances the visible top and bottom margins inside the
-                // fixed 42pt capsule without growing its height.
-                .offset(y: 2)
-                .padding(.horizontal, 10)
-                .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
-                .frame(maxWidth: maxWidth)
-                .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
-                .contentShape(Capsule())
+            MaxWidthHuggingLayout(maxWidth: maxWidth) {
+                content
+                    // Optical vertical centering: `titleView` has 0pt top padding on
+                    // row 1 but ~3pt bottom padding (inner VStack + row 3 bottom) plus
+                    // descender clearance (~4pt total asymmetry), so a +2pt downward
+                    // nudge balances the visible top and bottom margins inside the
+                    // fixed 42pt capsule without growing its height.
+                    .offset(y: 2)
+                    .padding(.horizontal, 12)
+                    .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
+            }
+            .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
+            .contentShape(Capsule())
         } else {
             content
                 .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : legacyTopPadding)

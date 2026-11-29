@@ -778,10 +778,18 @@ struct AIChatView: View {
         // below it. The banner observes the job registry and ticks in its own
         // view, so this body re-renders only when its height changes.
         .safeAreaInset(edge: .top, spacing: 0) {
-            topBanners
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
-                }
+            VStack(spacing: 0) {
+                ChatLegacyGlassNavBar(key: chatToolbarKey, showsTrailing: !ChatNavMenuBarItem.isEnabled, title: {
+                    chatNavPrincipalContent
+                }, trailing: {
+                    trailingMenu
+                })
+                .equatable()
+                topBanners
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
+            }
         }
         .navigationBarTitleDisplayMode(.inline)
         // [T-ios-navbar-toolbar-host] The ENTIRE toolbar now lives inside an

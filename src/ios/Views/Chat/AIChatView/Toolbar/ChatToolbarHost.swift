@@ -225,50 +225,14 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
         Color.clear
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
-            .navigationBarBackButtonHidden(usesLegacyGlassBackButton)
+            .toolbar(usesLegacyGlassBackButton ? .hidden : .visible, for: .navigationBar)
             .background {
                 if usesLegacyGlassBackButton {
                     LiquidGlassInteractivePopRestorer()
                 }
             }
             .toolbar {
-                if usesLegacyGlassBackButton {
-                    // Unified single-bar layout on iOS 16–18 compact so the
-                    // leading `<`, center title capsule, and trailing `...`
-                    // share exact 42pt height, identical vertical centerline,
-                    // and subpixel-symmetric horizontal gaps (avoiding UIKit's
-                    // unequal SwiftUI-vs-UIViewRepresentable bar-item insets).
-                    ToolbarItem(placement: .principal) {
-                        ZStack(alignment: .center) {
-                            title()
-                            HStack(spacing: 0) {
-                                Button {
-                                    dismiss()
-                                } label: {
-                                    Image(systemName: "chevron.left")
-                                        .font(.system(size: 16, weight: .semibold))
-                                        .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight))
-                                }
-                                .accessibilityLabel(AppLocalized("Back"))
-
-                                Spacer(minLength: 8)
-
-                                if showsTrailing {
-                                    trailing()
-                                } else {
-                                    Color.clear.frame(
-                                        width: LiquidGlassNavBarMetrics.chatCapsuleHeight,
-                                        height: LiquidGlassNavBarMetrics.chatCapsuleHeight
-                                    )
-                                }
-                            }
-                        }
-                        .frame(
-                            width: max(280, UIScreen.main.bounds.width - 16),
-                            height: LiquidGlassNavBarMetrics.chatCapsuleHeight
-                        )
-                    }
-                } else {
+                if !usesLegacyGlassBackButton {
                     ToolbarItem(placement: .principal) {
                         if #available(iOS 19, *) {
                             title()
@@ -286,6 +250,63 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                     }
                 }
             }
+    }
+}
+
+/// Full-width transparent floating navigation bar for iOS 16–18 compact chat
+/// pages when Liquid Glass is enabled. Bypasses `UINavigationBar`'s asymmetric
+/// `.principal` container insets so leading `<`, centered hugging title capsule,
+/// and trailing `...` have exact symmetric screen-edge margins (`10pt`),
+/// identical `42pt` height, and equal left/right gaps.
+struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
+    let key: ChatToolbarKey
+    let showsTrailing: Bool
+    @ViewBuilder let title: () -> Title
+    @ViewBuilder let trailing: () -> Trailing
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.key == rhs.key && lhs.showsTrailing == rhs.showsTrailing
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var isActive: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled && horizontalSizeClass == .compact
+    }
+
+    var body: some View {
+        if isActive {
+            ZStack(alignment: .center) {
+                title()
+                HStack(spacing: 0) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight))
+                    }
+                    .accessibilityLabel(AppLocalized("Back"))
+
+                    Spacer(minLength: 8)
+
+                    if showsTrailing {
+                        trailing()
+                    } else {
+                        Color.clear.frame(
+                            width: LiquidGlassNavBarMetrics.chatCapsuleHeight,
+                            height: LiquidGlassNavBarMetrics.chatCapsuleHeight
+                        )
+                    }
+                }
+            }
+            .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 2)
+        }
     }
 }
 
