@@ -385,7 +385,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
         } else if glassEnabled {
             MaxWidthHuggingLayout(maxWidth: maxWidth) {
                 content
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
             }
             .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
@@ -634,4 +634,94 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
     static func dismantleUIView(_ uiView: AnchorView, coordinator: Coordinator) {
         coordinator.detach()
     }
+}
+
+// MARK: - Sheet Liquid Glass Backdrop (iOS 16–25)
+
+/// Gives a presented `.sheet` a translucent frosted Liquid Glass backdrop on
+/// iOS 16–25 when `liquidGlassLegacyEnabled` is ON. Uses `.presentationBackground`
+/// on iOS 16.4+ and a UIKit visual-effect fallback on iOS 16.0–16.3. No-op on
+/// iOS 26+ or when Liquid Glass is OFF.
+struct LiquidGlassSheetChrome: ViewModifier {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else if glassEnabled {
+            if #available(iOS 16.4, *) {
+                content
+                    .presentationBackground {
+                        ZStack {
+                            if reduceTransparency {
+                                Color(UIColor.systemBackground)
+                            } else {
+                                Rectangle().fill(.ultraThinMaterial)
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: .white.opacity(colorScheme == .dark ? 0.08 : 0.32), location: 0.0),
+                                        .init(color: .white.opacity(colorScheme == .dark ? 0.01 : 0.08), location: 0.45),
+                                        .init(color: .white.opacity(colorScheme == .dark ? 0.04 : 0.16), location: 1.0)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            }
+                        }
+                    }
+            } else {
+                content
+                    .background(LegacySheetGlassBackdropHelper())
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// iOS 16.0–16.3 fallback for translucent glass sheets where SwiftUI's
+/// `.presentationBackground` is not yet available.
+private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
+    final class BackdropProbe: UIView {
+        private static let blurTag = 0x4C475342 // "LGSB"
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.installBackdrop()
+            }
+        }
+        private func installBackdrop() {
+            var responder: UIResponder? = next
+            var hostingVC: UIViewController?
+            while let r = responder {
+                if let vc = r as? UIViewController {
+                    hostingVC = vc
+                    if vc.presentingViewController != nil { break }
+                }
+                responder = r.next
+            }
+            guard let targetView = hostingVC?.view else { return }
+            targetView.backgroundColor = .clear
+            if targetView.viewWithTag(Self.blurTag) == nil {
+                let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+                blur.tag = Self.blurTag
+                blur.frame = targetView.bounds
+                blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                blur.isUserInteractionEnabled = false
+                targetView.insertSubview(blur, at: 0)
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> BackdropProbe {
+        let v = BackdropProbe()
+        v.isHidden = true
+        v.isUserInteractionEnabled = false
+        return v
+    }
+
+    func updateUIView(_ uiView: BackdropProbe, context: Context) {}
 }

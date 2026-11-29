@@ -39,6 +39,7 @@ struct DraggableFAB<Label: View>: View {
                 .frame(width: fabSize, height: fabSize)
                 .position(x: restingX + dragOffset, y: fabSize / 2)
                 .onTapGesture {
+                    guard !LiquidGlassPopoverMenu.wasJustPresented else { return }
                     onTap()
                 }
                 .simultaneousGesture(

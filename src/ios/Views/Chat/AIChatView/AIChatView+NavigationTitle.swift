@@ -244,7 +244,7 @@ extension AIChatView {
         // unchanged and the top-clip fix does not regress.
         let compactGlassTitle = legacyLayout && LiquidGlassLegacySettings.isEnabledNow && resolved != nil
 
-        return VStack(spacing: compactGlassTitle ? 2 : (legacyLayout ? -3 : -2)) {
+        return VStack(spacing: compactGlassTitle ? 0 : (legacyLayout ? -3 : -2)) {
             Button {
                 if let s = titlePillSession { titlePillEditSession = s }
             } label: {
@@ -293,7 +293,9 @@ extension AIChatView {
                     // positions the stack correctly, and 2pt keeps a little
                     // breathing room above the semibold cap height without
                     // re-introducing the top crop.
-                    .padding(.top, legacyLayout ? 0 : 2)
+                    .padding(.top, compactGlassTitle ? 5 : (legacyLayout ? 0 : 2))
+                    .padding(.bottom, compactGlassTitle ? 1 : 0)
+                    .contentShape(Rectangle())
                     .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
                         let n = SoulStore.cachedMetadata.name
                         soulName = n.isEmpty ? "Minis" : n
@@ -372,63 +374,91 @@ extension AIChatView {
                     // model-name Button and badge were laid out. The model name
                     // truncates first (layoutPriority(-1) + lineLimit(1)); the
                     // badge keeps its intrinsic size and always shows in full.
-                    HStack(spacing: 4) {
+                    HStack(spacing: compactGlassTitle ? 0 : 4) {
                         if compactGlassTitle {
-                            ModelQuotaStatusDot(isAuthed: isAuthed,
-                                                instanceId: currentEntry?.providerInstanceId,
-                                                modelId: currentEntry?.baseModel.id)
+                            Button {
+                                showModelPicker = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    ModelQuotaStatusDot(isAuthed: isAuthed,
+                                                        instanceId: currentEntry?.providerInstanceId,
+                                                        modelId: currentEntry?.baseModel.id)
+                                    if let symbol = displayedSpeedTier.badgeSymbol {
+                                        Image(systemName: symbol)
+                                            .resizable()
+                                            .scaledToFit()
+                                            .frame(height: ceil(UIFont.systemFont(ofSize: 10).capHeight))
+                                            .foregroundStyle(ChatColors.warning)
+                                            .accessibilityLabel(Text(verbatim: displayedSpeedTier.title))
+                                    }
+                                    Text("\(detail.providerLabel) · \(detail.modelName)")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(ChatColors.secondaryText)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .layoutPriority(-1)
+                                }
+                                .padding(.top, 2)
+                                .padding(.bottom, 6)
+                                .padding(.leading, 4)
+                                .padding(.trailing, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            // [T-codex-fast-mode] Speed badge in front of the resolved
+                            // model line (row 3) while a faster tier applies.
+                            // User-requested placement: this row names the actual
+                            // model; row 2 may show a group name instead.
+                            // [T-codex-speed-icons] One monochrome SF Symbol, the
+                            // same glyphs as the Speed menu: outline bolt = Fast,
+                            // filled bolt = Ultrafast.
+                            // [T-speed-badge-height] Scaled to the model name's cap
+                            // height instead of set as a 9pt glyph: a bolt at a 9pt
+                            // font stands well above the letters beside it and reads
+                            // as a stray, oversized mark in this small row.
+                            if let symbol = displayedSpeedTier.badgeSymbol {
+                                Image(systemName: symbol)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(height: ceil(UIFont.systemFont(ofSize: 9).capHeight))
+                                    .foregroundStyle(ChatColors.warning)
+                                    // Match the row text's descender clearance so
+                                    // the badge centers on the same visual band.
+                                    .padding(.bottom, legacyLayout ? 1 : 4)
+                                    .accessibilityLabel(Text(verbatim: displayedSpeedTier.title))
+                            }
+                            Button {
+                                showModelPicker = true
+                            } label: {
+                                Text("\(detail.providerLabel) · \(detail.modelName)")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(ChatColors.secondaryText)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    // [NavTitleClip 2026-05-16] Reserve clearance
+                                    // under the resolved-detail line so the final
+                                    // glyph descenders ("g","p","y") don't touch
+                                    // the navbar's bottom safe-area cutoff on
+                                    // iOS 26. 2 → 4pt: 2 wasn't enough when text
+                                    // included descenders ("Fake Hang 1" clipped
+                                    // the lowered "1" stroke).
+                                    // [T-navbar-title-model-gap] Legacy needs only
+                                    // 1pt — the 4pt clearance is an iOS 26
+                                    // liquid-glass-band requirement; on 16-18 it
+                                    // was pure height waste, now traded into the
+                                    // title→model gap (see the outer VStack).
+                                    .padding(.bottom, legacyLayout ? 1 : 4)
+                                    // Force vertical sizing to fit the full
+                                    // glyph including descender so the line's
+                                    // own frame doesn't crop before the navbar
+                                    // gets a chance to lay it out.
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .layoutPriority(-1)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        // [T-codex-fast-mode] Speed badge in front of the resolved
-                        // model line (row 3) while a faster tier applies.
-                        // User-requested placement: this row names the actual
-                        // model; row 2 may show a group name instead.
-                        // [T-codex-speed-icons] One monochrome SF Symbol, the
-                        // same glyphs as the Speed menu: outline bolt = Fast,
-                        // filled bolt = Ultrafast.
-                        // [T-speed-badge-height] Scaled to the model name's cap
-                        // height instead of set as a 9pt glyph: a bolt at a 9pt
-                        // font stands well above the letters beside it and reads
-                        // as a stray, oversized mark in this small row.
-                        if let symbol = displayedSpeedTier.badgeSymbol {
-                            Image(systemName: symbol)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(height: ceil(UIFont.systemFont(ofSize: compactGlassTitle ? 10 : 9).capHeight))
-                                .foregroundStyle(ChatColors.warning)
-                                // Match the row text's descender clearance so
-                                // the badge centers on the same visual band.
-                                .padding(.bottom, compactGlassTitle ? 0 : (legacyLayout ? 1 : 4))
-                                .accessibilityLabel(Text(verbatim: displayedSpeedTier.title))
-                        }
-                        Button {
-                            showModelPicker = true
-                        } label: {
-                            Text("\(detail.providerLabel) · \(detail.modelName)")
-                                .font(.system(size: compactGlassTitle ? 10 : 9))
-                                .foregroundStyle(ChatColors.secondaryText)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                // [NavTitleClip 2026-05-16] Reserve clearance
-                                // under the resolved-detail line so the final
-                                // glyph descenders ("g","p","y") don't touch
-                                // the navbar's bottom safe-area cutoff on
-                                // iOS 26. 2 → 4pt: 2 wasn't enough when text
-                                // included descenders ("Fake Hang 1" clipped
-                                // the lowered "1" stroke).
-                                // [T-navbar-title-model-gap] Legacy needs only
-                                // 1pt — the 4pt clearance is an iOS 26
-                                // liquid-glass-band requirement; on 16-18 it
-                                // was pure height waste, now traded into the
-                                // title→model gap (see the outer VStack).
-                                .padding(.bottom, compactGlassTitle ? 0 : (legacyLayout ? 1 : 4))
-                                // Force vertical sizing to fit the full
-                                // glyph including descender so the line's
-                                // own frame doesn't crop before the navbar
-                                // gets a chance to lay it out.
-                                .fixedSize(horizontal: false, vertical: true)
-                                .layoutPriority(-1)
-                        }
-                        .buttonStyle(.plain)
                         // Show the badge whenever thinking is enabled, and ALSO
                         // when it's Off but the active model supports deep
                         // thinking — the icon + "Off" pill is then a discoverable
@@ -440,20 +470,20 @@ extension AIChatView {
                         // unknown-capability model).
                         if !vm.availableThinkingLevels.isEmpty,
                            vm.currentThinkingLevel.isEnabled || vm.currentModelSupportsReasoning {
-                            thinkingLevelBadge
+                            thinkingLevelBadge(compactGlass: compactGlassTitle)
                                 .fixedSize()
                                 // Match the model-name line's descender
                                 // clearance so the badge sits on the same
                                 // baseline band and isn't clipped at the
                                 // navbar's bottom cutoff.
-                                // [T-navbar-title-model-gap] Match the
+                                // [T-navbar-title-gap] Match the
                                 // provider text's legacy clearance.
                                 .padding(.bottom, compactGlassTitle ? 0 : (legacyLayout ? 1 : 4))
                         }
                     }
                 }
             }
-            .padding(.horizontal, compactGlassTitle ? 2 : ((legacyLayout && LiquidGlassLegacySettings.isEnabledNow) ? 3 : 8))
+            .padding(.horizontal, compactGlassTitle ? 0 : ((legacyLayout && LiquidGlassLegacySettings.isEnabledNow) ? 3 : 8))
             // [T-navbar-title-model-gap] 3 → 2 on legacy: part of the
             // height-neutral trade that funds the wider title→model gap.
             .padding(.vertical, compactGlassTitle ? 0 : (legacyLayout ? 2 : 3))
@@ -509,7 +539,7 @@ extension AIChatView {
     }
 
     @ViewBuilder
-    private var thinkingLevelBadge: some View {
+    private func thinkingLevelBadge(compactGlass: Bool) -> some View {
         let level = vm.currentThinkingLevel
         // Sits on nav-bar row 2 (the 9pt "provider · model" line). Kept a
         // touch smaller than that text (8pt / 6px icon) so it stays the most
@@ -520,21 +550,30 @@ extension AIChatView {
         // thinking disabled): the pill then reads icon + "Off" as a tap target
         // for enabling deep thinking. Dim the icon in that state — matches the
         // 0.4 Off-row convention in ThinkingLevelSheetView.
-        HStack(spacing: 2) {
-            Image("ThinkingIcon")
-                .resizable()
-                .frame(width: 6, height: 6)
-                .opacity(level.isEnabled ? 1.0 : 0.4)
-            Text(level.displayName)
-                .font(.system(size: 8, weight: .medium))
-        }
-        .foregroundStyle(ChatColors.secondaryText)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 1)
-        .background(Capsule().fill(Color.secondary.opacity(0.10)))
-        .onTapGesture {
+        Button {
             showThinkingLevelSheet = true
+        } label: {
+            HStack(spacing: compactGlass ? 2.5 : 2) {
+                Image("ThinkingIcon")
+                    .resizable()
+                    .frame(width: compactGlass ? 7 : 6, height: compactGlass ? 7 : 6)
+                    .opacity(level.isEnabled ? 1.0 : 0.4)
+                Text(level.displayName)
+                    .font(.system(size: compactGlass ? 8.5 : 8, weight: .medium))
+            }
+            .foregroundStyle(ChatColors.secondaryText)
+            .padding(.horizontal, compactGlass ? 5 : 4)
+            .padding(.vertical, compactGlass ? 1.5 : 1)
+            .background(Capsule().fill(Color.secondary.opacity(compactGlass ? 0.16 : 0.10)))
+            // Expand the tap target to cover the bottom-right quadrant of the
+            // 42pt title capsule without inflating the visual pill.
+            .padding(.top, compactGlass ? 2 : 0)
+            .padding(.bottom, compactGlass ? 6 : 0)
+            .padding(.leading, compactGlass ? 4 : 0)
+            .padding(.trailing, compactGlass ? 8 : 0)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .sheet(isPresented: $showThinkingLevelSheet) {
             ThinkingLevelSheetView(
                 currentLevel: level,

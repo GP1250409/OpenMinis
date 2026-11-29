@@ -39,6 +39,8 @@ struct ExportPreviewSheet: View {
     /// File to read for the on-screen text.
     private var textSourceURL: URL? { previewURL ?? fileURL }
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @State private var showShareSheet = false
     @State private var showFilePicker = false
     @State private var copied = false
@@ -47,6 +49,18 @@ struct ExportPreviewSheet: View {
     @State private var isLoadingPreview = true
 
     private let previewLimit = 10000
+
+    private var usesLegacyGlass: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
+
+    private var previewPaneBackground: Color {
+        if usesLegacyGlass {
+            return colorScheme == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.025)
+        }
+        return Color(UIColor.secondarySystemBackground)
+    }
 
     var body: some View {
         NavigationStack {
@@ -67,10 +81,12 @@ struct ExportPreviewSheet: View {
                             .padding(12)
                             .textSelection(.enabled)
                     }
-                    .background(Color(UIColor.secondarySystemBackground))
+                    .background(previewPaneBackground)
                 }
 
-                Divider()
+                if !usesLegacyGlass {
+                    Divider()
+                }
 
                 // File size info
                 if !fileSize.isEmpty {
@@ -78,6 +94,7 @@ struct ExportPreviewSheet: View {
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .padding(.top, 6)
+                        .padding(.bottom, usesLegacyGlass ? 4 : 0)
                 }
 
                 // Action buttons
@@ -105,13 +122,18 @@ struct ExportPreviewSheet: View {
                     }
                 }
                 .padding(.vertical, 12)
-                .background(Color(UIColor.systemBackground))
+                .modifier(ExportActionBarSurface(usesLegacyGlass: usesLegacyGlass))
             }
             .navigationTitle(AppLocalized("Export Preview"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(AppLocalized("Done")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Done"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
             .sheet(isPresented: $showShareSheet) {
@@ -140,6 +162,7 @@ struct ExportPreviewSheet: View {
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome())
     }
 
     @ViewBuilder
@@ -172,7 +195,7 @@ struct ExportPreviewSheet: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color(UIColor.secondarySystemBackground))
+        .background(previewPaneBackground)
     }
 
     private func summaryRow(_ key: String, _ value: String) -> some View {
@@ -254,6 +277,23 @@ struct ExportPreviewSheet: View {
                     .font(.caption2)
             }
             .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+private struct ExportActionBarSurface: ViewModifier {
+    let usesLegacyGlass: Bool
+
+    func body(content: Content) -> some View {
+        if usesLegacyGlass {
+            let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+            content
+                .modifier(LiquidGlassSurface(shape: shape, style: .composer))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+        } else {
+            content
+                .background(Color(UIColor.systemBackground))
         }
     }
 }

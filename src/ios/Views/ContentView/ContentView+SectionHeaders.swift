@@ -11,6 +11,34 @@
 
 import SwiftUI
 
+/// Folder card long-press menu: uses `LiquidGlassPopoverMenu` on iOS 16–25
+/// when legacy Liquid Glass is enabled, and native `.contextMenu` on iOS 26+
+/// or when Liquid Glass is OFF.
+private struct FolderHeaderContextMenuModifier<NativeMenu: View>: ViewModifier {
+    let isExpanded: Bool
+    let buildGlassSections: () -> [LiquidGlassMenuSection]
+    @ViewBuilder let nativeMenu: () -> NativeMenu
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassMenu: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
+
+    func body(content: Content) -> some View {
+        if usesLegacyGlassMenu {
+            content
+                .modifier(LiquidGlassLongPressMenuModifier(buildSections: buildGlassSections))
+        } else {
+            content
+                .contentShape(.contextMenuPreview, FolderCardPreviewShape(expanded: isExpanded))
+                .contextMenu {
+                    nativeMenu()
+                }
+        }
+    }
+}
+
 extension ContentView {
     // MARK: - Selectable Row
 
@@ -385,6 +413,7 @@ extension ContentView {
             // row's container segment.
             .padding(.bottom, (group.isCollapsed || group.ids.isEmpty) ? 4 : 0)
         .onTapGesture {
+            guard !LiquidGlassPopoverMenu.wasJustPresented else { return }
             if let fid = group.folderId { toggleFolderCollapsed(fid, scrollProxy: scrollProxy) }
         }
         .accessibilityAddTraits(.isButton)
@@ -433,61 +462,110 @@ extension ContentView {
         // an expanded header whose card is welded to its first member row, a
         // 4pt bottom gap with rounded corners instead of the flat cut the
         // mask used to leave there (FolderCardPreviewShape).
-        .contentShape(.contextMenuPreview, FolderCardPreviewShape(
-            expanded: !group.isCollapsed && !group.ids.isEmpty))
-        .contextMenu {
-            if let fid = group.folderId, let folder = folders.first(where: { $0.id == fid }) {
-                Button {
-                    Task { @MainActor in
-                        await ChatStore.shared.toggleFolderPin(fid)
-                        refreshSessionList()
+        .modifier(FolderHeaderContextMenuModifier(
+            isExpanded: !group.isCollapsed && !group.ids.isEmpty,
+            buildGlassSections: {
+                guard let fid = group.folderId, let folder = folders.first(where: { $0.id == fid }) else {
+                    return []
+                }
+                return [
+                    LiquidGlassMenuSection(items: [
+                        LiquidGlassMenuItem(
+                            title: AppLocalized(folder.isPinned ? "Unpin" : "Pin"),
+                            systemImage: folder.isPinned ? "pin.slash" : "pin",
+                            action: {
+                                Task { @MainActor in
+                                    await ChatStore.shared.toggleFolderPin(fid)
+                                    refreshSessionList()
+                                }
+                            }
+                        ),
+                        LiquidGlassMenuItem(
+                            title: AppLocalized("Rename Group"),
+                            systemImage: "square.and.pencil",
+                            action: {
+                                renameFolderText = folder.name
+                                renameFolderDesc = folder.desc ?? ""
+                                folderToRename = folder
+                            }
+                        ),
+                        LiquidGlassMenuItem(
+                            title: AppLocalized("New Chat in Group"),
+                            systemImage: "plus.bubble",
+                            action: { newChatInFolder(fid) }
+                        )
+                    ]),
+                    LiquidGlassMenuSection(items: [
+                        LiquidGlassMenuItem(
+                            title: AppLocalized("Dissolve Group"),
+                            systemImage: "folder.badge.minus",
+                            action: { folderToDissolve = folder }
+                        )
+                    ]),
+                    LiquidGlassMenuSection(items: [
+                        LiquidGlassMenuItem(
+                            title: String(localized: "Delete Group & \(group.totalCount) Sessions"),
+                            systemImage: "trash",
+                            isDestructive: true,
+                            action: { requestDeleteFolderWithSessions(folder) }
+                        )
+                    ])
+                ]
+            },
+            nativeMenu: {
+                if let fid = group.folderId, let folder = folders.first(where: { $0.id == fid }) {
+                    Button {
+                        Task { @MainActor in
+                            await ChatStore.shared.toggleFolderPin(fid)
+                            refreshSessionList()
+                        }
+                    } label: {
+                        Label(LocalizedStringKey(folder.isPinned ? "Unpin" : "Pin"),
+                              systemImage: folder.isPinned ? "pin.slash" : "pin")
                     }
-                } label: {
-                    Label(LocalizedStringKey(folder.isPinned ? "Unpin" : "Pin"),
-                          systemImage: folder.isPinned ? "pin.slash" : "pin")
-                }
-                Button {
-                    renameFolderText = folder.name
-                    // [T-folder-rename-desc-wipe] Seed the description too.
-                    // Both fields are shared @State that outlive the dialog, and
-                    // `onRename` ALWAYS passes the desc field through (empty
-                    // clears the stored value, by design). Leaving this unseeded
-                    // meant the field opened blank — or holding whatever was
-                    // typed for a previously renamed folder — so a rename that
-                    // only touched the NAME silently wiped that folder's
-                    // description. Repeat across folders and every description
-                    // disappears, which reads as "renaming one group overwrote
-                    // them all".
-                    renameFolderDesc = folder.desc ?? ""
-                    folderToRename = folder
-                } label: {
-                    Label("Rename Group", systemImage: "square.and.pencil")
-                }
-                Button {
-                    newChatInFolder(fid)
-                } label: {
-                    Label("New Chat in Group", systemImage: "plus.bubble")
-                }
-                Divider()
-                // Dissolve is deliberately NOT destructive-tinted: it touches
-                // no user data (sessions move back to the main list). Tinting
-                // it red would train the eye to read it as the deleting item.
-                Button {
-                    folderToDissolve = folder
-                } label: {
-                    Label("Dissolve Group", systemImage: "folder.badge.minus")
-                }
-                Divider()
-                // The one destructive item, last, with the count in the title
-                // so the consequence is visible in the menu itself, not only
-                // in the confirmation sheet.
-                Button(role: .destructive) {
-                    requestDeleteFolderWithSessions(folder)
-                } label: {
-                    Label("Delete Group & \(group.totalCount) Sessions", systemImage: "trash")
+                    Button {
+                        renameFolderText = folder.name
+                        // [T-folder-rename-desc-wipe] Seed the description too.
+                        // Both fields are shared @State that outlive the dialog, and
+                        // `onRename` ALWAYS passes the desc field through (empty
+                        // clears the stored value, by design). Leaving this unseeded
+                        // meant the field opened blank — or holding whatever was
+                        // typed for a previously renamed folder — so a rename that
+                        // only touched the NAME silently wiped that folder's
+                        // description. Repeat across folders and every description
+                        // disappears, which reads as "renaming one group overwrote
+                        // them all".
+                        renameFolderDesc = folder.desc ?? ""
+                        folderToRename = folder
+                    } label: {
+                        Label("Rename Group", systemImage: "square.and.pencil")
+                    }
+                    Button {
+                        newChatInFolder(fid)
+                    } label: {
+                        Label("New Chat in Group", systemImage: "plus.bubble")
+                    }
+                    Divider()
+                    // Dissolve is deliberately NOT destructive-tinted: it touches
+                    // no user data (sessions move back to the main list). Tinting
+                    // it red would train the eye to read it as the deleting item.
+                    Button {
+                        folderToDissolve = folder
+                    } label: {
+                        Label("Dissolve Group", systemImage: "folder.badge.minus")
+                    }
+                    Divider()
+                    // The one destructive item, last, with the count in the title
+                    // so the consequence is visible in the menu itself, not only
+                    // in the confirmation sheet.
+                    Button(role: .destructive) {
+                        requestDeleteFolderWithSessions(folder)
+                    } label: {
+                        Label("Delete Group & \(group.totalCount) Sessions", systemImage: "trash")
+                    }
                 }
             }
-        }
+        ))
         // MOD: the welded top segment of an EXPANDED folder (6pt sides, 4pt
         // top, flush to the first member row). Outside the context-menu
         // source on purpose: the menu hides its source while the platter is

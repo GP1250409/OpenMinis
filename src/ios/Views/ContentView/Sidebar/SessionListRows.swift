@@ -52,6 +52,7 @@ struct SessionStackRow: View {
     var body: some View {
         let _ = HomeListPerf.rowBuilt()
         Button { [menuActions, sid = session.id] in
+            guard !LiquidGlassPopoverMenu.wasJustPresented else { return }
             menuActions.send(.open(sid))
         } label: {
             SessionRow(
@@ -116,9 +117,20 @@ struct SessionRowContextMenu: ViewModifier {
     let key: MenuKey
     let actions: SessionMenuActionChannel
     let inFolder: Bool
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassMenu: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
 
     func body(content: Content) -> some View {
-        if inFolder {
+        if usesLegacyGlassMenu {
+            content
+                .modifier(LiquidGlassLongPressMenuModifier {
+                    SessionContextMenu.liquidGlassSections(key: key, actions: actions)
+                })
+        } else if inFolder {
             content
                 .contentShape(.contextMenuPreview, FolderLiftPreviewShape())
                 .contextMenu {

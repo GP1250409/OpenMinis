@@ -294,20 +294,7 @@ extension ContentView {
                 ) {
                     NewChatFABIcon()
                 }
-                    .contextMenu {
-                        let groups = Array(ProviderConfigStore.shared.config.modelGroups.prefix(10))
-                        if !groups.isEmpty {
-                            Section(AppLocalized("New Chat with Group")) {
-                                ForEach(groups) { group in
-                                    Button { [fabActions] in
-                                        fabActions.send(.newChatInGroup(group.id))
-                                    } label: {
-                                        Label(group.name, systemImage: "square.stack.3d.up")
-                                    }
-                                }
-                            }
-                        }
-                    }
+                .modifier(NewChatFABContextMenuModifier(fabActions: fabActions))
             }
 
             // Search FAB or inline search bar (hidden when no sessions)
@@ -402,5 +389,56 @@ extension ContentView {
         }
         .frame(height: 56)
         .padding(.bottom, 20)
+    }
+}
+
+/// Long-press "New Chat with Group" menu on the new-chat FAB. Uses
+/// `LiquidGlassPopoverMenu` on iOS 16–25 when legacy Liquid Glass is enabled,
+/// and native `.contextMenu` on iOS 26+ or when Liquid Glass is OFF.
+private struct NewChatFABContextMenuModifier: ViewModifier {
+    let fabActions: FABActionChannel
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassMenu: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
+
+    func body(content: Content) -> some View {
+        if usesLegacyGlassMenu {
+            content
+                .modifier(LiquidGlassLongPressMenuModifier { [fabActions] in
+                    let groups = Array(ProviderConfigStore.shared.config.modelGroups.prefix(10))
+                    guard !groups.isEmpty else { return [] }
+                    return [
+                        LiquidGlassMenuSection(
+                            headerTitle: AppLocalized("New Chat with Group"),
+                            items: groups.map { group in
+                                LiquidGlassMenuItem(
+                                    title: group.name,
+                                    systemImage: "square.stack.3d.up",
+                                    action: { fabActions.send(.newChatInGroup(group.id)) }
+                                )
+                            }
+                        )
+                    ]
+                })
+        } else {
+            content
+                .contextMenu {
+                    let groups = Array(ProviderConfigStore.shared.config.modelGroups.prefix(10))
+                    if !groups.isEmpty {
+                        Section(AppLocalized("New Chat with Group")) {
+                            ForEach(groups) { group in
+                                Button { [fabActions] in
+                                    fabActions.send(.newChatInGroup(group.id))
+                                } label: {
+                                    Label(group.name, systemImage: "square.stack.3d.up")
+                                }
+                            }
+                        }
+                    }
+                }
+        }
     }
 }

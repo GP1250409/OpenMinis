@@ -32,6 +32,7 @@ struct LiquidGlassMenuItem: Identifiable {
 
 struct LiquidGlassMenuSection: Identifiable {
     let id = UUID()
+    var headerTitle: String? = nil
     let items: [LiquidGlassMenuItem]
 }
 
@@ -40,24 +41,37 @@ struct LiquidGlassMenuSection: Identifiable {
 @MainActor
 enum LiquidGlassPopoverMenu {
     private static weak var activeController: UIViewController?
+    /// Timestamp of the last presentation, used by long-press hosts to ignore
+    /// an accidental tap fired on finger-up right after the menu opens.
+    private(set) static var lastPresentedAt: CFTimeInterval = 0
+
+    static var wasJustPresented: Bool {
+        CACurrentMediaTime() - lastPresentedAt < 0.35
+    }
 
     /// Presents a Telegram-style Liquid Glass dropdown menu anchored near the
-    /// top-right (default) or top-leading navigation bar corner.
+    /// top-right (default) or top-leading navigation bar corner, or positioned
+    /// relative to `anchorRect` (in global screen coordinates) for long-press
+    /// context menus.
     static func present(
         sections: [LiquidGlassMenuSection],
-        alignment: Alignment = .topTrailing
+        alignment: Alignment = .topTrailing,
+        anchorRect: CGRect? = nil,
+        hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .light
     ) {
         guard !sections.isEmpty else { return }
         dismiss(animated: false)
 
         guard let topVC = findTopViewController() else { return }
-        let haptic = UIImpactFeedbackGenerator(style: .light)
+        lastPresentedAt = CACurrentMediaTime()
+        let haptic = UIImpactFeedbackGenerator(style: hapticStyle)
         haptic.impactOccurred()
 
         var dismissClosure: (() -> Void)?
         let rootView = LiquidGlassPopoverOverlayView(
             sections: sections,
             alignment: alignment,
+            anchorRect: anchorRect,
             onDismiss: {
                 dismissClosure?()
             }
@@ -106,6 +120,7 @@ enum LiquidGlassPopoverMenu {
 private struct LiquidGlassPopoverOverlayView: View {
     let sections: [LiquidGlassMenuSection]
     let alignment: Alignment
+    let anchorRect: CGRect?
     let onDismiss: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -118,23 +133,67 @@ private struct LiquidGlassPopoverOverlayView: View {
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: alignment) {
-                // Subtle dimmed scrim — tap anywhere outside to dismiss.
-                Color.black
-                    .opacity(isPresented ? (colorScheme == .dark ? 0.28 : 0.08) : 0)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        dismissWithAnimation()
-                    }
+            let maxHeight = max(220, geo.size.height * 0.66)
+            if let anchorRect {
+                let globalOrigin = geo.frame(in: .global).origin
+                let localAnchor = CGRect(
+                    x: anchorRect.minX - globalOrigin.x,
+                    y: anchorRect.minY - globalOrigin.y,
+                    width: anchorRect.width,
+                    height: anchorRect.height
+                )
+                let panelWidth: CGFloat = 252
+                let panelEstHeight = min(maxHeight, estimatedPanelHeight)
+                let openAbove = localAnchor.midY > geo.size.height * 0.52
+                let rawX: CGFloat = localAnchor.midX > geo.size.width * 0.5
+                    ? localAnchor.maxX - panelWidth
+                    : localAnchor.minX
+                let clampedX = min(max(12, rawX), max(12, geo.size.width - panelWidth - 12))
+                let rawY: CGFloat = openAbove
+                    ? localAnchor.minY - 8 - panelEstHeight
+                    : localAnchor.maxY + 8
+                let minY = geo.safeAreaInsets.top + 12
+                let maxY = max(minY, geo.size.height - geo.safeAreaInsets.bottom - 12 - panelEstHeight)
+                let clampedY = min(max(minY, rawY), maxY)
+                let scaleAnchor: UnitPoint = {
+                    let h: CGFloat = localAnchor.midX > geo.size.width * 0.5 ? 0.85 : 0.15
+                    return UnitPoint(x: h, y: openAbove ? 1.0 : 0.0)
+                }()
 
-                // Floating Liquid Glass Menu Panel
-                menuPanel(maxHeight: max(220, geo.size.height * 0.66))
-                    .frame(width: 252)
-                    .padding(.top, 52)
-                    .padding(.horizontal, 12)
-                    .scaleEffect(isPresented ? 1.0 : 0.86, anchor: anchorPoint)
-                    .opacity(isPresented ? 1.0 : 0.0)
+                ZStack(alignment: .topLeading) {
+                    Color.black
+                        .opacity(isPresented ? (colorScheme == .dark ? 0.34 : 0.12) : 0)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            dismissWithAnimation()
+                        }
+
+                    menuPanel(maxHeight: maxHeight)
+                        .frame(width: panelWidth)
+                        .scaleEffect(isPresented ? 1.0 : 0.86, anchor: scaleAnchor)
+                        .opacity(isPresented ? 1.0 : 0.0)
+                        .offset(x: clampedX, y: clampedY)
+                }
+            } else {
+                ZStack(alignment: alignment) {
+                    // Subtle dimmed scrim — tap anywhere outside to dismiss.
+                    Color.black
+                        .opacity(isPresented ? (colorScheme == .dark ? 0.28 : 0.08) : 0)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            dismissWithAnimation()
+                        }
+
+                    // Floating Liquid Glass Menu Panel
+                    menuPanel(maxHeight: maxHeight)
+                        .frame(width: 252)
+                        .padding(.top, 52)
+                        .padding(.horizontal, 12)
+                        .scaleEffect(isPresented ? 1.0 : 0.86, anchor: anchorPoint)
+                        .opacity(isPresented ? 1.0 : 0.0)
+                }
             }
         }
         .onAppear {
@@ -153,6 +212,17 @@ private struct LiquidGlassPopoverOverlayView: View {
         }
     }
 
+    private var estimatedHeaderHeight: CGFloat {
+        CGFloat(sections.filter { $0.headerTitle != nil }.count) * 30
+    }
+
+    private var estimatedPanelHeight: CGFloat {
+        CGFloat(estimatedRowCount) * 46
+            + CGFloat(max(0, sections.count - 1)) * 5
+            + estimatedHeaderHeight
+            + 16
+    }
+
     @ViewBuilder
     private func menuPanel(maxHeight: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -163,6 +233,18 @@ private struct LiquidGlassPopoverOverlayView: View {
                         .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09))
                         .frame(height: 5)
                         .opacity(0.45)
+                }
+                if let headerTitle = section.headerTitle, !headerTitle.isEmpty {
+                    Text(headerTitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color(UIColor.secondaryLabel))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 6)
+                    Rectangle()
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
+                        .frame(height: 0.5)
                 }
                 ForEach(Array(section.items.enumerated()), id: \.element.id) { itemIdx, item in
                     if itemIdx > 0 {
@@ -179,9 +261,7 @@ private struct LiquidGlassPopoverOverlayView: View {
 
         // Pure VStack when items fit (zero extra space on iOS 16); only wrap in
         // ScrollView when the estimated height actually exceeds `maxHeight`.
-        let estimatedHeight = CGFloat(estimatedRowCount) * 46
-            + CGFloat(max(0, sections.count - 1)) * 5
-            + 16
+        let estimatedHeight = estimatedPanelHeight
 
         Group {
             if estimatedHeight > maxHeight {
@@ -406,5 +486,63 @@ final class LiquidGlassNavBarAppearanceManager {
         for sub in view.subviews {
             refreshNavBars(in: sub, standard: standard, scrollEdge: scrollEdge)
         }
+    }
+}
+
+// MARK: - Long-Press Liquid Glass Context Menu Helper (iOS 16–25)
+
+/// Holds a weak reference to an invisible UIKit anchor view so the live
+/// window-coordinate rect can be read on demand at the exact moment a long
+/// press fires — even after arbitrary scrolling without SwiftUI re-layout.
+private final class LiquidGlassAnchorBox {
+    weak var view: UIView?
+
+    @MainActor
+    var liveGlobalRect: CGRect? {
+        guard let v = view, let window = v.window else { return nil }
+        let r = v.convert(v.bounds, to: window)
+        return r.isEmpty ? nil : r
+    }
+}
+
+private struct LiquidGlassAnchorProbe: UIViewRepresentable {
+    let box: LiquidGlassAnchorBox
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        v.isUserInteractionEnabled = false
+        box.view = v
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        box.view = uiView
+    }
+}
+
+/// Attaches a long-press gesture that presents `LiquidGlassPopoverMenu` anchored
+/// to the pressed view's live window frame. Intended for iOS 16–25 when
+/// `liquidGlassLegacyEnabled` is ON, replacing system `.contextMenu` whose blur
+/// and borders cannot be customized before iOS 26.
+struct LiquidGlassLongPressMenuModifier: ViewModifier {
+    let buildSections: () -> [LiquidGlassMenuSection]
+    @State private var anchorBox = LiquidGlassAnchorBox()
+
+    func body(content: Content) -> some View {
+        content
+            .background(LiquidGlassAnchorProbe(box: anchorBox).allowsHitTesting(false))
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.42, maximumDistance: 12)
+                    .onEnded { _ in
+                        let sections = buildSections()
+                        guard !sections.isEmpty else { return }
+                        LiquidGlassPopoverMenu.present(
+                            sections: sections,
+                            anchorRect: anchorBox.liveGlobalRect,
+                            hapticStyle: .medium
+                        )
+                    }
+            )
     }
 }

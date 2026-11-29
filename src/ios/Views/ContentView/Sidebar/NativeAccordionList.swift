@@ -183,9 +183,8 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     private var reservedHeight: CGFloat = 0
     private var motionWidth: CGFloat = 0
     private var miniFolderID: String?
-    private let miniBar = UIView()
-    private let miniTitle = UIButton(type: .system)
-    private let miniCollapse = UIButton(type: .system)
+    private var miniBarHost: UIHostingController<AccordionMiniBarView>?
+    private var miniBarCache: (id: String, title: String, glyphs: [FolderGlyph])?
     private let liveBottomCapView = UIView()
     private let liveBottomCapLayer = CAShapeLayer()
     private var tickTarget: AccordionDisplayTarget?
@@ -216,20 +215,15 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         liveBottomCapView.layer.addSublayer(liveBottomCapLayer)
         collection.addSubview(liveBottomCapView)
         view.addSubview(collection)
-        miniBar.backgroundColor = .secondarySystemBackground
-        miniBar.layer.cornerRadius = 24
-        miniBar.layer.shadowOpacity = 0.1
-        miniBar.layer.shadowRadius = 5
-        miniBar.isHidden = true
-        view.addSubview(miniBar)
-        miniTitle.contentHorizontalAlignment = .leading
-        miniTitle.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
-        miniTitle.setTitleColor(.label, for: .normal)
-        miniTitle.addTarget(self, action: #selector(revealHeader), for: .touchUpInside)
-        miniCollapse.setImage(UIImage(systemName: "chevron.up.circle.fill"), for: .normal)
-        miniCollapse.accessibilityLabel = AppLocalized("Collapse")
-        miniCollapse.addTarget(self, action: #selector(collapseFromBar), for: .touchUpInside)
-        miniBar.addSubview(miniTitle); miniBar.addSubview(miniCollapse)
+        let barHost = UIHostingController(rootView: AccordionMiniBarView(title: "", glyphs: [], onReveal: {}, onCollapse: {}))
+        if #available(iOS 16.4, *) { barHost.safeAreaRegions = [] }
+        barHost.view.backgroundColor = .clear
+        barHost.view.clipsToBounds = false
+        barHost.view.isHidden = true
+        addChild(barHost)
+        view.addSubview(barHost.view)
+        barHost.didMove(toParent: self)
+        miniBarHost = barHost
         observers = [UIApplication.willResignActiveNotification, UIAccessibility.reduceMotionStatusDidChangeNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.finishMotion() }
@@ -422,7 +416,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         // Refresh only once per state transition; not on every animation frame.
         refreshVisible()
         updateLiveCardClips()
-        miniBar.isHidden = true
+        miniBarHost?.view.isHidden = true
         displayLink.add(to: .main, forMode: .common)
     }
 
@@ -621,13 +615,26 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
                 && accordionLayout.starts.indices.contains(i)
                 && accordionLayout.headerY(section: i) + sections[i].geometry.headerHeight < top
         }
-        guard let i = found else { miniBar.isHidden = true; miniFolderID = nil; return }
-        miniFolderID = sections[i].group.folderId
-        miniTitle.setTitle(sections[i].group.label, for: .normal)
-        miniBar.frame = CGRect(x: 16, y: view.safeAreaInsets.top + 4, width: max(0, view.bounds.width - 32), height: 48)
-        miniTitle.frame = CGRect(x: 16, y: 0, width: max(0, miniBar.bounds.width - 68), height: 48)
-        miniCollapse.frame = CGRect(x: miniBar.bounds.width - 48, y: 0, width: 48, height: 48)
-        miniBar.isHidden = false
+        guard let i = found, let fid = sections[i].group.folderId else {
+            miniBarHost?.view.isHidden = true
+            miniFolderID = nil
+            return
+        }
+        let group = sections[i].group
+        miniFolderID = fid
+        if miniBarCache?.id != fid || miniBarCache?.title != group.label || miniBarCache?.glyphs != group.glyphs {
+            miniBarCache = (fid, group.label, group.glyphs)
+            miniBarHost?.rootView = AccordionMiniBarView(
+                title: group.label,
+                glyphs: group.glyphs,
+                onReveal: { [weak self] in self?.revealHeader() },
+                onCollapse: { [weak self] in self?.collapseFromBar() }
+            )
+        }
+        let barWidth = min(320, max(0, view.bounds.width - 48))
+        let barX = (view.bounds.width - barWidth) / 2
+        miniBarHost?.view.frame = CGRect(x: barX, y: view.safeAreaInsets.top + 8, width: barWidth, height: 48)
+        miniBarHost?.view.isHidden = false
     }
     @objc private func revealHeader() {
         guard let id = miniFolderID, let i = sections.firstIndex(where: { $0.group.folderId == id }) else { return }
@@ -637,6 +644,64 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         collection.setContentOffset(CGPoint(x: 0, y: y), animated: true)
     }
     @objc private func collapseFromBar() { if let id = miniFolderID { onToggle?(id) } }
+}
+
+private struct AccordionMiniBarView: View {
+    let title: String
+    let glyphs: [FolderGlyph]
+    let onReveal: () -> Void
+    let onCollapse: () -> Void
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: onReveal) {
+                HStack(spacing: 8) {
+                    FolderComposedIcon(glyphs: glyphs, diameter: 30)
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color(UIColor.label))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onCollapse) {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(UIColor.secondaryLabel))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color(UIColor.tertiarySystemFill)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(AppLocalized("Collapse"))
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
+        .frame(height: 48)
+        .modifier(AccordionMiniBarSurface(liquidGlassEnabled: liquidGlassEnabled))
+    }
+}
+
+private struct AccordionMiniBarSurface: ViewModifier {
+    let liquidGlassEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: .capsule)
+        } else if liquidGlassEnabled {
+            content
+                .modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
+                .shadow(color: Color.black.opacity(0.15), radius: 8, y: 2)
+        }
+    }
 }
 
 private final class AccordionDisplayTarget: NSObject {
