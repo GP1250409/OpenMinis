@@ -97,6 +97,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
         content
             .background {
                 ZStack {
+                    if style != .bubble {
+                        LiquidGlassHardwareShadow(style: style, colorScheme: colorScheme)
+                    }
                     if style == .bubble {
                         // Zero-blur glass-styled fill for scrolling message cells:
                         // avoids per-cell CABackdropLayer readbacks on iOS 16–18
@@ -122,7 +125,6 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                 }
                 .allowsHitTesting(false)
             }
-            .modifier(LiquidGlassShadow(style: style, colorScheme: colorScheme))
     }
 
     private var bubbleStaticFillColor: Color {
@@ -211,40 +213,78 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     }
 }
 
-private struct LiquidGlassShadow: ViewModifier {
+/// Hardware-accelerated shadow using `CALayer.shadowPath` so CoreAnimation never
+/// runs an offscreen alpha-channel shadow pass over live `Material` during
+/// 60/120fps scrolling on iOS 16–18.
+private struct LiquidGlassHardwareShadow: UIViewRepresentable {
     let style: LiquidGlassStyle
     let colorScheme: ColorScheme
 
-    func body(content: Content) -> some View {
+    final class ShadowView: UIView {
+        var cornerRadiusStyle: LiquidGlassStyle = .floatingButton
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isUserInteractionEnabled = false
+            clipsToBounds = false
+            layer.shadowColor = UIColor.black.cgColor
+        }
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let r: CGFloat
+            switch cornerRadiusStyle {
+            case .floatingButton, .navBarButton, .pill:
+                r = min(bounds.width, bounds.height) / 2
+            case .composer:
+                r = min(25, min(bounds.width, bounds.height) / 2)
+            case .popup, .menu:
+                r = 20
+            case .bubble:
+                r = 18
+            }
+            layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: r).cgPath
+        }
+    }
+
+    func makeUIView(context: Context) -> ShadowView {
+        let v = ShadowView()
+        apply(to: v)
+        return v
+    }
+
+    func updateUIView(_ uiView: ShadowView, context: Context) {
+        apply(to: uiView)
+    }
+
+    private func apply(to v: ShadowView) {
+        v.cornerRadiusStyle = style
+        let isDark = colorScheme == .dark
         switch style {
         case .bubble:
-            // Zero offscreen shadow pass inside scrolling message cells.
-            content
+            v.layer.shadowOpacity = 0
+            v.layer.shadowRadius = 0
+            v.layer.shadowOffset = .zero
         case .navBarButton:
-            content
-                .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.36 : 0.10),
-                    radius: 6, x: 0, y: 2
-                )
+            v.layer.shadowOpacity = isDark ? 0.34 : 0.10
+            v.layer.shadowRadius = 6
+            v.layer.shadowOffset = CGSize(width: 0, height: 2)
         case .floatingButton, .pill:
-            content
-                .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.44 : 0.13),
-                    radius: 10, x: 0, y: 4
-                )
+            v.layer.shadowOpacity = isDark ? 0.42 : 0.13
+            v.layer.shadowRadius = 10
+            v.layer.shadowOffset = CGSize(width: 0, height: 4)
         case .composer:
-            content
-                .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.46 : 0.12),
-                    radius: 12, x: 0, y: 4
-                )
+            v.layer.shadowOpacity = isDark ? 0.44 : 0.12
+            v.layer.shadowRadius = 12
+            v.layer.shadowOffset = CGSize(width: 0, height: 4)
         case .popup, .menu:
-            content
-                .shadow(
-                    color: .black.opacity(colorScheme == .dark ? 0.48 : 0.14),
-                    radius: 16, x: 0, y: 7
-                )
+            v.layer.shadowOpacity = isDark ? 0.46 : 0.14
+            v.layer.shadowRadius = 16
+            v.layer.shadowOffset = CGSize(width: 0, height: 7)
         }
+        v.setNeedsLayout()
     }
 }
 
@@ -298,36 +338,26 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
 /// glass toolbar buttons without harsh text overlap against the centered title.
 struct LiquidGlassNavBarTopFade: View {
     let backgroundColor: Color
+    /// Extra height below `safeAreaInsets.top`. Use `0` when the host view sits
+    /// inside a NavigationStack safe area (safeAreaInsets.top already covers the
+    /// status bar + 44pt navbar), and `44` when the host ignores top safe area.
+    var extraHeight: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
-            let height = geo.safeAreaInsets.top + 60
-            ZStack {
-                // Feathered live frosted-glass backdrop matching iOS 26's
-                // progressive-blur title bar over scrolling messages/rows.
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .black, location: 0.0),
-                                .init(color: .black, location: 0.68),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                LinearGradient(
-                    stops: [
-                        .init(color: backgroundColor.opacity(0.55), location: 0.0),
-                        .init(color: backgroundColor.opacity(0.28), location: 0.62),
-                        .init(color: backgroundColor.opacity(0.0), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
+            let height = geo.safeAreaInsets.top + extraHeight
+            // Pure GPU-fast transparent gradient (no full-width masked Material
+            // offscreen pass) so scrolling stays locked at 60/120fps and content
+            // below the navbar edge is never blurred.
+            LinearGradient(
+                stops: [
+                    .init(color: backgroundColor.opacity(0.88), location: 0.0),
+                    .init(color: backgroundColor.opacity(0.62), location: 0.68),
+                    .init(color: backgroundColor.opacity(0.0), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
             .frame(height: height)
             .ignoresSafeArea(edges: .top)
             .allowsHitTesting(false)

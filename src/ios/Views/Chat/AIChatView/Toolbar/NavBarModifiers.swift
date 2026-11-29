@@ -101,7 +101,7 @@ struct NavBarStyleModifier: ViewModifier {
                 .ignoresSafeArea(.container, edges: .top)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .overlay(alignment: .top) {
-                    LiquidGlassNavBarTopFade(backgroundColor: ChatColors.background)
+                    LiquidGlassNavBarTopFade(backgroundColor: ChatColors.background, extraHeight: 44)
                 }
                 .overlay(alignment: .top) {
                     if measuresSafeArea {
