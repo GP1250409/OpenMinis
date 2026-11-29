@@ -333,6 +333,38 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
     }
 }
 
+/// Wraps the chat page's central multi-line title block (session title +
+/// model/group row + provider/thinking row) in ONE unified, horizontally
+/// centered Liquid Glass capsule on iOS 16–18 (Telegram chat header style).
+///
+/// Width hugs the widest visible line plus horizontal padding (`minHeight: 34`
+/// to stay visually balanced with the 34pt `<` and `...` buttons) and caps at
+/// `maxWidth` so long titles truncate cleanly without overlapping side buttons.
+/// No-op on iOS 26+ or when `liquidGlassLegacyEnabled` is OFF.
+struct LiquidGlassNavTitleCapsule: ViewModifier {
+    let maxWidth: CGFloat
+    var legacyTopPadding: CGFloat = 6
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.frame(maxWidth: maxWidth)
+        } else if glassEnabled {
+            content
+                .padding(.horizontal, 14)
+                .padding(.vertical, 2)
+                .frame(minHeight: 34)
+                .frame(maxWidth: maxWidth)
+                .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
+                .contentShape(Capsule())
+        } else {
+            content
+                .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : legacyTopPadding)
+                .frame(maxWidth: maxWidth)
+        }
+    }
+}
+
 /// Transparent navigation bar + soft top edge gradient fade for iOS < 26 when
 /// Liquid Glass is enabled, so scrolling content flows behind the floating
 /// glass toolbar buttons without harsh text overlap against the centered title.

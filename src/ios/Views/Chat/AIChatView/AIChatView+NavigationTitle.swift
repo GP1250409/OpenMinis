@@ -51,7 +51,7 @@ extension AIChatView {
         // the cap). This is a MITIGATION of the system snapshot behavior, not
         // a fix of it: the top-crop of the snapshot itself is UIKit-level and
         // out of SwiftUI's reach.
-        let cap = max(120, UIScreen.main.bounds.width - 140)
+        let cap = max(120, UIScreen.main.bounds.width - 132)
         if #available(iOS 19, *) {
             titleView
                 .frame(maxWidth: cap)
@@ -59,7 +59,7 @@ extension AIChatView {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
                 titleView
-                    .frame(maxWidth: cap)
+                    .modifier(LiquidGlassNavTitleCapsule(maxWidth: cap))
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
@@ -472,14 +472,9 @@ extension AIChatView {
                 }
             }
         }
-        // [T-navbar-title-clip 2026-05-21] Nudge the whole legacy title
-        // stack down so the first row clears the status-bar / Dynamic
-        // Island band. iOS 16-18 baseline-aligns the `.principal` item
-        // to the toolbar title baseline — adding top padding on the
-        // OUTER stack shifts its rendered position downward without
-        // resizing any individual row. iOS 26 leaves at 0 (liquid
-        // glass centers correctly).
-        .padding(.top, legacyLayout ? 6 : 0)
+        // Legacy top padding (6pt when Liquid Glass is OFF) is now applied by
+        // `LiquidGlassNavTitleCapsule` so the 3-row stack stays vertically
+        // centered inside the capsule when Liquid Glass is ON and toggles live.
         // iOS 26+: fix height to match liquid-glass navbar; older OS: let it size naturally
         .modifier(NavTitleFrameModifier())
         // [T-navbar-title-fontsize] Lock the entire principal-toolbar
