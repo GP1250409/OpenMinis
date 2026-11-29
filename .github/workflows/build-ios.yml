@@ -331,9 +331,10 @@ jobs:
             build.log
             build/mod-regression/*.swift
       - name: Notify via Bark
-        if: success()
+        if: success() || failure()
         env:
           BARK_URL: ${{ secrets.BARK_URL }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           python3 - <<'PY'
           import json, os, subprocess, urllib.request
@@ -346,13 +347,15 @@ jobs:
           repo = os.environ.get("GITHUB_REPOSITORY", "")
           run_id = os.environ.get("GITHUB_RUN_ID", "")
           run_url = f"https://github.com/{repo}/actions/runs/{run_id}"
+          status = os.environ.get("JOB_STATUS", "success").lower()
+          title = "Minis-mod IPA 构建成功" if status == "success" else "Minis-mod IPA 构建失败"
           try:
               msg_line = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
           except Exception:
               msg_line = ""
           body = f"分支: {branch}\n提交: {sha}" + (f" {msg_line}" if msg_line else "")
           payload = json.dumps({
-              "title": "Minis-mod IPA 构建成功",
+              "title": title,
               "body": body,
               "url": run_url,
               "group": "Minis-mod CI",
