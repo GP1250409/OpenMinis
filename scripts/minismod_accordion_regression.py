@@ -68,7 +68,7 @@ assert 'FolderLiftedCard' in branch[branch.index('if configuration.isPressed'):]
 hdr=(ios.parent/'ContentView+SectionHeaders.swift').read_text()
 hdr=hdr[hdr.index('    func folderSectionHeader('):hdr.index('    func handleSessionCreatedForPendingFolder(')]
 assert 'paintsSurface: group.isCollapsed || group.ids.isEmpty' in hdr,'expanded header must not paint its segment inside the source'
-assert hdr.index('.contextMenu {') < hdr.index('FolderWeldStrip('),'expanded header segment must sit outside the menu source'
+assert (hdr.index('.modifier(FolderHeaderContextMenuModifier(') if '.modifier(FolderHeaderContextMenuModifier(' in hdr else hdr.index('.contextMenu {')) < hdr.index('FolderWeldStrip('),'expanded header segment must sit outside the menu source'
 header=(ios.parent/'ContentView+SectionHeaders.swift').read_text()
 header=header[header.index('        HStack(spacing: 8) {', header.index('    func folderSectionHeader(')):]
 header=header[:header.index('            // Mini-bar trigger:')]
@@ -101,6 +101,7 @@ usage_source.write_text('import SwiftUI\nstruct ProductionUsageCapsule: View {\n
 subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5','-O','-sdk',sdk,
  '-target',arch+'-apple-ios16.0-simulator',str(ios/'AccordionCollectionLayout.swift'),str(ios/'NativeAccordionList.swift'),
  str(ios/'FloatingSidebarSurface.swift'), str(ios/'SidebarNavigationChrome.swift'),
+ str(ios.parent/'Support/LiquidGlassSurface.swift'), str(ios.parent/'Support/LiquidGlassPopoverMenu.swift'),
  str(paint_source), str(row_source), str(header_source), str(wrapped_source),
  str(root/'scripts/accordion-tests/WrappedRowGeometryTests.swift'),
  str(root/'scripts/accordion-tests/RowClippingTests.swift'), str(root/'scripts/accordion-tests/SidebarChromeTests.swift'),
