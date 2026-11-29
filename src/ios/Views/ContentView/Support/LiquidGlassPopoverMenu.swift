@@ -515,20 +515,20 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
             self.onLongPress = onLongPress
         }
 
-        private func findInteractiveHost(from probe: UIView) -> UIView? {
-            var current = probe.superview
-            while let v = current {
-                if v.isUserInteractionEnabled {
-                    return v
+        private func findHostingControllerView(from probe: UIView) -> UIView? {
+            var responder: UIResponder? = probe.next
+            while let r = responder {
+                if let vc = r as? UIViewController, let hostView = vc.view {
+                    return hostView
                 }
-                current = v.superview
+                responder = r.next
             }
-            return nil
+            return probe.window
         }
 
         func attach(to probe: UIView) {
             probeView = probe
-            guard let host = findInteractiveHost(from: probe) else { return }
+            guard let host = findHostingControllerView(from: probe) else { return }
             if attachedHostView === host, recognizer != nil { return }
             detach()
 
