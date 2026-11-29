@@ -385,12 +385,6 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
         } else if glassEnabled {
             MaxWidthHuggingLayout(maxWidth: maxWidth) {
                 content
-                    // Optical vertical centering: `titleView` has 0pt top padding on
-                    // row 1 but ~3pt bottom padding (inner VStack + row 3 bottom) plus
-                    // descender clearance (~4pt total asymmetry), so a +2pt downward
-                    // nudge balances the visible top and bottom margins inside the
-                    // fixed 42pt capsule without growing its height.
-                    .offset(y: 2)
                     .padding(.horizontal, 12)
                     .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
             }

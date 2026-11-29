@@ -768,7 +768,7 @@ struct AIChatView: View {
             }
         }
         .environment(\.chatSessionId, vm.sessionId)
-        .modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset))
+        .modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset, usesCustomLegacyGlassBar: true))
         // [T-scheduled-banner] Next run of this chat's scheduled task, pinned
         // under the navigation bar. Outside NavBarStyleModifier on purpose:
         // on iOS 26 that modifier lets the content run up behind the bar, so

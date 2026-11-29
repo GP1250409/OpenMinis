@@ -242,7 +242,9 @@ extension AIChatView {
         // 4 → 1 and group vertical padding 3 → 2 on legacy), so the stack's
         // total height — the thing the May-18/19/20 clip saga fought — is
         // unchanged and the top-clip fix does not regress.
-        return VStack(spacing: legacyLayout ? -3 : -2) {
+        let compactGlassTitle = legacyLayout && LiquidGlassLegacySettings.isEnabledNow && resolved != nil
+
+        return VStack(spacing: compactGlassTitle ? 2 : (legacyLayout ? -3 : -2)) {
             Button {
                 if let s = titlePillSession { titlePillEditSession = s }
             } label: {
@@ -278,7 +280,7 @@ extension AIChatView {
                     //                 naturally has breathing room above
                     //                 and below.
                     // iOS 26 path unchanged (16pt works inside liquid-glass).
-                    .font(.system(size: legacyLayout ? 13 : 16, weight: .semibold))
+                    .font(.system(size: compactGlassTitle ? 13.5 : (legacyLayout ? 13 : 16), weight: .semibold))
                     .minimumScaleFactor(legacyLayout ? 0.85 : 1.0)
                     .foregroundStyle(ChatColors.primaryText)
                     .lineLimit(1)
@@ -311,53 +313,55 @@ extension AIChatView {
             // (outer -3) and the group pill's vertical padding are untouched.
             // iOS 26 keeps spacing 1 — the liquid-glass band has no crowding.
             VStack(spacing: legacyLayout ? -1 : 1) {
-                HStack(spacing: 4) {
-                    Button {
-                        showModelPicker = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            // [T-quota-low-dot] green / yellow (quota low) / orange (signed out).
-                            ModelQuotaStatusDot(isAuthed: isAuthed,
-                                                instanceId: currentEntry?.providerInstanceId,
-                                                modelId: currentEntry?.baseModel.id)
-                            if isGroupBound {
-                                Image(systemName: "square.stack.3d.up")
-                                    .font(.system(size: 8))
+                if !compactGlassTitle {
+                    HStack(spacing: 4) {
+                        Button {
+                            showModelPicker = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                // [T-quota-low-dot] green / yellow (quota low) / orange (signed out).
+                                ModelQuotaStatusDot(isAuthed: isAuthed,
+                                                    instanceId: currentEntry?.providerInstanceId,
+                                                    modelId: currentEntry?.baseModel.id)
+                                if isGroupBound {
+                                    Image(systemName: "square.stack.3d.up")
+                                        .font(.system(size: 8))
+                                        .foregroundStyle(ChatColors.tertiaryText)
+                                }
+                                Text(modelName)
+                                    .font(.caption2)
+                                    .foregroundStyle(ChatColors.secondaryText)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 8, weight: .semibold))
                                     .foregroundStyle(ChatColors.tertiaryText)
                             }
-                            Text(modelName)
-                                .font(.caption2)
-                                .foregroundStyle(ChatColors.secondaryText)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 8, weight: .semibold))
-                                .foregroundStyle(ChatColors.tertiaryText)
+                            .layoutPriority(-1)
                         }
-                        .layoutPriority(-1)
+                        .buttonStyle(.plain)
+                        // [T-ios-voiceover-labels] This label is assembled from a
+                        // status dot, an optional group glyph, the model name and a
+                        // chevron. Left alone VoiceOver reads those as disconnected
+                        // fragments ("square stack 3d up", "chevron down"), so
+                        // combine the row into one element and state what it is.
+                        // The connection state and group binding are carried as the
+                        // VALUE rather than folded into the label, so VoiceOver
+                        // keeps them distinguishable from the control's name.
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text("Model", comment: "VoiceOver label for the model picker button"))
+                        .accessibilityValue(Text(
+                            isGroupBound
+                                ? (isAuthed
+                                    ? AppLocalized("\(modelName), group, signed in", comment: "VoiceOver value: model picker, group-bound, authenticated")
+                                    : AppLocalized("\(modelName), group, not signed in", comment: "VoiceOver value: model picker, group-bound, not authenticated"))
+                                : (isAuthed
+                                    ? AppLocalized("\(modelName), signed in", comment: "VoiceOver value: model picker, authenticated")
+                                    : AppLocalized("\(modelName), not signed in", comment: "VoiceOver value: model picker, not authenticated"))
+                        ) + Text(quotaLow ? AppLocalized(", quota low", comment: "VoiceOver: appended to the model value when the model's quota or balance is low") : ""))
+                        .accessibilityHint(Text("Opens the model picker", comment: "VoiceOver hint for the model picker button"))
+                        .accessibilityAddTraits(.isButton)
                     }
-                    .buttonStyle(.plain)
-                    // [T-ios-voiceover-labels] This label is assembled from a
-                    // status dot, an optional group glyph, the model name and a
-                    // chevron. Left alone VoiceOver reads those as disconnected
-                    // fragments ("square stack 3d up", "chevron down"), so
-                    // combine the row into one element and state what it is.
-                    // The connection state and group binding are carried as the
-                    // VALUE rather than folded into the label, so VoiceOver
-                    // keeps them distinguishable from the control's name.
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text("Model", comment: "VoiceOver label for the model picker button"))
-                    .accessibilityValue(Text(
-                        isGroupBound
-                            ? (isAuthed
-                                ? AppLocalized("\(modelName), group, signed in", comment: "VoiceOver value: model picker, group-bound, authenticated")
-                                : AppLocalized("\(modelName), group, not signed in", comment: "VoiceOver value: model picker, group-bound, not authenticated"))
-                            : (isAuthed
-                                ? AppLocalized("\(modelName), signed in", comment: "VoiceOver value: model picker, authenticated")
-                                : AppLocalized("\(modelName), not signed in", comment: "VoiceOver value: model picker, not authenticated"))
-                    ) + Text(quotaLow ? AppLocalized(", quota low", comment: "VoiceOver: appended to the model value when the model's quota or balance is low") : ""))
-                    .accessibilityHint(Text("Opens the model picker", comment: "VoiceOver hint for the model picker button"))
-                    .accessibilityAddTraits(.isButton)
                 }
 
                 if let detail = resolved {
@@ -369,6 +373,11 @@ extension AIChatView {
                     // truncates first (layoutPriority(-1) + lineLimit(1)); the
                     // badge keeps its intrinsic size and always shows in full.
                     HStack(spacing: 4) {
+                        if compactGlassTitle {
+                            ModelQuotaStatusDot(isAuthed: isAuthed,
+                                                instanceId: currentEntry?.providerInstanceId,
+                                                modelId: currentEntry?.baseModel.id)
+                        }
                         // [T-codex-fast-mode] Speed badge in front of the resolved
                         // model line (row 3) while a faster tier applies.
                         // User-requested placement: this row names the actual
@@ -384,18 +393,18 @@ extension AIChatView {
                             Image(systemName: symbol)
                                 .resizable()
                                 .scaledToFit()
-                                .frame(height: ceil(UIFont.systemFont(ofSize: 9).capHeight))
+                                .frame(height: ceil(UIFont.systemFont(ofSize: compactGlassTitle ? 10 : 9).capHeight))
                                 .foregroundStyle(ChatColors.warning)
                                 // Match the row text's descender clearance so
                                 // the badge centers on the same visual band.
-                                .padding(.bottom, legacyLayout ? 1 : 4)
+                                .padding(.bottom, compactGlassTitle ? 0 : (legacyLayout ? 1 : 4))
                                 .accessibilityLabel(Text(verbatim: displayedSpeedTier.title))
                         }
                         Button {
                             showModelPicker = true
                         } label: {
                             Text("\(detail.providerLabel) · \(detail.modelName)")
-                                .font(.system(size: 9))
+                                .font(.system(size: compactGlassTitle ? 10 : 9))
                                 .foregroundStyle(ChatColors.secondaryText)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -411,7 +420,7 @@ extension AIChatView {
                                 // liquid-glass-band requirement; on 16-18 it
                                 // was pure height waste, now traded into the
                                 // title→model gap (see the outer VStack).
-                                .padding(.bottom, legacyLayout ? 1 : 4)
+                                .padding(.bottom, compactGlassTitle ? 0 : (legacyLayout ? 1 : 4))
                                 // Force vertical sizing to fit the full
                                 // glyph including descender so the line's
                                 // own frame doesn't crop before the navbar
@@ -439,15 +448,15 @@ extension AIChatView {
                                 // navbar's bottom cutoff.
                                 // [T-navbar-title-model-gap] Match the
                                 // provider text's legacy clearance.
-                                .padding(.bottom, legacyLayout ? 1 : 4)
+                                .padding(.bottom, compactGlassTitle ? 0 : (legacyLayout ? 1 : 4))
                         }
                     }
                 }
             }
-            .padding(.horizontal, (legacyLayout && LiquidGlassLegacySettings.isEnabledNow) ? 3 : 8)
+            .padding(.horizontal, compactGlassTitle ? 2 : ((legacyLayout && LiquidGlassLegacySettings.isEnabledNow) ? 3 : 8))
             // [T-navbar-title-model-gap] 3 → 2 on legacy: part of the
             // height-neutral trade that funds the wider title→model gap.
-            .padding(.vertical, legacyLayout ? 2 : 3)
+            .padding(.vertical, compactGlassTitle ? 0 : (legacyLayout ? 2 : 3))
             .background(
                 RoundedRectangle(cornerRadius: 8)
                     .fill(ChatColors.danger.opacity(0.35 * fallbackPulseOpacity))
