@@ -301,16 +301,33 @@ struct LiquidGlassNavBarTopFade: View {
 
     var body: some View {
         GeometryReader { geo in
-            let height = geo.safeAreaInsets.top + 52
-            LinearGradient(
-                stops: [
-                    .init(color: backgroundColor.opacity(0.86), location: 0.0),
-                    .init(color: backgroundColor.opacity(0.52), location: 0.58),
-                    .init(color: backgroundColor.opacity(0.0), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            let height = geo.safeAreaInsets.top + 60
+            ZStack {
+                // Feathered live frosted-glass backdrop matching iOS 26's
+                // progressive-blur title bar over scrolling messages/rows.
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0.0),
+                                .init(color: .black, location: 0.68),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                LinearGradient(
+                    stops: [
+                        .init(color: backgroundColor.opacity(0.55), location: 0.0),
+                        .init(color: backgroundColor.opacity(0.28), location: 0.62),
+                        .init(color: backgroundColor.opacity(0.0), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
             .frame(height: height)
             .ignoresSafeArea(edges: .top)
             .allowsHitTesting(false)

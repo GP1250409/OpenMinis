@@ -28,16 +28,31 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
                 .overlay(alignment: .top) {
                     GeometryReader { geo in
                         let bg = Color(UIColor.systemBackground)
-                        LinearGradient(
-                            stops: [
-                                .init(color: bg.opacity(0.86), location: 0.0),
-                                .init(color: bg.opacity(0.52), location: 0.58),
-                                .init(color: bg.opacity(0.0), location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: geo.safeAreaInsets.top + 52)
+                        ZStack {
+                            Rectangle()
+                                .fill(.ultraThinMaterial)
+                                .mask(
+                                    LinearGradient(
+                                        stops: [
+                                            .init(color: .black, location: 0.0),
+                                            .init(color: .black, location: 0.68),
+                                            .init(color: .clear, location: 1.0)
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                            LinearGradient(
+                                stops: [
+                                    .init(color: bg.opacity(0.55), location: 0.0),
+                                    .init(color: bg.opacity(0.28), location: 0.62),
+                                    .init(color: bg.opacity(0.0), location: 1.0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
+                        .frame(height: geo.safeAreaInsets.top + 60)
                         .ignoresSafeArea(edges: .top)
                         .allowsHitTesting(false)
                     }

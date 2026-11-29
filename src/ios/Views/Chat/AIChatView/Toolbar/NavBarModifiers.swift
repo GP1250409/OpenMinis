@@ -94,10 +94,11 @@ struct NavBarStyleModifier: ViewModifier {
                 // MessageListViewController.
                 .modifier(MacOS27OpaqueNavigationBar(background: ChatColors.background))
         } else if liquidGlassEnabled {
-            // [MOD ios16-liquid-glass] Transparent navbar + soft top fade so
-            // messages scroll behind the floating glass back / "..." buttons
-            // without clashing against the centered title.
+            // [MOD ios16-liquid-glass] Extend message list behind the transparent
+            // navbar + feathered frosted-glass backdrop so scrolling messages blur
+            // smoothly behind the centered title and floating glass buttons (iOS 26 style).
             content
+                .ignoresSafeArea(.container, edges: .top)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .overlay(alignment: .top) {
                     LiquidGlassNavBarTopFade(backgroundColor: ChatColors.background)
