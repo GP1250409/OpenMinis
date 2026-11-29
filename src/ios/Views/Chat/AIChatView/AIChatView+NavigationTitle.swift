@@ -51,10 +51,13 @@ extension AIChatView {
         // the cap). This is a MITIGATION of the system snapshot behavior, not
         // a fix of it: the top-crop of the snapshot itself is UIKit-level and
         // out of SwiftUI's reach.
-        let cap = max(120, UIScreen.main.bounds.width - 132)
+        let cap = max(120, UIScreen.main.bounds.width - 128)
         if #available(iOS 19, *) {
             titleView
                 .frame(maxWidth: cap)
+        } else if LiquidGlassLegacySettings.isEnabledNow {
+            titleView
+                .modifier(LiquidGlassNavTitleCapsule(maxWidth: cap))
         } else {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)

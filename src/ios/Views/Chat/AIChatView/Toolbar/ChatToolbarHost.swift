@@ -233,20 +233,57 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
             }
             .toolbar {
                 if usesLegacyGlassBackButton {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 15, weight: .semibold))
-                                .modifier(LiquidGlassNavBarIconChrome())
+                    // Unified single-bar layout on iOS 16–18 compact so the
+                    // leading `<`, center title capsule, and trailing `...`
+                    // share exact 42pt height, identical vertical centerline,
+                    // and subpixel-symmetric horizontal gaps (avoiding UIKit's
+                    // unequal SwiftUI-vs-UIViewRepresentable bar-item insets).
+                    ToolbarItem(placement: .principal) {
+                        ZStack(alignment: .center) {
+                            title()
+                            HStack(spacing: 0) {
+                                Button {
+                                    dismiss()
+                                } label: {
+                                    Image(systemName: "chevron.left")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight))
+                                }
+                                .accessibilityLabel(AppLocalized("Back"))
+
+                                Spacer(minLength: 8)
+
+                                if showsTrailing {
+                                    trailing()
+                                } else {
+                                    Color.clear.frame(
+                                        width: LiquidGlassNavBarMetrics.chatCapsuleHeight,
+                                        height: LiquidGlassNavBarMetrics.chatCapsuleHeight
+                                    )
+                                }
+                            }
                         }
-                        .accessibilityLabel(AppLocalized("Back"))
+                        .frame(
+                            width: max(280, UIScreen.main.bounds.width - 24),
+                            height: LiquidGlassNavBarMetrics.chatCapsuleHeight
+                        )
                     }
-                }
-                ToolbarItem(placement: .principal) { title() }
-                if showsTrailing {
-                    ToolbarItem(placement: .topBarTrailing) { trailing() }
+                } else {
+                    ToolbarItem(placement: .principal) {
+                        if #available(iOS 19, *) {
+                            title()
+                        } else {
+                            HStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                title()
+                                Spacer(minLength: 0)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    if showsTrailing {
+                        ToolbarItem(placement: .topBarTrailing) { trailing() }
+                    }
                 }
             }
     }
@@ -623,7 +660,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     /// layout, the glass chrome, or the menu anchor changes.
     final class HitPaddedButton: UIButton {
         static let minimumTouchSize: CGFloat = 44
-        static let glassDiameter: CGFloat = 34
+        static let glassDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
         private var glassDisc: LiquidGlassUIKitDiscView?
         private var glassObserver: NSObjectProtocol?
         var onLegacyGlassTap: (() -> Void)?

@@ -290,7 +290,13 @@ private struct LiquidGlassHardwareShadow: UIViewRepresentable {
 
 // MARK: - Top Navigation Bar Glass Chrome (iOS < 26)
 
-/// Wraps a top navigation bar icon button in a 34×34 Liquid Glass circle on
+enum LiquidGlassNavBarMetrics {
+    /// Unified height/diameter for the chat navigation bar's three glass
+    /// capsules (leading `<`, central title capsule, trailing `...`) on iOS 16–18.
+    static let chatCapsuleHeight: CGFloat = 42
+}
+
+/// Wraps a top navigation bar icon button in a Liquid Glass circle on
 /// iOS < 26 when `liquidGlassLegacyEnabled` is ON. No-op on iOS 26+ or when OFF.
 struct LiquidGlassNavBarIconChrome: ViewModifier {
     var diameter: CGFloat = 34
@@ -351,9 +357,14 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
             content.frame(maxWidth: maxWidth)
         } else if glassEnabled {
             content
+                // Optical vertical centering: `titleView` has 0pt top padding on
+                // row 1 but ~3pt bottom padding (inner VStack + row 3 bottom) plus
+                // descender clearance (~4pt total asymmetry), so a +2pt downward
+                // nudge balances the visible top and bottom margins inside the
+                // fixed 42pt capsule without growing its height.
+                .offset(y: 2)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 2)
-                .frame(minHeight: 34)
+                .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
                 .frame(maxWidth: maxWidth)
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
                 .contentShape(Capsule())
