@@ -65,6 +65,7 @@ enum LiquidGlassPopoverMenu {
         dismiss(animated: false)
 
         guard let topVC = findTopViewController() else { return }
+        let safeInsets = topVC.view.window?.safeAreaInsets ?? .zero
         lastPresentedAt = CACurrentMediaTime()
         let haptic = UIImpactFeedbackGenerator(style: hapticStyle)
         haptic.impactOccurred()
@@ -74,6 +75,7 @@ enum LiquidGlassPopoverMenu {
             sections: sections,
             alignment: alignment,
             anchorRect: anchorRect,
+            safeInsets: safeInsets,
             previewSnapshot: previewSnapshot,
             previewCornerRadius: previewCornerRadius,
             onDismiss: {
@@ -125,6 +127,7 @@ private struct LiquidGlassPopoverOverlayView: View {
     let sections: [LiquidGlassMenuSection]
     let alignment: Alignment
     let anchorRect: CGRect?
+    let safeInsets: UIEdgeInsets
     let previewSnapshot: UIImage?
     let previewCornerRadius: CGFloat
     let onDismiss: () -> Void
@@ -138,31 +141,27 @@ private struct LiquidGlassPopoverOverlayView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let maxHeight = max(220, geo.size.height * 0.66)
-            if let anchorRect {
-                let globalOrigin = geo.frame(in: .global).origin
-                let localAnchor = CGRect(
-                    x: anchorRect.minX - globalOrigin.x,
-                    y: anchorRect.minY - globalOrigin.y,
-                    width: anchorRect.width,
-                    height: anchorRect.height
-                )
+        if let anchorRect {
+            // Full-screen coordinate space matching `window.bounds` 1:1 so
+            // `anchorRect` (window coords) aligns pixel-for-pixel with the
+            // underlying card with zero safe-area jump on appear/dismiss.
+            GeometryReader { geo in
+                let maxHeight = max(220, geo.size.height * 0.62)
                 let panelWidth: CGFloat = 252
                 let panelEstHeight = min(maxHeight, estimatedPanelHeight)
-                let openAbove = localAnchor.midY > geo.size.height * 0.52
-                let rawX: CGFloat = localAnchor.midX > geo.size.width * 0.5
-                    ? localAnchor.maxX - panelWidth
-                    : localAnchor.minX
+                let openAbove = anchorRect.midY > geo.size.height * 0.52
+                let rawX: CGFloat = anchorRect.midX > geo.size.width * 0.5
+                    ? anchorRect.maxX - panelWidth
+                    : anchorRect.minX
                 let clampedX = min(max(12, rawX), max(12, geo.size.width - panelWidth - 12))
                 let rawY: CGFloat = openAbove
-                    ? localAnchor.minY - 10 - panelEstHeight
-                    : localAnchor.maxY + 10
-                let minY = geo.safeAreaInsets.top + 12
-                let maxY = max(minY, geo.size.height - geo.safeAreaInsets.bottom - 12 - panelEstHeight)
+                    ? anchorRect.minY - 10 - panelEstHeight
+                    : anchorRect.maxY + 10
+                let minY = safeInsets.top + 12
+                let maxY = max(minY, geo.size.height - safeInsets.bottom - 12 - panelEstHeight)
                 let clampedY = min(max(minY, rawY), maxY)
                 let scaleAnchor: UnitPoint = {
-                    let h: CGFloat = localAnchor.midX > geo.size.width * 0.5 ? 0.85 : 0.15
+                    let h: CGFloat = anchorRect.midX > geo.size.width * 0.5 ? 0.85 : 0.15
                     return UnitPoint(x: h, y: openAbove ? 1.0 : 0.0)
                 }()
 
@@ -171,50 +170,65 @@ private struct LiquidGlassPopoverOverlayView: View {
                     ZStack {
                         Rectangle()
                             .fill(.ultraThinMaterial)
-                        Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06)
+                        Color.black.opacity(colorScheme == .dark ? 0.24 : 0.06)
                     }
                     .opacity(isPresented ? 1.0 : 0.0)
-                    .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture {
                         dismissWithAnimation()
                     }
 
-                    // Lifted preview card with rounded border + elevation shadow.
+                    // Lifted preview card locked 1:1 over the original card's
+                    // window rect (no scale jump) with crisp border + elevation.
                     if let previewSnapshot {
                         let previewShape = RoundedRectangle(cornerRadius: previewCornerRadius, style: .continuous)
                         Image(uiImage: previewSnapshot)
                             .resizable()
-                            .frame(width: localAnchor.width, height: localAnchor.height)
+                            .frame(width: anchorRect.width, height: anchorRect.height)
                             .clipShape(previewShape)
                             .overlay {
                                 previewShape
                                     .strokeBorder(
                                         colorScheme == .dark
-                                            ? Color.white.opacity(0.18)
-                                            : Color.black.opacity(0.08),
+                                            ? Color.white.opacity(0.22)
+                                            : Color.black.opacity(0.12),
                                         lineWidth: 0.75
                                     )
                             }
                             .shadow(
-                                color: Color.black.opacity(colorScheme == .dark ? 0.48 : 0.18),
-                                radius: 18,
+                                color: Color.black.opacity(colorScheme == .dark ? 0.40 : 0.12),
+                                radius: 5,
                                 x: 0,
-                                y: 8
+                                y: 2
                             )
-                            .scaleEffect(isPresented ? 1.0 : 0.96)
+                            .shadow(
+                                color: Color.black.opacity(colorScheme == .dark ? 0.52 : 0.22),
+                                radius: 20,
+                                x: 0,
+                                y: 10
+                            )
                             .opacity(isPresented ? 1.0 : 0.0)
-                            .offset(x: localAnchor.minX, y: localAnchor.minY)
+                            .offset(x: anchorRect.minX, y: anchorRect.minY)
                             .allowsHitTesting(false)
                     }
 
-                    menuPanel(maxHeight: maxHeight)
+                    menuPanel(maxHeight: maxHeight, emphasizeShadow: true)
                         .frame(width: panelWidth)
-                        .scaleEffect(isPresented ? 1.0 : 0.86, anchor: scaleAnchor)
+                        .scaleEffect(isPresented ? 1.0 : 0.88, anchor: scaleAnchor)
                         .opacity(isPresented ? 1.0 : 0.0)
                         .offset(x: clampedX, y: clampedY)
                 }
-            } else {
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            }
+            .ignoresSafeArea()
+            .onAppear {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                    isPresented = true
+                }
+            }
+        } else {
+            GeometryReader { geo in
+                let maxHeight = max(220, geo.size.height * 0.66)
                 ZStack(alignment: alignment) {
                     // Subtle dimmed scrim — tap anywhere outside to dismiss.
                     Color.black
@@ -226,7 +240,7 @@ private struct LiquidGlassPopoverOverlayView: View {
                         }
 
                     // Floating Liquid Glass Menu Panel
-                    menuPanel(maxHeight: maxHeight)
+                    menuPanel(maxHeight: maxHeight, emphasizeShadow: false)
                         .frame(width: 252)
                         .padding(.top, 52)
                         .padding(.horizontal, 12)
@@ -234,10 +248,10 @@ private struct LiquidGlassPopoverOverlayView: View {
                         .opacity(isPresented ? 1.0 : 0.0)
                 }
             }
-        }
-        .onAppear {
-            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                isPresented = true
+            .onAppear {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                    isPresented = true
+                }
             }
         }
     }
@@ -263,7 +277,7 @@ private struct LiquidGlassPopoverOverlayView: View {
     }
 
     @ViewBuilder
-    private func menuPanel(maxHeight: CGFloat) -> some View {
+    private func menuPanel(maxHeight: CGFloat, emphasizeShadow: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let menuContent = VStack(spacing: 0) {
             ForEach(Array(sections.enumerated()), id: \.element.id) { sectionIdx, section in
@@ -314,6 +328,34 @@ private struct LiquidGlassPopoverOverlayView: View {
         }
         .clipShape(shape)
         .modifier(LiquidGlassSurface(shape: shape, style: .menu))
+        .overlay {
+            if emphasizeShadow {
+                shape
+                    .strokeBorder(
+                        colorScheme == .dark
+                            ? Color.white.opacity(0.22)
+                            : Color.black.opacity(0.12),
+                        lineWidth: 0.75
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
+        .shadow(
+            color: emphasizeShadow
+                ? Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14)
+                : .clear,
+            radius: emphasizeShadow ? 6 : 0,
+            x: 0,
+            y: emphasizeShadow ? 2 : 0
+        )
+        .shadow(
+            color: emphasizeShadow
+                ? Color.black.opacity(colorScheme == .dark ? 0.55 : 0.22)
+                : .clear,
+            radius: emphasizeShadow ? 24 : 0,
+            x: 0,
+            y: emphasizeShadow ? 12 : 0
+        )
     }
 
     @ViewBuilder
