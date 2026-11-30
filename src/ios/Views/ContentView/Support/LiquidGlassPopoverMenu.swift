@@ -625,20 +625,15 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
                 let finalRect = (cropped.width > 8 && cropped.height > 8) ? cropped : raw
                 if !finalRect.isEmpty {
                     rect = finalRect
+                    let sourceView = attachedHostView ?? window
+                    let cropInSource = window.convert(finalRect, to: sourceView)
                     let format = UIGraphicsImageRendererFormat()
                     format.scale = window.screen.scale
                     format.opaque = false
                     let renderer = UIGraphicsImageRenderer(size: finalRect.size, format: format)
-                    snapshot = renderer.image { _ in
-                        window.drawHierarchy(
-                            in: CGRect(
-                                x: -finalRect.origin.x,
-                                y: -finalRect.origin.y,
-                                width: window.bounds.width,
-                                height: window.bounds.height
-                            ),
-                            afterScreenUpdates: false
-                        )
+                    snapshot = renderer.image { ctx in
+                        ctx.cgContext.translateBy(x: -cropInSource.origin.x, y: -cropInSource.origin.y)
+                        sourceView.layer.render(in: ctx.cgContext)
                     }
                 }
             }

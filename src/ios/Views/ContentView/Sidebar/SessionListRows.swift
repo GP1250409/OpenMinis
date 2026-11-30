@@ -69,9 +69,10 @@ struct SessionStackRow: View {
             .equatable()
         }
         .buttonStyle(SessionRowPressStyle(inFolder: inFolder, isLast: isLastInFolder))
-        // Entry D: long-press then move drags the session id; the system
-        // arbitrates against .contextMenu on the same press.
-        .draggable(session.id)
+        // Entry D: long-press then move drags the session id; skipped on
+        // iOS 16–25 when legacy Liquid Glass is ON so UIDragInteraction does
+        // not defer presenting LiquidGlassPopoverMenu until finger release.
+        .modifier(SessionRowDraggableModifier(sessionId: session.id))
         .overlay {
             if isRegeneratingTitle {
                 ZStack {
@@ -101,6 +102,27 @@ struct SessionStackRow: View {
                         .allowsHitTesting(false)
                 }
             }
+    }
+}
+
+/// Conditionally attaches `.draggable(sessionId)` so `UIDragInteraction` does
+/// not compete with `LiquidGlassLongPressMenuModifier` on iOS 16–25 when legacy
+/// Liquid Glass is enabled.
+private struct SessionRowDraggableModifier: ViewModifier {
+    let sessionId: String
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var shouldAttachDrag: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return !liquidGlassEnabled
+    }
+
+    func body(content: Content) -> some View {
+        if shouldAttachDrag {
+            content.draggable(sessionId)
+        } else {
+            content
+        }
     }
 }
 
