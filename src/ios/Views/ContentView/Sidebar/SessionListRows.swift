@@ -127,7 +127,12 @@ struct SessionRowContextMenu: ViewModifier {
     func body(content: Content) -> some View {
         if usesLegacyGlassMenu {
             content
-                .modifier(LiquidGlassLongPressMenuModifier {
+                .modifier(LiquidGlassLongPressMenuModifier(
+                    previewInsets: inFolder
+                        ? EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6)
+                        : EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8),
+                    previewCornerRadius: inFolder ? 16 : 14
+                ) {
                     SessionContextMenu.liquidGlassSections(key: key, actions: actions)
                 })
         } else if inFolder {

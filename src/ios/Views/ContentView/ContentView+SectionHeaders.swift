@@ -28,7 +28,11 @@ private struct FolderHeaderContextMenuModifier<NativeMenu: View>: ViewModifier {
     func body(content: Content) -> some View {
         if usesLegacyGlassMenu {
             content
-                .modifier(LiquidGlassLongPressMenuModifier(buildSections: buildGlassSections))
+                .modifier(LiquidGlassLongPressMenuModifier(
+                    previewInsets: EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6),
+                    previewCornerRadius: 16,
+                    buildSections: buildGlassSections
+                ))
         } else {
             content
                 .contentShape(.contextMenuPreview, FolderCardPreviewShape(expanded: isExpanded))

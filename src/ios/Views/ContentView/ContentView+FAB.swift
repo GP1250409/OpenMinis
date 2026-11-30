@@ -407,7 +407,10 @@ private struct NewChatFABContextMenuModifier: ViewModifier {
     func body(content: Content) -> some View {
         if usesLegacyGlassMenu {
             content
-                .modifier(LiquidGlassLongPressMenuModifier { [fabActions] in
+                .modifier(LiquidGlassLongPressMenuModifier(
+                    previewInsets: EdgeInsets(),
+                    previewCornerRadius: 28
+                ) { [fabActions] in
                     let groups = Array(ProviderConfigStore.shared.config.modelGroups.prefix(10))
                     guard !groups.isEmpty else { return [] }
                     return [

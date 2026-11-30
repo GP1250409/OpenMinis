@@ -52,11 +52,13 @@ enum LiquidGlassPopoverMenu {
     /// Presents a Telegram-style Liquid Glass dropdown menu anchored near the
     /// top-right (default) or top-leading navigation bar corner, or positioned
     /// relative to `anchorRect` (in global screen coordinates) for long-press
-    /// context menus.
+    /// context menus (with an optional lifted preview snapshot + shadow border).
     static func present(
         sections: [LiquidGlassMenuSection],
         alignment: Alignment = .topTrailing,
         anchorRect: CGRect? = nil,
+        previewSnapshot: UIImage? = nil,
+        previewCornerRadius: CGFloat = 16,
         hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .light
     ) {
         guard !sections.isEmpty else { return }
@@ -72,6 +74,8 @@ enum LiquidGlassPopoverMenu {
             sections: sections,
             alignment: alignment,
             anchorRect: anchorRect,
+            previewSnapshot: previewSnapshot,
+            previewCornerRadius: previewCornerRadius,
             onDismiss: {
                 dismissClosure?()
             }
@@ -121,6 +125,8 @@ private struct LiquidGlassPopoverOverlayView: View {
     let sections: [LiquidGlassMenuSection]
     let alignment: Alignment
     let anchorRect: CGRect?
+    let previewSnapshot: UIImage?
+    let previewCornerRadius: CGFloat
     let onDismiss: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -150,8 +156,8 @@ private struct LiquidGlassPopoverOverlayView: View {
                     : localAnchor.minX
                 let clampedX = min(max(12, rawX), max(12, geo.size.width - panelWidth - 12))
                 let rawY: CGFloat = openAbove
-                    ? localAnchor.minY - 8 - panelEstHeight
-                    : localAnchor.maxY + 8
+                    ? localAnchor.minY - 10 - panelEstHeight
+                    : localAnchor.maxY + 10
                 let minY = geo.safeAreaInsets.top + 12
                 let maxY = max(minY, geo.size.height - geo.safeAreaInsets.bottom - 12 - panelEstHeight)
                 let clampedY = min(max(minY, rawY), maxY)
@@ -161,13 +167,46 @@ private struct LiquidGlassPopoverOverlayView: View {
                 }()
 
                 ZStack(alignment: .topLeading) {
-                    Color.black
-                        .opacity(isPresented ? (colorScheme == .dark ? 0.34 : 0.12) : 0)
-                        .ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            dismissWithAnimation()
-                        }
+                    // Frosted backdrop blur matching native iOS contextMenu feel.
+                    ZStack {
+                        Rectangle()
+                            .fill(.ultraThinMaterial)
+                        Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06)
+                    }
+                    .opacity(isPresented ? 1.0 : 0.0)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        dismissWithAnimation()
+                    }
+
+                    // Lifted preview card with rounded border + elevation shadow.
+                    if let previewSnapshot {
+                        let previewShape = RoundedRectangle(cornerRadius: previewCornerRadius, style: .continuous)
+                        Image(uiImage: previewSnapshot)
+                            .resizable()
+                            .frame(width: localAnchor.width, height: localAnchor.height)
+                            .clipShape(previewShape)
+                            .overlay {
+                                previewShape
+                                    .strokeBorder(
+                                        colorScheme == .dark
+                                            ? Color.white.opacity(0.18)
+                                            : Color.black.opacity(0.08),
+                                        lineWidth: 0.75
+                                    )
+                            }
+                            .shadow(
+                                color: Color.black.opacity(colorScheme == .dark ? 0.48 : 0.18),
+                                radius: 18,
+                                x: 0,
+                                y: 8
+                            )
+                            .scaleEffect(isPresented ? 1.0 : 0.96)
+                            .opacity(isPresented ? 1.0 : 0.0)
+                            .offset(x: localAnchor.minX, y: localAnchor.minY)
+                            .allowsHitTesting(false)
+                    }
 
                     menuPanel(maxHeight: maxHeight)
                         .frame(width: panelWidth)
@@ -502,16 +541,19 @@ final class LiquidGlassNavBarAppearanceManager {
 /// and `shouldRecognizeSimultaneouslyWith = true` coexists cleanly with
 /// `UICollectionView` scrolling, `Button` taps, and `DraggableFAB` drags.
 private struct LiquidGlassLongPressBridge: UIViewRepresentable {
-    let onLongPress: @MainActor (CGRect?) -> Void
+    let previewInsets: UIEdgeInsets
+    let onLongPress: @MainActor (CGRect?, UIImage?) -> Void
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var onLongPress: @MainActor (CGRect?) -> Void
+        var previewInsets: UIEdgeInsets
+        var onLongPress: @MainActor (CGRect?, UIImage?) -> Void
         weak var probeView: UIView?
         weak var attachedHostView: UIView?
         var recognizer: UILongPressGestureRecognizer?
 
-        init(onLongPress: @escaping @MainActor (CGRect?) -> Void) {
+        init(previewInsets: UIEdgeInsets, onLongPress: @escaping @MainActor (CGRect?, UIImage?) -> Void) {
+            self.previewInsets = previewInsets
             self.onLongPress = onLongPress
         }
 
@@ -533,7 +575,7 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
             detach()
 
             let gr = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-            gr.minimumPressDuration = 0.42
+            gr.minimumPressDuration = 0.38
             gr.allowableMovement = 10
             gr.cancelsTouchesInView = false
             gr.delaysTouchesBegan = false
@@ -552,14 +594,55 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
             attachedHostView = nil
         }
 
+        private func cancelCompetingGestures(in view: UIView, except active: UIGestureRecognizer) {
+            if let recognizers = view.gestureRecognizers {
+                for other in recognizers where other !== active {
+                    // Never disturb scroll-view pan gestures; cancel competing
+                    // drag-lift / tap / long-press recognizers so modal
+                    // presentation fires immediately while the finger is held.
+                    if other is UIPanGestureRecognizer { continue }
+                    if other.isEnabled {
+                        other.isEnabled = false
+                        other.isEnabled = true
+                    }
+                }
+            }
+            for sub in view.subviews {
+                cancelCompetingGestures(in: sub, except: active)
+            }
+        }
+
         @objc private func handleLongPress(_ gr: UILongPressGestureRecognizer) {
             guard gr.state == .began else { return }
-            let rect: CGRect? = {
-                guard let v = probeView, let window = v.window else { return nil }
-                let r = v.convert(v.bounds, to: window)
-                return r.isEmpty ? nil : r
-            }()
-            onLongPress(rect)
+            if let host = attachedHostView {
+                cancelCompetingGestures(in: host, except: gr)
+            }
+            var rect: CGRect?
+            var snapshot: UIImage?
+            if let v = probeView, let window = v.window {
+                let raw = v.convert(v.bounds, to: window)
+                let cropped = raw.inset(by: previewInsets)
+                let finalRect = (cropped.width > 8 && cropped.height > 8) ? cropped : raw
+                if !finalRect.isEmpty {
+                    rect = finalRect
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = window.screen.scale
+                    format.opaque = false
+                    let renderer = UIGraphicsImageRenderer(size: finalRect.size, format: format)
+                    snapshot = renderer.image { _ in
+                        window.drawHierarchy(
+                            in: CGRect(
+                                x: -finalRect.origin.x,
+                                y: -finalRect.origin.y,
+                                width: window.bounds.width,
+                                height: window.bounds.height
+                            ),
+                            afterScreenUpdates: false
+                        )
+                    }
+                }
+            }
+            onLongPress(rect, snapshot)
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -610,7 +693,7 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onLongPress: onLongPress)
+        Coordinator(previewInsets: previewInsets, onLongPress: onLongPress)
     }
 
     func makeUIView(context: Context) -> ProbeView {
@@ -627,6 +710,7 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
+        context.coordinator.previewInsets = previewInsets
         context.coordinator.onLongPress = onLongPress
         if uiView.window != nil {
             context.coordinator.attach(to: uiView)
@@ -639,21 +723,30 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
 }
 
 /// Attaches a scroll-safe UIKit long-press gesture that presents
-/// `LiquidGlassPopoverMenu` anchored to the pressed view's live window frame.
-/// Intended for iOS 16–25 when `liquidGlassLegacyEnabled` is ON, replacing
-/// system `.contextMenu` whose blur and borders cannot be customized before iOS 26.
+/// `LiquidGlassPopoverMenu` anchored to the pressed view's live window frame,
+/// complete with a lifted preview card + shadow border over a blurred backdrop.
 struct LiquidGlassLongPressMenuModifier: ViewModifier {
+    var previewInsets: EdgeInsets = EdgeInsets()
+    var previewCornerRadius: CGFloat = 16
     let buildSections: () -> [LiquidGlassMenuSection]
 
     func body(content: Content) -> some View {
+        let uiInsets = UIEdgeInsets(
+            top: previewInsets.top,
+            left: previewInsets.leading,
+            bottom: previewInsets.bottom,
+            right: previewInsets.trailing
+        )
         content
             .background(
-                LiquidGlassLongPressBridge { anchorRect in
+                LiquidGlassLongPressBridge(previewInsets: uiInsets) { anchorRect, snapshot in
                     let sections = buildSections()
                     guard !sections.isEmpty else { return }
                     LiquidGlassPopoverMenu.present(
                         sections: sections,
                         anchorRect: anchorRect,
+                        previewSnapshot: snapshot,
+                        previewCornerRadius: previewCornerRadius,
                         hapticStyle: .medium
                     )
                 }
