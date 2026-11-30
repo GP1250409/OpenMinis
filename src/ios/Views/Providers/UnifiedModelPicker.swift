@@ -728,10 +728,14 @@ struct UnifiedModelPicker: View {
                 ModelGroupsView()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showGroupsManager = false }
+                            Button { showGroupsManager = false } label: {
+                                Text("Done")
+                                    .modifier(LiquidGlassNavBarPillChrome())
+                            }
                         }
                     }
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .sheet(item: $editingProvider) { target in
             // [T-picker-provider-edit] The provider's own detail page, on top of
@@ -743,10 +747,14 @@ struct UnifiedModelPicker: View {
                     .toolbar {
                         // Leading: the detail page's own action owns the trailing slot.
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { editingProvider = nil }
+                            Button { editingProvider = nil } label: {
+                                Text("Done")
+                                    .modifier(LiquidGlassNavBarPillChrome())
+                            }
                         }
                     }
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .sheet(item: $quotaDetailProvider) { target in
             // [T-quota-badge-ui] Read-only quota details, on top of the picker.
@@ -859,19 +867,28 @@ struct UnifiedModelPicker: View {
     private var toolbarContent: some ToolbarContent {
         if isMulti {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Cancel") { dismiss() }
+                Button { dismiss() } label: {
+                    Text("Cancel")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Add (\(selectedEntryIds.count))") {
+                Button {
                     config.onAddMulti?(selectedEntryIds)
                     dismiss()
+                } label: {
+                    Text("Add (\(selectedEntryIds.count))")
+                        .font(.body.weight(.semibold))
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
-                .font(.body.weight(.semibold))
                 .disabled(selectedEntryIds.isEmpty)
             }
         } else {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Done") { dismiss() }
+                Button { dismiss() } label: {
+                    Text("Done")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
             }
         }
     }

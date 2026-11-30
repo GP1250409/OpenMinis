@@ -203,7 +203,7 @@ struct SessionSplitRow: View {
             matchSnippet: matchSnippet
         )
         .equatable()
-        .draggable(session.id)
+        .modifier(SessionRowDraggableModifier(sessionId: session.id))
         .overlay {
             if isRegeneratingTitle {
                 ZStack {
@@ -214,15 +214,14 @@ struct SessionSplitRow: View {
         }
         // [T-ios-selected-session-contextmenu] On the row CONTENT, below the
         // selection layer, so it fires on the selected row too (GH#30).
-        .contextMenu {
-            if let menuSid {
-                SessionContextMenu(
-                    key: MenuKey(sid: menuSid, pinned: session.isPinned, title: session.title, filed: session.isFiled),
-                    actions: menuActions
-                )
-                .equatable()
-            }
-        }
+        .modifier(SessionSplitRowContextMenu(
+            menuSid: menuSid,
+            pinned: session.isPinned,
+            title: session.title,
+            filed: session.isFiled,
+            actions: menuActions,
+            inFolder: inFolder
+        ))
         .tag(session.id)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
@@ -253,6 +252,30 @@ struct SessionSplitRow: View {
                 }
             }
         )
+    }
+}
+
+/// Long-press context menu for iPad/Mac split rows: delegates to
+/// `SessionRowContextMenu` when `menuSid` is present so iOS 16–25 iPad split
+/// sidebars match iPhone's Liquid Glass context menu.
+private struct SessionSplitRowContextMenu: ViewModifier {
+    let menuSid: String?
+    let pinned: Bool
+    let title: String?
+    let filed: Bool
+    let actions: SessionMenuActionChannel
+    let inFolder: Bool
+
+    func body(content: Content) -> some View {
+        if let menuSid {
+            content.modifier(SessionRowContextMenu(
+                key: MenuKey(sid: menuSid, pinned: pinned, title: title, filed: filed),
+                actions: actions,
+                inFolder: inFolder
+            ))
+        } else {
+            content
+        }
     }
 }
 

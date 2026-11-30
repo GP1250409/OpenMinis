@@ -266,13 +266,18 @@ struct AlarmListView: View {
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { dismiss() }
+                    Button { dismiss() } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(role: .destructive) {
                         showClearConfirm = true
                     } label: {
                         Text("Clear All")
+                            .foregroundStyle(.red)
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                     .disabled(vm.alarms.isEmpty)
                     .opacity(vm.alarms.isEmpty ? 0 : 1)
@@ -288,6 +293,7 @@ struct AlarmListView: View {
             }
             .onAppear { vm.load() }
         }
+        .modifier(LiquidGlassSheetChrome())
     }
 }
 

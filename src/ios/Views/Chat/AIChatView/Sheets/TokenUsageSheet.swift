@@ -83,10 +83,14 @@ struct TokenUsageSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button { dismiss() } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome())
     }
 
     private func formatted(_ n: Int) -> String {

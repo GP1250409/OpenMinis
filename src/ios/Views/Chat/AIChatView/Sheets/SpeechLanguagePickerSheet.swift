@@ -69,12 +69,16 @@ private struct SpeechLanguagePickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(AppLocalized("Done", comment: "Dismiss speech language picker")) {
+                    Button {
                         dismiss()
+                    } label: {
+                        Text(AppLocalized("Done", comment: "Dismiss speech language picker"))
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome())
         .presentationDetents([.medium, .large])
     }
 

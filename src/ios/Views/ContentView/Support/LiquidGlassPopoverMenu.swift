@@ -166,11 +166,20 @@ private struct LiquidGlassPopoverOverlayView: View {
                 }()
 
                 ZStack(alignment: .topLeading) {
-                    // Frosted backdrop blur matching native iOS contextMenu feel.
-                    ZStack {
-                        Rectangle()
-                            .fill(.ultraThinMaterial)
-                        Color.black.opacity(colorScheme == .dark ? 0.24 : 0.06)
+                    // Long-press menus with a lifted preview card use a frosted
+                    // backdrop matching native contextMenu; tap-triggered
+                    // anchored dropdowns use a lighter dimmed scrim so the
+                    // underlying composer/toolbar remains legible.
+                    Group {
+                        if previewSnapshot != nil {
+                            ZStack {
+                                Rectangle()
+                                    .fill(.ultraThinMaterial)
+                                Color.black.opacity(colorScheme == .dark ? 0.24 : 0.06)
+                            }
+                        } else {
+                            Color.black.opacity(colorScheme == .dark ? 0.26 : 0.08)
+                        }
                     }
                     .opacity(isPresented ? 1.0 : 0.0)
                     .contentShape(Rectangle())
@@ -789,5 +798,62 @@ struct LiquidGlassLongPressMenuModifier: ViewModifier {
                 }
                 .allowsHitTesting(false)
             )
+    }
+}
+
+// MARK: - Tap-Triggered Anchored Liquid Glass Menu Button
+
+/// Captures a view's live window frame on demand so tap-triggered buttons
+/// (e.g. composer `+` attachment, selection toolbar `Export`) can anchor
+/// `LiquidGlassPopoverMenu` directly above or below themselves.
+private struct LiquidGlassFrameProbe: UIViewRepresentable {
+    final class Box {
+        weak var view: UIView?
+        @MainActor
+        func windowRect() -> CGRect? {
+            guard let v = view, let window = v.window else { return nil }
+            let r = v.convert(v.bounds, to: window)
+            return r.isEmpty ? nil : r
+        }
+    }
+
+    let box: Box
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        v.isUserInteractionEnabled = false
+        box.view = v
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        box.view = uiView
+    }
+}
+
+/// Button that presents `LiquidGlassPopoverMenu` anchored to its own live
+/// window frame on tap (no frosted preview lift; crisp lightweight scrim).
+struct LiquidGlassAnchorMenuButton<Label: View>: View {
+    let buildSections: () -> [LiquidGlassMenuSection]
+    @ViewBuilder let label: () -> Label
+    @State private var probeBox = LiquidGlassFrameProbe.Box()
+
+    var body: some View {
+        Button {
+            let sections = buildSections()
+            guard !sections.isEmpty else { return }
+            LiquidGlassPopoverMenu.present(
+                sections: sections,
+                anchorRect: probeBox.windowRect(),
+                hapticStyle: .light
+            )
+        } label: {
+            label()
+                .background(
+                    LiquidGlassFrameProbe(box: probeBox)
+                        .allowsHitTesting(false)
+                )
+        }
     }
 }

@@ -27,10 +27,30 @@ struct BackupHUD: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .shadow(radius: 8, y: 2)
+        .modifier(BackupHUDGlassSurface())
         .padding(.horizontal, 24)
         .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
+private struct BackupHUDGlassSurface: ViewModifier {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    private let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: shape)
+                .clipShape(shape)
+        } else if liquidGlassEnabled {
+            content
+                .clipShape(shape)
+                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 12))
+        } else {
+            content
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .shadow(radius: 8, y: 2)
+        }
     }
 }
 

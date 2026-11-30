@@ -430,8 +430,7 @@ struct ImagePreviewView: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(ChatColors.primaryText)
                             .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                            .background(.ultraThinMaterial, in: Circle())
+                            .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                     }
 
                     Spacer()
@@ -449,8 +448,7 @@ struct ImagePreviewView: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(copyDone ? .green : ChatColors.primaryText)
                             .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                            .background(.ultraThinMaterial, in: Circle())
+                            .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                     }
                     .disabled(copyDone)
 
@@ -476,8 +474,7 @@ struct ImagePreviewView: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(ChatColors.primaryText)
                         .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .background(.ultraThinMaterial, in: Circle())
+                        .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                     }
                     .disabled(saveStatus == .saving || saveStatus == .saved)
 
@@ -492,8 +489,7 @@ struct ImagePreviewView: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(ChatColors.primaryText)
                             .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                            .background(.ultraThinMaterial, in: Circle())
+                            .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                     }
 
                     // Share button
@@ -508,8 +504,7 @@ struct ImagePreviewView: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(ChatColors.primaryText)
                             .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                            .background(.ultraThinMaterial, in: Circle())
+                            .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                     }
                 }
                 .padding(.horizontal)
@@ -564,8 +559,7 @@ struct AsyncImagePreviewView: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(ChatColors.primaryText)
                         .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .background(.ultraThinMaterial, in: Circle())
+                        .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                 }
                 .padding(.horizontal)
                 .padding(.top, 2)

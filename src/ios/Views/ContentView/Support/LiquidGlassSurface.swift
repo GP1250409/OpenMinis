@@ -89,6 +89,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     let style: LiquidGlassStyle
     var tint: Color? = nil
+    /// Optional explicit corner radius for `CALayer.shadowPath`. When `nil`,
+    /// `LiquidGlassHardwareShadow` derives a default from `style`.
+    var shadowCornerRadius: CGFloat? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -98,7 +101,11 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
             .background {
                 ZStack {
                     if style != .bubble {
-                        LiquidGlassHardwareShadow(style: style, colorScheme: colorScheme)
+                        LiquidGlassHardwareShadow(
+                            style: style,
+                            colorScheme: colorScheme,
+                            cornerRadiusOverride: shadowCornerRadius
+                        )
                     }
                     if style == .bubble {
                         // Zero-blur glass-styled fill for scrolling message cells:
@@ -219,9 +226,11 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
 private struct LiquidGlassHardwareShadow: UIViewRepresentable {
     let style: LiquidGlassStyle
     let colorScheme: ColorScheme
+    var cornerRadiusOverride: CGFloat? = nil
 
     final class ShadowView: UIView {
         var cornerRadiusStyle: LiquidGlassStyle = .floatingButton
+        var cornerRadiusOverride: CGFloat? = nil
         override init(frame: CGRect) {
             super.init(frame: frame)
             backgroundColor = .clear
@@ -235,15 +244,19 @@ private struct LiquidGlassHardwareShadow: UIViewRepresentable {
         override func layoutSubviews() {
             super.layoutSubviews()
             let r: CGFloat
-            switch cornerRadiusStyle {
-            case .floatingButton, .navBarButton, .pill:
-                r = min(bounds.width, bounds.height) / 2
-            case .composer:
-                r = min(25, min(bounds.width, bounds.height) / 2)
-            case .popup, .menu:
-                r = 20
-            case .bubble:
-                r = 18
+            if let override = cornerRadiusOverride {
+                r = min(override, min(bounds.width, bounds.height) / 2)
+            } else {
+                switch cornerRadiusStyle {
+                case .floatingButton, .navBarButton, .pill:
+                    r = min(bounds.width, bounds.height) / 2
+                case .composer:
+                    r = min(25, min(bounds.width, bounds.height) / 2)
+                case .popup, .menu:
+                    r = 20
+                case .bubble:
+                    r = 18
+                }
             }
             layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: r).cgPath
         }
@@ -261,6 +274,7 @@ private struct LiquidGlassHardwareShadow: UIViewRepresentable {
 
     private func apply(to v: ShadowView) {
         v.cornerRadiusStyle = style
+        v.cornerRadiusOverride = cornerRadiusOverride
         let isDark = colorScheme == .dark
         switch style {
         case .bubble:
@@ -395,40 +409,6 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
                 .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : legacyTopPadding)
                 .frame(maxWidth: maxWidth)
         }
-    }
-}
-
-/// Transparent navigation bar + soft top edge gradient fade for iOS < 26 when
-/// Liquid Glass is enabled, so scrolling content flows behind the floating
-/// glass toolbar buttons without harsh text overlap against the centered title.
-struct LiquidGlassNavBarTopFade: View {
-    let backgroundColor: Color
-    /// Extra height below `safeAreaInsets.top`. Use `0` when the host view sits
-    /// inside a NavigationStack safe area (safeAreaInsets.top already covers the
-    /// status bar + 44pt navbar), and `44` when the host ignores top safe area.
-    var extraHeight: CGFloat = 0
-
-    var body: some View {
-        GeometryReader { geo in
-            let height = geo.safeAreaInsets.top + extraHeight
-            // Pure GPU-fast transparent gradient (no full-width masked Material
-            // offscreen pass) so scrolling stays locked at 60/120fps and content
-            // below the navbar edge is never blurred.
-            LinearGradient(
-                stops: [
-                    .init(color: backgroundColor.opacity(0.76), location: 0.0),
-                    .init(color: backgroundColor.opacity(0.48), location: 0.66),
-                    .init(color: backgroundColor.opacity(0.0), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: height)
-            .ignoresSafeArea(edges: .top)
-            .allowsHitTesting(false)
-        }
-        .frame(height: 0)
-        .allowsHitTesting(false)
     }
 }
 
@@ -651,41 +631,57 @@ struct LiquidGlassSheetChrome: ViewModifier {
         if #available(iOS 26.0, *) {
             content
         } else if glassEnabled {
-            if #available(iOS 16.4, *) {
+            if #available(iOS 17.0, *) {
                 content
-                    .presentationBackground {
-                        ZStack {
-                            if reduceTransparency {
-                                Color(UIColor.systemBackground)
-                            } else {
-                                Rectangle().fill(.ultraThinMaterial)
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: .white.opacity(colorScheme == .dark ? 0.08 : 0.32), location: 0.0),
-                                        .init(color: .white.opacity(colorScheme == .dark ? 0.01 : 0.08), location: 0.45),
-                                        .init(color: .white.opacity(colorScheme == .dark ? 0.04 : 0.16), location: 1.0)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            }
-                        }
-                    }
+                    .presentationBackground { sheetGlassBackdrop }
+            } else if #available(iOS 16.4, *) {
+                // On iOS 16.4–16.7, a `NavigationStack` inside a `.sheet` paints
+                // an opaque `systemBackground` on its inner hosting controller,
+                // hiding `.presentationBackground`. Clear the inner navigation
+                // stack host backgrounds so the frosted glass shines through.
+                content
+                    .presentationBackground { sheetGlassBackdrop }
+                    .background(LegacySheetGlassBackdropHelper(installsBlurView: false))
             } else {
                 content
-                    .background(LegacySheetGlassBackdropHelper())
+                    .background(LegacySheetGlassBackdropHelper(installsBlurView: true))
             }
         } else {
             content
         }
     }
+
+    @ViewBuilder
+    private var sheetGlassBackdrop: some View {
+        ZStack {
+            if reduceTransparency {
+                Color(UIColor.systemBackground)
+            } else {
+                Rectangle().fill(.ultraThinMaterial)
+                LinearGradient(
+                    stops: [
+                        .init(color: .white.opacity(colorScheme == .dark ? 0.08 : 0.32), location: 0.0),
+                        .init(color: .white.opacity(colorScheme == .dark ? 0.01 : 0.08), location: 0.45),
+                        .init(color: .white.opacity(colorScheme == .dark ? 0.04 : 0.16), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+        }
+    }
 }
 
-/// iOS 16.0–16.3 fallback for translucent glass sheets where SwiftUI's
-/// `.presentationBackground` is not yet available.
+/// iOS 16 fallback for translucent glass sheets: clears opaque `UINavigationController`
+/// / child `UIHostingController` backgrounds so frosted glass shines through, and
+/// installs a `UIVisualEffectView` on iOS 16.0–16.3 where `.presentationBackground`
+/// is unavailable.
 private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
+    var installsBlurView: Bool
+
     final class BackdropProbe: UIView {
         private static let blurTag = 0x4C475342 // "LGSB"
+        var installsBlurView: Bool = true
         override func didMoveToWindow() {
             super.didMoveToWindow()
             guard window != nil else { return }
@@ -695,33 +691,90 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         }
         private func installBackdrop() {
             var responder: UIResponder? = next
-            var hostingVC: UIViewController?
+            var sheetRootVC: UIViewController?
             while let r = responder {
                 if let vc = r as? UIViewController {
-                    hostingVC = vc
+                    sheetRootVC = vc
                     if vc.presentingViewController != nil { break }
                 }
                 responder = r.next
             }
-            guard let targetView = hostingVC?.view else { return }
-            targetView.backgroundColor = .clear
+            guard let rootVC = sheetRootVC else { return }
+            clearHostingBackgrounds(of: rootVC)
+            guard installsBlurView, let targetView = rootVC.view else { return }
             if targetView.viewWithTag(Self.blurTag) == nil {
-                let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-                blur.tag = Self.blurTag
-                blur.frame = targetView.bounds
-                blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                blur.isUserInteractionEnabled = false
-                targetView.insertSubview(blur, at: 0)
+                let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+                if reduceTransparency {
+                    targetView.backgroundColor = .systemBackground
+                } else {
+                    let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+                    blur.tag = Self.blurTag
+                    blur.frame = targetView.bounds
+                    blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                    blur.isUserInteractionEnabled = false
+                    targetView.insertSubview(blur, at: 0)
+                }
+            }
+        }
+
+        private func clearHostingBackgrounds(of vc: UIViewController) {
+            vc.view.backgroundColor = .clear
+            for child in vc.children {
+                clearHostingBackgrounds(of: child)
             }
         }
     }
 
     func makeUIView(context: Context) -> BackdropProbe {
         let v = BackdropProbe()
+        v.installsBlurView = installsBlurView
         v.isHidden = true
         v.isUserInteractionEnabled = false
         return v
     }
 
-    func updateUIView(_ uiView: BackdropProbe, context: Context) {}
+    func updateUIView(_ uiView: BackdropProbe, context: Context) {
+        uiView.installsBlurView = installsBlurView
+    }
+}
+
+// MARK: - Reusable Floating Control Surface (Media Viewers, Banners, HUDs)
+
+/// Drop-in Liquid Glass surface for floating circular/capsule/rounded controls
+/// (media viewer buttons, gallery pills, download banners). On iOS 26+ uses
+/// native `.glassEffect`; on iOS 16–25 uses `LiquidGlassSurface` when enabled
+/// and falls back cleanly to `fallbackMaterial` when disabled.
+struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var style: LiquidGlassStyle = .floatingButton
+    var fallbackMaterial: Material = .ultraThinMaterial
+    var shadowCornerRadius: CGFloat? = nil
+    var interactiveOnModernOS: Bool = true
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            if interactiveOnModernOS {
+                content
+                    .glassEffect(.regular.interactive(), in: shape)
+                    .contentShape(shape)
+            } else {
+                content
+                    .glassEffect(.regular, in: shape)
+            }
+        } else if glassEnabled {
+            content
+                .clipShape(shape)
+                .modifier(LiquidGlassSurface(
+                    shape: shape,
+                    style: style,
+                    shadowCornerRadius: shadowCornerRadius
+                ))
+                .contentShape(shape)
+        } else {
+            content
+                .background(fallbackMaterial, in: shape)
+                .contentShape(shape)
+        }
+    }
 }

@@ -52,17 +52,21 @@ extension AIChatView {
         // a fix of it: the top-crop of the snapshot itself is UIKit-level and
         // out of SwiftUI's reach.
         let cap = max(120, UIScreen.main.bounds.width - 120)
+        let usesCompactGlassNav = !ProcessInfo.processInfo.isiOSAppOnMac
+            && liquidGlassEnabled
+            && hSizeClass == .compact
         if #available(iOS 19, *) {
             titleView
                 .frame(maxWidth: cap)
-        } else if LiquidGlassLegacySettings.isEnabledNow {
+        } else if usesCompactGlassNav {
             titleView
                 .modifier(LiquidGlassNavTitleCapsule(maxWidth: cap))
         } else {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
                 titleView
-                    .modifier(LiquidGlassNavTitleCapsule(maxWidth: cap))
+                    .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : 6)
+                    .frame(maxWidth: cap)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
@@ -171,7 +175,10 @@ extension AIChatView {
             thinkingLevelName: vm.currentThinkingLevel.displayName,
             fallbackTrigger: vm.fallbackTrigger,
             fallbackPulse: fallbackPulseOpacity,
-            titleLocked: titleIsVisuallyLocked
+            titleLocked: titleIsVisuallyLocked,
+            usesCompactGlassTitle: !ProcessInfo.processInfo.isiOSAppOnMac
+                && liquidGlassEnabled
+                && hSizeClass == .compact
         )
     }
 
@@ -242,7 +249,8 @@ extension AIChatView {
         // 4 → 1 and group vertical padding 3 → 2 on legacy), so the stack's
         // total height — the thing the May-18/19/20 clip saga fought — is
         // unchanged and the top-clip fix does not regress.
-        let compactGlassTitle = legacyLayout && LiquidGlassLegacySettings.isEnabledNow && resolved != nil
+        let usesCompactGlassNav = legacyLayout && liquidGlassEnabled && hSizeClass == .compact
+        let compactGlassTitle = usesCompactGlassNav && resolved != nil
 
         return VStack(spacing: compactGlassTitle ? 0 : (legacyLayout ? -3 : -2)) {
             Button {
@@ -459,7 +467,7 @@ extension AIChatView {
                     }
                 }
             }
-            .padding(.horizontal, compactGlassTitle ? 0 : ((legacyLayout && LiquidGlassLegacySettings.isEnabledNow) ? 3 : 8))
+            .padding(.horizontal, compactGlassTitle ? 0 : (usesCompactGlassNav ? 3 : 8))
             // [T-navbar-title-model-gap] 3 → 2 on legacy: part of the
             // height-neutral trade that funds the wider title→model gap.
             .padding(.vertical, compactGlassTitle ? 0 : (legacyLayout ? 2 : 3))

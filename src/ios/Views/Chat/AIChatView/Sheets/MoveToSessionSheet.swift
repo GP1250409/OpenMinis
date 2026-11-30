@@ -120,10 +120,14 @@ struct MoveToSessionSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(AppLocalized("Cancel")) { dismiss() }
+                    Button { dismiss() } label: {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome())
         .task {
             // [T-child-session-leak] Agent child sessions are hidden from the
             // main list; they must not be offered as move targets either.

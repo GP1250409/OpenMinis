@@ -96,8 +96,7 @@ struct MinisAudioPreviewView: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(ChatColors.primaryText)
                     .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-                    .background(.ultraThinMaterial, in: Circle())
+                    .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
             .buttonStyle(.plain)
 
@@ -111,8 +110,7 @@ struct MinisAudioPreviewView: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(ChatColors.primaryText)
                     .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-                    .background(.ultraThinMaterial, in: Circle())
+                    .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
             .buttonStyle(.plain)
 
@@ -124,8 +122,7 @@ struct MinisAudioPreviewView: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(ChatColors.primaryText)
                     .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-                    .background(.ultraThinMaterial, in: Circle())
+                    .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
             .buttonStyle(.plain)
         }

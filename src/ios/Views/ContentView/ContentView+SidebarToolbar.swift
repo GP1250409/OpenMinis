@@ -380,10 +380,9 @@ extension ContentView {
         }
         ToolbarItem(placement: .topBarTrailing) {
             if !isSelecting {
-                if #available(iOS 26.0, *) {
-                    terminalToolsNativeMenu
-                } else if LiquidGlassLegacySettings.isEnabledNow {
-                    Button {
+                SidebarToolsMenuButton(
+                    icon: Self.terminalCircleIcon,
+                    buildSections: {
                         var sections: [LiquidGlassMenuSection] = [
                             LiquidGlassMenuSection(items: [
                                 LiquidGlassMenuItem(title: AppLocalized("Shell Terminal"), systemImage: "terminal") {
@@ -414,14 +413,10 @@ extension ContentView {
                             }
                         ]))
                         #endif
-                        LiquidGlassPopoverMenu.present(sections: sections)
-                    } label: {
-                        Image(uiImage: Self.terminalCircleIcon)
-                            .modifier(LiquidGlassNavBarIconChrome())
-                    }
-                } else {
-                    terminalToolsNativeMenu
-                }
+                        return sections
+                    },
+                    nativeMenu: { terminalToolsNativeMenu }
+                )
             }
         }
     }
@@ -477,6 +472,30 @@ extension ContentView {
             // source, independent of SwiftUI layout.
             Image(uiImage: Self.terminalCircleIcon)
                 .modifier(LiquidGlassNavBarIconChrome())
+        }
+    }
+}
+
+/// Reactive wrapper so toggling `liquidGlassLegacyEnabled` in Settings immediately
+/// switches the sidebar tools button between `LiquidGlassPopoverMenu` and native `Menu`.
+private struct SidebarToolsMenuButton<NativeMenu: View>: View {
+    let icon: UIImage
+    let buildSections: () -> [LiquidGlassMenuSection]
+    @ViewBuilder let nativeMenu: () -> NativeMenu
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            nativeMenu()
+        } else if liquidGlassEnabled {
+            Button {
+                LiquidGlassPopoverMenu.present(sections: buildSections())
+            } label: {
+                Image(uiImage: icon)
+                    .modifier(LiquidGlassNavBarIconChrome())
+            }
+        } else {
+            nativeMenu()
         }
     }
 }

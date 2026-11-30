@@ -392,6 +392,7 @@ struct AIChatView: View {
     // new `String(localized:)` result through to `updateUIView`, which
     // already syncs the placeholder UILabel via its viewWithTag(999) path.
     @AppStorage("appLanguage") private var observedAppLanguage: String = ""
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) var liquidGlassEnabled: Bool = true
     @State var isForcePulling = false
     @State var forcePullToast: String?
     @State var compactConfirmMessageId: UUID?

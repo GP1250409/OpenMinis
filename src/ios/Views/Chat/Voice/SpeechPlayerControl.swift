@@ -482,12 +482,9 @@ struct SpeechPlayerControl: View {
 
     private var compactButton: some View {
         ZStack(alignment: .bottomTrailing) {
-            // No shadow — a faint border instead, matching the scroll-to-bottom pill.
-            Circle()
-                .fill(.ultraThinMaterial)
+            speakerGlyph(size: 15, ring: 40)
                 .frame(width: 40, height: 40)
-                .overlay(Circle().stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
-            speakerGlyph(size: 15, ring: 40).frame(width: 40, height: 40)
+                .modifier(SpeechFloatingGlassSurface(shape: Circle(), style: .floatingButton))
             if state.speechSpeed > 1.0 {
                 Text(Self.speedLabel(state.speechSpeed))
                     .font(.system(size: 9, weight: .bold))
@@ -552,8 +549,7 @@ struct SpeechPlayerControl: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .frame(width: Self.volumeRowWidth)
-        .background(Capsule().fill(.ultraThinMaterial))
-        .overlay(Capsule().stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
+        .modifier(SpeechFloatingGlassSurface(shape: Capsule(), style: .pill))
         .accessibilityElement(children: .contain)
     }
 
@@ -617,9 +613,7 @@ struct SpeechPlayerControl: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        // No shadow — a faint border instead, matching the scroll-to-bottom pill.
-        .background(Capsule().fill(.ultraThinMaterial))
-        .overlay(Capsule().stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
+        .modifier(SpeechFloatingGlassSurface(shape: Capsule(), style: .pill))
         // Drag to reposition. Highest priority so the outer tap-to-dismiss layer
         // doesn't steal it.
         .highPriorityGesture(dragGesture)
@@ -771,3 +765,23 @@ enum SpeechCapsuleGeometry {
     }
 }
 // END SpeechCapsuleGeometry
+
+private struct SpeechFloatingGlassSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let style: LiquidGlassStyle
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else if liquidGlassEnabled {
+            content
+                .clipShape(shape)
+                .modifier(LiquidGlassSurface(shape: shape, style: style))
+        } else {
+            content
+                .background(shape.fill(.ultraThinMaterial))
+                .overlay(shape.stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
+        }
+    }
+}

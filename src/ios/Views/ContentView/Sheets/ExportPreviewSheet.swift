@@ -288,7 +288,8 @@ private struct ExportActionBarSurface: ViewModifier {
         if usesLegacyGlass {
             let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
             content
-                .modifier(LiquidGlassSurface(shape: shape, style: .composer))
+                .clipShape(shape)
+                .modifier(LiquidGlassSurface(shape: shape, style: .composer, shadowCornerRadius: 22))
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
         } else {

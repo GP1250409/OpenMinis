@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // [T-agent-transcript-page] Full-screen, read-only mirror of an agent's
 // (child session's) transcript. Read-only by construction: it hosts the
@@ -176,7 +177,12 @@ struct HelperTranscriptPage: View {
                 // which cannot take the registration down with it.
                 ToolbarItem(placement: .principal) {
                     HelperTranscriptTitle(key: titleKey) {
-                        titleView.modifier(NavTitleFrameModifier())
+                        titleView
+                            .modifier(NavTitleFrameModifier())
+                            .modifier(LiquidGlassNavTitleCapsule(
+                                maxWidth: max(140, UIScreen.main.bounds.width - 132),
+                                legacyTopPadding: 0
+                            ))
                     }
                     .equatable()
                 }
@@ -186,6 +192,7 @@ struct HelperTranscriptPage: View {
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                     .accessibilityLabel(AppLocalized("Close"))
                 }
@@ -197,12 +204,14 @@ struct HelperTranscriptPage: View {
                             Image(systemName: "stop.circle")
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(ChatColors.danger)
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
                         .accessibilityLabel(AppLocalized("Stop"))
                     }
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome())
         .task {
             // [T-agent-transcript-diag] appear → load → shown, one line each.
             let log = AppLogger(category: "HelperSheet")

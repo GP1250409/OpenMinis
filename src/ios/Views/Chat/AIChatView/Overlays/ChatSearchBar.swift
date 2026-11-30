@@ -104,7 +104,7 @@ struct ChatSearchBar: View {
                 let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
                 content
                     .clipShape(shape)
-                    .modifier(LiquidGlassSurface(shape: shape, style: .composer))
+                    .modifier(LiquidGlassSurface(shape: shape, style: .composer, shadowCornerRadius: 16))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
             } else {

@@ -11,6 +11,7 @@ struct ProviderInstancesView: View {
     @State private var showImportResult = false
     @State private var forceSyncToast: String?
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     /// [T-provider-group-swipe-actions] Swipe-to-edit target. Value-driven so
     /// the swipe opens the SAME detail screen the row's NavigationLink does,
     /// rather than a second editor that could drift from it.
@@ -148,7 +149,7 @@ struct ProviderInstancesView: View {
                     } label: {
                         Image(systemName: "plus")
                     }
-                } else if LiquidGlassLegacySettings.isEnabledNow {
+                } else if liquidGlassEnabled {
                     Button {
                         var primary: [LiquidGlassMenuItem] = [
                             LiquidGlassMenuItem(title: AppLocalized("Add Provider"), systemImage: "plus") {

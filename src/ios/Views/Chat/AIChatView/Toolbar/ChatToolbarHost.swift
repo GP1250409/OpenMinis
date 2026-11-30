@@ -115,6 +115,9 @@ struct NavTitleKey: Equatable {
     /// gate too. Without this field the chat body unblurred on unlock while
     /// the navbar title stayed frozen at blur 8 (user report 2026-07-24).
     let titleLocked: Bool
+    /// [MOD ios16-liquid-glass] Track toggle + compact layout so flipping the
+    /// setting or rotating iPad invalidates the gated title subtree live.
+    let usesCompactGlassTitle: Bool
 }
 
 /// [T-ios-navbar-toolbar-host] Combined display key for the WHOLE toolbar:
@@ -186,6 +189,7 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                 if l.fallbackTrigger != r.fallbackTrigger { diffs.append("fallbackTrigger") }
                 if l.fallbackPulse != r.fallbackPulse { diffs.append("fallbackPulse") }
                 if l.titleLocked != r.titleLocked { diffs.append("titleLocked") }
+                if l.usesCompactGlassTitle != r.usesCompactGlassTitle { diffs.append("usesCompactGlassTitle") }
             }
             if lhs.key.messagesEmpty != rhs.key.messagesEmpty { diffs.append("messagesEmpty") }
             if lhs.key.hasSession != rhs.key.hasSession { diffs.append("hasSession") }

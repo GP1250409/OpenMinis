@@ -585,7 +585,7 @@ private struct ChatSharePreviewSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         .padding(20)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(.regularMaterial))
+                        .modifier(ShareProgressCardSurface())
                     } else if let errorText, rendered[key] == nil {
                         Text(errorText).foregroundStyle(ChatColors.danger).padding()
                     }
@@ -610,15 +610,24 @@ private struct ChatSharePreviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(AppLocalized("Cancel")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     // [T-share-link-anchor-crash] One ShareLink for the sheet's lifetime once
                     // anything is rendered: removing it under a presented share sheet traps
                     // in SwiftUI when the sheet re-anchors.
                     if let target = ChatShareLinkTarget.resolve(current: rendered[key]?.url, last: lastShareURL) {
-                        ShareLink(item: target.url) { Image(systemName: "square.and.arrow.up") }
-                            .disabled(!target.enabled)
+                        ShareLink(item: target.url) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 15, weight: .medium))
+                                .modifier(LiquidGlassNavBarIconChrome())
+                        }
+                        .disabled(!target.enabled)
                     }
                 }
             }
@@ -631,6 +640,7 @@ private struct ChatSharePreviewSheet: View {
             .onChange(of: appScheme) { _ in followAppAppearance() }
             .onChange(of: scenePhase) { _ in followAppAppearance() }
         }
+        .modifier(LiquidGlassSheetChrome())
     }
 
     private func render(_ key: RenderKey) async {
@@ -942,5 +952,22 @@ enum ChatShareDefaults {
     static var wideLayoutForDevice: Bool {
         let idiom = UIDevice.current.userInterfaceIdiom
         return idiom == .pad || idiom == .mac
+    }
+}
+
+private struct ShareProgressCardSurface: ViewModifier {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else if liquidGlassEnabled {
+            content
+                .clipShape(shape)
+                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 14))
+        } else {
+            content.background(RoundedRectangle(cornerRadius: 14).fill(.regularMaterial))
+        }
     }
 }

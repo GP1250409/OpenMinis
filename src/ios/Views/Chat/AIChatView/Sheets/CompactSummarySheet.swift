@@ -61,8 +61,9 @@ struct CompactSummarySheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {
@@ -71,8 +72,10 @@ struct CompactSummarySheet: View {
                         copied = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                     } label: {
-                        Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc.fill")
-                            .foregroundStyle(copied ? .green : .secondary)
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(copied ? .green : Color(UIColor.label))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
             }
@@ -87,6 +90,7 @@ struct CompactSummarySheet: View {
                 Text("The summary will be discarded and the messages it covered will become active again. This may push the conversation past the model's context window — if that happens, long-press a message to re-compact from that point.")
             }
         }
+        .modifier(LiquidGlassSheetChrome())
         .presentationDetents([.large])
     }
 }

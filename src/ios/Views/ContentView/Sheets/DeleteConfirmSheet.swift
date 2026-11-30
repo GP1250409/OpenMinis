@@ -102,6 +102,7 @@ struct DeleteConfirmSheet: View {
             .navigationTitle("Confirm Deletion")
             .navigationBarTitleDisplayMode(.inline)
         }
+        .modifier(LiquidGlassSheetChrome())
     }
 
     private func infoRow(title: String, value: String) -> some View {

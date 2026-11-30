@@ -14,6 +14,7 @@ struct ModelGroupsView: View {
     @State private var editingGroupId: String?
     @State private var pendingDeleteGroup: ModelGroup?
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
     var body: some View {
         List {
@@ -169,7 +170,7 @@ struct ModelGroupsView: View {
                     } label: {
                         Image(systemName: "plus")
                     }
-                } else if LiquidGlassLegacySettings.isEnabledNow {
+                } else if liquidGlassEnabled {
                     Button {
                         var sections = [LiquidGlassMenuSection(items: [
                             LiquidGlassMenuItem(title: AppLocalized("New Group"), systemImage: "plus") {

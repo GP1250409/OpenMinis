@@ -327,27 +327,44 @@ struct AudioPiPCapsule: View {
         }
         .padding(.horizontal, 16)
         .frame(width: 160, height: 40)
-        .background {
-            Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay(
+        .modifier(MiniAudioPlayerGlassSurface())
+    }
+}
+
+private struct MiniAudioPlayerGlassSurface: ViewModifier {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else if liquidGlassEnabled {
+            content
+                .clipShape(Capsule())
+                .modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
+        } else {
+            content
+                .background {
                     Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(0.15),
-                                    Color.white.opacity(0.05),
-                                    Color.clear
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [
+                                            Color.white.opacity(0.15),
+                                            Color.white.opacity(0.05),
+                                            Color.clear
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
                         )
-                )
-                .opacity(0.85)
+                        .opacity(0.85)
+                }
+                .clipShape(Capsule())
+                .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
         }
-        .clipShape(Capsule())
-        .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
     }
 }
 

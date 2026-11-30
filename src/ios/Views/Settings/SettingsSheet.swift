@@ -480,6 +480,7 @@ struct SettingsSheet: View {
                 applyPendingDeepLink()
             }
         }
+        .modifier(LiquidGlassSheetChrome())
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .appFontScale()
     }

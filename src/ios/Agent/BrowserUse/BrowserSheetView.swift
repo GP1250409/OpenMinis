@@ -172,11 +172,13 @@ struct BrowserSheetView: View {
             .toolbar(isFullscreen ? .hidden : .visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 8) {
                         Button {
                             _ = pool.newTab()
                         } label: {
                             Image(systemName: "plus")
+                                .font(.system(size: 15, weight: .medium))
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
                         .disabled(isAgentBusy || pool.tabs.count >= BrowserTabPool.maxTabs)
 
@@ -184,12 +186,17 @@ struct BrowserSheetView: View {
                             showHistory = true
                         } label: {
                             Image(systemName: "clock.arrow.circlepath")
+                                .font(.system(size: 15, weight: .medium))
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
                         .disabled(isAgentBusy)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button { dismiss() } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -721,9 +728,13 @@ struct BrowserDownloadCardRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
-        .contentShape(Rectangle())
+        .modifier(LiquidGlassFloatingSurface(
+            shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+            style: .popup,
+            fallbackMaterial: .regularMaterial,
+            shadowCornerRadius: 14,
+            interactiveOnModernOS: false
+        ))
         .onTapGesture { onTap?() }
     }
 

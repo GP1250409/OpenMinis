@@ -40,7 +40,34 @@ extension AIChatView {
             .clipShape(Circle())
             .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
 
-        if #available(iOS 17, *) {
+        if #available(iOS 26.0, *) {
+            Menu {
+                Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
+                Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
+                Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
+            } label: {
+                icon
+            }
+        } else if liquidGlassEnabled {
+            LiquidGlassAnchorMenuButton {
+                [
+                    LiquidGlassMenuSection(items: [
+                        LiquidGlassMenuItem(title: AppLocalized("Take Photo"), systemImage: "camera") {
+                            showCamera = true
+                        },
+                        LiquidGlassMenuItem(title: AppLocalized("Choose Photos & Videos"), systemImage: "photo.on.rectangle") {
+                            showPhotoPicker = true
+                        },
+                        LiquidGlassMenuItem(title: AppLocalized("Add File"), systemImage: "doc") {
+                            showDocumentPicker = true
+                        },
+                    ])
+                ]
+            } label: {
+                icon
+            }
+            .buttonStyle(.plain)
+        } else if #available(iOS 17, *) {
             Menu {
                 Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
                 Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }

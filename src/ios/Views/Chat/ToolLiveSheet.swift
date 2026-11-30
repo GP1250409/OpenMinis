@@ -3346,7 +3346,7 @@ private struct ToolStatusBarSurface: ViewModifier {
         } else if liquidGlassEnabled {
             content
                 .clipShape(shape)
-                .modifier(LiquidGlassSurface(shape: shape, style: .popup))
+                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 10))
         } else {
             content
                 .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor.systemBackground }))
