@@ -179133,6 +179133,36 @@
         }
       }
     },
+    "Close Tab" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "关闭标签页" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "關閉分頁" } }
+      }
+    },
+    "Enter a valid web address" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请输入有效的网址" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "請輸入有效的網址" } }
+      }
+    },
+    "Forward" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "前进" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "前進" } }
+      }
+    },
+    "New Tab" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "新建标签页" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "開啟新分頁" } }
+      }
+    },
+    "Tabs" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "标签页" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "分頁" } }
+      }
+    },
     "More options" : {
       "comment" : "VoiceOver label for the overflow menu button",
       "localizations" : {
