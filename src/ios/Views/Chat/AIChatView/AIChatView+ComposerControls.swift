@@ -28,56 +28,19 @@ extension AIChatView {
     /// Use confirmationDialog on iOS 16, Menu on iOS 17+.
     @ViewBuilder
     private var attachmentMenuButton: some View {
-        // [T-ios-voiceover-labels] Labelled on the shared `icon` so both the
-        // iOS 17 Menu branch and the iOS 16 confirmationDialog branch below
-        // announce the same thing; otherwise VoiceOver reads "plus".
-        let icon = Image(systemName: "plus")
-            .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(ChatColors.secondaryText)
-            .frame(width: 34, height: 34)
-            .accessibilityLabel(Text("Add attachment", comment: "VoiceOver label for the attachment button"))
-            .background(ChatColors.inputIconBg)
-            .clipShape(Circle())
-            .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
-
         if #available(iOS 26.0, *) {
-            Menu {
-                Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
-                Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
-                Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
-            } label: {
-                icon
-            }
+            attachmentNativeMenu
         } else if liquidGlassEnabled {
-            LiquidGlassAnchorMenuButton {
-                [
-                    LiquidGlassMenuSection(items: [
-                        LiquidGlassMenuItem(title: AppLocalized("Take Photo"), systemImage: "camera") {
-                            showCamera = true
-                        },
-                        LiquidGlassMenuItem(title: AppLocalized("Choose Photos & Videos"), systemImage: "photo.on.rectangle") {
-                            showPhotoPicker = true
-                        },
-                        LiquidGlassMenuItem(title: AppLocalized("Add File"), systemImage: "doc") {
-                            showDocumentPicker = true
-                        },
-                    ])
-                ]
-            } label: {
-                icon
-            }
+            LiquidGlassAnchorMenuButton(
+                buildSections: { attachmentGlassMenuSections() },
+                label: { attachmentMenuIcon }
+            )
             .buttonStyle(.plain)
         } else if #available(iOS 17, *) {
-            Menu {
-                Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
-                Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
-                Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
-            } label: {
-                icon
-            }
+            attachmentNativeMenu
         } else {
             Button { showAttachmentMenu = true } label: {
-                icon
+                attachmentMenuIcon
             }
             .confirmationDialog("Add Attachment", isPresented: $showAttachmentMenu) {
                 Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
@@ -85,6 +48,48 @@ extension AIChatView {
                 Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
             }
         }
+    }
+
+    private var attachmentMenuIcon: some View {
+        // [T-ios-voiceover-labels] Labelled on the shared `icon` so all branches
+        // announce the same thing; otherwise VoiceOver reads "plus".
+        Image(systemName: "plus")
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(ChatColors.secondaryText)
+            .frame(width: 34, height: 34)
+            .accessibilityLabel(Text("Add attachment", comment: "VoiceOver label for the attachment button"))
+            .background(ChatColors.inputIconBg)
+            .clipShape(Circle())
+            .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
+    }
+
+    private var attachmentNativeMenu: some View {
+        Menu {
+            Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
+            Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
+            Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
+        } label: {
+            attachmentMenuIcon
+        }
+    }
+
+    private func attachmentGlassMenuSections() -> [LiquidGlassMenuSection] {
+        let cameraItem = LiquidGlassMenuItem(
+            title: AppLocalized("Take Photo"),
+            systemImage: "camera",
+            action: { showCamera = true }
+        )
+        let photoItem = LiquidGlassMenuItem(
+            title: AppLocalized("Choose Photos & Videos"),
+            systemImage: "photo.on.rectangle",
+            action: { showPhotoPicker = true }
+        )
+        let fileItem = LiquidGlassMenuItem(
+            title: AppLocalized("Add File"),
+            systemImage: "doc",
+            action: { showDocumentPicker = true }
+        )
+        return [LiquidGlassMenuSection(items: [cameraItem, photoItem, fileItem])]
     }
 
     /// Bottom toolbar under the text field (+ / edit-exit / mic / send).

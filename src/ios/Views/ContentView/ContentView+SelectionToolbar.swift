@@ -103,24 +103,28 @@ extension ContentView {
             if #available(iOS 26.0, *) {
                 nativeMenu
             } else if liquidGlassEnabled {
-                LiquidGlassAnchorMenuButton {
-                    [
-                        LiquidGlassMenuSection(items: [
-                            LiquidGlassMenuItem(title: AppLocalized("JSON"), systemImage: "doc.text") {
-                                onExportJSON()
-                            },
-                            LiquidGlassMenuItem(title: AppLocalized("Plain Text"), systemImage: "text.alignleft") {
-                                onExportPlainText()
-                            },
-                        ])
-                    ]
-                } label: {
-                    buttonLabel
-                }
+                LiquidGlassAnchorMenuButton(
+                    buildSections: { exportGlassSections() },
+                    label: { buttonLabel }
+                )
                 .disabled(isDisabled)
             } else {
                 nativeMenu
             }
+        }
+
+        private func exportGlassSections() -> [LiquidGlassMenuSection] {
+            let jsonItem = LiquidGlassMenuItem(
+                title: AppLocalized("JSON"),
+                systemImage: "doc.text",
+                action: onExportJSON
+            )
+            let textItem = LiquidGlassMenuItem(
+                title: AppLocalized("Plain Text"),
+                systemImage: "text.alignleft",
+                action: onExportPlainText
+            )
+            return [LiquidGlassMenuSection(items: [jsonItem, textItem])]
         }
 
         private var nativeMenu: some View {

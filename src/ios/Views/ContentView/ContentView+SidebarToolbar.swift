@@ -382,43 +382,51 @@ extension ContentView {
             if !isSelecting {
                 SidebarToolsMenuButton(
                     icon: Self.terminalCircleIcon,
-                    buildSections: {
-                        var sections: [LiquidGlassMenuSection] = [
-                            LiquidGlassMenuSection(items: [
-                                LiquidGlassMenuItem(title: AppLocalized("Shell Terminal"), systemImage: "terminal") {
-                                    showTerminal = true
-                                },
-                                LiquidGlassMenuItem(title: AppLocalized("Rootfs Management"), systemImage: "externaldrive") {
-                                    activeToolSheet = .rootfsManagement
-                                },
-                            ]),
-                            LiquidGlassMenuSection(items: [
-                                LiquidGlassMenuItem(title: AppLocalized("Open Browser"), systemImage: "globe") {
-                                    activeToolSheet = .browser
-                                },
-                                LiquidGlassMenuItem(title: AppLocalized("Browser Settings"), systemImage: "globe.badge.chevron.backward") {
-                                    activeToolSheet = .browserManagement
-                                },
-                            ]),
-                        ]
-                        #if DEBUG
-                        sections.append(LiquidGlassMenuSection(items: [
-                            LiquidGlassMenuItem(
-                                title: AppLocalized("Keep Screen Awake"),
-                                systemImage: keepScreenAwake ? "checkmark.circle.fill" : "sun.max",
-                                isSelected: keepScreenAwake
-                            ) {
-                                keepScreenAwake.toggle()
-                                IdleTimerLease.set(.debugMenu, held: keepScreenAwake, reason: "debug menu")
-                            }
-                        ]))
-                        #endif
-                        return sections
-                    },
+                    buildSections: { sidebarToolsGlassMenuSections() },
                     nativeMenu: { terminalToolsNativeMenu }
                 )
             }
         }
+    }
+
+    private func sidebarToolsGlassMenuSections() -> [LiquidGlassMenuSection] {
+        let terminalItem = LiquidGlassMenuItem(
+            title: AppLocalized("Shell Terminal"),
+            systemImage: "terminal",
+            action: { showTerminal = true }
+        )
+        let rootfsItem = LiquidGlassMenuItem(
+            title: AppLocalized("Rootfs Management"),
+            systemImage: "externaldrive",
+            action: { activeToolSheet = .rootfsManagement }
+        )
+        let browserItem = LiquidGlassMenuItem(
+            title: AppLocalized("Open Browser"),
+            systemImage: "globe",
+            action: { activeToolSheet = .browser }
+        )
+        let browserSettingsItem = LiquidGlassMenuItem(
+            title: AppLocalized("Browser Settings"),
+            systemImage: "globe.badge.chevron.backward",
+            action: { activeToolSheet = .browserManagement }
+        )
+        var sections: [LiquidGlassMenuSection] = [
+            LiquidGlassMenuSection(items: [terminalItem, rootfsItem]),
+            LiquidGlassMenuSection(items: [browserItem, browserSettingsItem]),
+        ]
+        #if DEBUG
+        let awakeItem = LiquidGlassMenuItem(
+            title: AppLocalized("Keep Screen Awake"),
+            systemImage: keepScreenAwake ? "checkmark.circle.fill" : "sun.max",
+            isSelected: keepScreenAwake,
+            action: {
+                keepScreenAwake.toggle()
+                IdleTimerLease.set(.debugMenu, held: keepScreenAwake, reason: "debug menu")
+            }
+        )
+        sections.append(LiquidGlassMenuSection(items: [awakeItem]))
+        #endif
+        return sections
     }
 
     private var terminalToolsNativeMenu: some View {

@@ -899,37 +899,43 @@ private struct WebPreviewFloatingMenuButton: View {
         if #available(iOS 26.0, *) {
             nativeMenu
         } else if liquidGlassEnabled {
-            LiquidGlassAnchorMenuButton {
-                var primary: [LiquidGlassMenuItem] = []
-                if canExitFullscreen {
-                    primary.append(LiquidGlassMenuItem(
-                        title: AppLocalized("Exit Fullscreen"),
-                        systemImage: "arrow.down.right.and.arrow.up.left",
-                        action: onExitFullscreen
-                    ))
-                }
-                primary.append(LiquidGlassMenuItem(title: AppLocalized("Reload"), systemImage: "arrow.clockwise", action: onReload))
-                primary.append(LiquidGlassMenuItem(title: AppLocalized("Print"), systemImage: "printer", action: onPrint))
-                primary.append(LiquidGlassMenuItem(title: AppLocalized("Share"), systemImage: "square.and.arrow.up", action: onShare))
-                return [
-                    LiquidGlassMenuSection(items: primary),
-                    LiquidGlassMenuSection(items: [
-                        LiquidGlassMenuItem(title: AppLocalized("Close"), systemImage: "xmark", isDestructive: true, action: onClose)
-                    ])
-                ]
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color(UIColor.label))
-                    .frame(width: 44, height: 44)
-                    .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
-                    .contentShape(Circle())
-            }
+            LiquidGlassAnchorMenuButton(
+                buildSections: { buildGlassSections() },
+                label: { glassButtonLabel }
+            )
             .buttonStyle(.plain)
             .accessibilityLabel("More")
         } else {
             nativeMenu
         }
+    }
+
+    private var glassButtonLabel: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(Color(UIColor.label))
+            .frame(width: 44, height: 44)
+            .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
+            .contentShape(Circle())
+    }
+
+    private func buildGlassSections() -> [LiquidGlassMenuSection] {
+        var primary: [LiquidGlassMenuItem] = []
+        if canExitFullscreen {
+            primary.append(LiquidGlassMenuItem(
+                title: AppLocalized("Exit Fullscreen"),
+                systemImage: "arrow.down.right.and.arrow.up.left",
+                action: onExitFullscreen
+            ))
+        }
+        primary.append(LiquidGlassMenuItem(title: AppLocalized("Reload"), systemImage: "arrow.clockwise", action: onReload))
+        primary.append(LiquidGlassMenuItem(title: AppLocalized("Print"), systemImage: "printer", action: onPrint))
+        primary.append(LiquidGlassMenuItem(title: AppLocalized("Share"), systemImage: "square.and.arrow.up", action: onShare))
+        let closeItem = LiquidGlassMenuItem(title: AppLocalized("Close"), systemImage: "xmark", isDestructive: true, action: onClose)
+        return [
+            LiquidGlassMenuSection(items: primary),
+            LiquidGlassMenuSection(items: [closeItem])
+        ]
     }
 
     private var nativeMenu: some View {
