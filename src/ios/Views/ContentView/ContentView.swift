@@ -905,6 +905,7 @@ struct ContentView: View {
                 if req.fromMultiSelect { folderMoveApplied = true }
                 folderPickerRequest = nil
             }
+            .modifier(LiquidGlassSheetChrome())
             .presentationDetents([.medium, .large])
         }
         .modifier(FolderAlertsModifier(

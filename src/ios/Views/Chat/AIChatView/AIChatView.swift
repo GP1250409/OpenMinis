@@ -1123,6 +1123,7 @@ struct AIChatView: View {
                     await vm.ensureSessionReturningId()
                 }
             }
+            .modifier(LiquidGlassSheetChrome())
             .presentationDetents([.large])
         }
         .sheet(isPresented: $showThinkingLevelSheet) {
@@ -1158,14 +1159,17 @@ struct AIChatView: View {
             SessionSkillsView(sessionId: vm.sessionId) {
                 await vm.ensureSessionReturningId()
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .sheet(isPresented: $showSessionMCPs) {
             SessionMCPsView(sessionId: vm.sessionId) {
                 await vm.ensureSessionReturningId()
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .sheet(isPresented: $showSessionMemory) {
             SessionMemoryView(vm: cached.vm)
+                .modifier(LiquidGlassSheetChrome())
         }
         .sheet(isPresented: $showMoveToSheet) {
             // [T-ios-moveto-seed] Seed the picker with the last list the

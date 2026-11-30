@@ -248,6 +248,7 @@ struct ModelPickerConfig {
 
 struct UnifiedModelPicker: View {
     let config: ModelPickerConfig
+    var usesLegacyGlassSheet = false
     @ObservedObject private var store = ProviderConfigStore.shared
     /// Observed so the System voice rows rebuild when the available-voices roster
     /// changes (Enhanced/Premium pack download, Personal Voice creation).
@@ -679,6 +680,7 @@ struct UnifiedModelPicker: View {
                 }
             }
         }
+        .modifier(LiquidGlassSheetListBackground(enabled: usesLegacyGlassSheet))
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
         // [T-picker-search-debounce] Drive the debounced query (GH#271).
         //

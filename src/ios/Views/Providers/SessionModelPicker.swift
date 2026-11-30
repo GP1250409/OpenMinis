@@ -55,7 +55,7 @@ struct SessionModelPicker: View {
             onSelect: { entry in handleEntryTap(entry) },
             onSelectGroup: { group in handleGroupTap(group) },
             onSelectInGroup: { entry, group in handleEntryTap(entry, inGroup: group) }
-        ))
+        ), usesLegacyGlassSheet: true)
         .alert(
             AppLocalized("This model may not work as an Agent"),
             isPresented: Binding(

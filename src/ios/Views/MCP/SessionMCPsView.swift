@@ -137,6 +137,7 @@ struct SessionMCPsView: View {
                     }
                 }
             }
+            .modifier(LiquidGlassSheetListBackground())
             .navigationTitle("MCPs in Session")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
@@ -144,7 +145,10 @@ struct SessionMCPsView: View {
             .onAppear { store.load() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button { dismiss() } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
         }

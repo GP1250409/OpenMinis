@@ -622,6 +622,25 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
 
 // MARK: - Sheet Liquid Glass Backdrop (iOS 16–25)
 
+/// Reveal the backing of an opted-in glass sheet without changing row fills.
+/// Keep the native list background when glass is off, on iOS 26+, or when
+/// accessibility requires an opaque surface. Apply this to the list itself.
+struct LiquidGlassSheetListBackground: ViewModifier {
+    var enabled = true
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else if enabled {
+            content.scrollContentBackground(glassEnabled && !reduceTransparency ? .hidden : .automatic)
+        } else {
+            content
+        }
+    }
+}
+
 /// Gives a presented `.sheet` a translucent frosted Liquid Glass backdrop on
 /// iOS 16–25 when `liquidGlassLegacyEnabled` is ON. Uses `.presentationBackground`
 /// on iOS 16.4+ and a UIKit visual-effect fallback on iOS 16.0–16.3. No-op on
@@ -653,7 +672,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
                     .background(LegacySheetGlassBackdropHelper(installsBlurView: false))
             } else {
                 erased
-                    .background(LegacySheetGlassBackdropHelper(installsBlurView: true))
+                    .background(LegacySheetGlassBackdropHelper(installsBlurView: true, reduceTransparency: reduceTransparency))
             }
         } else {
             erased
@@ -687,63 +706,138 @@ struct LiquidGlassSheetChrome: ViewModifier {
 /// is unavailable.
 private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
     var installsBlurView: Bool
+    var reduceTransparency = false
 
     final class BackdropProbe: UIView {
-        private static let blurTag = 0x4C475342 // "LGSB"
-        var installsBlurView: Bool = true
+        private struct SavedBackground {
+            weak var view: UIView?
+            let color: UIColor?
+        }
+
+        private weak var backdropRoot: UIView?
+        private var backdrop: UIVisualEffectView?
+        private var savedBackgrounds: [ObjectIdentifier: SavedBackground] = [:]
+        private var refreshPending = false
+        private var dismantled = false
+        var installsBlurView = true
+        var reduceTransparency = false
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard window != nil else { return }
-            DispatchQueue.main.async { [weak self] in
-                self?.installBackdrop()
+            if window == nil {
+                restoreBackdrop()
+            } else {
+                scheduleRefresh()
             }
         }
-        private func installBackdrop() {
-            var responder: UIResponder? = next
-            var sheetRootVC: UIViewController?
-            while let r = responder {
-                if let vc = r as? UIViewController {
-                    sheetRootVC = vc
-                    if vc.presentingViewController != nil { break }
-                }
-                responder = r.next
+
+        func scheduleRefresh() {
+            guard window != nil, !refreshPending, !dismantled else { return }
+            refreshPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.refreshPending = false
+                self.refreshBackdrop()
             }
-            guard let rootVC = sheetRootVC else { return }
-            clearHostingBackgrounds(of: rootVC)
-            guard installsBlurView, let targetView = rootVC.view else { return }
-            if targetView.viewWithTag(Self.blurTag) == nil {
-                let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
-                if reduceTransparency {
-                    targetView.backgroundColor = .systemBackground
-                } else {
-                    let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-                    blur.tag = Self.blurTag
-                    blur.frame = targetView.bounds
-                    blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                    blur.isUserInteractionEnabled = false
-                    targetView.insertSubview(blur, at: 0)
+        }
+
+        private func refreshBackdrop() {
+            guard !dismantled, let window else { return }
+            // UIKit children can report an inherited presenting controller.
+            // Only use the controller that was itself presented, and never
+            // fall back to the app's root if presentation isn't in place yet.
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let vc = current as? UIViewController,
+                   vc.presentingViewController?.presentedViewController === vc,
+                   let root = vc.viewIfLoaded, root.window === window,
+                   isDescendant(of: root) {
+                    applyBackdrop(to: vc, root: root)
+                    return
+                }
+                responder = current.next
+            }
+            restoreBackdrop()
+        }
+
+        private func applyBackdrop(to controller: UIViewController, root: UIView) {
+            if backdropRoot !== root {
+                restoreBackdrop()
+                backdropRoot = root
+            }
+            clearBackgrounds(in: controller, within: root)
+            guard installsBlurView else {
+                backdrop?.removeFromSuperview()
+                backdrop = nil
+                return
+            }
+
+            let backing = backdrop ?? UIVisualEffectView(effect: nil)
+            if backing.superview !== root {
+                backing.frame = root.bounds
+                backing.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                backing.isUserInteractionEnabled = false
+                backing.accessibilityElementsHidden = true
+                root.insertSubview(backing, at: 0)
+                backdrop = backing
+            }
+            if reduceTransparency {
+                backing.effect = nil
+                backing.backgroundColor = .systemBackground
+            } else {
+                backing.backgroundColor = .clear
+                if backing.effect == nil {
+                    backing.effect = UIBlurEffect(style: .systemUltraThinMaterial)
                 }
             }
         }
 
-        private func clearHostingBackgrounds(of vc: UIViewController) {
-            vc.view.backgroundColor = .clear
-            for child in vc.children {
-                clearHostingBackgrounds(of: child)
+        private func clearBackgrounds(in controller: UIViewController, within root: UIView) {
+            if let view = controller.viewIfLoaded, view === root || view.isDescendant(of: root),
+               view.backgroundColor != .clear {
+                let key = ObjectIdentifier(view)
+                savedBackgrounds[key] = SavedBackground(view: view, color: view.backgroundColor)
+                view.backgroundColor = .clear
             }
+            for child in controller.children {
+                clearBackgrounds(in: child, within: root)
+            }
+        }
+
+        private func restoreBackdrop() {
+            backdrop?.removeFromSuperview()
+            backdrop = nil
+            for snapshot in savedBackgrounds.values {
+                guard let view = snapshot.view, view.backgroundColor == .clear else { continue }
+                view.backgroundColor = snapshot.color
+            }
+            savedBackgrounds.removeAll()
+            backdropRoot = nil
+        }
+
+        func dismantle() {
+            dismantled = true
+            restoreBackdrop()
         }
     }
 
     func makeUIView(context: Context) -> BackdropProbe {
-        let v = BackdropProbe()
-        v.installsBlurView = installsBlurView
-        v.isHidden = true
-        v.isUserInteractionEnabled = false
-        return v
+        let view = BackdropProbe()
+        view.installsBlurView = installsBlurView
+        view.reduceTransparency = reduceTransparency
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        return view
     }
 
-    func updateUIView(_ uiView: BackdropProbe, context: Context) {
-        uiView.installsBlurView = installsBlurView
+    func updateUIView(_ view: BackdropProbe, context: Context) {
+        view.installsBlurView = installsBlurView
+        view.reduceTransparency = reduceTransparency
+        view.scheduleRefresh()
+    }
+
+    static func dismantleUIView(_ view: BackdropProbe, coordinator: ()) {
+        view.dismantle()
     }
 }
 
