@@ -305,9 +305,11 @@ private struct LiquidGlassHardwareShadow: UIViewRepresentable {
 // MARK: - Top Navigation Bar Glass Chrome (iOS < 26)
 
 enum LiquidGlassNavBarMetrics {
-    /// Unified height/diameter for the chat navigation bar's three glass
-    /// capsules (leading `<`, central title capsule, trailing `...`) on iOS 16–18.
-    static let chatCapsuleHeight: CGFloat = 42
+    /// Shared diameter for the home settings/tools circles and the chat bar.
+    static let toolbarCapsuleDiameter: CGFloat = 44
+
+    /// Height/diameter of all three capsules in the compact glass chat bar.
+    static let chatCapsuleHeight = toolbarCapsuleDiameter
 }
 
 /// Wraps a top navigation bar icon button in a Liquid Glass circle on
@@ -406,7 +408,6 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
                     .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
             }
             .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
-            .contentShape(Capsule())
         } else {
             erased
                 .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : legacyTopPadding)

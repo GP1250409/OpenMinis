@@ -261,7 +261,7 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
 /// pages when Liquid Glass is enabled. Bypasses `UINavigationBar`'s asymmetric
 /// `.principal` container insets so leading `<`, centered hugging title capsule,
 /// and trailing `...` have exact symmetric screen-edge margins (`10pt`),
-/// identical `42pt` height, and equal left/right gaps.
+/// identical `44pt` height, and equal left/right gaps.
 struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
     let key: ChatToolbarKey
     let showsTrailing: Bool

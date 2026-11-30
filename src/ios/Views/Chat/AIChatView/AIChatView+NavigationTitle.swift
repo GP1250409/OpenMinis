@@ -61,6 +61,15 @@ extension AIChatView {
         } else if usesCompactGlassNav {
             titleView
                 .modifier(LiquidGlassNavTitleCapsule(maxWidth: cap))
+                .overlayPreferenceValue(CompactChatCapsuleHitAnchors.self) { anchors in
+                    CompactChatCapsuleHitOverlay(
+                        anchors: anchors,
+                        opensModelPicker: { showModelPicker = true },
+                        opensThinkingSheet: { showThinkingLevelSheet = true }
+                    )
+                    .allowsHitTesting(!titleIsVisuallyLocked)
+                    .accessibilityHidden(titleIsVisuallyLocked)
+                }
         } else {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
@@ -384,7 +393,7 @@ extension AIChatView {
                     // badge keeps its intrinsic size and always shows in full.
                     HStack(spacing: compactGlassTitle ? 0 : 4) {
                         if compactGlassTitle {
-                            compactGlassModelButton(
+                            compactGlassModelLabel(
                                 isAuthed: isAuthed,
                                 instanceId: currentEntry?.providerInstanceId,
                                 modelId: currentEntry?.baseModel.id,
@@ -522,79 +531,79 @@ extension AIChatView {
         .animation(.easeInOut(duration: 0.15), value: titleIsVisuallyLocked)
     }
 
-    @ViewBuilder
-    private func compactGlassModelButton(
+    private func compactGlassModelLabel(
         isAuthed: Bool,
         instanceId: String?,
         modelId: String?,
         detailText: String
     ) -> some View {
-        Button {
-            showModelPicker = true
-        } label: {
-            HStack(spacing: 4) {
-                ModelQuotaStatusDot(isAuthed: isAuthed, instanceId: instanceId, modelId: modelId)
-                if let symbol = displayedSpeedTier.badgeSymbol {
-                    Image(systemName: symbol)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: ceil(UIFont.systemFont(ofSize: 10).capHeight))
-                        .foregroundStyle(ChatColors.warning)
-                        .accessibilityLabel(Text(verbatim: displayedSpeedTier.title))
-                }
-                Text(detailText)
-                    .font(.system(size: 10))
-                    .foregroundStyle(ChatColors.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(-1)
+        let tier = displayedSpeedTier
+        return HStack(spacing: 4) {
+            ModelQuotaStatusDot(isAuthed: isAuthed, instanceId: instanceId, modelId: modelId)
+            if let symbol = tier.badgeSymbol {
+                Image(systemName: symbol)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: ceil(UIFont.systemFont(ofSize: 10).capHeight))
+                    .foregroundStyle(ChatColors.warning)
             }
-            .padding(.top, 2)
-            .padding(.bottom, 6)
-            .padding(.leading, 4)
-            .padding(.trailing, 4)
-            .contentShape(Rectangle())
+            Text(detailText)
+                .font(.system(size: 10))
+                .foregroundStyle(ChatColors.secondaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(-1)
         }
-        .buttonStyle(.plain)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+        .padding(.leading, 4)
+        .padding(.trailing, 4)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+        .anchorPreference(key: CompactChatCapsuleHitAnchors.self, value: .bounds) { bounds in
+            let value = tier.badgeSymbol == nil ? detailText : "\(detailText), \(tier.title)"
+            return .init(model: .init(bounds: bounds, labelValue: value))
+        }
     }
 
     @ViewBuilder
     private func thinkingLevelBadge(compactGlass: Bool) -> some View {
         let level = vm.currentThinkingLevel
-        // Sits on nav-bar row 2 (the 9pt "provider · model" line). Kept a
-        // touch smaller than that text (8pt / 6px icon) so it stays the most
-        // compact label in the title and never larger than the "is thinking…"
-        // intensity pill in the message list.
-        //
-        // Also rendered when the level is Off (reasoning-capable model with
-        // thinking disabled): the pill then reads icon + "Off" as a tap target
-        // for enabling deep thinking. Dim the icon in that state — matches the
-        // 0.4 Off-row convention in ThinkingLevelSheetView.
-        Button {
-            showThinkingLevelSheet = true
-        } label: {
-            HStack(spacing: compactGlass ? 2.5 : 2) {
-                Image("ThinkingIcon")
-                    .resizable()
-                    .frame(width: compactGlass ? 7 : 6, height: compactGlass ? 7 : 6)
-                    .opacity(level.isEnabled ? 1.0 : 0.4)
-                Text(level.displayName)
-                    .font(.system(size: compactGlass ? 8.5 : 8, weight: .medium))
-            }
-            .foregroundStyle(ChatColors.secondaryText)
-            .padding(.horizontal, compactGlass ? 5 : 4)
-            .padding(.vertical, compactGlass ? 1.5 : 1)
-            .background(Capsule().fill(Color.secondary.opacity(compactGlass ? 0.16 : 0.10)))
-            // Expand the tap target to cover the bottom-right quadrant of the
-            // 42pt title capsule without inflating the visual pill.
-            .padding(.top, compactGlass ? 2 : 0)
-            .padding(.bottom, compactGlass ? 6 : 0)
-            .padding(.leading, compactGlass ? 4 : 0)
-            .padding(.trailing, compactGlass ? 8 : 0)
-            .contentShape(Rectangle())
+        // Keep the glyph smaller than the model text, and dim it when Off.
+        let label = HStack(spacing: compactGlass ? 2.5 : 2) {
+            Image("ThinkingIcon")
+                .resizable()
+                .frame(width: compactGlass ? 7 : 6, height: compactGlass ? 7 : 6)
+                .opacity(level.isEnabled ? 1.0 : 0.4)
+            Text(level.displayName)
+                .font(.system(size: compactGlass ? 8.5 : 8, weight: .medium))
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(ChatColors.secondaryText)
+        .padding(.horizontal, compactGlass ? 5 : 4)
+        .padding(.vertical, compactGlass ? 1.5 : 1)
+        .background(Capsule().fill(Color.secondary.opacity(compactGlass ? 0.16 : 0.10)))
+
+        if compactGlass {
+            // Keep the visual spacing; the capsule overlay owns the real button.
+            label
+                .padding(.top, 2)
+                .padding(.bottom, 6)
+                .padding(.leading, 4)
+                .padding(.trailing, 8)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+                .anchorPreference(key: CompactChatCapsuleHitAnchors.self, value: .bounds) { bounds in
+                    .init(thinking: .init(bounds: bounds, labelValue: level.displayName))
+                }
+        } else {
+            Button {
+                showThinkingLevelSheet = true
+            } label: {
+                label.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     /// True when the current session's navbar title must render blurred —
