@@ -317,16 +317,17 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
     func body(content: Content) -> some View {
+        let erased = AnyView(content)
         if #available(iOS 26.0, *) {
-            content
+            erased
         } else if glassEnabled {
-            content
+            erased
                 .foregroundStyle(Color(UIColor.label))
                 .frame(width: diameter, height: diameter)
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton))
                 .contentShape(Circle())
         } else {
-            content
+            erased
         }
     }
 }
@@ -337,10 +338,11 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
     func body(content: Content) -> some View {
+        let erased = AnyView(content)
         if #available(iOS 26.0, *) {
-            content
+            erased
         } else if glassEnabled {
-            content
+            erased
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Color(UIColor.label))
                 .padding(.horizontal, 12)
@@ -348,7 +350,7 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
                 .contentShape(Capsule())
         } else {
-            content
+            erased
         }
     }
 }
@@ -394,18 +396,19 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
     func body(content: Content) -> some View {
+        let erased = AnyView(content)
         if #available(iOS 26.0, *) {
-            content.frame(maxWidth: maxWidth)
+            erased.frame(maxWidth: maxWidth)
         } else if glassEnabled {
             MaxWidthHuggingLayout(maxWidth: maxWidth) {
-                content
+                erased
                     .padding(.horizontal, 10)
                     .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
             }
             .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
             .contentShape(Capsule())
         } else {
-            content
+            erased
                 .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : legacyTopPadding)
                 .frame(maxWidth: maxWidth)
         }
@@ -628,26 +631,31 @@ struct LiquidGlassSheetChrome: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
+        // Erase the sheet's root `NavigationStack` generic tree ONCE before
+        // availability/toggle branching so Release WMO (`-O`) never multiplies
+        // huge view hierarchies (e.g. `SettingsSheet`, `UnifiedModelPicker`)
+        // across 5 conditional branches and stalls `swift-frontend`.
+        let erased = AnyView(content)
         if #available(iOS 26.0, *) {
-            content
+            erased
         } else if glassEnabled {
             if #available(iOS 17.0, *) {
-                content
+                erased
                     .presentationBackground { sheetGlassBackdrop }
             } else if #available(iOS 16.4, *) {
                 // On iOS 16.4–16.7, a `NavigationStack` inside a `.sheet` paints
                 // an opaque `systemBackground` on its inner hosting controller,
                 // hiding `.presentationBackground`. Clear the inner navigation
                 // stack host backgrounds so the frosted glass shines through.
-                content
+                erased
                     .presentationBackground { sheetGlassBackdrop }
                     .background(LegacySheetGlassBackdropHelper(installsBlurView: false))
             } else {
-                content
+                erased
                     .background(LegacySheetGlassBackdropHelper(installsBlurView: true))
             }
         } else {
-            content
+            erased
         }
     }
 
@@ -753,17 +761,18 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
     func body(content: Content) -> some View {
+        let erased = AnyView(content)
         if #available(iOS 26.0, *) {
             if interactiveOnModernOS {
-                content
+                erased
                     .glassEffect(.regular.interactive(), in: shape)
                     .contentShape(shape)
             } else {
-                content
+                erased
                     .glassEffect(.regular, in: shape)
             }
         } else if glassEnabled {
-            content
+            erased
                 .clipShape(shape)
                 .modifier(LiquidGlassSurface(
                     shape: shape,
@@ -772,7 +781,7 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
                 ))
                 .contentShape(shape)
         } else {
-            content
+            erased
                 .background(fallbackMaterial, in: shape)
                 .contentShape(shape)
         }
