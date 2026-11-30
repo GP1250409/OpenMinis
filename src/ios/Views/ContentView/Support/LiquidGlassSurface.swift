@@ -395,6 +395,7 @@ private struct MaxWidthHuggingLayout: Layout {
 struct LiquidGlassNavTitleCapsule: ViewModifier {
     let maxWidth: CGFloat
     var legacyTopPadding: CGFloat = 6
+    var decoration: AnyView? = nil
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
     func body(content: Content) -> some View {
@@ -406,6 +407,13 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
                 erased
                     .padding(.horizontal, 10)
                     .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
+            }
+            .background {
+                // Between the material and the labels; never changes layout or hits.
+                decoration?
+                    .clipShape(Capsule())
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
         } else {

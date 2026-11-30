@@ -1214,9 +1214,10 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// it to false immediately, while the loop is still unwinding, so that plan
     /// still sees the message as running and its last tool as `.running`.
     let toolFoldTurnEndedSignal = PassthroughSubject<Void, Never>()
-    /// Content offset Y published on each scroll event (for debug jitter monitoring).
+    /// Lightweight viewport signals for local observers (no objectWillChange).
+    /// Content offset Y sent on each scroll event.
     let contentOffsetYSignal = PassthroughSubject<CGFloat, Never>()
-    /// Content size height delta signal (for debug jitter monitoring).
+    /// Content size height delta sent on layout changes.
     let contentSizeDeltaSignal = PassthroughSubject<CGFloat, Never>()
     /// Fired after a retry truncation to force the message list to re-apply its
     /// diffable snapshot. Needed because `retryFromToolBlock`'s sub-message path
@@ -1409,6 +1410,10 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// around what the user is looking at, for voice correction's on-screen context.
     /// Main thread. nil (or returning nil) when no list is on screen.
     var captureViewportSnapshot: (() -> ViewportSnapshot?)?
+
+    /// Read-only geometry for the compact glass title's local progress layer.
+    /// The list installs a weak callback; no per-scroll objectWillChange.
+    var captureChatCapsuleReadingProgress: (@MainActor () -> CGFloat?)?
 
     /// True while this vm is the OUTGOING side of a session-switch transition.
     /// During the brief window when the UICollectionView/SwiftUI host views of

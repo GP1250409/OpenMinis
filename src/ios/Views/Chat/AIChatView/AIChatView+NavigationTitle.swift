@@ -59,8 +59,12 @@ extension AIChatView {
             titleView
                 .frame(maxWidth: cap)
         } else if usesCompactGlassNav {
+            let progress = titleIsVisuallyLocked ? nil : AnyView(
+                ChatCapsuleReadingProgressFill(vm: vm)
+                    .id(ObjectIdentifier(vm))
+            )
             titleView
-                .modifier(LiquidGlassNavTitleCapsule(maxWidth: cap))
+                .modifier(LiquidGlassNavTitleCapsule(maxWidth: cap, decoration: progress))
                 .overlayPreferenceValue(CompactChatCapsuleHitAnchors.self) { anchors in
                     CompactChatCapsuleHitOverlay(
                         anchors: anchors,

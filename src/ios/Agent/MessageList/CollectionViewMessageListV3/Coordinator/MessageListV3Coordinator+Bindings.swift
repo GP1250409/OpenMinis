@@ -155,6 +155,10 @@ extension CollectionViewMessageListV3.Coordinator {
             //     the live subscriptions / settle path).
             // [T-voice-viewport-context] Voice correction asks for the on-screen rows.
             vm.captureViewportSnapshot = { [weak self] in self?.captureViewportSnapshot() }
+            vm.captureChatCapsuleReadingProgress = { [weak self, weak vm] in
+                guard let self, let vm, self.vm === vm else { return nil }
+                return self.captureChatCapsuleReadingProgress()
+            }
 
             vm.onStreamingUIUpdatesResumed = { [weak self] in
                 guard let self else { return }

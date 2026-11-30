@@ -97,6 +97,23 @@ extension CollectionViewMessageListV3.Coordinator {
             cv.scrollToItem(at: IndexPath(item: item, section: section), at: .bottom, animated: animated)
         }
 
+        /// Progress across the currently loaded content, not a message count.
+        /// Use the natural bottom (excluding any synthetic composer padding).
+        func captureChatCapsuleReadingProgress() -> CGFloat? {
+            guard scrollMode == .userBrowsing || isAnimatingScrollToBottom,
+                  let vm, !vm.isLoadingSession, !vm.messages.isEmpty,
+                  let cv = viewController?.collectionView, cv.window != nil,
+                  cv.bounds.height > 0, cv.contentSize.height > 0 else { return nil }
+            let base = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
+            guard let bottom = bottomRestingOffset(cv, bottomInsetBase: base) else { return nil }
+            return ChatCapsuleReadingProgressGeometry.fraction(
+                offset: cv.contentOffset.y,
+                top: -cv.adjustedContentInset.top,
+                bottom: bottom,
+                hideWithin: nearBottomThreshold
+            )
+        }
+
         /// Diagnostics: which user turn the current viewport TOP is in.
         /// Returns (turnIndex, totalTurns); turnIndex is 0-based into the ordered
         /// list of user messages, -1 if unresolved. Cheap enough to call from a
