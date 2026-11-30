@@ -6,22 +6,33 @@ import WebKit
 struct BrowserWebView: UIViewRepresentable {
     let manager: BrowserUseManager
     var usesReaderPadding = false
+    var readerScrollEpoch = 0
+    var onReaderScroll: ((BrowserReaderScrollUpdate) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView { manager.webView }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
-        // These insets are fixed for the whole reader session. Fullscreen and
-        // address editing only change the SwiftUI overlays, not the viewport.
-        context.coordinator.updatePadding(on: webView.scrollView, enabled: usesReaderPadding)
+        let scrollView = webView.scrollView
+        let coordinator = context.coordinator
+        if onReaderScroll == nil { coordinator.scrollProbe.stop() }
+        // Folding, fullscreen and address editing only change overlays, not
+        // the scroll range, content offset, or WebKit's viewport.
+        coordinator.updatePadding(on: scrollView, enabled: usesReaderPadding)
+        if let onReaderScroll {
+            coordinator.scrollProbe.attach(to: scrollView, epoch: readerScrollEpoch, report: onReaderScroll)
+        }
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.scrollProbe.stop()
         coordinator.updatePadding(on: webView.scrollView, enabled: false)
     }
 
+    @MainActor
     final class Coordinator {
+        fileprivate let scrollProbe = BrowserReaderScrollProbe()
         private var original: (content: UIEdgeInsets, indicators: UIEdgeInsets)?
 
         func updatePadding(on scrollView: UIScrollView, enabled: Bool) {
@@ -60,6 +71,148 @@ struct BrowserWebView: UIViewRepresentable {
     }
 }
 
+/// Observation is additive: WebKit keeps its scroll delegate and gestures.
+/// Coalesce KVO changes for offset, size and viewport into one display tick.
+/// After inertia ends the link is removed; no timer runs on a page at rest.
+@MainActor
+private final class BrowserReaderScrollProbe {
+    private weak var scrollView: UIScrollView?
+    private var observations: [NSKeyValueObservation] = []
+    private var displayLink: CADisplayLink?
+    private var report: ((BrowserReaderScrollUpdate) -> Void)?
+    private var epoch: Int?
+    private var fold = BrowserReaderScrollFold()
+
+    func attach(to view: UIScrollView, epoch: Int, report: @escaping (BrowserReaderScrollUpdate) -> Void) {
+        let differentView = scrollView !== view
+        if differentView { stop() }
+        self.report = report
+        if differentView || self.epoch != epoch {
+            self.epoch = epoch
+            fold.reset(at: geometry(of: view), whileInteracting: isInteracting(view))
+            requestTick()
+        }
+        if differentView {
+            scrollView = view
+            observations = [observe(view, \.contentOffset), observe(view, \.contentSize), observe(view, \.bounds)]
+        }
+    }
+
+    func stop() {
+        observations.removeAll()
+        scrollView = nil
+        report = nil
+        epoch = nil
+        stopLink()
+    }
+
+    private func observe<Value>(_ view: UIScrollView, _ keyPath: KeyPath<UIScrollView, Value>) -> NSKeyValueObservation {
+        view.observe(keyPath, options: [.new]) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.requestTick() }
+        }
+    }
+
+    private func requestTick() {
+        guard displayLink == nil else { return }
+        let target = TickTarget(owner: self)
+        let link = CADisplayLink(target: target, selector: #selector(TickTarget.tick(_:)))
+        displayLink = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    private func tick() {
+        guard let view = scrollView else { stop(); return }
+        let interacting = isInteracting(view)
+        let update = fold.sample(geometry(of: view), interacting: interacting)
+        report?(update)
+        if !interacting { stopLink() }
+    }
+
+    private func stopLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+
+    private func isInteracting(_ view: UIScrollView) -> Bool { view.isDragging || view.isDecelerating }
+
+    private func geometry(of view: UIScrollView) -> BrowserReaderScrollGeometry {
+        let inset = view.adjustedContentInset
+        return BrowserReaderScrollGeometry(offset: view.contentOffset.y, contentHeight: view.contentSize.height,
+                                           viewportHeight: view.bounds.height, topInset: inset.top, bottomInset: inset.bottom)
+    }
+
+    @MainActor
+    private final class TickTarget: NSObject {
+        weak var owner: BrowserReaderScrollProbe?
+        init(owner: BrowserReaderScrollProbe) { self.owner = owner; super.init() }
+        @objc func tick(_ link: CADisplayLink) {
+            if let owner { owner.tick() } else { link.invalidate() }
+        }
+    }
+}
+
+struct BrowserReaderScrollGeometry {
+    let offset: CGFloat
+    let contentHeight: CGFloat
+    let viewportHeight: CGFloat
+    let topInset: CGFloat
+    let bottomInset: CGFloat
+
+    var hasReadableRange: Bool {
+        [offset, contentHeight, viewportHeight, topInset, bottomInset].allSatisfy(\.isFinite)
+            && viewportHeight > 0 && contentHeight - viewportHeight > 1
+    }
+    var range: CGFloat { max(0, contentHeight - viewportHeight + topInset + bottomInset) }
+    var toTop: CGFloat { min(range, max(0, offset + topInset)) }
+    var toBottom: CGFloat { range - toTop }
+    var progress: CGFloat { hasReadableRange && range > 0 ? toTop / range : 0 }
+
+    func matchesLayout(_ other: Self) -> Bool {
+        contentHeight == other.contentHeight && viewportHeight == other.viewportHeight
+            && topInset == other.topInset && bottomInset == other.bottomInset
+    }
+}
+
+struct BrowserReaderScrollUpdate {
+    let fold: CGFloat
+    let progress: CGFloat
+    let snap: Bool
+}
+
+/// Fold only on native user scrolling/inertia; programmatic offsets still
+/// update reading progress. Ignore rubber banding and viewport changes.
+struct BrowserReaderScrollFold {
+    private var last: BrowserReaderScrollGeometry?
+    private var fraction: CGFloat = 0
+    private var wasInteracting = false
+    private var ignoreUntilRest = false
+    private static let travel: CGFloat = 52
+
+    mutating func reset(at geometry: BrowserReaderScrollGeometry, whileInteracting: Bool) {
+        last = geometry
+        fraction = 0
+        wasInteracting = false
+        ignoreUntilRest = whileInteracting
+    }
+
+    mutating func sample(_ geometry: BrowserReaderScrollGeometry, interacting: Bool) -> BrowserReaderScrollUpdate {
+        let settled = wasInteracting && !interacting
+        let nearEdge = min(geometry.toTop, geometry.toBottom)
+        if !geometry.hasReadableRange || nearEdge <= 1 {
+            fraction = 0
+        } else if interacting, !ignoreUntilRest, let last, geometry.matchesLayout(last) {
+            let delta = geometry.toTop - last.toTop
+            fraction = min(1, max(0, fraction + delta / Self.travel), nearEdge / Self.travel)
+        } else if settled {
+            fraction = fraction >= 0.5 ? 1 : 0
+        }
+        last = geometry
+        wasInteracting = interacting
+        if !interacting { ignoreUntilRest = false }
+        return BrowserReaderScrollUpdate(fold: fraction, progress: geometry.progress, snap: settled)
+    }
+}
+
 /// Shared reader dimensions and pure address routing. The overlays do not set
 /// `.safeAreaInset` or change the layout of the managed WKWebView.
 enum BrowserReaderChrome {
@@ -67,6 +220,12 @@ enum BrowserReaderChrome {
     static let topPadding: CGFloat = 8
     static let bottomPadding: CGFloat = 10
     static let toolbarHeight = controlSize + 4
+
+    static func domainWidth(available: CGFloat, fold: CGFloat, measuredLabel: CGFloat) -> CGFloat {
+        let expanded = max(1, available - 2 * (controlSize + 10))
+        let compact = min(expanded, 220, max(68, measuredLabel + 28))
+        return expanded + (compact - expanded) * min(1, max(0, fold))
+    }
 
     static func webURL(_ value: String?) -> URL? {
         guard let value, let url = URL(string: value),

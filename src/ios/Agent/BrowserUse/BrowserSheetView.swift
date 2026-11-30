@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 /// Sheet view for observing the browser's live WKWebView(s) via a tab pool.
@@ -10,7 +11,11 @@ struct BrowserSheetView: View {
     @State private var addressText: String = ""
     @State private var showHistory = false
     @State private var isFullscreen = false
-    @State private var isEditingReaderAddress = false
+    @State private var readerAddressTabID: Int?
+    @State private var readerScrollEpoch = 0
+    // Keep a stable reference, but only its small chrome subview observes
+    // frame-by-frame updates. The WKWebView wrapper is not invalidated by them.
+    @State private var readerPresentation = BrowserReaderChromePresentation()
     @State private var readerPanel: ReaderPanel?
     @State private var invalidReaderAddress = false
     @FocusState private var addressFocused: Bool
@@ -25,6 +30,10 @@ struct BrowserSheetView: View {
     }
 
     private var readerBusy: Bool { isAgentBusy || pool.isAgentBrowsing }
+    private var isEditingReaderAddress: Bool { readerAddressTabID != nil }
+    private var observesReaderScroll: Bool {
+        usesFloatingChrome && !readerBusy && !isFullscreen && !isEditingReaderAddress && readerPanel == nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -71,7 +80,9 @@ struct BrowserSheetView: View {
                 // Live webview + agent overlay
                 ZStack {
                     if let manager {
-                        BrowserWebView(manager: manager, usesReaderPadding: usesFloatingChrome && !readerBusy)
+                        BrowserWebView(manager: manager, usesReaderPadding: usesFloatingChrome && !readerBusy,
+                                       readerScrollEpoch: readerScrollEpoch,
+                                       onReaderScroll: observesReaderScroll ? receiveReaderScroll : nil)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .id(ObjectIdentifier(manager.webView))
                         // [T-ios-webview-error-ui] Safari-style error overlay for
@@ -110,7 +121,7 @@ struct BrowserSheetView: View {
                 }
                 .animation(.easeInOut(duration: 0.3), value: isAgentBusy)
                 .overlay {
-                    if usesFloatingChrome {
+                    if usesFloatingChrome && !isEditingReaderAddress {
                         AnyView(readerControls)
                     }
                 }
@@ -169,6 +180,14 @@ struct BrowserSheetView: View {
                     .allowsHitTesting(!isAgentBusy)
                 }
             }
+            .ignoresSafeArea(usesFloatingChrome && isEditingReaderAddress ? .keyboard : [], edges: .bottom)
+            .allowsHitTesting(!usesFloatingChrome || !isEditingReaderAddress)
+            .accessibilityHidden(usesFloatingChrome && isEditingReaderAddress)
+            .overlay {
+                if usesFloatingChrome && isEditingReaderAddress {
+                    AnyView(readerAddressPage)
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -217,9 +236,11 @@ struct BrowserSheetView: View {
                     }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button { addressFocused = false } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
+                    if !usesFloatingChrome {
+                        Spacer()
+                        Button { addressFocused = false } label: {
+                            Image(systemName: "keyboard.chevron.compact.down")
+                        }
                     }
                 }
             }
@@ -243,9 +264,11 @@ struct BrowserSheetView: View {
             }
             .onChange(of: readerBusy) { busy in
                 if busy { dismissReaderAddress() }
+                resetReaderChrome(clearProgress: busy)
             }
             .onChange(of: usesFloatingChrome) { _ in
                 dismissReaderAddress()
+                resetReaderChrome(clearProgress: true)
                 isFullscreen = false
             }
             .onAppear {
@@ -268,28 +291,34 @@ struct BrowserSheetView: View {
                 }
             }
             .onChange(of: manager?.currentURL) { newURL in
-                if !addressFocused {
+                if !isEditingReaderAddress && !addressFocused {
                     addressText = newURL ?? ""
                 }
             }
-            .onChange(of: pool.selectedTabId) { _ in
-                addressText = manager?.currentURL ?? ""
+            .onChange(of: pool.selectedTabId) { id in
+                if let editingID = readerAddressTabID, editingID != id { dismissReaderAddress() }
+                if !isEditingReaderAddress { addressText = manager?.currentURL ?? "" }
+                resetReaderChrome(clearProgress: true)
             }
         }
     }
 
     private var readerControls: some View {
+        BrowserReaderChromeHost(presentation: readerPresentation) { fold, progress in
+            readerControls(fold: readerBusy ? 0 : fold, progress: readerBusy ? 0 : progress)
+        }
+    }
+
+    private func readerControls(fold: CGFloat, progress: CGFloat) -> some View {
         VStack(spacing: 0) {
             if !isFullscreen {
                 if let manager {
                     BrowserReaderObservedHeader(manager: manager) { activeManager in
-                        readerHeader(url: activeManager.currentURL)
+                        readerHeader(url: activeManager.currentURL, fold: fold, progress: progress)
+                            .onChange(of: activeManager.currentURL) { _ in resetReaderChrome(clearProgress: true) }
                     }
                 } else {
-                    readerHeader(url: nil)
-                }
-                if isEditingReaderAddress {
-                    readerAddressEditor
+                    readerHeader(url: nil, fold: 0, progress: 0)
                 }
             }
             Spacer(minLength: 0)
@@ -306,11 +335,15 @@ struct BrowserSheetView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("readerExitFullscreen")
-            } else if !isEditingReaderAddress, let manager {
+            } else if let manager {
                 BrowserReaderBottomBar(manager: manager, disabled: readerBusy, touchActivity: pool.touchActivity) { url in
                     guard !readerBusy else { return }
                     readerPanel = .share(url)
                 }
+                .offset(y: 22 * fold)
+                .opacity(1 - fold)
+                .allowsHitTesting(fold < 0.85)
+                .accessibilityHidden(fold >= 0.85)
             }
         }
         .padding(.horizontal, 16)
@@ -318,44 +351,70 @@ struct BrowserSheetView: View {
         .padding(.bottom, BrowserReaderChrome.bottomPadding)
     }
 
-    private func readerHeader(url: String?) -> some View {
-        HStack(spacing: 10) {
-            Button {
-                dismiss()
-            } label: {
-                BrowserReaderCircleIcon(symbol: "xmark")
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Close"))
-
-            Button {
-                guard !readerBusy, let manager else { return }
-                if isEditingReaderAddress {
-                    dismissReaderAddress()
-                } else {
-                    addressText = manager.currentURL
-                    invalidReaderAddress = false
-                    isEditingReaderAddress = true
+    private func readerHeader(url: String?, fold: CGFloat, progress: CGFloat) -> some View {
+        GeometryReader { proxy in
+            let width = BrowserReaderChrome.domainWidth(available: proxy.size.width, fold: fold,
+                                                        measuredLabel: readerDomainWidth(for: url))
+            ZStack {
+                HStack {
+                    Button { dismiss() } label: { BrowserReaderCircleIcon(symbol: "xmark") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Close"))
+                    Spacer(minLength: 0)
+                    readerMoreMenu
                 }
-            } label: {
-                Text(verbatim: BrowserReaderChrome.domain(for: url) ?? AppLocalized("Browser"))
-                    .font(.system(size: 16, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: BrowserReaderChrome.controlSize)
-                    .contentShape(Rectangle())
-                    .modifier(LiquidGlassFloatingSurface(shape: Capsule(), fallbackMaterial: .regularMaterial))
-            }
-            .buttonStyle(.plain)
-            .disabled(readerBusy || manager == nil)
-            .accessibilityHint(Text("Search or enter URL"))
-            .accessibilityIdentifier("readerAddressCapsule")
+                .scaleEffect(x: 1, y: 1 - 0.26 * fold)
+                .opacity(1 - fold)
+                .allowsHitTesting(fold < 0.85)
+                .accessibilityHidden(fold >= 0.85)
 
-            readerMoreMenu
+                readerDomainButton(url: url, width: width, fold: fold, progress: progress)
+            }
+            .frame(width: proxy.size.width, height: BrowserReaderChrome.controlSize)
         }
+        .frame(height: BrowserReaderChrome.controlSize)
         .foregroundStyle(.primary)
+    }
+
+    private func readerDomainWidth(for url: String?) -> CGFloat {
+        let title = BrowserReaderChrome.domain(for: url) ?? AppLocalized("Browser")
+        return (title as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 14, weight: .medium)]).width
+    }
+
+    private func readerDomainButton(url: String?, width: CGFloat, fold: CGFloat, progress: CGFloat) -> some View {
+        Button {
+            guard !readerBusy, manager != nil else { return }
+            // As in TG, the small domain first brings back the toolbars;
+            // another tap on the expanded bar starts address editing.
+            if fold >= 0.5 {
+                resetReaderChrome(animated: true)
+            } else {
+                presentReaderAddress()
+            }
+        } label: {
+            Text(verbatim: BrowserReaderChrome.domain(for: url) ?? AppLocalized("Browser"))
+                .font(.system(size: 16 - 2 * fold, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, 12)
+                .frame(width: width, height: BrowserReaderChrome.controlSize - 12 * fold)
+                .background {
+                    GeometryReader { proxy in
+                        Rectangle().fill(Color.primary.opacity(0.07))
+                            .frame(width: proxy.size.width * progress)
+                    }
+                    .clipShape(Capsule())
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+                .modifier(LiquidGlassFloatingSurface(shape: Capsule(), fallbackMaterial: .regularMaterial))
+                .frame(height: BrowserReaderChrome.controlSize, alignment: .top)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(readerBusy || manager == nil)
+        .accessibilityHint(Text(fold >= 0.5 ? "Show browser controls" : "Search or enter URL"))
+        .accessibilityIdentifier("readerAddressCapsule")
     }
 
     @ViewBuilder
@@ -365,7 +424,6 @@ struct BrowserSheetView: View {
                 Button { newReaderTab() } label: { Label("New Tab", systemImage: "plus") }
                     .disabled(pool.tabs.count >= BrowserTabPool.maxTabs)
                 Button { showReaderTabs() } label: { Label("Tabs", systemImage: "square.on.square") }
-                Button { openReaderHistory() } label: { Label("History", systemImage: "clock.arrow.circlepath") }
                 Divider()
                 Button { enterReaderFullscreen() } label: {
                     Label("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
@@ -391,8 +449,7 @@ struct BrowserSheetView: View {
             LiquidGlassMenuSection(items: [
                 LiquidGlassMenuItem(title: AppLocalized("New Tab"), systemImage: "plus",
                                     isDisabled: pool.tabs.count >= BrowserTabPool.maxTabs, action: newReaderTab),
-                LiquidGlassMenuItem(title: AppLocalized("Tabs"), systemImage: "square.on.square", action: showReaderTabs),
-                LiquidGlassMenuItem(title: AppLocalized("History"), systemImage: "clock.arrow.circlepath", action: openReaderHistory)
+                LiquidGlassMenuItem(title: AppLocalized("Tabs"), systemImage: "square.on.square", action: showReaderTabs)
             ]),
             LiquidGlassMenuSection(items: [
                 LiquidGlassMenuItem(title: AppLocalized("Fullscreen"), systemImage: "arrow.up.left.and.arrow.down.right",
@@ -401,37 +458,43 @@ struct BrowserSheetView: View {
         ]
     }
 
-    private var readerAddressEditor: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private var readerAddressPage: some View {
+        VStack(spacing: 0) {
             HStack(spacing: 8) {
-                BrowserAddressBarIcon(isLoading: pool.isBrowserLoading)
-                TextField("Search or enter URL", text: $addressText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .submitLabel(.go)
-                    .focused($addressFocused)
-                    .onSubmit(submitReaderAddress)
-                    .onChange(of: addressText) { _ in invalidReaderAddress = false }
-                Button("Cancel", action: dismissReaderAddress)
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(minHeight: BrowserReaderChrome.controlSize)
+                BrowserReaderAddressField(text: $addressText, onSubmit: submitReaderAddress)
+                    .padding(.leading, 14)
+                    .padding(.trailing, 6)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: BrowserReaderChrome.controlSize)
+                    .modifier(LiquidGlassFloatingSurface(shape: Capsule(), fallbackMaterial: .regularMaterial,
+                                                         interactiveOnModernOS: false))
+                Button(action: dismissReaderAddress) {
+                    BrowserReaderCircleIcon(symbol: "xmark")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Cancel"))
             }
+            .padding(.horizontal, 16)
+            .padding(.top, BrowserReaderChrome.topPadding)
+            .padding(.bottom, 12)
+
             if invalidReaderAddress {
                 Text("Enter a valid web address")
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
+
+            BrowserReaderRecentHistory(historyStore: BrowserHistoryStore.shared) { url in
+                navigateReader(to: url)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .modifier(LiquidGlassFloatingSurface(shape: RoundedRectangle(cornerRadius: 20), fallbackMaterial: .regularMaterial,
-                                             interactiveOnModernOS: false))
-        .padding(.top, 8)
-        .task { @MainActor in
-            await Task.yield()
-            if !Task.isCancelled, isEditingReaderAddress, !readerBusy { addressFocused = true }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background { Color(UIColor.systemBackground).ignoresSafeArea(.container) }
+        .onChange(of: addressText) { _ in invalidReaderAddress = false }
+        .accessibilityIdentifier("readerAddressPage")
     }
 
     private var readerTabsSheet: some View {
@@ -488,22 +551,35 @@ struct BrowserSheetView: View {
         .presentationDetents([.medium, .large])
     }
 
+    private func presentReaderAddress() {
+        guard !readerBusy, let manager else { return }
+        resetReaderChrome()
+        addressText = manager.currentURL == "about:blank" ? "" : manager.currentURL
+        invalidReaderAddress = false
+        readerAddressTabID = pool.selectedTabId
+    }
+
     private func dismissReaderAddress() {
         guard isEditingReaderAddress else { return }
-        addressFocused = false
-        isEditingReaderAddress = false
+        readerAddressTabID = nil
         invalidReaderAddress = false
         addressText = manager?.currentURL ?? ""
     }
 
     private func submitReaderAddress() {
-        guard !readerBusy, let manager else { return }
+        guard !readerBusy, readerAddressTabID == pool.selectedTabId else { return }
         guard !addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         guard let url = BrowserReaderChrome.destination(for: addressText) else {
             invalidReaderAddress = true
             return
         }
+        navigateReader(to: url)
+    }
+
+    private func navigateReader(to url: URL) {
+        guard !readerBusy, readerAddressTabID == pool.selectedTabId, let manager else { return }
         dismissReaderAddress()
+        resetReaderChrome(clearProgress: true)
         pool.touchActivity()
         manager.loadURL(url.absoluteString)
     }
@@ -512,10 +588,7 @@ struct BrowserSheetView: View {
         guard !readerBusy, pool.tabs.count < BrowserTabPool.maxTabs else { return }
         dismissReaderAddress()
         _ = pool.newTab()
-        if let manager = pool.activeManager {
-            addressText = manager.currentURL
-            isEditingReaderAddress = true
-        }
+        presentReaderAddress()
     }
 
     private func showReaderTabs() {
@@ -524,10 +597,19 @@ struct BrowserSheetView: View {
         readerPanel = .tabs
     }
 
-    private func openReaderHistory() {
-        guard !readerBusy else { return }
-        dismissReaderAddress()
-        showHistory = true
+    private func receiveReaderScroll(_ update: BrowserReaderScrollUpdate) {
+        if update.snap && !reduceMotion {
+            withAnimation(.easeInOut(duration: 0.2)) { readerPresentation.apply(update) }
+        } else {
+            readerPresentation.apply(update, prefersDiscreteFold: reduceMotion)
+        }
+    }
+
+    private func resetReaderChrome(clearProgress: Bool = false, animated: Bool = false) {
+        readerScrollEpoch &+= 1
+        withAnimation(animated && !reduceMotion ? .easeInOut(duration: 0.2) : nil) {
+            readerPresentation.reset(clearProgress: clearProgress)
+        }
     }
 
     private func enterReaderFullscreen() {
@@ -537,6 +619,7 @@ struct BrowserSheetView: View {
     }
 
     private func setReaderFullscreen(_ enabled: Bool) {
+        resetReaderChrome()
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen = enabled }
     }
 
@@ -621,6 +704,114 @@ struct BrowserSheetView: View {
 }
 
 // MARK: - Reader chrome
+
+@MainActor
+private final class BrowserReaderChromePresentation: ObservableObject {
+    struct State: Equatable {
+        var fold: CGFloat = 0
+        var progress: CGFloat = 0
+    }
+
+    @Published private(set) var state = State()
+
+    func apply(_ update: BrowserReaderScrollUpdate, prefersDiscreteFold: Bool = false) {
+        let fold = prefersDiscreteFold ? (update.fold >= 0.5 ? CGFloat(1) : 0) : update.fold
+        publish(State(fold: fold, progress: (update.progress * 1000).rounded() / 1000))
+    }
+
+    func reset(clearProgress: Bool) {
+        publish(State(fold: 0, progress: clearProgress ? 0 : state.progress))
+    }
+
+    private func publish(_ newState: State) {
+        if newState != state { state = newState }
+    }
+}
+
+private struct BrowserReaderChromeHost<Content: View>: View {
+    @ObservedObject var presentation: BrowserReaderChromePresentation
+    @ViewBuilder let content: (CGFloat, CGFloat) -> Content
+
+    var body: some View { content(presentation.state.fold, presentation.state.progress) }
+}
+
+/// UIKit gives the same select-all-on-entry interaction on iOS 16 through 26,
+/// while preserving marked text for IME input and a native clear button.
+private struct BrowserReaderAddressField: UIViewRepresentable {
+    @Binding var text: String
+    let onSubmit: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = AddressInput()
+        field.text = text
+        field.placeholder = AppLocalized("Search or enter URL")
+        field.accessibilityLabel = field.placeholder
+        field.accessibilityIdentifier = "readerAddressInput"
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.keyboardType = .URL
+        field.returnKeyType = .go
+        field.enablesReturnKeyAutomatically = true
+        field.clearButtonMode = .whileEditing
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.parent = self
+        if field.markedTextRange == nil && field.text != text { field.text = text }
+    }
+
+    static func dismantleUIView(_ field: UITextField, coordinator: Coordinator) {
+        (field as? AddressInput)?.wantsInitialFocus = false
+        field.delegate = nil
+        field.removeTarget(coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        field.resignFirstResponder()
+    }
+
+    final class AddressInput: UITextField {
+        var wantsInitialFocus = true
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, wantsInitialFocus else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil, self.wantsInitialFocus else { return }
+                self.wantsInitialFocus = false
+                if self.becomeFirstResponder(), self.text?.isEmpty == false { self.selectAll(nil) }
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: BrowserReaderAddressField
+        init(_ parent: BrowserReaderAddressField) { self.parent = parent; super.init() }
+
+        @objc func changed(_ field: UITextField) {
+            if field.markedTextRange == nil { parent.text = field.text ?? "" }
+        }
+
+        func textFieldShouldClear(_ textField: UITextField) -> Bool {
+            parent.text = ""
+            return true
+        }
+
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            guard textField.markedTextRange == nil else { return false }
+            changed(textField)
+            parent.onSubmit()
+            return false
+        }
+    }
+}
 
 private struct BrowserReaderObservedHeader<Content: View>: View {
     @ObservedObject var manager: BrowserUseManager

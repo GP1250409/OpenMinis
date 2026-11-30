@@ -11,6 +11,7 @@ ios = ROOT / 'src/ios'
 browser = ios / 'Agent/BrowserUse'
 sheet = (browser / 'BrowserSheetView.swift').read_text()
 bridge = (browser / 'BrowserWebView.swift').read_text()
+history = (browser / 'BrowserHistory.swift').read_text()
 catalog = json.loads((ios / 'Localizable.xcstrings').read_text())['strings']
 page = sheet.split('// Live webview + agent overlay', 1)[1].split('// Download progress banner', 1)[0]
 assert page.count('BrowserWebView(') == 1 and '.id(ObjectIdentifier(manager.webView))' in page
@@ -22,16 +23,32 @@ assert 'BrowserDownloadBanner(manager: manager)' in sheet and 'tab.manager.resto
 assert 'return legacyGlassEnabled' in sheet and 'if #available(iOS 26.0, *) { return true }' in sheet
 assert 'dismantleUIView' in bridge and 'enabled: false' in bridge
 assert '.delegate =' not in bridge and '.load(' not in bridge
+assert 'observe(view, \\.contentOffset)' in bridge and 'observe(view, \\.contentSize)' in bridge
+assert 'view.isDragging || view.isDecelerating' in bridge
+assert 'if !interacting { stopLink() }' in bridge
 assert 'MinisShareSheet(url: url)' in sheet and 'BrowserHistoryView(historyStore: BrowserHistoryStore.shared)' in sheet
-assert 'scrollViewDidScroll' not in bridge + sheet and 'ChatCapsuleReadingProgress' not in bridge + sheet
-for word in ('Close Tab', 'Enter a valid web address', 'Forward', 'New Tab', 'Tabs'):
+assert 'ChatCapsuleReadingProgress' not in bridge + sheet and 'estimatedProgress' not in bridge + sheet
+address = sheet.split('private var readerAddressPage:', 1)[1].split('private var readerTabsSheet:', 1)[0]
+assert 'readerAddressEditor' not in sheet and 'openReaderHistory' not in sheet
+assert address.count('BrowserReaderAddressField(') == 1 and 'BrowserReaderRecentHistory(historyStore: BrowserHistoryStore.shared)' in address
+assert address.index('BrowserReaderAddressField(') < address.index('BrowserReaderRecentHistory(')
+assert 'self.selectAll(nil)' in sheet and 'field.markedTextRange == nil' in sheet
+assert '@State private var readerPresentation' in sheet and '@ObservedObject var presentation' in sheet
+assert 'Rectangle().fill(Color.primary.opacity(0.07))' in sheet and 'proxy.size.width * progress' in sheet
+assert 'fold >= 0.5' in sheet and sheet.count('accessibilityHidden(fold >= 0.85)') == 2
+assert 'usesFloatingChrome && !readerBusy && !isFullscreen && !isEditingReaderAddress && readerPanel == nil' in sheet
+assert 'readerAddressTabID == pool.selectedTabId' in sheet
+for word in ('Close Tab', 'Enter a valid web address', 'Forward', 'New Tab', 'Recently Visited', 'Show browser controls', 'Show more', 'Tabs'):
     assert all(language in catalog[word]['localizations'] for language in ('zh-Hans', 'zh-Hant'))
 
-coordinator = bridge.split('    final class Coordinator {', 1)[1].split('\n}\n\n/// Shared reader', 1)[0]
+coordinator = bridge.split('    final class Coordinator {', 1)[1].split('\n}\n\n/// Observation is additive', 1)[0]
 coordinator = textwrap.dedent('    final class Coordinator {' + coordinator)
+geometry = bridge[bridge.index('struct BrowserReaderScrollGeometry {'):bridge.index('/// Shared reader dimensions')]
 chrome = bridge[bridge.index('enum BrowserReaderChrome {'):]
+recent = history[history.index('struct BrowserHistoryEntry:'):history.index('// MARK: - History Store')]
 program = '''
 import Foundation
+final class BrowserReaderScrollProbe {}
 struct UIEdgeInsets: Equatable {
     var top: CGFloat = 0
     var left: CGFloat = 0
@@ -105,12 +122,65 @@ expect(view.contentOffset.y == 400, "reattach keeps the scroll position")
 view.contentOffset.y = 1140
 coordinator.updatePadding(on: view, enabled: false)
 expect(view.contentOffset.y == 1102, "old bottom is safely clamped to the shorter resting range")
+
+func g(_ distanceFromTop: CGFloat, content: CGFloat = 1440, viewport: CGFloat = 700) -> BrowserReaderScrollGeometry {
+    BrowserReaderScrollGeometry(offset: distanceFromTop - 60, contentHeight: content,
+                               viewportHeight: viewport, topInset: 60, bottomInset: 66)
+}
+func close(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.00001 }
+expect(g(-30).progress == 0, "top overscroll never paints a negative fill")
+expect(g(866).progress == 1 && g(900).progress == 1, "bottom and overscroll stop at a full fill")
+expect(close(g(433).progress, 0.5), "midpoint includes the fixed inset range")
+expect(g(60, content: 700).progress == 0, "padding does not make a short page readable")
+expect(g(50, viewport: 0).progress == 0, "waiting for a window does not paint a fill")
+expect(g(CGFloat.nan).progress == 0, "nonfinite geometry fails closed")
+var fold = BrowserReaderScrollFold()
+fold.reset(at: g(30), whileInteracting: false)
+var result = fold.sample(g(56), interacting: true)
+expect(close(result.fold, 0.5) && !result.snap, "downward scroll progressively narrows the pill")
+expect(close(result.progress, 56.0 / 866), "same frame reports reading position")
+result = fold.sample(g(68), interacting: true)
+expect(close(result.fold, 38.0 / 52), "inertia can continue folding")
+result = fold.sample(g(68), interacting: false)
+expect(result.fold == 1 && result.snap, "release above halfway snaps closed")
+expect(fold.sample(g(48), interacting: true).fold < 1, "upward scroll restores chrome before reaching the top")
+expect(fold.sample(g(33), interacting: true).fold < 0.5, "reverse direction restores enough to snap open")
+result = fold.sample(g(33), interacting: false)
+expect(result.fold == 0 && result.snap, "release below halfway snaps open")
+expect(fold.sample(g(330), interacting: false).fold == 0, "programmatic movement does not fold")
+expect(fold.sample(g(330), interacting: false).progress > 0, "programmatic movement does update progress")
+expect(fold.sample(g(650, viewport: 710), interacting: true).fold == 0, "keyboard or viewport resize is not a scroll delta")
+_ = fold.sample(g(690, viewport: 710), interacting: true)
+expect(fold.sample(g(0, viewport: 710), interacting: true).fold == 0, "top and pull-down restore the toolbar")
+fold.reset(at: g(400), whileInteracting: true)
+expect(fold.sample(g(500), interacting: true).fold == 0, "tap to expand stays open through old inertia")
+_ = fold.sample(g(500), interacting: false)
+expect(fold.sample(g(560), interacting: true).fold == 1, "next gesture can fold again")
+expect(fold.sample(g(865), interacting: true).fold == 0, "chrome appears at the far edge")
+expect(fold.sample(g(900), interacting: true).fold == 0, "bottom rubber band cannot refold it")
+expect(fold.sample(g(40, content: 710, viewport: 710), interacting: true).fold == 0, "short content never folds")
+for x in 0...100 {
+    let fraction = CGFloat(x) / 100
+    expect(close(g(866 * fraction).progress, fraction), "linear progress across the scroll range")
+    let width = BrowserReaderChrome.domainWidth(available: 358, fold: fraction, measuredLabel: 76)
+    expect(close(width, 250 + (104 - 250) * fraction), "width shrinks smoothly with the same fold fraction")
+}
+expect(BrowserReaderChrome.domainWidth(available: 358, fold: 1, measuredLabel: 1200) == 220, "long domain clips in compact mode")
+expect(BrowserReaderChrome.domainWidth(available: 40, fold: 1, measuredLabel: 30) > 0, "transient narrow layouts remain legal")
+
+let latest = BrowserHistoryEntry(url: "https://a.test/?p=one", title: "Newest")
+let older = BrowserHistoryEntry(url: latest.url, title: "Duplicate")
+let other = BrowserHistoryEntry(url: "https://a.test/?p=two", title: "Same domain, different page")
+let invalid = BrowserHistoryEntry(url: "minis://workspace/private.html", title: "Local")
+let entries = BrowserHistoryEntry.readerRecents([latest, invalid, other, older])
+expect(entries.map(\\.id) == [latest.id, other.id], "recent view keeps newest URL, preserves distinct paths, and skips non-web URLs")
+expect(BrowserHistoryEntry.readerRecents([]).isEmpty, "empty history remains empty")
 print("BROWSER_READER_LOGIC_OK checks=\\(checks)")
 '''
 with tempfile.TemporaryDirectory(prefix='browser-reader-') as folder:
     source = Path(folder) / 'main.swift'
     executable = Path(folder) / 'check'
-    source.write_text(program + '\n' + coordinator + '\n' + chrome + '\n' + checks)
+    source.write_text('\n'.join([program, coordinator, geometry, chrome, recent, checks]))
     subprocess.run(['swiftc', '-swift-version', '5', str(source), '-o', str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
-print('BROWSER_READER_WIRING_OK overlay only; existing manager and controls; original insets restored; no reading progress')
+print('BROWSER_READER_WIRING_OK existing web view; inline recents; user-scroll fold; reading fill; fullscreen and Agent guards')
