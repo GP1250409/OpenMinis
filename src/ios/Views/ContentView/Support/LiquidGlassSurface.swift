@@ -305,6 +305,41 @@ private struct LiquidGlassHardwareShadow: UIViewRepresentable {
     }
 }
 
+// MARK: - Legacy raised browser bottom bar
+
+/// Two system backdrop materials instead of a bright wash over the entire bar.
+/// The narrow rim responds to the live content behind it; this is not a lens
+/// or a displacement filter. The center remains frosted for icon legibility.
+struct LiquidGlassReaderBarSurface: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    private let capsule = Capsule(style: .circular)
+    private let rimWidth: CGFloat = 3
+    // Half-point overlap prevents an unfiltered seam at antialiased edges.
+    private let centerInset: CGFloat = 2.5
+
+    var body: some View {
+        ZStack {
+            LiquidGlassHardwareShadow(style: .navBarButton, colorScheme: colorScheme)
+            capsule.strokeBorder(.ultraThinMaterial, lineWidth: rimWidth)
+            capsule.inset(by: centerInset).fill(.thinMaterial)
+            capsule.strokeBorder(
+                LinearGradient(stops: edgeLight, startPoint: .top, endPoint: .bottom),
+                lineWidth: 0.75
+            )
+        }
+    }
+
+    private var edgeLight: [Gradient.Stop] {
+        let isDark = colorScheme == .dark
+        return [
+            .init(color: .white.opacity(isDark ? 0.32 : 0.72), location: 0),
+            .init(color: .clear, location: 0.48),
+            .init(color: .black.opacity(isDark ? 0.20 : 0.12), location: 1)
+        ]
+    }
+}
+
 // MARK: - Top Navigation Bar Glass Chrome (iOS < 26)
 
 enum LiquidGlassNavBarMetrics {

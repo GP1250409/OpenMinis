@@ -56,6 +56,19 @@ assert '.fullScreenCover(item: route(raised: true), onDismiss: onDismiss)' in sh
 assert 'legacyGlassEnabled && UIDevice.current.userInterfaceIdiom == .phone && isBrowser(item)' in sheet
 assert 'if #available(iOS 26.0, *) { return false }' in sheet
 assert 'matchesPanelCorners ? .infinity : 360' in sheet and 'Capsule(style: .circular)' in sheet
+bottom_bar = sheet.split('private struct BrowserReaderBottomBar:', 1)[1].split('// MARK: - Address Bar Loading Icon', 1)[0]
+assert sheet.count('LiquidGlassReaderBarSurface()') == 1
+assert 'if #unavailable(iOS 26.0), matchesPanelCorners, legacyGlassEnabled, !reduceTransparency {' in bottom_bar
+assert '@Environment(\\.accessibilityReduceTransparency)' in bottom_bar
+assert 'LiquidGlassFloatingSurface(shape: silhouette, fallbackMaterial: .regularMaterial,' in bottom_bar
+assert '.allowsHitTesting(false)' in bottom_bar and '.accessibilityHidden(true)' in bottom_bar
+assert '.frame(height: BrowserReaderChrome.toolbarHeight)' in bottom_bar
+surface = (ios / 'Views/ContentView/Support/LiquidGlassSurface.swift').read_text()
+rim = surface.split('struct LiquidGlassReaderBarSurface:', 1)[1].split('// MARK:', 1)[0]
+assert 'Capsule(style: .circular)' in rim
+assert 'capsule.strokeBorder(.ultraThinMaterial, lineWidth: rimWidth)' in rim
+assert 'capsule.inset(by: centerInset).fill(.thinMaterial)' in rim
+assert all(effect not in rim for effect in ('.drawingGroup(', '.compositingGroup(', 'takeSnapshot(', 'CABackdropLayer', 'meshTransform'))
 assert 'panelLayout?.topGap ?? BrowserReaderChrome.topPadding' in address
 assert 'panelLayout?.bottomGap ?? BrowserReaderChrome.bottomPadding' in sheet
 assert 'isBrowser: { $0 == .browser }' in (ios / 'Views/ContentView/ContentView.swift').read_text()

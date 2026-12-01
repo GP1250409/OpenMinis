@@ -1001,6 +1001,8 @@ private struct BrowserReaderCircleIcon: View {
 
 private struct BrowserReaderBottomBar: View {
     @ObservedObject var manager: BrowserUseManager
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var legacyGlassEnabled = true
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let disabled: Bool
     let touchActivity: () -> Void
     var matchesPanelCorners = false
@@ -1027,11 +1029,17 @@ private struct BrowserReaderBottomBar: View {
         }
         .frame(maxWidth: matchesPanelCorners ? .infinity : 360)
         .background {
-            let silhouette = matchesPanelCorners ? Capsule(style: .circular) : Capsule()
-            Color.clear.modifier(LiquidGlassFloatingSurface(shape: silhouette, fallbackMaterial: .regularMaterial,
-                                                             interactiveOnModernOS: false))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            Group {
+                if #unavailable(iOS 26.0), matchesPanelCorners, legacyGlassEnabled, !reduceTransparency {
+                    LiquidGlassReaderBarSurface()
+                } else {
+                    let silhouette = matchesPanelCorners ? Capsule(style: .circular) : Capsule()
+                    Color.clear.modifier(LiquidGlassFloatingSurface(shape: silhouette, fallbackMaterial: .regularMaterial,
+                                                                     interactiveOnModernOS: false))
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .disabled(disabled)
         .accessibilityIdentifier("readerBottomBar")
