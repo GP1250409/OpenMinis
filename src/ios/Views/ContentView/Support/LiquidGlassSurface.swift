@@ -318,7 +318,7 @@ enum LiquidGlassNavBarMetrics {
 /// Shared outline for input popups and the tool strip they cover. Keep
 /// the material, clipping, edge and shadow radii in sync across both.
 enum LiquidGlassPopupMetrics {
-    static let cornerRadius: CGFloat = 35
+    static let cornerRadius: CGFloat = 20
 }
 
 /// Local opt-out for the home icons; every other navigation surface retains

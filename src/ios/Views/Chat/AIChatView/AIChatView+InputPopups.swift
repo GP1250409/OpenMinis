@@ -466,7 +466,7 @@ extension AIChatView {
 
     /// Inset between the popup card edge and the row highlight pills, on all
     /// four sides (the top/bottom share is reserved in slashPickerFixedHeight).
-    fileprivate static let popupRowInset: CGFloat = 12
+    fileprivate static let popupRowInset: CGFloat = 6
     /// Shared with the tool-status strip so the covered lower outline does
     /// not peek out with a different corner when `/` or `@` is open.
     fileprivate static let popupCornerRadius = LiquidGlassPopupMetrics.cornerRadius
