@@ -392,9 +392,14 @@ final class BrowserTabPool: ObservableObject {
     /// Whether the active tab's webview is currently loading a page.
     @Published var isBrowserLoading: Bool = false
 
-    /// Whether the agent is actively executing a browser action on any tab.
+    /// Real work and tab reservations are separate: `Tab.inUse` also covers
+    /// the 15-second routing grace window, and must not lock the human UI.
+    @Published private(set) var activeBrowserActionCount = 0
+
+    /// Whether a browser tool call is executing (including waiting for its
+    /// serial slot). Updated by execute's defer on success, error and cancel.
     var isAgentBrowsing: Bool {
-        tabs.contains { $0.inUse }
+        activeBrowserActionCount > 0
     }
 
     /// The manager for the currently selected UI tab.
@@ -525,7 +530,9 @@ final class BrowserTabPool: ObservableObject {
         }
         let nextId = (tabs.map(\.id).max() ?? -1) + 1
         let manager = makeManager()
-        let tab = Tab(id: nextId, manager: manager, inUse: true)
+        // Creation alone is not an executing browser action. A UI tab must
+        // remain editable; tool callers reserve it explicitly below.
+        let tab = Tab(id: nextId, manager: manager, inUse: false)
         tabs.append(tab)
         selectedTabId = nextId
         if let owner { tabOwner[nextId] = owner; lastTabByOwner[owner] = nextId }
@@ -793,6 +800,8 @@ final class BrowserTabPool: ObservableObject {
         singleTab: Bool = false,
         owner: String? = nil
     ) async throws -> BrowserActionResult {
+        activeBrowserActionCount += 1
+        defer { activeBrowserActionCount -= 1 }
         let diagId = BrowserResourceMonitor.shared.actionWillStart(
             action: input.action.rawValue,
             url: input.url,
@@ -835,7 +844,13 @@ final class BrowserTabPool: ObservableObject {
             // Pass input.url through so the new tab actually loads it — Android
             // already does this (BrowserTabPool.kt NEW_TAB branch).
             // [T-ios-new-tab-url-dropped]
-            return newTab(url: input.url, owner: owner)
+            let created = newTab(url: input.url, owner: owner)
+            if created.success, let id = created.tabId,
+               let index = tabs.firstIndex(where: { $0.id == id }) {
+                tabs[index].inUse = true
+                armPostActionGrace(tabId: id)
+            }
+            return created
         case .closeTab:
             let tabId = input.tabId ?? implicitDefault
             if let owner, !mayUse(tabId: tabId, owner: owner) { return notYourTabError(tabId, owner: owner) }

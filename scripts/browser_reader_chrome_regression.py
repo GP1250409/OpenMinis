@@ -26,7 +26,8 @@ exit_button = sheet.split('if isFullscreen {\n                Button {', 1)[1].s
 assert 'BrowserReaderCircleIcon(symbol: "arrow.down.right.and.arrow.up.left")' in exit_button
 assert '.accessibilityLabel(Text("Exit Fullscreen"))' in exit_button
 assert 'Label("Exit Fullscreen"' not in exit_button and 'Text("Exit Fullscreen")' not in exit_button.split('.accessibilityLabel', 1)[0]
-assert 'if !usesFloatingChrome && isFullscreen' in page and 'AgentBrowsingOverlay(onTakeover: onTakeover)' in page
+assert 'if !usesFloatingChrome && isFullscreen' in page and 'AgentBrowsingOverlay(onTakeover:' in page
+assert 'takeoverRequested: readerTakeoverRequested' in page
 assert 'BrowserDownloadBanner(manager: manager)' in sheet and 'tab.manager.restoreViewportFrame()' in sheet
 assert 'return legacyGlassEnabled' in sheet and 'if #available(iOS 26.0, *) { return true }' in sheet
 assert 'dismantleUIView' in bridge and 'enabled: false' in bridge

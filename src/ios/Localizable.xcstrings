@@ -45351,6 +45351,18 @@
         }
       }
     },
+    "Could Not Open Tab" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "无法新建标签页" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "無法新增分頁" } }
+      }
+    },
+    "Waiting for current browser action" : {
+      "localizations" : {
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "等待当前浏览动作结束" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "等待目前瀏覽動作結束" } }
+      }
+    },
     "Recently Visited" : {
       "localizations" : {
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "最近访问" } },

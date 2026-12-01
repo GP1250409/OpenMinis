@@ -5,7 +5,6 @@ import WebKit
 /// Sheet view for observing the browser's live WKWebView(s) via a tab pool.
 struct BrowserSheetView: View {
     @ObservedObject var pool: BrowserTabPool
-    var isAgentBusy: Bool = false
     var onTakeover: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var addressText: String = ""
@@ -18,6 +17,8 @@ struct BrowserSheetView: View {
     @State private var readerPresentation = BrowserReaderChromePresentation()
     @State private var readerPanel: ReaderPanel?
     @State private var invalidReaderAddress = false
+    @State private var readerTabError: String?
+    @State private var readerTakeoverRequested = false
     @FocusState private var addressFocused: Bool
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var legacyGlassEnabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,7 +30,7 @@ struct BrowserSheetView: View {
         return legacyGlassEnabled
     }
 
-    private var readerBusy: Bool { isAgentBusy || pool.isAgentBrowsing }
+    private var readerBusy: Bool { pool.isAgentBrowsing }
     private var isEditingReaderAddress: Bool { readerAddressTabID != nil }
     private var observesReaderScroll: Bool {
         usesFloatingChrome && !readerBusy && !isFullscreen && !isEditingReaderAddress && readerPanel == nil
@@ -41,7 +42,7 @@ struct BrowserSheetView: View {
                 if !usesFloatingChrome && !isFullscreen {
                     // Tab bar
                     tabBar
-                        .allowsHitTesting(!isAgentBusy)
+                        .allowsHitTesting(!readerBusy)
 
                     // URL bar
                     HStack(spacing: 8) {
@@ -54,7 +55,7 @@ struct BrowserSheetView: View {
                             .keyboardType(.URL)
                             .submitLabel(.go)
                             .focused($addressFocused)
-                            .disabled(isAgentBusy)
+                            .disabled(readerBusy)
                             .onSubmit {
                                 let trimmed = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard !trimmed.isEmpty else { return }
@@ -74,7 +75,7 @@ struct BrowserSheetView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(Color(UIColor.secondarySystemBackground))
-                    .allowsHitTesting(!isAgentBusy)
+                    .allowsHitTesting(!readerBusy)
                 }
 
                 // Live webview + agent overlay
@@ -87,8 +88,9 @@ struct BrowserSheetView: View {
                         BrowserLoadErrorOverlay(manager: manager)
                     }
 
-                    if usesFloatingChrome ? readerBusy : isAgentBusy {
-                        AgentBrowsingOverlay(onTakeover: onTakeover)
+                    if readerBusy {
+                        AgentBrowsingOverlay(onTakeover: onTakeover == nil ? nil : requestReaderTakeover,
+                                             takeoverRequested: readerTakeoverRequested)
                             .transition(.opacity)
                     }
 
@@ -113,7 +115,7 @@ struct BrowserSheetView: View {
                         }
                     }
                 }
-                .animation(.easeInOut(duration: 0.3), value: isAgentBusy)
+                .animation(.easeInOut(duration: 0.3), value: readerBusy)
                 .overlay {
                     if usesFloatingChrome && !isEditingReaderAddress {
                         AnyView(readerControls)
@@ -136,20 +138,20 @@ struct BrowserSheetView: View {
                             Image(systemName: "chevron.left")
                                 .frame(maxWidth: .infinity)
                         }
-                        .disabled(isAgentBusy || !(manager?.canGoBack ?? false))
+                        .disabled(readerBusy || !(manager?.canGoBack ?? false))
 
                         Button { pool.touchActivity(); manager?.goForward() } label: {
                             Image(systemName: "chevron.right")
                                 .frame(maxWidth: .infinity)
                         }
-                        .disabled(isAgentBusy || !(manager?.canGoForward ?? false))
+                        .disabled(readerBusy || !(manager?.canGoForward ?? false))
 
                         if manager?.isLoading ?? false {
                             Button { pool.touchActivity(); manager?.stopLoading() } label: {
                                 Image(systemName: "xmark")
                                     .frame(maxWidth: .infinity)
                             }
-                            .disabled(isAgentBusy)
+                            .disabled(readerBusy)
                             .transition(.identity)
                         } else {
                             Button { pool.touchActivity(); manager?.reload() } label: {
@@ -157,7 +159,7 @@ struct BrowserSheetView: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .transition(.identity)
-                            .disabled(isAgentBusy)
+                            .disabled(readerBusy)
                         }
 
                         Button {
@@ -166,12 +168,12 @@ struct BrowserSheetView: View {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                                 .frame(maxWidth: .infinity)
                         }
-                        .disabled(isAgentBusy)
+                        .disabled(readerBusy)
                     }
                     .font(.system(size: 18))
                     .padding(.vertical, 10)
                     .background(Color(UIColor.secondarySystemBackground))
-                    .allowsHitTesting(!isAgentBusy)
+                    .allowsHitTesting(!readerBusy)
                 }
             }
             .ignoresSafeArea(usesFloatingChrome && isEditingReaderAddress ? .keyboard : [], edges: .bottom)
@@ -204,14 +206,12 @@ struct BrowserSheetView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: 8) {
-                        Button {
-                            _ = pool.newTab()
-                        } label: {
+                        Button(action: newReaderTab) {
                             Image(systemName: "plus")
                                 .font(.system(size: 15, weight: .medium))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }
-                        .disabled(isAgentBusy || pool.tabs.count >= BrowserTabPool.maxTabs)
+                        .disabled(readerBusy || pool.tabs.count >= BrowserTabPool.maxTabs)
 
                         Button {
                             showHistory = true
@@ -220,7 +220,7 @@ struct BrowserSheetView: View {
                                 .font(.system(size: 15, weight: .medium))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }
-                        .disabled(isAgentBusy)
+                        .disabled(readerBusy)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -256,8 +256,16 @@ struct BrowserSheetView: View {
                     MinisShareSheet(url: url)
                 }
             }
+            .alert("Could Not Open Tab", isPresented: Binding(
+                get: { readerTabError != nil },
+                set: { if !$0 { readerTabError = nil } }
+            )) {
+                Button("OK", role: .cancel) { readerTabError = nil }
+            } message: {
+                Text(verbatim: readerTabError ?? "")
+            }
             .onChange(of: readerBusy) { busy in
-                if busy { dismissReaderAddress() }
+                if busy { dismissReaderAddress() } else { readerTakeoverRequested = false }
                 resetReaderChrome(clearProgress: busy)
             }
             .onChange(of: usesFloatingChrome) { _ in
@@ -597,10 +605,28 @@ struct BrowserSheetView: View {
     }
 
     private func newReaderTab() {
-        guard !readerBusy, pool.tabs.count < BrowserTabPool.maxTabs else { return }
+        guard !readerBusy else { return }
+        let created = pool.newTab()
+        guard created.success, let id = created.tabId, id == pool.selectedTabId else {
+            readerTabError = created.text
+            return
+        }
         dismissReaderAddress()
-        _ = pool.newTab()
-        presentReaderAddress()
+        if usesFloatingChrome {
+            presentReaderAddress()
+        } else {
+            addressText = ""
+            addressFocused = true
+        }
+    }
+
+    private func requestReaderTakeover() {
+        guard !readerTakeoverRequested, let onTakeover else { return }
+        readerTakeoverRequested = true
+        // Do not clear reservations or serial locks under an action in flight.
+        // The VM pauses after that action finishes; live activity then unlocks
+        // the page naturally, without waiting for the 15-second routing grace.
+        onTakeover()
     }
 
     private func showReaderTabs() {
@@ -684,7 +710,7 @@ struct BrowserSheetView: View {
                     .lineLimit(1)
                     .frame(maxWidth: 120)
 
-                if !isAgentBusy {
+                if !readerBusy {
                     Button {
                         _ = pool.closeTab(id: tab.id)
                     } label: {
@@ -934,6 +960,7 @@ private struct BrowserAddressBarIcon: View {
 /// Blocks all user interaction on the webview while providing a visual cue.
 private struct AgentBrowsingOverlay: View {
     var onTakeover: (() -> Void)?
+    var takeoverRequested = false
     @State private var breathing = false
 
     var body: some View {
@@ -949,7 +976,7 @@ private struct AgentBrowsingOverlay: View {
                     .opacity(breathing ? 1.0 : 0.3)
                     .shadow(color: Color.accentColor.opacity(breathing ? 0.8 : 0), radius: breathing ? 8 : 0)
 
-                Text("Minis is browsing")
+                Text(takeoverRequested ? "Waiting for current browser action" : "Minis is browsing")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
 
@@ -963,6 +990,7 @@ private struct AgentBrowsingOverlay: View {
                     }
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
+                    .disabled(takeoverRequested)
                 }
             }
             .padding(.horizontal, 20)
