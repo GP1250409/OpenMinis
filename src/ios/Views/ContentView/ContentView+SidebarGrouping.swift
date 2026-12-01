@@ -615,9 +615,7 @@ extension ContentView {
         .padding(.trailing, 8)
         .frame(height: 48)
         .frame(maxWidth: 320)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
-        .shadow(color: Color.black.opacity(0.15), radius: 8, y: 2)
+        .modifier(SidebarFloatingMiniBarSurface())
         .padding(.top, 8)
         .padding(.horizontal, 24)
     }
@@ -1020,6 +1018,23 @@ struct HomeListPassInputs: Equatable {
         guard old.values.count == values.count else { return ["inputs"] }
         return zip(Self.names, zip(values, old.values)).compactMap { name, pair in
             pair.0 == pair.1 ? nil : name
+        }
+    }
+}
+
+private struct SidebarFloatingMiniBarSurface: ViewModifier {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else if liquidGlassEnabled {
+            content.modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
+                .shadow(color: Color.black.opacity(0.15), radius: 8, y: 2)
         }
     }
 }

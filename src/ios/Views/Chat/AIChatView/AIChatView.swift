@@ -392,6 +392,7 @@ struct AIChatView: View {
     // new `String(localized:)` result through to `updateUIView`, which
     // already syncs the placeholder UILabel via its viewWithTag(999) path.
     @AppStorage("appLanguage") private var observedAppLanguage: String = ""
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) var liquidGlassEnabled: Bool = true
     @State var isForcePulling = false
     @State var forcePullToast: String?
     @State var compactConfirmMessageId: UUID?
@@ -768,7 +769,7 @@ struct AIChatView: View {
             }
         }
         .environment(\.chatSessionId, vm.sessionId)
-        .modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset))
+        .modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset, usesCustomLegacyGlassBar: true))
         // [T-scheduled-banner] Next run of this chat's scheduled task, pinned
         // under the navigation bar. Outside NavBarStyleModifier on purpose:
         // on iOS 26 that modifier lets the content run up behind the bar, so
@@ -778,10 +779,18 @@ struct AIChatView: View {
         // below it. The banner observes the job registry and ticks in its own
         // view, so this body re-renders only when its height changes.
         .safeAreaInset(edge: .top, spacing: 0) {
-            topBanners
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
-                }
+            VStack(spacing: 0) {
+                ChatLegacyGlassNavBar(key: chatToolbarKey, showsTrailing: !ChatNavMenuBarItem.isEnabled, title: {
+                    chatNavPrincipalContent
+                }, trailing: {
+                    trailingMenu
+                })
+                .equatable()
+                topBanners
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
+            }
         }
         .navigationBarTitleDisplayMode(.inline)
         // [T-ios-navbar-toolbar-host] The ENTIRE toolbar now lives inside an
@@ -1103,8 +1112,10 @@ struct AIChatView: View {
                 FileBrowserView(rootPath: base, initialPath: base.appendingPathComponent("var/minis"), rootLabel: "/")
             }
         }
-        .sheet(isPresented: $showBrowserSheet) {
-            BrowserSheetView(pool: vm.browserTabPool, isAgentBusy: vm.browserTabPool.isAgentBrowsing, onTakeover: {
+        .sheet(isPresented: $showBrowserSheet, onDismiss: {
+            vm.resumeFromBrowserTakeover()
+        }) {
+            BrowserSheetView(pool: vm.browserTabPool, onTakeover: {
                 vm.browserTakeoverActive = true
             })
         }
@@ -1114,7 +1125,19 @@ struct AIChatView: View {
                     await vm.ensureSessionReturningId()
                 }
             }
+            .modifier(LiquidGlassSheetChrome())
             .presentationDetents([.large])
+        }
+        .sheet(isPresented: $showThinkingLevelSheet) {
+            ThinkingLevelSheetView(
+                currentLevel: vm.currentThinkingLevel,
+                availableLevels: vm.availableThinkingLevels,
+                onSelect: { newLevel in
+                    vm.setThinkingLevel(newLevel)
+                    showThinkingLevelSheet = false
+                }
+            )
+            .presentationDetents([.medium])
         }
         .sheet(isPresented: $showTokenUsage) {
             TokenUsageSheet(vm: cached.vm)
@@ -1138,14 +1161,17 @@ struct AIChatView: View {
             SessionSkillsView(sessionId: vm.sessionId) {
                 await vm.ensureSessionReturningId()
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .sheet(isPresented: $showSessionMCPs) {
             SessionMCPsView(sessionId: vm.sessionId) {
                 await vm.ensureSessionReturningId()
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .sheet(isPresented: $showSessionMemory) {
             SessionMemoryView(vm: cached.vm)
+                .modifier(LiquidGlassSheetChrome())
         }
         .sheet(isPresented: $showMoveToSheet) {
             // [T-ios-moveto-seed] Seed the picker with the last list the

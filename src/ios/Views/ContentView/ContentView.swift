@@ -905,6 +905,7 @@ struct ContentView: View {
                 if req.fromMultiSelect { folderMoveApplied = true }
                 folderPickerRequest = nil
             }
+            .modifier(LiquidGlassSheetChrome())
             .presentationDetents([.medium, .large])
         }
         .modifier(FolderAlertsModifier(
@@ -975,7 +976,7 @@ struct ContentView: View {
                         }
                     }
                     .padding(24)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .modifier(ExportHUDCardSurface())
                 }
                 .transition(.opacity)
                 .animation(.easeInOut(duration: 0.2), value: isExporting)
@@ -1489,4 +1490,21 @@ struct ContentView: View {
     /// Namespace tying the search FAB and the expanded search bar together as one
     /// glass fragment, so the two morph instead of cross-fading (iOS 26+).
     @Namespace var fabGlassNamespace
+}
+
+private struct ExportHUDCardSurface: ViewModifier {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    private let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else if liquidGlassEnabled {
+            content
+                .clipShape(shape)
+                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 16))
+        } else {
+            content.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
 }

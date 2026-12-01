@@ -157,18 +157,43 @@ extension AIChatView {
         // where the list scrolls under the top banners.
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial)
-            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ChatColors.danger.opacity(0.08))
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(ChatColors.danger.opacity(0.28), lineWidth: 0.75)
-        )
-        .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 3)
+        .modifier(ErrorBannerGlassSurface())
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 4)
+    }
+
+    private struct ErrorBannerGlassSurface: ViewModifier {
+        @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+        private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+        func body(content: Content) -> some View {
+            if #available(iOS 26.0, *) {
+                legacyFallback(content)
+            } else if liquidGlassEnabled {
+                content
+                    .clipShape(shape)
+                    .modifier(LiquidGlassSurface(
+                        shape: shape,
+                        style: .popup,
+                        tint: ChatColors.danger.opacity(0.08),
+                        shadowCornerRadius: 14
+                    ))
+                    .overlay(shape.strokeBorder(ChatColors.danger.opacity(0.26), lineWidth: 0.75))
+            } else {
+                legacyFallback(content)
+            }
+        }
+
+        private func legacyFallback(_ content: Content) -> some View {
+            content
+                .background {
+                    shape.fill(.regularMaterial)
+                    shape.fill(ChatColors.danger.opacity(0.08))
+                }
+                .overlay(shape.strokeBorder(ChatColors.danger.opacity(0.28), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 3)
+        }
     }
 
     #if DEBUG

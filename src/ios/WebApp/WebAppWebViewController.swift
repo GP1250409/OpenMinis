@@ -120,35 +120,51 @@ final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKU
         // inside a UIButton's subviews turned out to render the glyph
         // beneath the blur on some iOS versions, leaving an empty grey
         // circle. Sibling layout instead.
+        let usesLegacyGlass = LiquidGlassLegacySettings.isEnabledNow
+
         let container = UIView()
         container.translatesAutoresizingMaskIntoConstraints = false
-        // Container itself owns the shadow so the blur view's
-        // cornerRadius+masksToBounds doesn't clip it.
-        container.layer.shadowColor = UIColor.black.cgColor
-        container.layer.shadowOpacity = 0.3
-        container.layer.shadowRadius = 12
-        container.layer.shadowOffset = CGSize(width: 0, height: 4)
 
-        let bg = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
-        bg.translatesAutoresizingMaskIntoConstraints = false
-        bg.isUserInteractionEnabled = false
-        bg.layer.cornerRadius = 22
-        bg.layer.masksToBounds = true
-        bg.layer.borderWidth = 0.5
-        bg.layer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
+        let bg: UIView
+        if usesLegacyGlass {
+            let disc = LiquidGlassUIKitDiscView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+            disc.translatesAutoresizingMaskIntoConstraints = false
+            bg = disc
+        } else {
+            // Container itself owns the shadow so the blur view's
+            // cornerRadius+masksToBounds doesn't clip it.
+            container.layer.shadowColor = UIColor.black.cgColor
+            container.layer.shadowOpacity = 0.3
+            container.layer.shadowRadius = 12
+            container.layer.shadowOffset = CGSize(width: 0, height: 4)
+
+            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+            blur.translatesAutoresizingMaskIntoConstraints = false
+            blur.isUserInteractionEnabled = false
+            blur.layer.cornerRadius = 22
+            blur.layer.masksToBounds = true
+            blur.layer.borderWidth = 0.5
+            blur.layer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
+            bg = blur
+        }
 
         let button = UIButton(type: .custom)
         button.translatesAutoresizingMaskIntoConstraints = false
         let cfg = UIImage.SymbolConfiguration(pointSize: 20, weight: .bold)
         let glyph = UIImage(systemName: "ellipsis", withConfiguration: cfg)?
-            .withTintColor(.white, renderingMode: .alwaysOriginal)
+            .withRenderingMode(.alwaysTemplate)
         button.setImage(glyph, for: .normal)
+        button.tintColor = usesLegacyGlass ? .label : .white
         button.imageView?.contentMode = .scaleAspectFit
         button.adjustsImageWhenHighlighted = false
         button.accessibilityLabel = NSLocalizedString("More", comment: "")
         button.backgroundColor = .clear
-        button.menu = makeMenu()
-        button.showsMenuAsPrimaryAction = true
+        if usesLegacyGlass {
+            button.addTarget(self, action: #selector(presentLegacyGlassMenu(_:)), for: .touchUpInside)
+        } else {
+            button.menu = makeMenu()
+            button.showsMenuAsPrimaryAction = true
+        }
 
         container.addSubview(bg)
         container.addSubview(button)
@@ -170,6 +186,36 @@ final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKU
             button.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             button.trailingAnchor.constraint(equalTo: container.trailingAnchor),
         ])
+    }
+
+    @objc private func presentLegacyGlassMenu(_ sender: UIButton) {
+        let anchorRect: CGRect? = sender.window.map { sender.convert(sender.bounds, to: $0) }
+        let sections: [LiquidGlassMenuSection] = [
+            LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(
+                    title: NSLocalizedString("Reload", comment: ""),
+                    systemImage: "arrow.clockwise"
+                ) { [weak self] in
+                    self?.reload()
+                },
+                LiquidGlassMenuItem(
+                    title: NSLocalizedString("Share", comment: ""),
+                    systemImage: "square.and.arrow.up"
+                ) { [weak self] in
+                    self?.share()
+                },
+            ]),
+            LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(
+                    title: NSLocalizedString("Close", comment: ""),
+                    systemImage: "xmark",
+                    isDestructive: true
+                ) { [weak self] in
+                    self?.dismiss(animated: true)
+                },
+            ]),
+        ]
+        LiquidGlassPopoverMenu.present(sections: sections, anchorRect: anchorRect)
     }
 
     private func makeMenu() -> UIMenu {

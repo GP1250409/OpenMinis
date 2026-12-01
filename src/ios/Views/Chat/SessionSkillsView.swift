@@ -143,6 +143,7 @@ struct SessionSkillsView: View {
                     }
                 }
             }
+            .modifier(LiquidGlassSheetListBackground())
             .navigationTitle("Skills in Session")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
@@ -150,7 +151,10 @@ struct SessionSkillsView: View {
             .onAppear { store.reload() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button { dismiss() } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
         }

@@ -1125,13 +1125,7 @@ struct ScheduledPillFace: View {
             .padding(.vertical, 7)
         }
         .padding(.trailing, Self.clockTrailing)
-        .background {
-            Capsule().fill(.regularMaterial)
-            Capsule().fill(ScheduledAccent.color.opacity(0.06))
-        }
-        .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(ScheduledAccent.color.opacity(0.28), lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 3)
+        .modifier(ScheduledPillGlassSurface())
         // ~34 pt tall pill; the tap target reaches 44 pt.
         .contentShape(Capsule().inset(by: -5))
         // Width only moves when "+N" or the clock's format changes; ease it.
@@ -1159,6 +1153,41 @@ struct ScheduledPillFace: View {
     }
 }
 // [T-sched-pill-align] END scheduled-pill-face
+
+private struct ScheduledPillGlassSurface: ViewModifier {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .background {
+                    Capsule().fill(.regularMaterial)
+                    Capsule().fill(ScheduledAccent.color.opacity(0.06))
+                }
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(ScheduledAccent.color.opacity(0.28), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 3)
+        } else if liquidGlassEnabled {
+            content
+                .clipShape(Capsule())
+                .modifier(LiquidGlassSurface(
+                    shape: Capsule(),
+                    style: .pill,
+                    tint: ScheduledAccent.color.opacity(0.08)
+                ))
+                .overlay(Capsule().strokeBorder(ScheduledAccent.color.opacity(0.24), lineWidth: 0.75))
+        } else {
+            content
+                .background {
+                    Capsule().fill(.regularMaterial)
+                    Capsule().fill(ScheduledAccent.color.opacity(0.06))
+                }
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(ScheduledAccent.color.opacity(0.28), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 3)
+        }
+    }
+}
 
 /// A small centered pill under the chat's navigation bar — glyph ringed by the
 /// elapsed wait, then a short clock ("00:48") — while the conversation has a

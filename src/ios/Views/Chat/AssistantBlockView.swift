@@ -1465,20 +1465,38 @@ struct ThinkingLevelSheetView: View {
     let currentLevel: ThinkingLevel
     let availableLevels: [ThinkingLevel]
     let onSelect: (ThinkingLevel) -> Void
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var usesLegacyGlass: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
+
+    private var glassRowFill: Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.08)
+            : Color.white.opacity(0.55)
+    }
 
     var body: some View {
         NavigationStack {
             List {
                 thinkingRow(level: .off, isSelected: !currentLevel.isEnabled)
+                    .listRowBackground(usesLegacyGlass ? glassRowFill : nil)
                 Section {
                     ForEach(availableLevels, id: \.self) { level in
                         thinkingRow(level: level, isSelected: currentLevel == level)
+                            .listRowBackground(usesLegacyGlass ? glassRowFill : nil)
                     }
                 }
             }
+            .scrollContentBackground(usesLegacyGlass ? .hidden : .automatic)
             .navigationTitle(AppLocalized("Thinking Intensity"))
             .navigationBarTitleDisplayMode(.inline)
         }
+        .modifier(LiquidGlassSheetChrome())
+        .presentationDragIndicator(.visible)
     }
 
     private func thinkingRow(level: ThinkingLevel, isSelected: Bool) -> some View {

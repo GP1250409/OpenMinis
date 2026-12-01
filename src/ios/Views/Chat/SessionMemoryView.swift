@@ -50,11 +50,15 @@ struct SessionMemoryView: View {
                     }
                 }
             }
+            .modifier(LiquidGlassSheetListBackground())
             .navigationTitle("Memories in Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button { dismiss() } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
         }

@@ -381,7 +381,12 @@ struct SettingsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
             .navigationDestination(for: SettingsDestination.self) { dest in
@@ -475,6 +480,7 @@ struct SettingsSheet: View {
                 applyPendingDeepLink()
             }
         }
+        .modifier(LiquidGlassSheetChrome())
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .appFontScale()
     }

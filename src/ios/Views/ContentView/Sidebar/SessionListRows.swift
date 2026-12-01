@@ -52,6 +52,7 @@ struct SessionStackRow: View {
     var body: some View {
         let _ = HomeListPerf.rowBuilt()
         Button { [menuActions, sid = session.id] in
+            guard !LiquidGlassPopoverMenu.wasJustPresented else { return }
             menuActions.send(.open(sid))
         } label: {
             SessionRow(
@@ -68,9 +69,10 @@ struct SessionStackRow: View {
             .equatable()
         }
         .buttonStyle(SessionRowPressStyle(inFolder: inFolder, isLast: isLastInFolder))
-        // Entry D: long-press then move drags the session id; the system
-        // arbitrates against .contextMenu on the same press.
-        .draggable(session.id)
+        // Entry D: long-press then move drags the session id; skipped on
+        // iOS 16–25 when legacy Liquid Glass is ON so UIDragInteraction does
+        // not defer presenting LiquidGlassPopoverMenu until finger release.
+        .modifier(SessionRowDraggableModifier(sessionId: session.id))
         .overlay {
             if isRegeneratingTitle {
                 ZStack {
@@ -103,6 +105,27 @@ struct SessionStackRow: View {
     }
 }
 
+/// Conditionally attaches `.draggable(sessionId)` so `UIDragInteraction` does
+/// not compete with `LiquidGlassLongPressMenuModifier` on iOS 16–25 when legacy
+/// Liquid Glass is enabled.
+private struct SessionRowDraggableModifier: ViewModifier {
+    let sessionId: String
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var shouldAttachDrag: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return !liquidGlassEnabled
+    }
+
+    func body(content: Content) -> some View {
+        if shouldAttachDrag {
+            content.draggable(sessionId)
+        } else {
+            content
+        }
+    }
+}
+
 /// MOD: long-press menu of a stack row.
 ///
 /// Folder member rows: the platter's snapshot is masked by
@@ -116,9 +139,25 @@ struct SessionRowContextMenu: ViewModifier {
     let key: MenuKey
     let actions: SessionMenuActionChannel
     let inFolder: Bool
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassMenu: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
 
     func body(content: Content) -> some View {
-        if inFolder {
+        if usesLegacyGlassMenu {
+            content
+                .modifier(LiquidGlassLongPressMenuModifier(
+                    previewInsets: inFolder
+                        ? EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6)
+                        : EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8),
+                    previewCornerRadius: inFolder ? 16 : 14
+                ) {
+                    SessionContextMenu.liquidGlassSections(key: key, actions: actions)
+                })
+        } else if inFolder {
             content
                 .contentShape(.contextMenuPreview, FolderLiftPreviewShape())
                 .contextMenu {
@@ -164,7 +203,7 @@ struct SessionSplitRow: View {
             matchSnippet: matchSnippet
         )
         .equatable()
-        .draggable(session.id)
+        .modifier(SessionRowDraggableModifier(sessionId: session.id))
         .overlay {
             if isRegeneratingTitle {
                 ZStack {
@@ -175,15 +214,14 @@ struct SessionSplitRow: View {
         }
         // [T-ios-selected-session-contextmenu] On the row CONTENT, below the
         // selection layer, so it fires on the selected row too (GH#30).
-        .contextMenu {
-            if let menuSid {
-                SessionContextMenu(
-                    key: MenuKey(sid: menuSid, pinned: session.isPinned, title: session.title, filed: session.isFiled),
-                    actions: menuActions
-                )
-                .equatable()
-            }
-        }
+        .modifier(SessionSplitRowContextMenu(
+            menuSid: menuSid,
+            pinned: session.isPinned,
+            title: session.title,
+            filed: session.isFiled,
+            actions: menuActions,
+            inFolder: inFolder
+        ))
         .tag(session.id)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
@@ -214,6 +252,30 @@ struct SessionSplitRow: View {
                 }
             }
         )
+    }
+}
+
+/// Long-press context menu for iPad/Mac split rows: delegates to
+/// `SessionRowContextMenu` when `menuSid` is present so iOS 16–25 iPad split
+/// sidebars match iPhone's Liquid Glass context menu.
+private struct SessionSplitRowContextMenu: ViewModifier {
+    let menuSid: String?
+    let pinned: Bool
+    let title: String?
+    let filed: Bool
+    let actions: SessionMenuActionChannel
+    let inFolder: Bool
+
+    func body(content: Content) -> some View {
+        if let menuSid {
+            content.modifier(SessionRowContextMenu(
+                key: MenuKey(sid: menuSid, pinned: pinned, title: title, filed: filed),
+                actions: actions,
+                inFolder: inFolder
+            ))
+        } else {
+            content
+        }
     }
 }
 

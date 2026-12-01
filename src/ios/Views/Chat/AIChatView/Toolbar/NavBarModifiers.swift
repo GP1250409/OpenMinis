@@ -52,6 +52,8 @@ struct NavTitleFrameModifier: ViewModifier {
 // [T-agent-transcript-navbar] Shared with HelperTranscriptPage; logic unchanged.
 struct NavBarStyleModifier: ViewModifier {
     @Binding var topSafeAreaInset: CGFloat
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     /// [T-agent-transcript-navbar-lost] When false, the iOS 16-18 branch skips
     /// the safe-area measuring overlay entirely.
@@ -70,6 +72,10 @@ struct NavBarStyleModifier: ViewModifier {
     /// so on the transcript page the overlay is pure cost. The main chat keeps
     /// it (default true) rather than change behaviour that is not implicated.
     var measuresSafeArea: Bool = true
+    /// True only on `AIChatView` where `ChatLegacyGlassNavBar` replaces the
+    /// compact iOS 16–18 system navigation bar. Kept `false` on
+    /// `HelperTranscriptPage` so its native navigation bar stays visible.
+    var usesCustomLegacyGlassBar: Bool = false
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
@@ -92,6 +98,29 @@ struct NavBarStyleModifier: ViewModifier {
                 // here is toolbarBackground. No change needed in
                 // MessageListViewController.
                 .modifier(MacOS27OpaqueNavigationBar(background: ChatColors.background))
+        } else if liquidGlassEnabled {
+            // [MOD ios16-liquid-glass] Extend message list behind the transparent
+            // navbar with NO extra gradient/color backing behind the three
+            // independent floating glass capsules. Hide the system navigation
+            // bar directly on the main view chain when `ChatLegacyGlassNavBar`
+            // is active (compact iPhone), so no duplicate "< Back" bar appears.
+            content
+                .ignoresSafeArea(.container, edges: .top)
+                .toolbar(
+                    (usesCustomLegacyGlassBar && horizontalSizeClass == .compact) ? .hidden : .visible,
+                    for: .navigationBar
+                )
+                .toolbarBackground(.hidden, for: .navigationBar)
+                .overlay(alignment: .top) {
+                    if measuresSafeArea {
+                        Color.clear
+                            .onGeometryChange(for: CGFloat.self) { proxy in
+                                proxy.safeAreaInsets.top
+                            } action: { topSafeAreaInset = $0 }
+                            .ignoresSafeArea()
+                            .frame(height: 0)
+                    }
+                }
         } else {
             // iOS 16–18: opaque navbar background
             content

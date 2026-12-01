@@ -34,6 +34,47 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive, fetch-depth: 0 }
+      - name: Notify build start via Bark
+        env:
+          BARK_URL: ${{ secrets.BARK_URL }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, urllib.request
+          url = os.environ.get("BARK_URL", "").strip().rstrip("/")
+          if not url:
+              print("BARK_URL secret not configured; skipping Bark start notification.")
+              raise SystemExit(0)
+          branch = os.environ.get("GITHUB_REF_NAME", "unknown")
+          sha = os.environ.get("GITHUB_SHA", "")[:7]
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          run_url = f"https://github.com/{repo}/actions/runs/{run_id}"
+          try:
+              msg_line = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
+          except Exception:
+              msg_line = ""
+          body = f"状态: 开始构建\n分支: {branch}\n提交: {sha}" + (f" {msg_line}" if msg_line else "")
+          payload = json.dumps({
+              "title": "Minis-mod IPA 开始构建",
+              "body": body,
+              "url": run_url,
+              "group": "Minis-mod CI",
+          }).encode("utf-8")
+          req = urllib.request.Request(
+              url,
+              data=payload,
+              headers={
+                  "Content-Type": "application/json; charset=utf-8",
+                  "User-Agent": "curl/8.7.1",
+              },
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  print(f"Bark start notified: HTTP {resp.status}")
+          except Exception as exc:
+              print(f"Bark start notification failed (non-fatal): {type(exc).__name__}")
+          PY
       - name: Determine validation scope
         id: scope
         run: |
@@ -331,9 +372,10 @@ jobs:
             build.log
             build/mod-regression/*.swift
       - name: Notify via Bark
-        if: success()
+        if: success() || failure()
         env:
           BARK_URL: ${{ secrets.BARK_URL }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           python3 - <<'PY'
           import json, os, subprocess, urllib.request
@@ -346,13 +388,15 @@ jobs:
           repo = os.environ.get("GITHUB_REPOSITORY", "")
           run_id = os.environ.get("GITHUB_RUN_ID", "")
           run_url = f"https://github.com/{repo}/actions/runs/{run_id}"
+          status = os.environ.get("JOB_STATUS", "success").lower()
+          title = "Minis-mod IPA 构建成功" if status == "success" else "Minis-mod IPA 构建失败"
           try:
               msg_line = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
           except Exception:
               msg_line = ""
           body = f"分支: {branch}\n提交: {sha}" + (f" {msg_line}" if msg_line else "")
           payload = json.dumps({
-              "title": "Minis-mod IPA 构建成功",
+              "title": title,
               "body": body,
               "url": run_url,
               "group": "Minis-mod CI",
@@ -370,5 +414,5 @@ jobs:
               with urllib.request.urlopen(req, timeout=15) as resp:
                   print(f"Bark notified: HTTP {resp.status}")
           except Exception as exc:
-              print(f"Bark notification failed (non-fatal): {exc}")
+              print(f"Bark notification failed (non-fatal): {type(exc).__name__}")
           PY

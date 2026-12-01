@@ -162,8 +162,7 @@ extension AIChatView {
                             .foregroundStyle(ChatColors.secondaryText)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(.ultraThinMaterial)
-                            .clipShape(Capsule())
+                            .modifier(MoveToPillSurface())
                     }
                     .padding(.top, 6)
                     .padding(.trailing, 10)
@@ -510,5 +509,23 @@ extension AIChatView {
                 endPoint: .bottom
             )
         )
+    }
+}
+
+private struct MoveToPillSurface: ViewModifier {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else if liquidGlassEnabled {
+            content
+                .clipShape(Capsule())
+                .modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
+        } else {
+            content
+                .background(.ultraThinMaterial)
+                .clipShape(Capsule())
+        }
     }
 }

@@ -41,27 +41,91 @@ enum MinisToast {
                                 systemImage: String = "checkmark.circle.fill") {
         guard let window = keyWindow() else { return }
 
+        let usesLegacyGlass = LiquidGlassLegacySettings.isEnabledNow
+
         let label = UILabel()
         label.text = message
         label.font = .preferredFont(forTextStyle: .subheadline)
         label.adjustsFontForContentSizeCategory = true
-        label.textColor = .white
+        label.textColor = usesLegacyGlass ? .label : .white
         // Wraps instead of truncating: a hint that names where to find a
         // setting is useless cut off. Short messages still take one line.
         label.numberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
 
         let check = UIImageView(image: UIImage(systemName: systemImage))
-        check.tintColor = .white
+        check.tintColor = usesLegacyGlass ? .label : .white
         check.contentMode = .scaleAspectFit
         check.translatesAutoresizingMaskIntoConstraints = false
 
-        let capsule = UIView()
-        capsule.backgroundColor = UIColor.black.withAlphaComponent(0.8)
+        let capsule = GlassToastCapsuleView()
         capsule.layer.cornerRadius = 18
         capsule.layer.cornerCurve = .continuous
         capsule.translatesAutoresizingMaskIntoConstraints = false
         capsule.alpha = 0
+
+        if usesLegacyGlass {
+            let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+            capsule.backgroundColor = .clear
+            capsule.layer.shadowColor = UIColor.black.cgColor
+            capsule.layer.shadowOpacity = 0.16
+            capsule.layer.shadowRadius = 12
+            capsule.layer.shadowOffset = CGSize(width: 0, height: 4)
+            capsule.updatesShadowPath = true
+
+            if reduceTransparency {
+                capsule.backgroundColor = UIColor { traits in
+                    traits.userInterfaceStyle == .dark
+                        ? .secondarySystemBackground
+                        : .systemBackground
+                }
+                capsule.layer.borderWidth = 0.75
+                capsule.layer.borderColor = UIColor.separator.cgColor
+            } else {
+                let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+                blur.layer.cornerRadius = 18
+                blur.layer.cornerCurve = .continuous
+                blur.clipsToBounds = true
+                blur.layer.borderWidth = 0.85
+                blur.layer.borderColor = UIColor { traits in
+                    traits.userInterfaceStyle == .dark
+                        ? UIColor(white: 1, alpha: 0.30)
+                        : UIColor(white: 1, alpha: 0.85)
+                }.cgColor
+                blur.translatesAutoresizingMaskIntoConstraints = false
+                capsule.addSubview(blur)
+                NSLayoutConstraint.activate([
+                    blur.topAnchor.constraint(equalTo: capsule.topAnchor),
+                    blur.bottomAnchor.constraint(equalTo: capsule.bottomAnchor),
+                    blur.leadingAnchor.constraint(equalTo: capsule.leadingAnchor),
+                    blur.trailingAnchor.constraint(equalTo: capsule.trailingAnchor),
+                ])
+
+                // Subtle outer dark hairline in light mode so white specular rim
+                // stays crisp over pure white chat/list backgrounds.
+                let outerHairline = UIView()
+                outerHairline.isUserInteractionEnabled = false
+                outerHairline.backgroundColor = .clear
+                outerHairline.layer.cornerRadius = 18
+                outerHairline.layer.cornerCurve = .continuous
+                outerHairline.layer.borderWidth = 0.5
+                outerHairline.layer.borderColor = UIColor { traits in
+                    traits.userInterfaceStyle == .dark
+                        ? .clear
+                        : UIColor(white: 0, alpha: 0.08)
+                }.cgColor
+                outerHairline.translatesAutoresizingMaskIntoConstraints = false
+                capsule.addSubview(outerHairline)
+                NSLayoutConstraint.activate([
+                    outerHairline.topAnchor.constraint(equalTo: capsule.topAnchor),
+                    outerHairline.bottomAnchor.constraint(equalTo: capsule.bottomAnchor),
+                    outerHairline.leadingAnchor.constraint(equalTo: capsule.leadingAnchor),
+                    outerHairline.trailingAnchor.constraint(equalTo: capsule.trailingAnchor),
+                ])
+            }
+        } else {
+            capsule.backgroundColor = UIColor.black.withAlphaComponent(0.8)
+        }
 
         capsule.addSubview(check)
         capsule.addSubview(label)
@@ -95,5 +159,19 @@ enum MinisToast {
             .compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }
         return windows.first { $0.isKeyWindow } ?? windows.first
+    }
+}
+
+private final class GlassToastCapsuleView: UIView {
+    var updatesShadowPath: Bool = false
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if updatesShadowPath {
+            layer.shadowPath = UIBezierPath(
+                roundedRect: bounds,
+                cornerRadius: min(18, min(bounds.width, bounds.height) / 2)
+            ).cgPath
+        }
     }
 }

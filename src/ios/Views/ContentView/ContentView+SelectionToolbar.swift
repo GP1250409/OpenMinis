@@ -15,27 +15,11 @@ extension ContentView {
 
     var selectionToolbar: some View {
         HStack(spacing: 0) {
-            Menu {
-                Button {
-                    exportSessions(ids: selectedIds, format: .json)
-                } label: {
-                    Label("JSON", systemImage: "doc.text")
-                }
-                Button {
-                    exportSessions(ids: selectedIds, format: .plainText)
-                } label: {
-                    Label("Plain Text", systemImage: "text.alignleft")
-                }
-            } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 20))
-                    Text("Export")
-                        .font(.caption2)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .disabled(selectedIds.isEmpty)
+            SelectionExportMenuButton(
+                isDisabled: selectedIds.isEmpty,
+                onExportJSON: { exportSessions(ids: selectedIds, format: .json) },
+                onExportPlainText: { exportSessions(ids: selectedIds, format: .plainText) }
+            )
 
             Button {
                 let anyFiled = sessions.contains { selectedIds.contains($0.id) && $0.isFiled }
@@ -96,7 +80,86 @@ extension ContentView {
             .disabled(selectedIds.isEmpty)
         }
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
+        .modifier(SelectionToolbarSurface())
+    }
+
+    private struct SelectionExportMenuButton: View {
+        let isDisabled: Bool
+        let onExportJSON: () -> Void
+        let onExportPlainText: () -> Void
+        @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+        private var buttonLabel: some View {
+            VStack(spacing: 4) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 20))
+                Text("Export")
+                    .font(.caption2)
+            }
+            .frame(maxWidth: .infinity)
+        }
+
+        var body: some View {
+            if #available(iOS 26.0, *) {
+                nativeMenu
+            } else if liquidGlassEnabled {
+                LiquidGlassAnchorMenuButton(
+                    buildSections: { exportGlassSections() },
+                    label: { buttonLabel }
+                )
+                .disabled(isDisabled)
+            } else {
+                nativeMenu
+            }
+        }
+
+        private func exportGlassSections() -> [LiquidGlassMenuSection] {
+            let jsonItem = LiquidGlassMenuItem(
+                title: AppLocalized("JSON"),
+                systemImage: "doc.text",
+                action: onExportJSON
+            )
+            let textItem = LiquidGlassMenuItem(
+                title: AppLocalized("Plain Text"),
+                systemImage: "text.alignleft",
+                action: onExportPlainText
+            )
+            return [LiquidGlassMenuSection(items: [jsonItem, textItem])]
+        }
+
+        private var nativeMenu: some View {
+            Menu {
+                Button(action: onExportJSON) {
+                    Label("JSON", systemImage: "doc.text")
+                }
+                Button(action: onExportPlainText) {
+                    Label("Plain Text", systemImage: "text.alignleft")
+                }
+            } label: {
+                buttonLabel
+            }
+            .disabled(isDisabled)
+        }
+    }
+
+    private struct SelectionToolbarSurface: ViewModifier {
+        @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+        func body(content: Content) -> some View {
+            if #available(iOS 26.0, *) {
+                content.background(.ultraThinMaterial)
+            } else if liquidGlassEnabled {
+                let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+                content
+                    .padding(.horizontal, 6)
+                    .clipShape(shape)
+                    .modifier(LiquidGlassSurface(shape: shape, style: .composer))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            } else {
+                content.background(.ultraThinMaterial)
+            }
+        }
     }
 
     /// Force-sync the given sessions: bumps each session, its messages,

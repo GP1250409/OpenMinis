@@ -142,10 +142,128 @@ struct SessionContextMenu: View, Equatable {
     }
 
     private var iCloudSyncVisible: Bool {
+        Self.isICloudSyncVisible
+    }
+
+    private static var isICloudSyncVisible: Bool {
         if #available(iOS 17.0, *) {
             return UserDefaults.standard.bool(forKey: "cloudSync.v2.enabled")
         }
         return false
+    }
+
+    /// Builds the equivalent `LiquidGlassPopoverMenu` sections for iOS 16–25
+    /// when legacy Liquid Glass is enabled.
+    @MainActor
+    static func liquidGlassSections(
+        key: MenuKey,
+        actions: SessionMenuActionChannel
+    ) -> [LiquidGlassMenuSection] {
+        var primary: [LiquidGlassMenuItem] = [
+            LiquidGlassMenuItem(
+                title: AppLocalized(key.pinned ? "Unpin" : "Pin"),
+                systemImage: key.pinned ? "pin.slash" : "pin",
+                action: { actions.send(.togglePin(key.sid)) }
+            ),
+            LiquidGlassMenuItem(
+                title: AppLocalized("Export"),
+                systemImage: "square.and.arrow.up",
+                children: [
+                    LiquidGlassMenuItem(
+                        title: "JSON",
+                        systemImage: "doc.text",
+                        action: { actions.send(.exportJSON(key.sid)) }
+                    ),
+                    LiquidGlassMenuItem(
+                        title: AppLocalized("Plain Text"),
+                        systemImage: "text.alignleft",
+                        action: { actions.send(.exportText(key.sid)) }
+                    )
+                ]
+            ),
+            LiquidGlassMenuItem(
+                title: AppLocalized("Edit Title & Category"),
+                systemImage: "square.and.pencil",
+                action: { actions.send(.editTitle(key.sid)) }
+            ),
+            LiquidGlassMenuItem(
+                title: AppLocalized("Regenerate Title"),
+                systemImage: "arrow.triangle.2.circlepath",
+                action: { actions.send(.regenerateTitle(key.sid)) }
+            )
+        ]
+
+        if BiometricAuth.isAvailable {
+            if SessionLockStore.shared.isLocked(key.sid) {
+                primary.append(LiquidGlassMenuItem(
+                    title: String(localized: "Remove \(BiometricAuth.biometryDisplayName) Lock"),
+                    systemImage: "lock.open",
+                    action: { actions.send(.unlockSession(key.sid)) }
+                ))
+            } else if SessionLockStore.shared.globalEnabled {
+                primary.append(LiquidGlassMenuItem(
+                    title: ContentView.lockWithBiometryLabel(),
+                    systemImage: "lock.fill",
+                    action: { actions.send(.lockSession(key.sid)) }
+                ))
+            }
+        }
+
+        primary.append(LiquidGlassMenuItem(
+            title: AppLocalized("Duplicate"),
+            systemImage: "doc.on.doc",
+            action: { actions.send(.duplicate(key.sid)) }
+        ))
+        primary.append(LiquidGlassMenuItem(
+            title: AppLocalized(key.filed ? "Change Group" : "Move to Group"),
+            systemImage: key.filed ? "folder.badge.gearshape" : "folder",
+            action: { actions.send(.moveToFolder(key.sid)) }
+        ))
+
+        if isICloudSyncVisible {
+            primary.append(LiquidGlassMenuItem(
+                title: AppLocalized("Force iCloud Sync"),
+                systemImage: "icloud.and.arrow.up",
+                action: { actions.send(.forceSync(key.sid)) }
+            ))
+            primary.append(LiquidGlassMenuItem(
+                title: AppLocalized("Force Pull Messages"),
+                systemImage: "icloud.and.arrow.down",
+                action: { actions.send(.forcePull(key.sid)) }
+            ))
+        }
+
+        primary.append(LiquidGlassMenuItem(
+            title: AppLocalized("Select"),
+            systemImage: "checkmark.circle",
+            action: { actions.send(.select(key.sid)) }
+        ))
+        primary.append(LiquidGlassMenuItem(
+            title: AppLocalized("Report Content"),
+            systemImage: "exclamationmark.bubble",
+            action: {
+                let title = (key.title ?? "Untitled").prefix(60)
+                let subject = "Content Report: \(title)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                let msgBody = "Session: \(key.sid)\n\nPlease describe the issue:\n".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                if let url = URL(string: "mailto:dev@openminis.app?subject=\(subject)&body=\(msgBody)") {
+                    UIApplication.shared.open(url)
+                }
+            }
+        ))
+
+        let destructive: [LiquidGlassMenuItem] = [
+            LiquidGlassMenuItem(
+                title: AppLocalized("Delete"),
+                systemImage: "trash",
+                isDestructive: true,
+                action: { actions.send(.delete(key.sid)) }
+            )
+        ]
+
+        return [
+            LiquidGlassMenuSection(items: primary),
+            LiquidGlassMenuSection(items: destructive)
+        ]
     }
 }
 

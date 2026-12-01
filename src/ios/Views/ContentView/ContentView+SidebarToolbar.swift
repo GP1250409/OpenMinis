@@ -339,26 +339,34 @@ extension ContentView {
         }
         ToolbarItem(placement: .topBarLeading) {
             if isSelecting {
-                Button("Cancel") {
+                Button {
                     isSelecting = false
                     selectedIds.removeAll()
+                } label: {
+                    Text("Cancel")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             } else {
                 Button {
                     activeToolSheet = .settings
                 } label: {
                     Image(systemName: "gear")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter))
                 }
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
             if isSelecting {
-                Button(selectedIds.count == sessions.count ? "Deselect All" : "Select All") {
+                Button {
                     if selectedIds.count == sessions.count {
                         selectedIds.removeAll()
                     } else {
                         selectedIds = Set(sessions.map(\.id))
                     }
+                } label: {
+                    Text(selectedIds.count == sessions.count ? "Deselect All" : "Select All")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             } else if hasAlarms {
                 Button {
@@ -366,62 +374,136 @@ extension ContentView {
                 } label: {
                     Image(systemName: "alarm")
                         .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
             if !isSelecting {
-                Menu {
-                    Button {
-                        showTerminal = true
-                    } label: {
-                        Label("Shell Terminal", systemImage: "terminal")
-                    }
-                    Button {
-                        activeToolSheet = .rootfsManagement
-                    } label: {
-                        Label("Rootfs Management", systemImage: "externaldrive")
-                    }
-                    Divider()
-                    Button {
-                        activeToolSheet = .browser
-                    } label: {
-                        Label("Open Browser", systemImage: "globe")
-                    }
-                    Button {
-                        activeToolSheet = .browserManagement
-                    } label: {
-                        Label("Browser Settings", systemImage: "globe.badge.chevron.backward")
-                    }
-                    #if DEBUG
-                    Divider()
-                    // [debug] Keep Screen Awake — disables auto-lock while the app
-                    // is foregrounded. Tap toggles; a checkmark shows the current
-                    // state. Memory-only (not persisted). DEBUG builds only.
-                    Button {
-                        keepScreenAwake.toggle()
-                        IdleTimerLease.set(.debugMenu, held: keepScreenAwake, reason: "debug menu")
-                    } label: {
-                        Label("Keep Screen Awake", systemImage: keepScreenAwake ? "checkmark.circle.fill" : "sun.max")
-                    }
-                    #endif
-                } label: {
-                    // [T-ios-mac-toolbar-image-intrinsic] TerminalCircle is a
-                    // 200x200 bitmap. SwiftUI's `.frame` only constrains the
-                    // SwiftUI view; when this label is bridged to a
-                    // UIBarButtonItem (Mac / iPad navigation bar) UIKit builds
-                    // the button from the IMAGE's intrinsic size, so it came out
-                    // 200pt wide and squeezed the `.principal` title down to
-                    // 60pt (measured on a 416pt sidebar navbar: gear 44 + this
-                    // item 212 + sidebar toggle 44, leaving 60 for the title,
-                    // which truncated the SOUL name to "Minif..."). Every other
-                    // toolbar item uses an SF Symbol, whose intrinsic size is
-                    // already correct — which is why only this one broke.
-                    // A pre-scaled UIImage makes the intrinsic size 24pt at the
-                    // source, independent of SwiftUI layout.
-                    Image(uiImage: Self.terminalCircleIcon)
-                }
+                SidebarToolsMenuButton(
+                    icon: Self.terminalCircleIcon,
+                    buildSections: { sidebarToolsGlassMenuSections() },
+                    nativeMenu: { terminalToolsNativeMenu }
+                )
             }
+        }
+    }
+
+    private func sidebarToolsGlassMenuSections() -> [LiquidGlassMenuSection] {
+        let terminalItem = LiquidGlassMenuItem(
+            title: AppLocalized("Shell Terminal"),
+            systemImage: "terminal",
+            action: { showTerminal = true }
+        )
+        let rootfsItem = LiquidGlassMenuItem(
+            title: AppLocalized("Rootfs Management"),
+            systemImage: "externaldrive",
+            action: { activeToolSheet = .rootfsManagement }
+        )
+        let browserItem = LiquidGlassMenuItem(
+            title: AppLocalized("Open Browser"),
+            systemImage: "globe",
+            action: { activeToolSheet = .browser }
+        )
+        let browserSettingsItem = LiquidGlassMenuItem(
+            title: AppLocalized("Browser Settings"),
+            systemImage: "globe.badge.chevron.backward",
+            action: { activeToolSheet = .browserManagement }
+        )
+        var sections: [LiquidGlassMenuSection] = [
+            LiquidGlassMenuSection(items: [terminalItem, rootfsItem]),
+            LiquidGlassMenuSection(items: [browserItem, browserSettingsItem]),
+        ]
+        #if DEBUG
+        let awakeItem = LiquidGlassMenuItem(
+            title: AppLocalized("Keep Screen Awake"),
+            systemImage: keepScreenAwake ? "checkmark.circle.fill" : "sun.max",
+            isSelected: keepScreenAwake,
+            action: {
+                keepScreenAwake.toggle()
+                IdleTimerLease.set(.debugMenu, held: keepScreenAwake, reason: "debug menu")
+            }
+        )
+        sections.append(LiquidGlassMenuSection(items: [awakeItem]))
+        #endif
+        return sections
+    }
+
+    private var terminalToolsNativeMenu: some View {
+        Menu {
+            Button {
+                showTerminal = true
+            } label: {
+                Label("Shell Terminal", systemImage: "terminal")
+            }
+            Button {
+                activeToolSheet = .rootfsManagement
+            } label: {
+                Label("Rootfs Management", systemImage: "externaldrive")
+            }
+            Divider()
+            Button {
+                activeToolSheet = .browser
+            } label: {
+                Label("Open Browser", systemImage: "globe")
+            }
+            Button {
+                activeToolSheet = .browserManagement
+            } label: {
+                Label("Browser Settings", systemImage: "globe.badge.chevron.backward")
+            }
+            #if DEBUG
+            Divider()
+            // [debug] Keep Screen Awake — disables auto-lock while the app
+            // is foregrounded. Tap toggles; a checkmark shows the current
+            // state. Memory-only (not persisted). DEBUG builds only.
+            Button {
+                keepScreenAwake.toggle()
+                IdleTimerLease.set(.debugMenu, held: keepScreenAwake, reason: "debug menu")
+            } label: {
+                Label("Keep Screen Awake", systemImage: keepScreenAwake ? "checkmark.circle.fill" : "sun.max")
+            }
+            #endif
+        } label: {
+            // [T-ios-mac-toolbar-image-intrinsic] TerminalCircle is a
+            // 200x200 bitmap. SwiftUI's `.frame` only constrains the
+            // SwiftUI view; when this label is bridged to a
+            // UIBarButtonItem (Mac / iPad navigation bar) UIKit builds
+            // the button from the IMAGE's intrinsic size, so it came out
+            // 200pt wide and squeezed the `.principal` title down to
+            // 60pt (measured on a 416pt sidebar navbar: gear 44 + this
+            // item 212 + sidebar toggle 44, leaving 60 for the title,
+            // which truncated the SOUL name to "Minif..."). Every other
+            // toolbar item uses an SF Symbol, whose intrinsic size is
+            // already correct — which is why only this one broke.
+            // A pre-scaled UIImage makes the intrinsic size 24pt at the
+            // source, independent of SwiftUI layout.
+            Image(uiImage: Self.terminalCircleIcon)
+                .modifier(LiquidGlassNavBarIconChrome())
+        }
+    }
+}
+
+/// Reactive wrapper so toggling `liquidGlassLegacyEnabled` in Settings immediately
+/// switches the sidebar tools button between `LiquidGlassPopoverMenu` and native `Menu`.
+private struct SidebarToolsMenuButton<NativeMenu: View>: View {
+    let icon: UIImage
+    let buildSections: () -> [LiquidGlassMenuSection]
+    @ViewBuilder let nativeMenu: () -> NativeMenu
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            nativeMenu()
+        } else if liquidGlassEnabled {
+            Button {
+                LiquidGlassPopoverMenu.present(sections: buildSections())
+            } label: {
+                Image(uiImage: icon)
+                    .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter))
+            }
+        } else {
+            nativeMenu()
         }
     }
 }

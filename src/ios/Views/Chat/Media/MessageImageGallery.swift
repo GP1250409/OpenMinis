@@ -285,7 +285,11 @@ struct MessageImageGallery: View {
                         .truncationMode(.middle)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .modifier(LiquidGlassFloatingSurface(
+                            shape: Capsule(),
+                            style: .pill,
+                            interactiveOnModernOS: false
+                        ))
                         .padding(.bottom, 24)
                         .allowsHitTesting(false)
                 }
@@ -354,8 +358,7 @@ struct MessageImageGallery: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(ChatColors.primaryText)
                 .frame(width: 44, height: 44)
-                .contentShape(Circle())
-                .background(.ultraThinMaterial, in: Circle())
+                .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
             .disabled(saveStatus != .idle || currentImage == nil)
 
@@ -393,8 +396,7 @@ struct MessageImageGallery: View {
             .font(.body.weight(.semibold))
             .foregroundStyle(tint ?? ChatColors.primaryText)
             .frame(width: 44, height: 44)
-            .contentShape(Circle())
-            .background(.ultraThinMaterial, in: Circle())
+            .modifier(LiquidGlassFloatingSurface(shape: Circle()))
     }
 
     private func loadIfNeeded(item: GalleryItem) async {

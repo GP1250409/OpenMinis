@@ -263,6 +263,7 @@ struct FolderPickerSheet: View {
                     }
                 }
             }
+            .modifier(LiquidGlassSheetListBackground())
             // Explicitly typed: a bare ternary of two literals infers `String`,
             // which would pick the non-localizing navigationTitle overload and
             // ship the English source text to every locale. As
@@ -274,7 +275,10 @@ struct FolderPickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cancel") { dismiss() }
+                    Button { dismiss() } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
         }

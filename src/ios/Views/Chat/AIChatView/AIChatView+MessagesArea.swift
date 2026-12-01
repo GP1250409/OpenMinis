@@ -29,6 +29,7 @@ extension AIChatView {
     /// inset; earlier iOS lays the list out below both.
     static func listTopInset(forTopBanners height: CGFloat) -> CGFloat {
         if #available(iOS 26, *) { return height }
+        if LiquidGlassLegacySettings.isEnabledNow { return height }
         return 0
     }
 

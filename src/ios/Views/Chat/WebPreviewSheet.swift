@@ -754,54 +754,14 @@ struct MinisSafariView: View {
 
     @ViewBuilder
     private var menuButton: some View {
-        Menu {
-            // Exit fullscreen — only meaningful when there's a sheet
-            // to return to. In standalone presentations this would
-            // duplicate Close, so we omit it.
-            if onCollapse != nil {
-                Button {
-                    exitFullscreen(returnToSheet: true)
-                } label: {
-                    Label(AppLocalized("Exit Fullscreen"), systemImage: "arrow.down.right.and.arrow.up.left")
-                }
-            }
-            Button {
-                reload()
-            } label: {
-                Label(AppLocalized("Reload"), systemImage: "arrow.clockwise")
-            }
-            Button {
-                holder.printPage()
-            } label: {
-                Label(AppLocalized("Print"), systemImage: "printer")
-            }
-            Button {
-                showShareSheet = true
-            } label: {
-                Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
-            }
-            Divider()
-            Button(role: .destructive) {
-                exitFullscreen(returnToSheet: false)
-            } label: {
-                Label(AppLocalized("Close"), systemImage: "xmark")
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(
-                    Circle()
-                        .fill(.ultraThinMaterial)
-                )
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
-                )
-                .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
-        }
-        .accessibilityLabel("More")
+        WebPreviewFloatingMenuButton(
+            canExitFullscreen: onCollapse != nil,
+            onExitFullscreen: { exitFullscreen(returnToSheet: true) },
+            onReload: { reload() },
+            onPrint: { holder.printPage() },
+            onShare: { showShareSheet = true },
+            onClose: { exitFullscreen(returnToSheet: false) }
+        )
     }
 
     private func reload() {
@@ -890,6 +850,8 @@ struct MinisLinkPreviewView: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: {
                             Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
                     }
                     ToolbarItem(placement: .primaryAction) {
@@ -921,5 +883,90 @@ struct MinisLinkPreviewView: View {
         .sheet(isPresented: $showShareSheet) {
             MinisShareSheet(url: url)
         }
+    }
+}
+
+private struct WebPreviewFloatingMenuButton: View {
+    let canExitFullscreen: Bool
+    let onExitFullscreen: () -> Void
+    let onReload: () -> Void
+    let onPrint: () -> Void
+    let onShare: () -> Void
+    let onClose: () -> Void
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            nativeMenu
+        } else if liquidGlassEnabled {
+            LiquidGlassAnchorMenuButton(
+                buildSections: { buildGlassSections() },
+                label: { glassButtonLabel }
+            )
+            .buttonStyle(.plain)
+            .accessibilityLabel("More")
+        } else {
+            nativeMenu
+        }
+    }
+
+    private var glassButtonLabel: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(Color(UIColor.label))
+            .frame(width: 44, height: 44)
+            .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
+            .contentShape(Circle())
+    }
+
+    private func buildGlassSections() -> [LiquidGlassMenuSection] {
+        var primary: [LiquidGlassMenuItem] = []
+        if canExitFullscreen {
+            primary.append(LiquidGlassMenuItem(
+                title: AppLocalized("Exit Fullscreen"),
+                systemImage: "arrow.down.right.and.arrow.up.left",
+                action: onExitFullscreen
+            ))
+        }
+        primary.append(LiquidGlassMenuItem(title: AppLocalized("Reload"), systemImage: "arrow.clockwise", action: onReload))
+        primary.append(LiquidGlassMenuItem(title: AppLocalized("Print"), systemImage: "printer", action: onPrint))
+        primary.append(LiquidGlassMenuItem(title: AppLocalized("Share"), systemImage: "square.and.arrow.up", action: onShare))
+        let closeItem = LiquidGlassMenuItem(title: AppLocalized("Close"), systemImage: "xmark", isDestructive: true, action: onClose)
+        return [
+            LiquidGlassMenuSection(items: primary),
+            LiquidGlassMenuSection(items: [closeItem])
+        ]
+    }
+
+    private var nativeMenu: some View {
+        Menu {
+            if canExitFullscreen {
+                Button(action: onExitFullscreen) {
+                    Label(AppLocalized("Exit Fullscreen"), systemImage: "arrow.down.right.and.arrow.up.left")
+                }
+            }
+            Button(action: onReload) {
+                Label(AppLocalized("Reload"), systemImage: "arrow.clockwise")
+            }
+            Button(action: onPrint) {
+                Label(AppLocalized("Print"), systemImage: "printer")
+            }
+            Button(action: onShare) {
+                Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
+            }
+            Divider()
+            Button(role: .destructive, action: onClose) {
+                Label(AppLocalized("Close"), systemImage: "xmark")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(.ultraThinMaterial))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
+        }
+        .accessibilityLabel("More")
     }
 }

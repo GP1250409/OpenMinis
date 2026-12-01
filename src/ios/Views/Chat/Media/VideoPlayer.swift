@@ -241,8 +241,7 @@ struct MinisVideoFullscreenPlayer: View {
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(ChatColors.primaryText)
                                 .frame(width: 44, height: 44)
-                                .contentShape(Circle())
-                                .background(.ultraThinMaterial, in: Circle())
+                                .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                         }
 
                         Spacer()
@@ -268,8 +267,7 @@ struct MinisVideoFullscreenPlayer: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(ChatColors.primaryText)
                             .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                            .background(.ultraThinMaterial, in: Circle())
+                            .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                         }
                         .disabled(saveStatus == .saving || saveStatus == .saved)
 
@@ -281,8 +279,7 @@ struct MinisVideoFullscreenPlayer: View {
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(ChatColors.primaryText)
                                 .frame(width: 44, height: 44)
-                                .contentShape(Circle())
-                                .background(.ultraThinMaterial, in: Circle())
+                                .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                         }
                     }
                     .padding(.horizontal)

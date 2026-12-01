@@ -115,6 +115,9 @@ struct NavTitleKey: Equatable {
     /// gate too. Without this field the chat body unblurred on unlock while
     /// the navbar title stayed frozen at blur 8 (user report 2026-07-24).
     let titleLocked: Bool
+    /// [MOD ios16-liquid-glass] Track toggle + compact layout so flipping the
+    /// setting or rotating iPad invalidates the gated title subtree live.
+    let usesCompactGlassTitle: Bool
 }
 
 /// [T-ios-navbar-toolbar-host] Combined display key for the WHOLE toolbar:
@@ -186,6 +189,7 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                 if l.fallbackTrigger != r.fallbackTrigger { diffs.append("fallbackTrigger") }
                 if l.fallbackPulse != r.fallbackPulse { diffs.append("fallbackPulse") }
                 if l.titleLocked != r.titleLocked { diffs.append("titleLocked") }
+                if l.usesCompactGlassTitle != r.usesCompactGlassTitle { diffs.append("usesCompactGlassTitle") }
             }
             if lhs.key.messagesEmpty != rhs.key.messagesEmpty { diffs.append("messagesEmpty") }
             if lhs.key.hasSession != rhs.key.hasSession { diffs.append("hasSession") }
@@ -206,6 +210,15 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
         return eq
     }
 
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassBackButton: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled && horizontalSizeClass == .compact
+    }
+
     var body: some View {
         #if DEBUG
         let _ = {
@@ -216,12 +229,88 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
         Color.clear
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
-            .toolbar {
-                ToolbarItem(placement: .principal) { title() }
-                if showsTrailing {
-                    ToolbarItem(placement: .topBarTrailing) { trailing() }
+            .toolbar(usesLegacyGlassBackButton ? .hidden : .visible, for: .navigationBar)
+            .background {
+                if usesLegacyGlassBackButton {
+                    LiquidGlassInteractivePopRestorer()
                 }
             }
+            .toolbar {
+                if !usesLegacyGlassBackButton {
+                    ToolbarItem(placement: .principal) {
+                        if #available(iOS 19, *) {
+                            title()
+                        } else {
+                            HStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                title()
+                                Spacer(minLength: 0)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    if showsTrailing {
+                        ToolbarItem(placement: .topBarTrailing) { trailing() }
+                    }
+                }
+            }
+    }
+}
+
+/// Full-width transparent floating navigation bar for iOS 16–18 compact chat
+/// pages when Liquid Glass is enabled. Bypasses `UINavigationBar`'s asymmetric
+/// `.principal` container insets so leading `<`, centered hugging title capsule,
+/// and trailing `...` have exact symmetric screen-edge margins (`10pt`),
+/// identical `44pt` height, and equal left/right gaps.
+struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
+    let key: ChatToolbarKey
+    let showsTrailing: Bool
+    @ViewBuilder let title: () -> Title
+    @ViewBuilder let trailing: () -> Trailing
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.key == rhs.key && lhs.showsTrailing == rhs.showsTrailing
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var isActive: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled && horizontalSizeClass == .compact
+    }
+
+    var body: some View {
+        if isActive {
+            ZStack(alignment: .center) {
+                HStack(spacing: 0) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight))
+                    }
+                    .accessibilityLabel(AppLocalized("Back"))
+
+                    Spacer(minLength: 8)
+
+                    if showsTrailing {
+                        trailing()
+                    } else {
+                        Color.clear.frame(
+                            width: LiquidGlassNavBarMetrics.chatCapsuleHeight,
+                            height: LiquidGlassNavBarMetrics.chatCapsuleHeight
+                        )
+                    }
+                }
+                title()
+            }
+            .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 2)
+        }
     }
 }
 
@@ -596,6 +685,69 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     /// layout, the glass chrome, or the menu anchor changes.
     final class HitPaddedButton: UIButton {
         static let minimumTouchSize: CGFloat = 44
+        static let glassDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
+        private var glassDisc: LiquidGlassUIKitDiscView?
+        private var glassObserver: NSObjectProtocol?
+        var onLegacyGlassTap: (() -> Void)?
+
+        deinit {
+            if let glassObserver {
+                NotificationCenter.default.removeObserver(glassObserver)
+            }
+        }
+
+        func setupLegacyGlassIfNeeded() {
+            if #available(iOS 26.0, *) { return }
+            guard glassDisc == nil else { return }
+            let disc = LiquidGlassUIKitDiscView(frame: CGRect(x: 0, y: 0, width: Self.glassDiameter, height: Self.glassDiameter))
+            insertSubview(disc, at: 0)
+            glassDisc = disc
+            addTarget(self, action: #selector(handleLegacyGlassTap), for: .touchUpInside)
+            updateGlassVisibility()
+            glassObserver = NotificationCenter.default.addObserver(
+                forName: LiquidGlassLegacySettings.didChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.updateGlassVisibility()
+                }
+            }
+        }
+
+        @objc private func handleLegacyGlassTap() {
+            guard LiquidGlassLegacySettings.isEnabledNow else { return }
+            onLegacyGlassTap?()
+        }
+
+        func updateGlassVisibility() {
+            let enabled = LiquidGlassLegacySettings.isEnabledNow
+            glassDisc?.isHidden = !enabled
+            showsMenuAsPrimaryAction = !enabled
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
+
+        override var intrinsicContentSize: CGSize {
+            if let glassDisc, !glassDisc.isHidden {
+                return CGSize(width: Self.glassDiameter, height: Self.glassDiameter)
+            }
+            return super.intrinsicContentSize
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if let glassDisc, !glassDisc.isHidden {
+                let d = Self.glassDiameter
+                glassDisc.frame = CGRect(
+                    x: (bounds.width - d) / 2,
+                    y: (bounds.height - d) / 2,
+                    width: d,
+                    height: d
+                )
+                sendSubviewToBack(glassDisc)
+            }
+        }
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             let dx = min(0, (bounds.width - Self.minimumTouchSize) / 2)
@@ -612,6 +764,12 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = AppLocalized("More options")
         button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)
+        let coordinator = context.coordinator
+        button.onLegacyGlassTap = {
+            let sections = Self.buildLiquidGlassSections(coordinator: coordinator)
+            LiquidGlassPopoverMenu.present(sections: sections)
+        }
+        button.setupLegacyGlassIfNeeded()
         context.coordinator.lastKey = key
         return button
     }
@@ -801,6 +959,106 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         groups.append(UIMenu(options: .displayInline, children: tailGroup))
 
         return UIMenu(children: groups)
+    }
+
+    @MainActor
+    fileprivate static func buildLiquidGlassSections(coordinator: Coordinator) -> [LiquidGlassMenuSection] {
+        let p = coordinator.parent
+        let k = p.key
+        var sections: [LiquidGlassMenuSection] = []
+
+        sections.append(LiquidGlassMenuSection(items: [
+            LiquidGlassMenuItem(title: AppLocalized("New Chat"), systemImage: "square.and.pencil") { p.onNewChat() },
+            LiquidGlassMenuItem(title: AppLocalized("Share Chat…"), systemImage: "square.and.arrow.up", isDisabled: k.messagesEmpty) { p.onShare() },
+            LiquidGlassMenuItem(title: AppLocalized("Search in Chat"), systemImage: "magnifyingglass", isDisabled: k.messagesEmpty) { p.onSearchInChat() },
+        ]))
+
+        sections.append(LiquidGlassMenuSection(items: [
+            LiquidGlassMenuItem(title: AppLocalized("Compact Messages"), systemImage: "arrow.down.right.and.arrow.up.left", isDisabled: k.messagesEmpty) { p.onCompact() },
+            LiquidGlassMenuItem(title: AppLocalized("Clear Chat"), systemImage: "trash", isDestructive: true, isDisabled: k.messagesEmpty) { p.onClearChat() },
+        ]))
+
+        if #available(iOS 17.0, *), k.iCloudSyncEnabled {
+            let disabled = !k.hasSession || k.isForcePulling
+            sections.append(LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "icloud.and.arrow.up", isDisabled: disabled) { p.onForceSync() },
+                LiquidGlassMenuItem(title: AppLocalized("Force Pull Messages"), systemImage: "icloud.and.arrow.down", isDisabled: disabled) { p.onForcePull() },
+            ]))
+        }
+
+        sections.append(LiquidGlassMenuSection(items: [
+            LiquidGlassMenuItem(title: AppLocalized("Open Terminal"), systemImage: "terminal") { p.onOpenTerminal() },
+            LiquidGlassMenuItem(title: AppLocalized("Open Browser"), systemImage: "globe") { p.onOpenBrowser() },
+            LiquidGlassMenuItem(title: AppLocalized("Browse Chat Files"), systemImage: "folder") { p.onBrowseFiles() },
+        ]))
+
+        var sessionItems: [LiquidGlassMenuItem] = [
+            LiquidGlassMenuItem(title: AppLocalized("Skills in Session"), systemImage: "puzzlepiece.extension") { p.onSkills() },
+            LiquidGlassMenuItem(title: AppLocalized("MCPs in Session"), systemImage: "wrench.and.screwdriver") { p.onMCPs() },
+        ]
+        if k.memoryEnabled {
+            sessionItems.append(LiquidGlassMenuItem(title: AppLocalized("Memories in Session"), systemImage: "brain.head.profile") { p.onMemories() })
+        }
+        sessionItems.append(LiquidGlassMenuItem(title: AppLocalized("Speak Responses"), systemImage: "speaker.wave.2", isSelected: k.speakEnabled) {
+            p.setSpeakEnabled(!k.speakEnabled)
+        })
+        if !ProcessInfo.processInfo.isiOSAppOnMac {
+            let keepAwakeOn = k.keepAwakeEnabled || k.screenSaverNowEnabled
+            sessionItems.append(LiquidGlassMenuItem(
+                title: AppLocalized("Keep Screen On"),
+                subtitle: keepAwakeOn ? AppLocalized("On") : nil,
+                systemImage: keepAwakeOn ? "sun.max.fill" : "sun.max",
+                children: [
+                    LiquidGlassMenuItem(title: AppLocalized("Keep Screen On"), systemImage: "sun.max", isSelected: k.keepAwakeEnabled) {
+                        p.setKeepAwake(!k.keepAwakeEnabled)
+                    },
+                    LiquidGlassMenuItem(title: AppLocalized("Use Screen Saver"), systemImage: "moon.stars", isSelected: k.screenSaverNowEnabled) {
+                        p.setScreenSaverNow(!k.screenSaverNowEnabled)
+                    },
+                ]
+            ))
+        }
+        sections.append(LiquidGlassMenuSection(items: sessionItems))
+
+        var modelItems: [LiquidGlassMenuItem] = []
+        if k.showEnhancedCacheToggle {
+            modelItems.append(LiquidGlassMenuItem(title: AppLocalized("Enhanced Cache"), systemImage: "clock.arrow.circlepath", isSelected: k.enhancedCacheEnabled) {
+                p.setEnhancedCache(!k.enhancedCacheEnabled)
+            })
+        }
+        if k.showFastModeToggle && !k.showUltrafast {
+            let fastOn = k.speedTier != .standard
+            modelItems.append(LiquidGlassMenuItem(title: AppLocalized("Enable Fast Mode"), systemImage: SpeedTier.fast.symbol, isSelected: fastOn) {
+                p.setSpeedTier(fastOn ? .standard : .fast)
+            })
+        } else if k.showFastModeToggle {
+            let tiers = SpeedTier.allCases.map { tier in
+                LiquidGlassMenuItem(title: tier.title, systemImage: tier.symbol, isSelected: k.speedTier == tier) {
+                    p.setSpeedTier(tier)
+                }
+            }
+            modelItems.append(LiquidGlassMenuItem(
+                title: AppLocalized("Fast Mode"),
+                subtitle: k.speedTier.title,
+                systemImage: SpeedTier.entrySymbol,
+                children: tiers
+            ))
+        }
+        if !modelItems.isEmpty {
+            sections.append(LiquidGlassMenuSection(items: modelItems))
+        }
+
+        var tailItems: [LiquidGlassMenuItem] = [
+            LiquidGlassMenuItem(title: AppLocalized("Token Usage"), systemImage: "number") { p.onTokenUsage() }
+        ]
+        #if DEBUG
+        let n = LastAPIRequestBody.shared.getAll().count
+        tailItems.append(LiquidGlassMenuItem(title: "Copy Requests (\(n))", systemImage: "arrow.up.doc") { p.onCopyRequests() })
+        tailItems.append(LiquidGlassMenuItem(title: "Copy Session Data", systemImage: "tray.and.arrow.up") { p.onCopySessionData() })
+        #endif
+        sections.append(LiquidGlassMenuSection(items: tailItems))
+
+        return sections
     }
 }
 

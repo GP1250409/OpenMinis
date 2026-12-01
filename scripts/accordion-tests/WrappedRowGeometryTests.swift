@@ -19,6 +19,8 @@ struct SessionContextMenu: View, Equatable {
     let actions: SessionMenuActionChannel
     static func == (a: Self, b: Self) -> Bool { a.key == b.key }
     var body: some View { Button("Open") { actions.send(.open(key.sid)) } }
+    @MainActor
+    static func liquidGlassSections(key: MenuKey, actions: SessionMenuActionChannel) -> [LiquidGlassMenuSection] { [] }
 }
 struct DiagnosticPreference: PreferenceKey {
     static var defaultValue: [String: CGRect] = [:]

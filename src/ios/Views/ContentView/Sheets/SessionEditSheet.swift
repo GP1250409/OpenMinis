@@ -95,15 +95,21 @@ struct SessionEditSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button { dismiss() } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button {
                         let title = editTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !title.isEmpty else { return }
                         onSave(title, editCategory.isEmpty ? nil : editCategory)
+                    } label: {
+                        Text("Save")
+                            .bold()
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
-                    .bold()
                     .disabled(editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -112,6 +118,7 @@ struct SessionEditSheet: View {
                 editCategory = session.category ?? ""
             }
         }
+        .modifier(LiquidGlassSheetChrome())
     }
 
     private func regenerate() {
