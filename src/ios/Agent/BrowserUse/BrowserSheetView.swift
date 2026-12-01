@@ -79,18 +79,12 @@ struct BrowserSheetView: View {
 
                 // Live webview + agent overlay
                 ZStack {
+                    readerPage
+
+                    // [T-ios-webview-error-ui] Safari-style error overlay for
+                    // agent/manual navigation failures (blank page otherwise).
                     if let manager {
-                        BrowserWebView(manager: manager, usesReaderPadding: usesFloatingChrome && !readerBusy,
-                                       readerScrollEpoch: readerScrollEpoch,
-                                       onReaderScroll: observesReaderScroll ? receiveReaderScroll : nil)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .id(ObjectIdentifier(manager.webView))
-                        // [T-ios-webview-error-ui] Safari-style error overlay for
-                        // agent/manual navigation failures (blank page otherwise).
                         BrowserLoadErrorOverlay(manager: manager)
-                    } else {
-                        Color(UIColor.systemBackground)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
 
                     if usesFloatingChrome ? readerBusy : isAgentBusy {
@@ -303,6 +297,28 @@ struct BrowserSheetView: View {
         }
     }
 
+    private var readerPage: some View {
+        let extendsUnderBottom = usesFloatingChrome && !readerBusy
+        return GeometryReader { safeViewport in
+            GeometryReader { pageViewport in
+                if let manager {
+                    BrowserWebView(manager: manager, usesReaderPadding: extendsUnderBottom,
+                                   readerBottomOverflow: max(0, pageViewport.size.height - safeViewport.size.height),
+                                   readerScrollEpoch: readerScrollEpoch,
+                                   onReaderScroll: observesReaderScroll ? receiveReaderScroll : nil)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .id(ObjectIdentifier(manager.webView))
+                } else {
+                    Color(UIColor.systemBackground)
+                }
+            }
+            // Extend only the page behind the home indicator, not the reader
+            // controls, download banner, or keyboard. The height difference
+            // is zero if the download banner already owns the bottom edge.
+            .ignoresSafeArea(.container, edges: extendsUnderBottom ? .bottom : [])
+        }
+    }
+
     private var readerControls: some View {
         BrowserReaderChromeHost(presentation: readerPresentation) { fold, progress in
             readerControls(fold: readerBusy ? 0 : fold, progress: readerBusy ? 0 : progress)
@@ -326,14 +342,10 @@ struct BrowserSheetView: View {
                 Button {
                     setReaderFullscreen(false)
                 } label: {
-                    Label("Exit Fullscreen", systemImage: "arrow.down.right.and.arrow.up.left")
-                        .font(.system(size: 14, weight: .semibold))
-                        .padding(.horizontal, 16)
-                        .frame(height: BrowserReaderChrome.controlSize)
-                        .contentShape(Rectangle())
-                        .modifier(LiquidGlassFloatingSurface(shape: Capsule(), fallbackMaterial: .regularMaterial))
+                    BrowserReaderCircleIcon(symbol: "arrow.down.right.and.arrow.up.left")
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text("Exit Fullscreen"))
                 .accessibilityIdentifier("readerExitFullscreen")
             } else if let manager {
                 BrowserReaderBottomBar(manager: manager, disabled: readerBusy, touchActivity: pool.touchActivity) { url in

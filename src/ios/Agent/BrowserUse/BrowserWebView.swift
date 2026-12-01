@@ -6,6 +6,7 @@ import WebKit
 struct BrowserWebView: UIViewRepresentable {
     let manager: BrowserUseManager
     var usesReaderPadding = false
+    var readerBottomOverflow: CGFloat = 0
     var readerScrollEpoch = 0
     var onReaderScroll: ((BrowserReaderScrollUpdate) -> Void)?
 
@@ -19,7 +20,7 @@ struct BrowserWebView: UIViewRepresentable {
         if onReaderScroll == nil { coordinator.scrollProbe.stop() }
         // Folding, fullscreen and address editing only change overlays, not
         // the scroll range, content offset, or WebKit's viewport.
-        coordinator.updatePadding(on: scrollView, enabled: usesReaderPadding)
+        coordinator.updatePadding(on: scrollView, enabled: usesReaderPadding, bottomOverflow: readerBottomOverflow)
         if let onReaderScroll {
             coordinator.scrollProbe.attach(to: scrollView, epoch: readerScrollEpoch, report: onReaderScroll)
         }
@@ -35,20 +36,25 @@ struct BrowserWebView: UIViewRepresentable {
         fileprivate let scrollProbe = BrowserReaderScrollProbe()
         private var original: (content: UIEdgeInsets, indicators: UIEdgeInsets)?
 
-        func updatePadding(on scrollView: UIScrollView, enabled: Bool) {
-            if enabled && original == nil {
-                let content = scrollView.contentInset
-                let indicators = scrollView.verticalScrollIndicatorInsets
-                original = (content, indicators)
-                apply(on: scrollView, content: BrowserReaderChrome.padded(content),
-                      indicators: BrowserReaderChrome.padded(indicators))
-            } else if !enabled, let original {
+        func updatePadding(on scrollView: UIScrollView, enabled: Bool, bottomOverflow: CGFloat = 0) {
+            if enabled {
+                if original == nil { original = (scrollView.contentInset, scrollView.verticalScrollIndicatorInsets) }
+                guard let original else { return }
+                // Some hosts already let UIKit add the part below the safe
+                // viewport. Make room for it only once, so the final web row
+                // can scroll clear of the toolbar without extra blank space.
+                let automaticBottom = scrollView.adjustedContentInset.bottom - scrollView.contentInset.bottom
+                let extraBottom = max(0, bottomOverflow - max(0, automaticBottom))
+                apply(on: scrollView, content: BrowserReaderChrome.padded(original.content, extraBottom: extraBottom),
+                      indicators: BrowserReaderChrome.padded(original.indicators, extraBottom: extraBottom))
+            } else if let original {
                 self.original = nil
                 apply(on: scrollView, content: original.content, indicators: original.indicators)
             }
         }
 
         private func apply(on scrollView: UIScrollView, content: UIEdgeInsets, indicators: UIEdgeInsets) {
+            guard scrollView.contentInset != content || scrollView.verticalScrollIndicatorInsets != indicators else { return }
             let top = -scrollView.adjustedContentInset.top
             let offset = scrollView.contentOffset
             let wasAtTop = abs(offset.y - top) < 1
@@ -267,10 +273,10 @@ enum BrowserReaderChrome {
         return search.url
     }
 
-    static func padded(_ original: UIEdgeInsets) -> UIEdgeInsets {
+    static func padded(_ original: UIEdgeInsets, extraBottom: CGFloat = 0) -> UIEdgeInsets {
         UIEdgeInsets(top: original.top + topPadding + controlSize + 8,
                      left: original.left,
-                     bottom: original.bottom + bottomPadding + toolbarHeight + 8,
+                     bottom: original.bottom + bottomPadding + toolbarHeight + 8 + max(0, extraBottom),
                      right: original.right)
     }
 }
