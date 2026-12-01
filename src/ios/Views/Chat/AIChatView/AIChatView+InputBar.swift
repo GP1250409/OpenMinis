@@ -76,6 +76,22 @@ extension AIChatView {
         vm.inputCaret = caret
     }
 
+    /// True when the composer sits at the iOS Dock bottom margin (12pt from the
+    /// physical screen edge) on a rounded-corner iPhone with the keyboard hidden.
+    var isDockComposerBottomActive: Bool {
+        ComposerGeometry.usesDockConcentricGeometry
+            && !isPhoneKeyboardVisible
+            && ComposerGeometry.currentWindowBottomSafeArea >= 20
+    }
+
+    /// Portion of the hardware bottom safe area reclaimed by the Dock-positioned
+    /// composer while the keyboard is hidden. Subtracted when forwarding height
+    /// to `CollectionViewMessageListV3`, whose `UICollectionView` already adds
+    /// `safeAreaInsets.bottom` via `.automatic`.
+    var dockBottomSafeAreaOverlap: CGFloat {
+        isDockComposerBottomActive ? ComposerGeometry.currentWindowBottomSafeArea : 0
+    }
+
     var inputBar: some View {
         VStack(spacing: 0) {
             if vm.isSuspended {
@@ -177,8 +193,9 @@ extension AIChatView {
                 ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal)
             }
             .frame(maxWidth: maxContentWidth)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, ComposerGeometry.horizontalInset)
+            .padding(.top, ComposerGeometry.topOuterInset)
+            .padding(.bottom, isDockComposerBottomActive ? ComposerGeometry.dockBottomInset : ComposerGeometry.standardBottomInset)
             // [T-ios-geometry-observer-crash] onGeometryChange replaces the
             // GeometryReader scaffold (async-renderer SIGTRAP — see the
             // floating-bar site). Fires with the initial value too, so the
@@ -243,7 +260,7 @@ extension AIChatView {
                 // would leave the confirm reading a stale/zero value).
                 if onscreen {
                     latestInputBarFrameH = newH
-                    composerLiveHeight.report(newH)
+                    composerLiveHeight.report(max(0, newH - dockBottomSafeAreaOverlap))
                 }
                 // [T-voice-inputbar-collapse-selfheal] Liveness, recorded for
                 // EVERY callback — an off-screen sample is still proof the host
@@ -527,5 +544,32 @@ private struct MoveToPillSurface: ViewModifier {
                 .background(.ultraThinMaterial)
                 .clipShape(Capsule())
         }
+    }
+}
+
+/// Tracks software keyboard visibility on rounded-corner iPhones so the
+/// Dock-positioned composer switches cleanly between its 12pt physical-bottom
+/// inset (keyboard hidden) and standard 8pt clearance above the keyboard.
+struct DockComposerKeyboardObserver: ViewModifier {
+    @Binding var isPhoneKeyboardVisible: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                guard ComposerGeometry.usesDockConcentricGeometry,
+                      let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                let screen = (note.object as? UIScreen)
+                    ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
+                guard let bounds = screen?.bounds else { return }
+                let visible = frame.height > 1 && frame.minY < bounds.maxY - 1
+                if visible != isPhoneKeyboardVisible {
+                    isPhoneKeyboardVisible = visible
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                if ComposerGeometry.usesDockConcentricGeometry, isPhoneKeyboardVisible {
+                    isPhoneKeyboardVisible = false
+                }
+            }
     }
 }

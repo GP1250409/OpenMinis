@@ -54,9 +54,9 @@ extension AIChatView {
         // [T-ios-voiceover-labels] Labelled on the shared `icon` so all branches
         // announce the same thing; otherwise VoiceOver reads "plus".
         Image(systemName: "plus")
-            .font(.system(size: 18, weight: .medium))
+            .font(.system(size: ComposerGeometry.buttonIconFontSize, weight: .medium))
             .foregroundStyle(ChatColors.secondaryText)
-            .frame(width: 34, height: 34)
+            .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
             .accessibilityLabel(Text("Add attachment", comment: "VoiceOver label for the attachment button"))
             .background(ChatColors.inputIconBg)
             .clipShape(Circle())
@@ -96,7 +96,7 @@ extension AIChatView {
     /// Returns AnyView to keep `inputBar`'s generic type compact; SwiftUI
     /// runtime demangle chokes on deep nested types otherwise.
     var inputBottomRow: AnyView {
-        let row = HStack(spacing: 12) {
+        let row = HStack(spacing: ComposerGeometry.bottomRowSpacing) {
             attachmentMenuButton
             slashMenuButton
             if vm.editingMessageIndex != nil { editExitButton }
@@ -114,11 +114,12 @@ extension AIChatView {
         return AnyView(row)
     }
 
-    /// [T-ios-de-voice-toolbar] Fixed controls in `inputBottomRow`: two 34pt
-    /// leading buttons, the 34pt mic and the 34pt send button, plus the four
-    /// 12pt HStack gaps between them. Everything left over is what the
-    /// read-aloud capsule may use.
-    private static let readAloudRowFixedWidth: CGFloat = 34 * 4 + 12 * 4
+    /// [T-ios-de-voice-toolbar] Fixed controls in `inputBottomRow`: two leading
+    /// buttons, the mic and the send button, plus the four HStack gaps between
+    /// them. Everything left over is what the read-aloud capsule may use.
+    private static var readAloudRowFixedWidth: CGFloat {
+        ComposerGeometry.buttonDiameter * 4 + ComposerGeometry.bottomRowSpacing * 4
+    }
 
     /// Free width below which the toggle drops its text and becomes icon-only.
     ///
@@ -253,10 +254,10 @@ extension AIChatView {
             }
         } label: {
             Text("/")
-                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                .font(.system(size: ComposerGeometry.buttonIconFontSize, weight: .semibold, design: .rounded))
                 .italic()
                 .foregroundStyle(ChatColors.secondaryText)
-                .frame(width: 34, height: 34)
+                .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
                 .background(ChatColors.inputIconBg)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
@@ -287,7 +288,7 @@ extension AIChatView {
             Text(speechManager.languageLabel)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(ChatColors.secondaryText)
-                .frame(width: 34, height: 34)
+                .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
                 .background(ChatColors.inputIconBg)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
@@ -502,7 +503,7 @@ extension AIChatView {
                 field.fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, ComposerGeometry.textFieldHorizontalPadding)
         .padding(.top, topPadding)
         .padding(.bottom, 10)
         .overlay(alignment: .top) {

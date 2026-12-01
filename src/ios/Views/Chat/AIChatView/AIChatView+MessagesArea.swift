@@ -73,7 +73,7 @@ extension AIChatView {
                 onShareMessages: { messageId in openSharePicker(selecting: messageId) },
                 maxContentWidth: maxContentWidth ?? 0,
                 floatingBarHeight: floatingBarHeight,
-                inputBarHeight: inputBarHeight,
+                inputBarHeight: max(0, inputBarHeight - dockBottomSafeAreaOverlap),
                 extraTopInset: Self.listTopInset(forTopBanners: topBannersHeight),
                 composerLiveHeight: composerLiveHeight
             )

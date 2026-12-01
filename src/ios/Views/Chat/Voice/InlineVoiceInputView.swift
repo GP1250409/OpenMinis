@@ -296,24 +296,25 @@ struct InlineVoiceInputView: View {
                 }
         )
         // Compact↔expand toggle (top-left) + globe (top-right). Pinned to the top
-        // corners in BOTH modes. Leading/trailing insets = 12 to line up with the
-        // bottom toolbar's `+` and send buttons (inputBottomRow padding 12).
+        // corners in BOTH modes, sized & inset from ComposerGeometry so the top
+        // circles stay concentric with the composer's Dock outer corners and
+        // share the exact horizontal center axis with the bottom `+` and send buttons.
         .overlay(alignment: .topLeading) {
             expandCollapseButton
-                .padding(.top, 10)
-                .padding(.leading, 12)
+                .padding(.top, ComposerGeometry.voiceTopButtonTopInset)
+                .padding(.leading, ComposerGeometry.voiceTopButtonHorizontalInset)
         }
         .overlay(alignment: .topTrailing) {
             // [voice-correction, experimental] In DEBUG, this corner doubles as the
             // correction-suggestion affordance (design §15.3.2): once the transcript has
             // landed, switching the RECOGNITION language is meaningless (the audio is
             // already transcribed), so the slot is free — and reusing it costs zero new
-            // screen space and no layout reflow, since the sparkles button has exactly the
-            // globe's 30×30 pill geometry.
+            // screen space and no layout reflow, since the sparkles button matches the
+            // globe's circular pill geometry.
             //
             voiceCorrectionOrLanguageMenu
-                .padding(.top, 10)
-                .padding(.trailing, 12)
+                .padding(.top, ComposerGeometry.voiceTopButtonTopInset)
+                .padding(.trailing, ComposerGeometry.voiceTopButtonHorizontalInset)
         }
         // Vertical drag controls the panel:
         //  • while editing → drag down dismisses the keyboard / exits editing;
@@ -756,13 +757,14 @@ struct InlineVoiceInputView: View {
 
     /// Compact↔expand toggle. Mirrors the globe's pill styling.
     private var expandCollapseButton: some View {
-        Button {
+        let d = ComposerGeometry.voiceTopButtonDiameter
+        return Button {
             withAnimation(.easeInOut(duration: 0.28)) { expanded.toggle() }
         } label: {
             Image(systemName: expanded ? "chevron.down" : "chevron.up")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: d >= 36 ? 15 : 14, weight: .semibold))
                 .foregroundStyle(ChatColors.secondaryText)
-                .frame(width: 30, height: 30)
+                .frame(width: d, height: d)
                 .background(Circle().fill(ChatColors.inputIconBg))
                 .overlay(Circle().strokeBorder(ChatColors.inputIconBorder, lineWidth: 0.5))
         }
@@ -896,10 +898,15 @@ struct InlineVoiceInputView: View {
         }
         // Extra horizontal inset so wrapped text never reaches under the
         // top-left/top-right circular overlay buttons (expand toggle + language
-        // menu, 30pt each at x=[12,42]). The panel has 16pt outer horizontal
-        // padding; 32pt more → text starts at 48pt, clearing the 42pt button
-        // edge by 6pt on each side.
-        .padding(.horizontal, 32)
+        // menu). The panel has 16pt outer horizontal padding; clear each top
+        // circle's inner edge by at least 6pt on each side.
+        .padding(
+            .horizontal,
+            max(
+                32,
+                ComposerGeometry.voiceTopButtonHorizontalInset + ComposerGeometry.voiceTopButtonDiameter + 6 - 16
+            )
+        )
     }
 
     // MARK: - Controls
@@ -947,10 +954,11 @@ struct InlineVoiceInputView: View {
         } label: {
             // Globe-only, like the keyboard's language switch key. Matches the
             // other controls: black fill, white icon, subtle border.
+            let d = ComposerGeometry.voiceTopButtonDiameter
             Image(systemName: "globe")
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: d >= 36 ? 17 : 16, weight: .medium))
                 .foregroundStyle(ChatColors.secondaryText)
-                .frame(width: 30, height: 30)
+                .frame(width: d, height: d)
                 .background(Circle().fill(ChatColors.inputIconBg))
                 .overlay(Circle().strokeBorder(ChatColors.inputIconBorder, lineWidth: 0.5))
         }
@@ -971,7 +979,8 @@ struct InlineVoiceInputView: View {
         if viewModel.isEditingTranscript {
             // Editing: the user's attention is on the keyboard. Show nothing here rather
             // than a button competing for it.
-            Color.clear.frame(width: 30, height: 30)
+            let d = ComposerGeometry.voiceTopButtonDiameter
+            Color.clear.frame(width: d, height: d)
         } else if !viewModel.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // A transcript exists → offer manual AI correction. Switching the RECOGNITION
             // language is meaningless once the audio is already transcribed, so this slot is
@@ -999,17 +1008,18 @@ struct InlineVoiceInputView: View {
                 runManualCorrection()
             }
         } label: {
-            // Same 30×30 pill as the globe so swapping the glyph never reflows the layout.
+            // Same circular pill as the globe so swapping the glyph never reflows the layout.
+            let d = ComposerGeometry.voiceTopButtonDiameter
             ZStack {
                 if isCorrecting {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.system(size: d >= 36 ? 17 : 16, weight: .medium))
                         .foregroundStyle(ChatColors.secondaryText)
                 }
             }
-            .frame(width: 30, height: 30)
+            .frame(width: d, height: d)
             .background(Circle().fill(ChatColors.inputIconBg))
             .overlay(Circle().strokeBorder(ChatColors.inputIconBorder, lineWidth: 0.5))
         }

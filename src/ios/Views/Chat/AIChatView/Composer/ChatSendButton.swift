@@ -116,7 +116,7 @@ struct ChatSendButton: View {
             if isWaitingToSendVoice {
                 ZStack {
                     Image(systemName: "circle.fill")
-                        .font(.system(size: 34))
+                        .font(.system(size: ComposerGeometry.buttonDiameter))
                         .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
                         .foregroundStyle(ChatColors.sendButtonDisabled)
                     ProgressView()
@@ -127,7 +127,7 @@ struct ChatSendButton: View {
             } else if vm.isProcessing && canEnqueue {
                 returnModeMenu(primaryAction: onEnqueue) {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 34))
+                        .font(.system(size: ComposerGeometry.buttonDiameter))
                         .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
                         .foregroundStyle(ChatColors.sendButton)
                 }
@@ -162,7 +162,7 @@ struct ChatSendButton: View {
                     }
                 }) {
                     Image(systemName: "stop.circle.fill")
-                        .font(.system(size: 34))
+                        .font(.system(size: ComposerGeometry.buttonDiameter))
                         .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
                         .foregroundStyle(ChatColors.danger)
                 }
@@ -209,7 +209,7 @@ struct ChatSendButton: View {
                 // typing is the common case). The tap is gated instead.
                 returnModeMenu(primaryAction: { if canSend { onSend() } }) {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 34))
+                        .font(.system(size: ComposerGeometry.buttonDiameter))
                         .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
                         .foregroundStyle(canSend ? ChatColors.sendButton : ChatColors.sendButtonDisabled)
                 }
