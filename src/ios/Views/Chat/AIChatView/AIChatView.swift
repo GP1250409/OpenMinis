@@ -231,10 +231,6 @@ struct AIChatView: View {
     /// split / undocked keyboard). The composer then keeps its own position
     /// instead of rising by the keyboard's height (see `.ignoresSafeArea`).
     @State private var keyboardUndocked: Bool = false
-    /// True while the iPhone software keyboard is raised, so the Dock-positioned
-    /// composer switches from its 12pt physical-bottom inset to the standard 8pt
-    /// clearance above the keyboard.
-    @State var isPhoneKeyboardVisible: Bool = false
     @State var inputHasSelection: Bool = false
     @State var inputIsScrollable: Bool = false
     /// [T-ios-composer-swipe-send-at-bottom] True when the composer's text is
@@ -1653,7 +1649,6 @@ struct AIChatView: View {
         // moment. A stale `true` after the keyboard is gone is harmless (no
         // keyboard, no inset to ignore), and every docked appearance posts a
         // frame change that clears it.
-        .modifier(DockComposerKeyboardObserver(isPhoneKeyboardVisible: $isPhoneKeyboardVisible))
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 // [T-voice-inputbar-fg-stale-debounce] iOS changes safe area

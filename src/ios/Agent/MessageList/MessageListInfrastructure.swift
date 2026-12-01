@@ -1206,6 +1206,14 @@ final class NoAnimationCollectionView: UICollectionView {
 final class MessageListViewController: UIViewController {
     var collectionView: UICollectionView!
     var messageListLayout: MessageListLayout!
+    /// Invoked synchronously when UIKit updates the host VC's safe area insets
+    /// (e.g. bottom 34pt ↔ 0pt during keyboard presentation/dismissal).
+    var onSafeAreaInsetsChanged: (() -> Void)?
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        onSafeAreaInsetsChanged?()
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()

@@ -413,6 +413,12 @@ extension CollectionViewMessageListV3 {
         /// `applySubViewportCompensation` is the only place that writes
         /// contentInset.bottom — it reads this base and adds overflow.
         var baseBottomInset: CGFloat = 0
+        /// See `CollectionViewMessageListV3.ignoresBottomSafeArea`.
+        var ignoresBottomSafeArea: Bool = false
+        /// Last `cv.safeAreaInsets.bottom` folded into `cv.contentInset.bottom`
+        /// so `handleSafeAreaInsetsChanged` preserves any active sub-viewport
+        /// inflation across keyboard open/close transitions.
+        var lastAppliedBottomSafeArea: CGFloat = 0
 
         // MARK: Stored state of the composer-shrink absorption  [T-send-composer-shrink-absorb]
         /// See `ComposerShrinkAbsorption`. `baseBottomInset` already has

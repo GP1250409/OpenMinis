@@ -76,7 +76,7 @@ expect(LiquidGlassNavBarShadowPolicy.standard.showsShadow(in: .light), "other li
 expect(LiquidGlassNavBarShadowPolicy.standard.showsShadow(in: .dark), "other dark-mode navigation buttons retain their shadow")
 expect(!LiquidGlassNavBarShadowPolicy.noneInLightMode.showsShadow(in: .light), "home gear and tools have no light-mode shadow")
 expect(LiquidGlassNavBarShadowPolicy.noneInLightMode.showsShadow(in: .dark), "home dark-mode depth is unchanged")
-expect(LiquidGlassPopupMetrics.cornerRadius == 20, "tool strip adopts the existing popup corner, not vice versa")
+expect(LiquidGlassPopupMetrics.cornerRadius == 35, "tool strip and popup share the R35 Dock-matched corner radius")
 expect(LiquidGlassNavBarMetrics.toolbarCapsuleDiameter == 44, "home target size stays 44pt")
 expect(LiquidGlassNavBarMetrics.chatCapsuleHeight == 44, "chat title capsule metrics do not change")
 print("GLASS_CHROME_POLICIES_OK checks=\\(checks)")

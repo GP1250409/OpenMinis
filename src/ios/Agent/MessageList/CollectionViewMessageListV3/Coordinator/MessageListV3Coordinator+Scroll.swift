@@ -105,7 +105,8 @@ extension CollectionViewMessageListV3.Coordinator {
                   let cv = viewController?.collectionView, cv.window != nil,
                   cv.bounds.height > 0, cv.contentSize.height > 0 else { return nil }
             let base = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
-            guard let bottom = bottomRestingOffset(cv, bottomInsetBase: base) else { return nil }
+            let effectiveBase = effectiveBottomInsetBase(cv, rawBase: base)
+            guard let bottom = bottomRestingOffset(cv, bottomInsetBase: effectiveBase) else { return nil }
             return ChatCapsuleReadingProgressGeometry.fraction(
                 offset: cv.contentOffset.y,
                 top: -cv.adjustedContentInset.top,
@@ -373,6 +374,39 @@ extension CollectionViewMessageListV3.Coordinator {
         /// `baseBottomInset + (needs ? overflow : 0)`.
         ///
         /// Returns true if compensation is currently active.
+        /// UIKit automatically adds `cv.safeAreaInsets.bottom` on top of
+        /// `cv.contentInset.bottom` (`contentInsetAdjustmentBehavior = .automatic`).
+        /// When `ignoresBottomSafeArea` is active (Dock-positioned composer),
+        /// `rawBase` already measures from the physical bottom edge, so cancel
+        /// `cv.safeAreaInsets.bottom` synchronously to keep
+        /// `cv.adjustedContentInset.bottom == rawBase` invariant.
+        func effectiveBottomInsetBase(_ cv: UIScrollView, rawBase: CGFloat) -> CGFloat {
+            ignoresBottomSafeArea ? max(0, rawBase - cv.safeAreaInsets.bottom) : rawBase
+        }
+
+        /// Synchronously re-balances `cv.contentInset.bottom` at the exact
+        /// UIKit layout pass where `cv.safeAreaInsets.bottom` changes (34 ↔ 0
+        /// on keyboard presentation/dismissal), keeping
+        /// `cv.adjustedContentInset.bottom` invariant with zero bounce.
+        func handleSafeAreaInsetsChanged() {
+            guard ignoresBottomSafeArea, let cv = viewController?.collectionView else { return }
+            let rawBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
+            guard rawBase > 0 else {
+                lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
+                return
+            }
+            let newSafeBottom = cv.safeAreaInsets.bottom
+            guard abs(newSafeBottom - lastAppliedBottomSafeArea) > 0.5 else { return }
+            let prevBase = max(0, rawBase - lastAppliedBottomSafeArea)
+            let priorInflation = max(0, cv.contentInset.bottom - prevBase)
+            let newBase = max(0, rawBase - newSafeBottom)
+            lastAppliedBottomSafeArea = newSafeBottom
+            let targetInset = newBase + priorInflation
+            if abs(cv.contentInset.bottom - targetInset) > 0.5 {
+                cv.contentInset.bottom = targetInset
+            }
+        }
+
         @discardableResult
         func applySubViewportCompensation(caller: String = "?", forceRelax: Bool = false) -> Bool {
             guard let cv = viewController?.collectionView else { return false }
@@ -383,8 +417,11 @@ extension CollectionViewMessageListV3.Coordinator {
             // just inflated and concluding we don't need to inflate any more.
             // [T-in-chat-search] Not while searching: the composer it makes
             // room for is hidden (see `searchHidesComposer`).
-            let bottomInsetBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
-            let visibleH = cv.bounds.height - safeAreaTop - bottomInsetBase
+            let rawBottomBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
+            let bottomInsetBase = effectiveBottomInsetBase(cv, rawBase: rawBottomBase)
+            lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
+            let physicalBottomBase = ignoresBottomSafeArea ? rawBottomBase : (rawBottomBase + cv.safeAreaInsets.bottom)
+            let visibleH = cv.bounds.height - safeAreaTop - physicalBottomBase
             let overflow = cv.contentSize.height - visibleH
             // Active compensation: content overflows but UIKit thinks no scroll
             // is needed. UIKit's natural maxContentOffset is
@@ -393,7 +430,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // omitting it under-counts maxOffset by safeAreaTop (~116pt) and
             // wrongly engages compensation when content already fits naturally.
             let rawMaxOff = cv.contentSize.height - cv.bounds.height
-                          + bottomInsetBase + safeAreaTop
+                          + physicalBottomBase + safeAreaTop
             let needsCompensation = overflow > 0 && rawMaxOff <= 0
             let prevBottomInset = cv.contentInset.bottom
 

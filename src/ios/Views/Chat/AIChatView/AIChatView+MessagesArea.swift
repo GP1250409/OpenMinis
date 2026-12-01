@@ -73,9 +73,10 @@ extension AIChatView {
                 onShareMessages: { messageId in openSharePicker(selecting: messageId) },
                 maxContentWidth: maxContentWidth ?? 0,
                 floatingBarHeight: floatingBarHeight,
-                inputBarHeight: max(0, inputBarHeight - dockBottomSafeAreaOverlap),
+                inputBarHeight: inputBarHeight,
                 extraTopInset: Self.listTopInset(forTopBanners: topBannersHeight),
-                composerLiveHeight: composerLiveHeight
+                composerLiveHeight: composerLiveHeight,
+                ignoresBottomSafeArea: ComposerGeometry.usesDockConcentricGeometry
             )
             // Empty/loading overlay for tap-to-dismiss-keyboard.
             // Placed BEFORE the directory timeline in the ZStack so the
