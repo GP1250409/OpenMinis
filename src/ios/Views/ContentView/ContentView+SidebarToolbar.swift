@@ -352,7 +352,8 @@ extension ContentView {
                 } label: {
                     Image(systemName: "gear")
                         .font(.system(size: 16, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter))
+                        .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                                                             shadowPolicy: .noneInLightMode))
                 }
             }
         }
@@ -500,7 +501,8 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
                 LiquidGlassPopoverMenu.present(sections: buildSections())
             } label: {
                 Image(uiImage: icon)
-                    .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter))
+                    .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                                                             shadowPolicy: .noneInLightMode))
             }
         } else {
             nativeMenu()

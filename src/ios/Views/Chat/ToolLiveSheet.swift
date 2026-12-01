@@ -3325,8 +3325,8 @@ private struct ToolPreviewThumbnail: View {
 /// The hairline stroke and the hand-rolled shadow are both dropped on the glass
 /// path: the material renders its own edge and shadow, and stacking the old ones
 /// on top reads as a dark halo plus a doubled border (same finding as the FAB and
-/// composer conversions). Sub-26 keeps the original fill + stroke + shadow
-/// byte-for-byte.
+/// composer conversions). Sub-26 keeps its original material policy, with the
+/// outline shared by the input popups that overlay the bar.
 ///
 /// The bar's content (status icon, title, pager) is *inside* the modified view,
 /// not `.overlay`-ed on it — `.glassEffect` composites the material above the
@@ -3337,7 +3337,7 @@ private struct ToolStatusBarSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
     }
 
     func body(content: Content) -> some View {
@@ -3346,13 +3346,14 @@ private struct ToolStatusBarSurface: ViewModifier {
         } else if liquidGlassEnabled {
             content
                 .clipShape(shape)
-                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 10))
+                .modifier(LiquidGlassSurface(shape: shape, style: .popup,
+                                           shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
         } else {
             content
                 .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor.systemBackground }))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(shape)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
+                    shape
                         .stroke(Color(UIColor.separator).opacity(0.3), lineWidth: 0.5)
                 )
                 .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.08, alpha: 0.75) : UIColor(white: 0, alpha: 0.12) }), radius: 8, x: 0, y: 4)

@@ -333,7 +333,8 @@ extension AIChatView {
             } else if liquidGlassEnabled {
                 content
                     .clipShape(shape)
-                    .modifier(LiquidGlassSurface(shape: shape, style: .popup))
+                    .modifier(LiquidGlassSurface(shape: shape, style: .popup,
+                                               shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
             } else {
                 content
                     .background(.regularMaterial, in: shape)
@@ -466,8 +467,9 @@ extension AIChatView {
     /// Inset between the popup card edge and the row highlight pills, on all
     /// four sides (the top/bottom share is reserved in slashPickerFixedHeight).
     fileprivate static let popupRowInset: CGFloat = 6
-    /// Corner radius of the `/` and `@` popup card.
-    fileprivate static let popupCornerRadius: CGFloat = 20
+    /// Shared with the tool-status strip so the covered lower outline does
+    /// not peek out with a different corner when `/` or `@` is open.
+    fileprivate static let popupCornerRadius = LiquidGlassPopupMetrics.cornerRadius
 
     /// Single row in the slash command menu.
     private struct SlashCommandRow: View {

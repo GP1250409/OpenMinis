@@ -92,6 +92,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     /// Optional explicit corner radius for `CALayer.shadowPath`. When `nil`,
     /// `LiquidGlassHardwareShadow` derives a default from `style`.
     var shadowCornerRadius: CGFloat? = nil
+    /// Only opts a particular surface out of the outer shadow. Material,
+    /// highlights and the rim remain unchanged.
+    var showsShadow = true
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -100,7 +103,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
         content
             .background {
                 ZStack {
-                    if style != .bubble {
+                    if style != .bubble && showsShadow {
                         LiquidGlassHardwareShadow(
                             style: style,
                             colorScheme: colorScheme,
@@ -312,10 +315,32 @@ enum LiquidGlassNavBarMetrics {
     static let chatCapsuleHeight = toolbarCapsuleDiameter
 }
 
+/// Shared outline for input popups and the tool strip they cover. Keep
+/// the material, clipping, edge and shadow radii in sync across both.
+enum LiquidGlassPopupMetrics {
+    static let cornerRadius: CGFloat = 20
+}
+
+/// Local opt-out for the home icons; every other navigation surface retains
+/// its original shadow, and the home icons retain their dark-mode depth.
+enum LiquidGlassNavBarShadowPolicy {
+    case standard
+    case noneInLightMode
+
+    func showsShadow(in colorScheme: ColorScheme) -> Bool {
+        switch self {
+        case .standard: return true
+        case .noneInLightMode: return colorScheme != .light
+        }
+    }
+}
+
 /// Wraps a top navigation bar icon button in a Liquid Glass circle on
 /// iOS < 26 when `liquidGlassLegacyEnabled` is ON. No-op on iOS 26+ or when OFF.
 struct LiquidGlassNavBarIconChrome: ViewModifier {
     var diameter: CGFloat = 34
+    var shadowPolicy: LiquidGlassNavBarShadowPolicy = .standard
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
     func body(content: Content) -> some View {
@@ -326,7 +351,8 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
             erased
                 .foregroundStyle(Color(UIColor.label))
                 .frame(width: diameter, height: diameter)
-                .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton))
+                .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
+                                           showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
                 .contentShape(Circle())
         } else {
             erased
