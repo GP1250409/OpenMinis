@@ -8,6 +8,7 @@ struct BrowserWebView: UIViewRepresentable {
     var usesReaderPadding = false
     var readerBottomOverflow: CGFloat = 0
     var readerScrollEpoch = 0
+    var raisedPanelLayout: BrowserReaderPanelLayout? = nil
     var onReaderScroll: ((BrowserReaderScrollUpdate) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -20,7 +21,8 @@ struct BrowserWebView: UIViewRepresentable {
         if onReaderScroll == nil { coordinator.scrollProbe.stop() }
         // Folding, fullscreen and address editing only change overlays, not
         // the scroll range, content offset, or WebKit's viewport.
-        coordinator.updatePadding(on: scrollView, enabled: usesReaderPadding, bottomOverflow: readerBottomOverflow)
+        coordinator.updatePadding(on: scrollView, enabled: usesReaderPadding, bottomOverflow: readerBottomOverflow,
+                                  raisedPanelLayout: raisedPanelLayout)
         if let onReaderScroll {
             coordinator.scrollProbe.attach(to: scrollView, epoch: readerScrollEpoch, report: onReaderScroll)
         }
@@ -36,7 +38,8 @@ struct BrowserWebView: UIViewRepresentable {
         fileprivate let scrollProbe = BrowserReaderScrollProbe()
         private var original: (content: UIEdgeInsets, indicators: UIEdgeInsets)?
 
-        func updatePadding(on scrollView: UIScrollView, enabled: Bool, bottomOverflow: CGFloat = 0) {
+        func updatePadding(on scrollView: UIScrollView, enabled: Bool, bottomOverflow: CGFloat = 0,
+                           raisedPanelLayout: BrowserReaderPanelLayout? = nil) {
             if enabled {
                 if original == nil { original = (scrollView.contentInset, scrollView.verticalScrollIndicatorInsets) }
                 guard let original else { return }
@@ -45,8 +48,15 @@ struct BrowserWebView: UIViewRepresentable {
                 // can scroll clear of the toolbar without extra blank space.
                 let automaticBottom = scrollView.adjustedContentInset.bottom - scrollView.contentInset.bottom
                 let extraBottom = max(0, bottomOverflow - max(0, automaticBottom))
-                apply(on: scrollView, content: BrowserReaderChrome.padded(original.content, extraBottom: extraBottom),
-                      indicators: BrowserReaderChrome.padded(original.indicators, extraBottom: extraBottom))
+                if let raisedPanelLayout {
+                    let automaticTop = scrollView.adjustedContentInset.top - scrollView.contentInset.top
+                    apply(on: scrollView, content: raisedPanelLayout.padded(original.content,
+                          automaticTop: automaticTop, automaticBottom: automaticBottom),
+                          indicators: raisedPanelLayout.padded(original.indicators))
+                } else {
+                    apply(on: scrollView, content: BrowserReaderChrome.padded(original.content, extraBottom: extraBottom),
+                          indicators: BrowserReaderChrome.padded(original.indicators, extraBottom: extraBottom))
+                }
             } else if let original {
                 self.original = nil
                 apply(on: scrollView, content: original.content, indicators: original.indicators)
@@ -223,6 +233,7 @@ struct BrowserReaderScrollFold {
 /// `.safeAreaInset` or change the layout of the managed WKWebView.
 enum BrowserReaderChrome {
     static let controlSize: CGFloat = 44
+    static let horizontalPadding: CGFloat = 16
     static let topPadding: CGFloat = 8
     static let bottomPadding: CGFloat = 10
     static let toolbarHeight = controlSize + 4
@@ -277,6 +288,33 @@ enum BrowserReaderChrome {
         UIEdgeInsets(top: original.top + topPadding + controlSize + 8,
                      left: original.left,
                      bottom: original.bottom + bottomPadding + toolbarHeight + 8 + max(0, extraBottom),
+                     right: original.right)
+    }
+}
+
+/// One source of truth for real circular arcs and their matching controls.
+struct BrowserReaderPanelLayout {
+    let topOffset: CGFloat
+    let sideOffset: CGFloat
+    let bottomGap: CGFloat
+    let topGap = BrowserReaderChrome.horizontalPadding
+    var topRadius: CGFloat { topGap + BrowserReaderChrome.controlSize / 2 }
+    var bottomRadius: CGFloat { bottomGap + BrowserReaderChrome.toolbarHeight / 2 }
+
+    init(safeTop: CGFloat, safeBottom: CGFloat, safeLeft: CGFloat, safeRight: CGFloat) {
+        // On portrait iPhones the native large sheet starts below the
+        // status-area boundary. Let the shape rise just into that boundary.
+        topOffset = max(0, safeTop - 4)
+        sideOffset = max(0, safeLeft, safeRight)
+        // Keep the bar above the home gesture area, and use this exact
+        // same gap horizontally (not the top row’s smaller gap).
+        bottomGap = max(BrowserReaderChrome.horizontalPadding, safeBottom + 4)
+    }
+
+    func padded(_ original: UIEdgeInsets, automaticTop: CGFloat = 0, automaticBottom: CGFloat = 0) -> UIEdgeInsets {
+        UIEdgeInsets(top: original.top + max(0, topGap + BrowserReaderChrome.controlSize + 8 - max(0, automaticTop)),
+                     left: original.left,
+                     bottom: original.bottom + max(0, bottomGap + BrowserReaderChrome.toolbarHeight + 8 - max(0, automaticBottom)),
                      right: original.right)
     }
 }

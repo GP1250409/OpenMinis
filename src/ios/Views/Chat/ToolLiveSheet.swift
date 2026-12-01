@@ -1086,7 +1086,7 @@ struct ToolLiveSheet: View {
         }
         .presentationDragIndicator(.hidden)
         // Tapping a URL in shell output (underlined via attributedShellLine)
-        // routes through `activeSheet` so it shares one `.sheet(item:)`
+        // routes through `activeSheet` so it shares one item-driven route
         // modifier with the browser takeover below.
         .environment(\.openURL, OpenURLAction { url in
             if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
@@ -1098,10 +1098,13 @@ struct ToolLiveSheet: View {
         // Unified secondary-sheet presentation. SwiftUI only reliably presents
         // one `.sheet` per view, and ToolLiveSheet is itself hosted inside a
         // sheet — so we collapse the browser takeover and the URL preview
-        // into a single `.sheet(item:)` driven by `activeSheet`. The two
+        // into one item-driven route via `activeSheet`. The two
         // cases are mutually exclusive by construction (takeover = button tap,
         // link preview = URL tap).
-        .sheet(item: $activeSheet, onDismiss: {
+        .browserAwareSheet(item: $activeSheet, isBrowser: {
+            if case .takeoverBrowser = $0 { return true }
+            return false
+        }, onDismiss: {
             // [T-agent-transcript-halfsheet] `onTakeoverDone` resumes a paused
             // browser-takeover continuation in the agent loop. It must not fire
             // when the agent transcript closes — nothing was taken over, and

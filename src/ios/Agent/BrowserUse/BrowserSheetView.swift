@@ -7,6 +7,7 @@ struct BrowserSheetView: View {
     @ObservedObject var pool: BrowserTabPool
     var onTakeover: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.browserReaderPanelLayout) private var panelLayout
     @State private var addressText: String = ""
     @State private var showHistory = false
     @State private var isFullscreen = false
@@ -117,7 +118,7 @@ struct BrowserSheetView: View {
                 }
                 .animation(.easeInOut(duration: 0.3), value: readerBusy)
                 .overlay {
-                    if usesFloatingChrome && !isEditingReaderAddress {
+                    if usesFloatingChrome && panelLayout == nil && !isEditingReaderAddress {
                         AnyView(readerControls)
                     }
                 }
@@ -125,7 +126,9 @@ struct BrowserSheetView: View {
                 // Download progress banner — visible in both normal and
                 // fullscreen modes so an in-flight download is never silent.
                 if let manager {
-                    BrowserDownloadBanner(manager: manager)
+                    BrowserDownloadBanner(manager: manager, bottomClearance: panelLayout.map {
+                        $0.bottomGap + (isFullscreen ? BrowserReaderChrome.controlSize : BrowserReaderChrome.toolbarHeight) + 8
+                    } ?? 0)
                 }
 
                 if !usesFloatingChrome && !isFullscreen {
@@ -180,7 +183,10 @@ struct BrowserSheetView: View {
             .allowsHitTesting(!usesFloatingChrome || !isEditingReaderAddress)
             .accessibilityHidden(usesFloatingChrome && isEditingReaderAddress)
             .overlay {
-                if usesFloatingChrome && isEditingReaderAddress {
+                if usesFloatingChrome && panelLayout != nil && !isEditingReaderAddress {
+                    // Anchor to the outer panel, even while download rows are visible.
+                    AnyView(readerControls)
+                } else if usesFloatingChrome && isEditingReaderAddress {
                     AnyView(readerAddressPage)
                 }
             }
@@ -313,6 +319,7 @@ struct BrowserSheetView: View {
                     BrowserWebView(manager: manager, usesReaderPadding: extendsUnderBottom,
                                    readerBottomOverflow: max(0, pageViewport.size.height - safeViewport.size.height),
                                    readerScrollEpoch: readerScrollEpoch,
+                                   raisedPanelLayout: panelLayout,
                                    onReaderScroll: observesReaderScroll ? receiveReaderScroll : nil)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .id(ObjectIdentifier(manager.webView))
@@ -356,19 +363,21 @@ struct BrowserSheetView: View {
                 .accessibilityLabel(Text("Exit Fullscreen"))
                 .accessibilityIdentifier("readerExitFullscreen")
             } else if let manager {
-                BrowserReaderBottomBar(manager: manager, disabled: readerBusy, touchActivity: pool.touchActivity) { url in
+                BrowserReaderBottomBar(manager: manager, disabled: readerBusy, touchActivity: pool.touchActivity,
+                                       matchesPanelCorners: panelLayout != nil) { url in
                     guard !readerBusy else { return }
                     readerPanel = .share(url)
                 }
+                .padding(.horizontal, (panelLayout?.bottomGap ?? BrowserReaderChrome.horizontalPadding) - BrowserReaderChrome.horizontalPadding)
                 .offset(y: 22 * fold)
                 .opacity(1 - fold)
                 .allowsHitTesting(fold < 0.85)
                 .accessibilityHidden(fold >= 0.85)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, BrowserReaderChrome.topPadding)
-        .padding(.bottom, BrowserReaderChrome.bottomPadding)
+        .padding(.horizontal, BrowserReaderChrome.horizontalPadding)
+        .padding(.top, panelLayout?.topGap ?? BrowserReaderChrome.topPadding)
+        .padding(.bottom, panelLayout?.bottomGap ?? BrowserReaderChrome.bottomPadding)
     }
 
     private func readerHeader(url: String?, fold: CGFloat, progress: CGFloat) -> some View {
@@ -494,8 +503,8 @@ struct BrowserSheetView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Cancel"))
             }
-            .padding(.horizontal, 16)
-            .padding(.top, BrowserReaderChrome.topPadding)
+            .padding(.horizontal, BrowserReaderChrome.horizontalPadding)
+            .padding(.top, panelLayout?.topGap ?? BrowserReaderChrome.topPadding)
             .padding(.bottom, 12)
 
             if invalidReaderAddress {
@@ -741,6 +750,126 @@ struct BrowserSheetView: View {
     }
 }
 
+// MARK: - Raised legacy browser panel
+
+// Present the raised panel only on legacy-glass iPhones. A native large
+// sheet fixes the top edge and has no controllable lower corner geometry.
+// Keep the native presentation and its existing behavior everywhere else.
+extension View {
+    func browserAwareSheet<Item: Identifiable, SheetContent: View>(
+        item: Binding<Item?>, isBrowser: @escaping (Item) -> Bool,
+        onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> SheetContent
+    ) -> some View {
+        modifier(BrowserReaderPresentation(item: item, isBrowser: isBrowser,
+                                           onDismiss: onDismiss, sheetContent: content))
+    }
+
+    func browserReaderSheet<SheetContent: View>(isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> SheetContent
+    ) -> some View {
+        let item = Binding<BrowserReaderPresentationToken?>(
+            get: { isPresented.wrappedValue ? BrowserReaderPresentationToken() : nil },
+            set: { isPresented.wrappedValue = $0 != nil })
+        return browserAwareSheet(item: item, isBrowser: { _ in true }, onDismiss: onDismiss) { _ in
+            content()
+        }
+    }
+}
+
+private struct BrowserReaderPresentationToken: Identifiable {
+    let id = 0
+}
+
+private struct BrowserReaderPresentation<Item: Identifiable, SheetContent: View>: ViewModifier {
+    @Binding var item: Item?
+    let isBrowser: (Item) -> Bool
+    let onDismiss: (() -> Void)?
+    let sheetContent: (Item) -> SheetContent
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var legacyGlassEnabled = true
+
+    private func usesRaisedPanel(for item: Item) -> Bool {
+        if #available(iOS 26.0, *) { return false }
+        return legacyGlassEnabled && UIDevice.current.userInterfaceIdiom == .phone && isBrowser(item)
+    }
+
+    private func route(raised: Bool) -> Binding<Item?> {
+        Binding(get: {
+            guard let item, usesRaisedPanel(for: item) == raised else { return nil }
+            return item
+        }, set: { value in
+            if let value {
+                item = value
+            } else if let current = item, usesRaisedPanel(for: current) == raised {
+                // A dismissal from the other presenter must not clear a new item.
+                item = nil
+            }
+        })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: route(raised: false), onDismiss: onDismiss, content: sheetContent)
+            .fullScreenCover(item: route(raised: true), onDismiss: onDismiss) { item in
+                BrowserReaderRaisedPanel { metrics in
+                    sheetContent(item).environment(\.browserReaderPanelLayout, metrics)
+                }
+            }
+    }
+}
+
+private struct BrowserReaderPanelLayoutKey: EnvironmentKey {
+    static let defaultValue: BrowserReaderPanelLayout? = nil
+}
+
+private extension EnvironmentValues {
+    var browserReaderPanelLayout: BrowserReaderPanelLayout? {
+        get { self[BrowserReaderPanelLayoutKey.self] }
+        set { self[BrowserReaderPanelLayoutKey.self] = newValue }
+    }
+}
+
+private struct BrowserReaderRaisedPanel<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    let content: (BrowserReaderPanelLayout) -> Content
+
+    var body: some View {
+        GeometryReader { safe in
+            let metrics = BrowserReaderPanelLayout(
+                safeTop: safe.safeAreaInsets.top, safeBottom: safe.safeAreaInsets.bottom,
+                safeLeft: safe.safeAreaInsets.leading, safeRight: safe.safeAreaInsets.trailing)
+            VStack(spacing: 0) {
+                Color.clear.frame(height: metrics.topOffset).allowsHitTesting(false)
+                let outline = UnevenRoundedRectangle(
+                    topLeadingRadius: metrics.topRadius, bottomLeadingRadius: metrics.bottomRadius,
+                    bottomTrailingRadius: metrics.bottomRadius, topTrailingRadius: metrics.topRadius,
+                    style: .circular)
+                content(metrics)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(uiColor: .systemBackground))
+                    .clipShape(outline)
+                    .contentShape(outline)
+                    .overlay(alignment: .top) {
+                        // Keep pull-to-close in the empty upper margin only; do
+                        // not install a competing gesture on WebKit or buttons.
+                        Rectangle().fill(.clear)
+                            .frame(height: metrics.topGap)
+                            .contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 16).onEnded { value in
+                                guard value.translation.height > 44,
+                                      value.translation.height > abs(value.translation.width) else { return }
+                                dismiss()
+                            })
+                            .accessibilityHidden(true)
+                    }
+            }
+            .padding(.horizontal, metrics.sideOffset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(.container)
+        }
+        .background { Color(uiColor: .secondarySystemBackground).ignoresSafeArea() }
+    }
+}
+
 // MARK: - Reader chrome
 
 @MainActor
@@ -874,6 +1003,7 @@ private struct BrowserReaderBottomBar: View {
     @ObservedObject var manager: BrowserUseManager
     let disabled: Bool
     let touchActivity: () -> Void
+    var matchesPanelCorners = false
     let onShare: (URL) -> Void
 
     var body: some View {
@@ -895,9 +1025,10 @@ private struct BrowserReaderBottomBar: View {
                 if manager.isLoading { manager.stopLoading() } else { manager.reload() }
             }
         }
-        .frame(maxWidth: 360)
+        .frame(maxWidth: matchesPanelCorners ? .infinity : 360)
         .background {
-            Color.clear.modifier(LiquidGlassFloatingSurface(shape: Capsule(), fallbackMaterial: .regularMaterial,
+            let silhouette = matchesPanelCorners ? Capsule(style: .circular) : Capsule()
+            Color.clear.modifier(LiquidGlassFloatingSurface(shape: silhouette, fallbackMaterial: .regularMaterial,
                                                              interactiveOnModernOS: false))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -1019,6 +1150,7 @@ private struct AgentBrowsingOverlay: View {
 struct BrowserDownloadBanner: View {
     @ObservedObject var manager: BrowserUseManager
     @ObservedObject private var center = BrowserDownloadCenter.shared
+    var bottomClearance: CGFloat = 0
 
     var body: some View {
         let items = center.downloads(for: manager.sessionIdProvider?() ?? "")
@@ -1033,6 +1165,7 @@ struct BrowserDownloadBanner: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(Color(UIColor.secondarySystemBackground))
+            .padding(.bottom, bottomClearance)
         }
     }
 }

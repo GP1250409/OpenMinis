@@ -792,7 +792,7 @@ struct ContentView: View {
         .sheet(isPresented: $showAlarmList, onDismiss: { fetchAlarmsIfNeeded() }) {
             AlarmListView()
         }
-        .sheet(item: $activeToolSheet) { sheet in
+        .browserAwareSheet(item: $activeToolSheet, isBrowser: { $0 == .browser }) { sheet in
             switch sheet {
             case .settings:
                 SettingsSheet(showTerminal: $showTerminal)

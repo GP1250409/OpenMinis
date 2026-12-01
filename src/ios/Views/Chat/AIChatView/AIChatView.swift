@@ -1118,7 +1118,7 @@ struct AIChatView: View {
                 FileBrowserView(rootPath: base, initialPath: base.appendingPathComponent("var/minis"), rootLabel: "/")
             }
         }
-        .sheet(isPresented: $showBrowserSheet, onDismiss: {
+        .browserReaderSheet(isPresented: $showBrowserSheet, onDismiss: {
             vm.resumeFromBrowserTakeover()
         }) {
             BrowserSheetView(pool: vm.browserTabPool, onTakeover: {

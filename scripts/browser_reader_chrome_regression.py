@@ -28,7 +28,7 @@ assert '.accessibilityLabel(Text("Exit Fullscreen"))' in exit_button
 assert 'Label("Exit Fullscreen"' not in exit_button and 'Text("Exit Fullscreen")' not in exit_button.split('.accessibilityLabel', 1)[0]
 assert 'if !usesFloatingChrome && isFullscreen' in page and 'AgentBrowsingOverlay(onTakeover:' in page
 assert 'takeoverRequested: readerTakeoverRequested' in page
-assert 'BrowserDownloadBanner(manager: manager)' in sheet and 'tab.manager.restoreViewportFrame()' in sheet
+assert 'BrowserDownloadBanner(manager: manager, bottomClearance:' in sheet and 'tab.manager.restoreViewportFrame()' in sheet
 assert 'return legacyGlassEnabled' in sheet and 'if #available(iOS 26.0, *) { return true }' in sheet
 assert 'dismantleUIView' in bridge and 'enabled: false' in bridge
 assert '.delegate =' not in bridge and '.load(' not in bridge
@@ -47,6 +47,19 @@ assert 'Rectangle().fill(Color.primary.opacity(0.07))' in sheet and 'proxy.size.
 assert 'fold >= 0.5' in sheet and sheet.count('accessibilityHidden(fold >= 0.85)') == 2
 assert 'usesFloatingChrome && !readerBusy && !isFullscreen && !isEditingReaderAddress && readerPanel == nil' in sheet
 assert 'readerAddressTabID == pool.selectedTabId' in sheet
+raised = sheet.split('private struct BrowserReaderRaisedPanel', 1)[1].split('// MARK: - Reader chrome', 1)[0]
+for connection in ('UnevenRoundedRectangle(', 'topLeadingRadius: metrics.topRadius',
+                   'bottomTrailingRadius: metrics.bottomRadius', 'style: .circular', '.clipShape(outline)',
+                   'safeBottom: safe.safeAreaInsets.bottom', '.frame(height: metrics.topOffset)'):
+    assert connection in raised
+assert '.fullScreenCover(item: route(raised: true), onDismiss: onDismiss)' in sheet
+assert 'legacyGlassEnabled && UIDevice.current.userInterfaceIdiom == .phone && isBrowser(item)' in sheet
+assert 'if #available(iOS 26.0, *) { return false }' in sheet
+assert 'matchesPanelCorners ? .infinity : 360' in sheet and 'Capsule(style: .circular)' in sheet
+assert 'panelLayout?.topGap ?? BrowserReaderChrome.topPadding' in address
+assert 'panelLayout?.bottomGap ?? BrowserReaderChrome.bottomPadding' in sheet
+assert 'isBrowser: { $0 == .browser }' in (ios / 'Views/ContentView/ContentView.swift').read_text()
+assert 'if case .takeoverBrowser = $0' in (ios / 'Views/Chat/ToolLiveSheet.swift').read_text()
 for word in ('Close Tab', 'Enter a valid web address', 'Forward', 'New Tab', 'Recently Visited', 'Show browser controls', 'Show more', 'Tabs'):
     assert all(language in catalog[word]['localizations'] for language in ('zh-Hans', 'zh-Hant'))
 
@@ -91,6 +104,35 @@ var checks = 0
 func expect(_ pass: Bool, _ message: String) {
     precondition(pass, message)
     checks += 1
+}
+let chromeSize = BrowserReaderChrome.controlSize
+let barSize = BrowserReaderChrome.toolbarHeight
+expect(chromeSize == 44 && barSize == 48, "the new panel does not resize the controls")
+for (width, height, top, bottom, left, right) in [
+    (320.0, 568.0, 20.0, 0.0, 0.0, 0.0), (375, 667, 20, 0, 0, 0),
+    (390, 844, 47, 34, 0, 0), (430, 932, 59, 34, 0, 0), (852, 393, 0, 21, 59, 47)
+] as [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] {
+    let panel = BrowserReaderPanelLayout(safeTop: top, safeBottom: bottom, safeLeft: left, safeRight: right)
+    let trailing = width - panel.sideOffset
+    expect(panel.topOffset == max(0, top - 4), "outer edge rises toward the status bar")
+    expect(panel.sideOffset >= max(left, right), "landscape clears the notch symmetrically")
+    expect(panel.bottomGap >= bottom + 4, "bottom controls stay above system gestures")
+    expect(panel.topOffset + panel.topRadius == panel.topOffset + panel.topGap + chromeSize / 2,
+           "top arc and circle share their vertical center")
+    expect(panel.sideOffset + panel.topRadius == panel.sideOffset + BrowserReaderChrome.horizontalPadding + chromeSize / 2 &&
+           trailing - panel.topRadius == trailing - BrowserReaderChrome.horizontalPadding - chromeSize / 2,
+           "both top arcs share the circles' horizontal centers")
+    expect(height - panel.bottomRadius == height - panel.bottomGap - barSize / 2,
+           "bottom arc and capsule share their vertical center")
+    expect(panel.sideOffset + panel.bottomRadius == panel.sideOffset + panel.bottomGap + barSize / 2 &&
+           trailing - panel.bottomRadius == trailing - panel.bottomGap - barSize / 2,
+           "both bottom arcs share the capsule's horizontal centers")
+    expect(trailing - panel.sideOffset > 2 * panel.bottomRadius, "bottom bar has room for its two arcs")
+    let original = UIEdgeInsets(top: 2, left: 3, bottom: 1, right: 4)
+    let padding = panel.padded(original, automaticTop: 4, automaticBottom: bottom)
+    expect(padding.top + 4 == original.top + panel.topGap + chromeSize + 8, "top padding compensates once")
+    expect(padding.bottom + bottom == original.bottom + panel.bottomGap + barSize + 8, "bottom safe area counts once")
+    expect(padding.left == original.left && padding.right == original.right, "page keeps its full width")
 }
 let d = BrowserReaderChrome.destination
 expect(d("  ") == nil, "empty does not navigate")
