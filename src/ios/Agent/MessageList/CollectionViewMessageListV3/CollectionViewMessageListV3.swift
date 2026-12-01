@@ -304,9 +304,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             let wasNearBottom = coord.scrollMode == .autoScrolling && coord.isNearBottom()
             coord.lastInputFocused = inputFocused
             if wasNearBottom {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak coord] in
-                    coord?.scrollToBottomNow(animated: true)
-                }
+                coord.armKeyboardBottomFollow()
             }
         }
     }

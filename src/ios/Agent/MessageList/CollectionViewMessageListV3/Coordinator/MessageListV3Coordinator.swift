@@ -419,6 +419,14 @@ extension CollectionViewMessageListV3 {
         /// so `handleSafeAreaInsetsChanged` preserves any active sub-viewport
         /// inflation across keyboard open/close transitions.
         var lastAppliedBottomSafeArea: CGFloat = 0
+        /// Keyboard-transition follow-bottom state: keeps exactly ONE scroll
+        /// owner during keyboard presentation/dismissal (suppressing mid-flight
+        /// non-animated pins in `applySubViewportCompensation` and replacing
+        /// the blind 0.3s focus timer with keyboard-curve/didShow settlement).
+        var keyboardSubs = Set<AnyCancellable>()
+        var isKeyboardTransitionActive: Bool = false
+        var shouldFollowBottomOnKeyboardTransition: Bool = false
+        var keyboardFollowToken: Int = 0
 
         // MARK: Stored state of the composer-shrink absorption  [T-send-composer-shrink-absorb]
         /// See `ComposerShrinkAbsorption`. `baseBottomInset` already has

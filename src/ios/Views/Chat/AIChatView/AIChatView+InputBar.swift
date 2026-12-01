@@ -276,6 +276,7 @@ extension AIChatView {
                             inputBarHeight = settled
                             AppLogger(category: "InputBarLayout").info("inputBarHeight SEED-CORRECTED \(newH)→\(settled) — seed had caught an animation frame")
                         }
+                        inputBarHeightDebounce = nil
                     }
                     return
                 }
@@ -288,6 +289,12 @@ extension AIChatView {
                 // post-animation value.
                 guard onscreen else {
                     AppLogger(category: "InputBarLayout").info("inputBarHeight discarded=\(newH) offscreen x=\(Int(frame.minX))…\(Int(frame.maxX)) win=\(Int(hostWindow.minX))…\(Int(hostWindow.maxX))")
+                    return
+                }
+                // Position-only move (e.g. keyboard pushing the composer up/down):
+                // height matches the committed value and no resize debounce is
+                // pending, so skip arming a 380ms commit cycle.
+                if abs(newH - inputBarHeight) <= 0.5, inputBarHeightDebounce == nil {
                     return
                 }
                 inputBarHeightDebounce?.cancel()
@@ -335,6 +342,7 @@ extension AIChatView {
                         inputBarHeight = settled
                         AppLogger(category: "InputBarLayout").info("inputBarHeight CORRECTED \(committed)→\(settled) — commit had caught an animation-tail frame")
                     }
+                    inputBarHeightDebounce = nil
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -511,6 +519,17 @@ extension AIChatView {
             )
         )
     }
+}
+
+/// Reference box for `inputBar` geometry telemetry and debounce tasks so
+/// position-only `frame.origin.y` changes during keyboard movement never
+/// invalidate `AIChatView.body`.
+final class InputBarGeometryBookkeeping {
+    var latestFrameH: CGFloat = 0
+    var tick: Int = 0
+    var lastAt: CFAbsoluteTime?
+    var debounceTask: Task<Void, Never>?
+    var healthProbe: Task<Void, Never>?
 }
 
 private struct MoveToPillSurface: ViewModifier {

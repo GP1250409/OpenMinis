@@ -232,6 +232,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 self.syncScrollFlags()
             }
 
+            installKeyboardTransitionObservers()
             bindViewModel(vm)
         }
 }

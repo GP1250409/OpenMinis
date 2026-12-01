@@ -240,31 +240,36 @@ struct AIChatView: View {
     /// composer has nothing to scroll.
     @State var inputAtScrollBottom: Bool = true
     @State var inputBarHeight: CGFloat = 0
-    @State var inputBarHeightDebounce: Task<Void, Never>?
-    /// [T-voice-inputbar-anim-tail] The most recent ON-SCREEN composer height
-    /// reported by onGeometryChange. The debounced commit reads THIS instead of
-    /// the height captured when its 300ms timer was armed: the panel's
-    /// expand/collapse + transcript-band animations are 280ms, so the value that
-    /// arms the timer is routinely a mid-animation sample, and committing it
-    /// froze the bottom inset at a transitional height (log 07-14 15:34:
-    /// settled=312.67 / 363 while the panel was really 232 → 210). Writing every
-    /// callback here and committing the freshest one makes the debounce a
-    /// genuine trailing edge.
-    @State var latestInputBarFrameH: CGFloat = 0
+    /// Non-reactive bookkeeping for `inputBar` geometry callbacks (latest height,
+    /// liveness tick/timestamp, debounce and foreground health probe tasks).
+    /// Stored in a reference box so position-only `frame.origin.y` changes
+    /// during keyboard animation never trigger `AIChatView.body` re-evaluation
+    /// or spurious `CollectionViewMessageListV3.updateUIViewController` passes.
+    @State var inputBarGeometry = InputBarGeometryBookkeeping()
+    var inputBarHeightDebounce: Task<Void, Never>? {
+        get { inputBarGeometry.debounceTask }
+        nonmutating set { inputBarGeometry.debounceTask = newValue }
+    }
+    var latestInputBarFrameH: CGFloat {
+        get { inputBarGeometry.latestFrameH }
+        nonmutating set { inputBarGeometry.latestFrameH = newValue }
+    }
     /// [T-send-composer-shrink-absorb] The same measurement, handed to the
     /// message list the moment it is made (a reference box: writing it does not
     /// re-evaluate this body). See `ComposerShrinkAbsorption`.
     @State var composerLiveHeight = ComposerLiveHeight()
-    /// [T-voice-inputbar-collapse-selfheal] Liveness signal for the composer's
-    /// geometry reporting: bumped on EVERY onGeometryChange callback (including
-    /// off-screen ones, which still prove the host is laying out), plus the wall
-    /// clock of the last one. The foreground health probe compares the tick
-    /// across a 900ms window to tell "the composer woke up" apart from "the host
-    /// is silent and the bottom of the screen is blank" — the 2026-08-18 01:29
-    /// failure, where the last callback preceded the blank bar by minutes.
-    @State var inputBarGeometryTick: Int = 0
-    @State var inputBarLastGeometryAt: CFAbsoluteTime?
-    @State private var inputBarHealthProbe: Task<Void, Never>?
+    var inputBarGeometryTick: Int {
+        get { inputBarGeometry.tick }
+        nonmutating set { inputBarGeometry.tick = newValue }
+    }
+    var inputBarLastGeometryAt: CFAbsoluteTime? {
+        get { inputBarGeometry.lastAt }
+        nonmutating set { inputBarGeometry.lastAt = newValue }
+    }
+    private var inputBarHealthProbe: Task<Void, Never>? {
+        get { inputBarGeometry.healthProbe }
+        nonmutating set { inputBarGeometry.healthProbe = newValue }
+    }
     /// [T-voice-inputbar-stale-height] False until the FIRST non-zero
     /// inputBarHeight lands. The first write (session open / initial composer
     /// layout) is applied IMMEDIATELY (leading edge) so the message list computes
