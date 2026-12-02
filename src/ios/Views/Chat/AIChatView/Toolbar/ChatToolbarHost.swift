@@ -688,7 +688,6 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         static let glassDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
         private var glassDisc: LiquidGlassUIKitDiscView?
         private var glassObserver: NSObjectProtocol?
-        var onLegacyGlassTap: (() -> Void)?
 
         deinit {
             if let glassObserver {
@@ -703,7 +702,6 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             insertSubview(disc, at: 0)
             disc.softTopChrome = true
             glassDisc = disc
-            addTarget(self, action: #selector(handleLegacyGlassTap), for: .touchUpInside)
             updateGlassVisibility()
             glassObserver = NotificationCenter.default.addObserver(
                 forName: LiquidGlassLegacySettings.didChangeNotification,
@@ -716,15 +714,9 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             }
         }
 
-        @objc private func handleLegacyGlassTap() {
-            guard LiquidGlassLegacySettings.isEnabledNow else { return }
-            onLegacyGlassTap?()
-        }
-
         func updateGlassVisibility() {
             let enabled = LiquidGlassLegacySettings.isEnabledNow
             glassDisc?.isHidden = !enabled
-            showsMenuAsPrimaryAction = !enabled
             invalidateIntrinsicContentSize()
             setNeedsLayout()
         }
@@ -762,14 +754,11 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
         button.setImage(UIImage(systemName: "ellipsis", withConfiguration: cfg), for: .normal)
         button.tintColor = UIColor(ChatColors.primaryText)
+        // Let UIKit present both levels, just as in Minis. The legacy glass
+        // disc is only the button's background; it does not handle taps.
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = AppLocalized("More options")
         button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)
-        let coordinator = context.coordinator
-        button.onLegacyGlassTap = {
-            let sections = Self.buildLiquidGlassSections(coordinator: coordinator)
-            LiquidGlassPopoverMenu.present(sections: sections)
-        }
         button.setupLegacyGlassIfNeeded()
         context.coordinator.lastKey = key
         return button
@@ -960,106 +949,6 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         groups.append(UIMenu(options: .displayInline, children: tailGroup))
 
         return UIMenu(children: groups)
-    }
-
-    @MainActor
-    fileprivate static func buildLiquidGlassSections(coordinator: Coordinator) -> [LiquidGlassMenuSection] {
-        let p = coordinator.parent
-        let k = p.key
-        var sections: [LiquidGlassMenuSection] = []
-
-        sections.append(LiquidGlassMenuSection(items: [
-            LiquidGlassMenuItem(title: AppLocalized("New Chat"), systemImage: "square.and.pencil") { p.onNewChat() },
-            LiquidGlassMenuItem(title: AppLocalized("Share Chat…"), systemImage: "square.and.arrow.up", isDisabled: k.messagesEmpty) { p.onShare() },
-            LiquidGlassMenuItem(title: AppLocalized("Search in Chat"), systemImage: "magnifyingglass", isDisabled: k.messagesEmpty) { p.onSearchInChat() },
-        ]))
-
-        sections.append(LiquidGlassMenuSection(items: [
-            LiquidGlassMenuItem(title: AppLocalized("Compact Messages"), systemImage: "arrow.down.right.and.arrow.up.left", isDisabled: k.messagesEmpty) { p.onCompact() },
-            LiquidGlassMenuItem(title: AppLocalized("Clear Chat"), systemImage: "trash", isDestructive: true, isDisabled: k.messagesEmpty) { p.onClearChat() },
-        ]))
-
-        if #available(iOS 17.0, *), k.iCloudSyncEnabled {
-            let disabled = !k.hasSession || k.isForcePulling
-            sections.append(LiquidGlassMenuSection(items: [
-                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "icloud.and.arrow.up", isDisabled: disabled) { p.onForceSync() },
-                LiquidGlassMenuItem(title: AppLocalized("Force Pull Messages"), systemImage: "icloud.and.arrow.down", isDisabled: disabled) { p.onForcePull() },
-            ]))
-        }
-
-        sections.append(LiquidGlassMenuSection(items: [
-            LiquidGlassMenuItem(title: AppLocalized("Open Terminal"), systemImage: "terminal") { p.onOpenTerminal() },
-            LiquidGlassMenuItem(title: AppLocalized("Open Browser"), systemImage: "globe") { p.onOpenBrowser() },
-            LiquidGlassMenuItem(title: AppLocalized("Browse Chat Files"), systemImage: "folder") { p.onBrowseFiles() },
-        ]))
-
-        var sessionItems: [LiquidGlassMenuItem] = [
-            LiquidGlassMenuItem(title: AppLocalized("Skills in Session"), systemImage: "puzzlepiece.extension") { p.onSkills() },
-            LiquidGlassMenuItem(title: AppLocalized("MCPs in Session"), systemImage: "wrench.and.screwdriver") { p.onMCPs() },
-        ]
-        if k.memoryEnabled {
-            sessionItems.append(LiquidGlassMenuItem(title: AppLocalized("Memories in Session"), systemImage: "brain.head.profile") { p.onMemories() })
-        }
-        sessionItems.append(LiquidGlassMenuItem(title: AppLocalized("Speak Responses"), systemImage: "speaker.wave.2", isSelected: k.speakEnabled) {
-            p.setSpeakEnabled(!k.speakEnabled)
-        })
-        if !ProcessInfo.processInfo.isiOSAppOnMac {
-            let keepAwakeOn = k.keepAwakeEnabled || k.screenSaverNowEnabled
-            sessionItems.append(LiquidGlassMenuItem(
-                title: AppLocalized("Keep Screen On"),
-                subtitle: keepAwakeOn ? AppLocalized("On") : nil,
-                systemImage: keepAwakeOn ? "sun.max.fill" : "sun.max",
-                children: [
-                    LiquidGlassMenuItem(title: AppLocalized("Keep Screen On"), systemImage: "sun.max", isSelected: k.keepAwakeEnabled) {
-                        p.setKeepAwake(!k.keepAwakeEnabled)
-                    },
-                    LiquidGlassMenuItem(title: AppLocalized("Use Screen Saver"), systemImage: "moon.stars", isSelected: k.screenSaverNowEnabled) {
-                        p.setScreenSaverNow(!k.screenSaverNowEnabled)
-                    },
-                ]
-            ))
-        }
-        sections.append(LiquidGlassMenuSection(items: sessionItems))
-
-        var modelItems: [LiquidGlassMenuItem] = []
-        if k.showEnhancedCacheToggle {
-            modelItems.append(LiquidGlassMenuItem(title: AppLocalized("Enhanced Cache"), systemImage: "clock.arrow.circlepath", isSelected: k.enhancedCacheEnabled) {
-                p.setEnhancedCache(!k.enhancedCacheEnabled)
-            })
-        }
-        if k.showFastModeToggle && !k.showUltrafast {
-            let fastOn = k.speedTier != .standard
-            modelItems.append(LiquidGlassMenuItem(title: AppLocalized("Enable Fast Mode"), systemImage: SpeedTier.fast.symbol, isSelected: fastOn) {
-                p.setSpeedTier(fastOn ? .standard : .fast)
-            })
-        } else if k.showFastModeToggle {
-            let tiers = SpeedTier.allCases.map { tier in
-                LiquidGlassMenuItem(title: tier.title, systemImage: tier.symbol, isSelected: k.speedTier == tier) {
-                    p.setSpeedTier(tier)
-                }
-            }
-            modelItems.append(LiquidGlassMenuItem(
-                title: AppLocalized("Fast Mode"),
-                subtitle: k.speedTier.title,
-                systemImage: SpeedTier.entrySymbol,
-                children: tiers
-            ))
-        }
-        if !modelItems.isEmpty {
-            sections.append(LiquidGlassMenuSection(items: modelItems))
-        }
-
-        var tailItems: [LiquidGlassMenuItem] = [
-            LiquidGlassMenuItem(title: AppLocalized("Token Usage"), systemImage: "number") { p.onTokenUsage() }
-        ]
-        #if DEBUG
-        let n = LastAPIRequestBody.shared.getAll().count
-        tailItems.append(LiquidGlassMenuItem(title: "Copy Requests (\(n))", systemImage: "arrow.up.doc") { p.onCopyRequests() })
-        tailItems.append(LiquidGlassMenuItem(title: "Copy Session Data", systemImage: "tray.and.arrow.up") { p.onCopySessionData() })
-        #endif
-        sections.append(LiquidGlassMenuSection(items: tailItems))
-
-        return sections
     }
 }
 
