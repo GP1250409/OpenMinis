@@ -168,20 +168,17 @@ private struct ChatLegacyTopEdgeBlurVeil: View {
     @State private var topSafeArea: CGFloat = Self.currentWindowTopInset()
 
     private var veilHeight: CGFloat {
-        let barAndFeather: CGFloat = isCompactCustomBar
-            ? (LiquidGlassNavBarMetrics.chatCapsuleHeight + 12)
-            : 54
-        return topSafeArea + barAndFeather
+        let barHeight = isCompactCustomBar ? LiquidGlassNavBarMetrics.chatCapsuleHeight : 44
+        return topSafeArea + barHeight + 26
     }
 
     var body: some View {
-        NagramVariableBlurVeil(
-            edge: .top,
-            maxBlurRadius: 14.0,
-            tintColor: backgroundColor,
+        NagramTopChromeFade(
+            height: veilHeight,
+            feather: 80,
+            background: backgroundColor,
             reduceTransparency: reduceTransparency
         )
-        .frame(height: veilHeight)
         .background {
             WindowTopInsetProbe { next in
                 if abs(next - topSafeArea) > 0.5 {

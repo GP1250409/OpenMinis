@@ -290,7 +290,7 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
-                            .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight))
+                            .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight, softTopChrome: true))
                     }
                     .accessibilityLabel(AppLocalized("Back"))
 
@@ -701,6 +701,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             guard glassDisc == nil else { return }
             let disc = LiquidGlassUIKitDiscView(frame: CGRect(x: 0, y: 0, width: Self.glassDiameter, height: Self.glassDiameter))
             insertSubview(disc, at: 0)
+            disc.softTopChrome = true
             glassDisc = disc
             addTarget(self, action: #selector(handleLegacyGlassTap), for: .touchUpInside)
             updateGlassVisibility()

@@ -83,30 +83,19 @@ extension ContentView {
     }
 }
 
-/// Soft translucent backdrop for sticky date/group labels ("置顶", "最近", "本月", "Groups").
-/// Only affects the background behind the label so the foreground label text stays 100% sharp
-/// while rows scrolling underneath fade softly instead of being hard-clipped.
+/// Match the list's theme without resampling the row underneath a sticky
+/// section label. Keep the existing pinning, size and menu anchor untouched.
 private struct StickySectionLabelBackdrop: View {
-    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
     @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
     @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
     @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
     @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver, accentOpacityObserver)
-        let bg = Color(NagramGlobalThemeBridge.sidebarBackgroundUIColor())
-        if #unavailable(iOS 26.0), liquidGlassEnabled, !reduceTransparency {
-            NagramVariableBlurVeil(
-                edge: .top,
-                maxBlurRadius: 10.0,
-                tintColor: bg,
-                reduceTransparency: reduceTransparency
-            )
-        } else {
-            bg
-        }
+        Color(NagramGlobalThemeBridge.sidebarBackgroundUIColor())
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

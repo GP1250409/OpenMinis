@@ -42,21 +42,19 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
                 .toolbar { items }
                 .overlay {
                     GeometryReader { geo in
-                        let topInset = geo.safeAreaInsets.top
-                        if topInset > 0 {
-                            let bg = themedSidebarBackground
-                            let topOffset = -min(topInset, max(0, geo.frame(in: .global).minY))
-                            // Progressive Nagram variable-blur + subtle tint veil strictly covering
-                            // `0 .. safeAreaInsets.top` (status bar + navbar) so section
-                            // headers like "置顶" directly below are never blurred.
-                            NagramVariableBlurVeil(
-                                edge: .top,
-                                maxBlurRadius: 14.0,
-                                tintColor: bg,
+                        // End the veil at the list viewport's top edge. Do
+                        // not paint over the first sticky label or relocate the
+                        // native navigation items / the section menu anchors.
+                        let height = min(geo.safeAreaInsets.top, max(0, geo.frame(in: .global).minY))
+                        if height > 0 {
+                            NagramTopChromeFade(
+                                height: height,
+                                feather: min(46, height),
+                                background: themedSidebarBackground,
                                 reduceTransparency: reduceTransparency
                             )
-                            .frame(width: geo.size.width, height: topInset)
-                            .offset(y: topOffset)
+                            .frame(width: geo.size.width)
+                            .offset(y: -height)
                         }
                     }
                     .allowsHitTesting(false)

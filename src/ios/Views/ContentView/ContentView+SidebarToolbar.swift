@@ -353,7 +353,7 @@ extension ContentView {
                     Image(systemName: "gear")
                         .font(.system(size: 16, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
-                                                             shadowPolicy: .noneInLightMode))
+                                                             shadowPolicy: .noneInLightMode, softTopChrome: true))
                 }
             }
         }
@@ -502,7 +502,7 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
             } label: {
                 Image(uiImage: icon)
                     .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
-                                                             shadowPolicy: .noneInLightMode))
+                                                             shadowPolicy: .noneInLightMode, softTopChrome: true))
             }
         } else {
             nativeMenu()

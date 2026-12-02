@@ -396,6 +396,37 @@ enum NagramEdgeBlurCurve {
     }
 }
 
+/// A top transition, not a material toolbar: preserve the same themed
+/// backdrop from the scrolling surface, with a very light optional blur.
+struct NagramTopChromeFade: View {
+    let height: CGFloat
+    let feather: CGFloat
+    let background: Color
+    let reduceTransparency: Bool
+
+    @AppStorage(LiquidGlassLegacySettings.enhancedBackdropKey) private var enhancedBackdrop: Bool = true
+
+    var body: some View {
+        let start = max(0, 1 - feather / max(1, height))
+        let middle = start + (1 - start) * 0.55
+        let peak = reduceTransparency ? 0.95 : 0.45
+        ZStack {
+            if !reduceTransparency && enhancedBackdrop && NagramCAFilterRuntime.supportsVariableBlur {
+                NagramVariableBlurUIView(maxBlurRadius: 1, fromBottom: false)
+            }
+            LinearGradient(stops: [
+                .init(color: background.opacity(peak), location: 0),
+                .init(color: background.opacity(peak * 0.78), location: start),
+                .init(color: background.opacity(peak * 0.24), location: middle),
+                .init(color: background.opacity(0), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+        }
+        .frame(height: height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Progressive variable-blur veil for top/bottom chrome on iOS 16–25.
 /// Uses `CABackdropLayer(scale: 0.5)` + `CAFilter("variableBlur")` driven by Nagram's
 /// 90-stop perceptual curve when available, and automatically falls back to a
@@ -577,6 +608,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     /// Only opts a particular surface out of the outer shadow. Material,
     /// highlights and the rim remain unchanged.
     var showsShadow = true
+    var softTopChrome = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -639,25 +671,33 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                         ZStack {
                             NagramLegacyGlassBackdropView(style: style, isClear: usesClearGlass)
                                 .clipShape(shape)
-                            if tintStrength > 0.001 {
+                            if !softTopChrome && tintStrength > 0.001 {
                                 shape.fill(enhancedGlassBodyFill)
                             }
                         }
                     } else {
                         shape.fill(style.material)
                     }
-                    if let resolvedTint = resolvedTintColor {
+                    if !softTopChrome, let resolvedTint = resolvedTintColor {
                         shape.fill(resolvedTint)
                     }
-                    shape.fill(innerSpecularWash)
-                    shape.fill(diagonalInnerShade)
+                    if softTopChrome {
+                        if !reduceTransparency {
+                            shape.fill(Color.white.opacity(colorScheme == .dark ? 0.025 : 0.045))
+                        }
+                    } else {
+                        shape.fill(innerSpecularWash)
+                        shape.fill(diagonalInnerShade)
+                    }
                 }
             }
             .overlay {
                 ZStack {
-                    shape.strokeBorder(specularRimGradient, lineWidth: style.rimWidth)
-                    if colorScheme == .light {
-                        shape.strokeBorder(Color.black.opacity(lightOuterHairlineOpacity * (0.45 + 0.55 * tintStrength)), lineWidth: 0.5)
+                    if !softTopChrome {
+                        shape.strokeBorder(specularRimGradient, lineWidth: style.rimWidth)
+                        if colorScheme == .light {
+                            shape.strokeBorder(Color.black.opacity(lightOuterHairlineOpacity * (0.45 + 0.55 * tintStrength)), lineWidth: 0.5)
+                        }
                     }
                 }
                 .allowsHitTesting(false)
@@ -995,6 +1035,7 @@ enum LiquidGlassNavBarShadowPolicy {
 struct LiquidGlassNavBarIconChrome: ViewModifier {
     var diameter: CGFloat = 34
     var shadowPolicy: LiquidGlassNavBarShadowPolicy = .standard
+    var softTopChrome = false
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
@@ -1007,7 +1048,8 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
                 .foregroundStyle(Color(UIColor.label))
                 .frame(width: diameter, height: diameter)
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
-                                           showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
+                                           showsShadow: shadowPolicy.showsShadow(in: colorScheme),
+                                           softTopChrome: softTopChrome))
                 .contentShape(Circle())
                 .modifier(NagramGlassTouchEffectModifier(shape: Circle(), pressedScale: 1.12))
         } else {
@@ -1079,6 +1121,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
     let maxWidth: CGFloat
     var legacyTopPadding: CGFloat = 6
     var decoration: AnyView? = nil
+    var softTopChrome = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
     func body(content: Content) -> some View {
@@ -1098,7 +1141,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
+            .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton, softTopChrome: softTopChrome))
         } else {
             erased
                 .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : legacyTopPadding)
@@ -1119,6 +1162,7 @@ final class LiquidGlassUIKitDiscView: UIView {
     private let bodyTintLayer = CALayer()
     private let washLayer = CAGradientLayer()
     private let rimLayer = CAGradientLayer()
+    var softTopChrome = false { didSet { applyAppearance() } }
     private let rimMaskLayer = CAShapeLayer()
     private let outerHairlineLayer = CAShapeLayer()
     private var observers: [NSObjectProtocol] = []
@@ -1254,6 +1298,18 @@ final class LiquidGlassUIKitDiscView: UIView {
                 : .clear
         }
 
+        rimLayer.isHidden = softTopChrome
+        outerHairlineLayer.isHidden = softTopChrome
+        if softTopChrome {
+            bodyTintLayer.backgroundColor = UIColor.clear.cgColor
+            let wash = UIColor(white: 1, alpha: reduceTransparency ? 0 : (isDark ? 0.025 : 0.045)).cgColor
+            washLayer.colors = [wash, wash, wash]
+            layer.shadowColor = UIColor.black.cgColor
+            layer.shadowOpacity = isDark ? 0.24 : 0.08
+            layer.shadowRadius = 6
+            layer.shadowOffset = CGSize(width: 0, height: 2)
+            return
+        }
         let washScale = 0.28 + 0.72 * tintStrength
         let shadowScale = Float(0.35 + 0.65 * tintStrength)
         if isDark {
