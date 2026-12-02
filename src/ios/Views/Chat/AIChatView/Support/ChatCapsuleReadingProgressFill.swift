@@ -17,6 +17,7 @@ enum ChatCapsuleReadingProgressGeometry {
 @MainActor
 struct ChatCapsuleReadingProgressFill: View {
     let vm: AIChatViewModel
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var fraction: CGFloat = 0
     @State private var visible = false
@@ -24,7 +25,7 @@ struct ChatCapsuleReadingProgressFill: View {
     var body: some View {
         GeometryReader { geometry in
             Rectangle()
-                .fill(Color.primary.opacity(0.07))
+                .fill(ChatTitleCapsulePalette.progress(isDark: colorScheme == .dark))
                 .frame(width: geometry.size.width * fraction, height: geometry.size.height)
                 .animation(nil, value: fraction)
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)

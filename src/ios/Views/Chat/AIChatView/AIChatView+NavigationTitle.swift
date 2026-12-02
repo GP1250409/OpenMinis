@@ -64,7 +64,7 @@ extension AIChatView {
                     .id(ObjectIdentifier(vm))
             )
             titleView
-                .modifier(LiquidGlassNavTitleCapsule(maxWidth: cap, decoration: progress, softTopChrome: true))
+                .modifier(LiquidGlassNavTitleCapsule(maxWidth: cap, decoration: progress, softTopChrome: true, chatTitleFinish: true))
                 .overlayPreferenceValue(CompactChatCapsuleHitAnchors.self) { anchors in
                     CompactChatCapsuleHitOverlay(
                         anchors: anchors,

@@ -609,6 +609,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     /// highlights and the rim remain unchanged.
     var showsShadow = true
     var softTopChrome = false
+    var chatTitleFinish = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -681,7 +682,12 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                     if !softTopChrome, let resolvedTint = resolvedTintColor {
                         shape.fill(resolvedTint)
                     }
-                    if softTopChrome {
+                    if chatTitleFinish {
+                        if !reduceTransparency {
+                            // Keep a live backdrop, but let less text show through the title.
+                            shape.fill(ChatTitleCapsulePalette.body(isDark: colorScheme == .dark))
+                        }
+                    } else if softTopChrome {
                         if !reduceTransparency {
                             shape.fill(Color.white.opacity(colorScheme == .dark ? 0.025 : 0.045))
                         }
@@ -693,7 +699,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
             }
             .overlay {
                 ZStack {
-                    if !softTopChrome {
+                    if chatTitleFinish {
+                        shape.strokeBorder(ChatTitleCapsulePalette.rim(isDark: colorScheme == .dark), lineWidth: 0.8)
+                    } else if !softTopChrome {
                         shape.strokeBorder(specularRimGradient, lineWidth: style.rimWidth)
                         if colorScheme == .light {
                             shape.strokeBorder(Color.black.opacity(lightOuterHairlineOpacity * (0.45 + 0.55 * tintStrength)), lineWidth: 0.5)
@@ -1034,6 +1042,25 @@ private struct MaxWidthHuggingLayout: Layout {
     }
 }
 
+/// The compact conversation title has its own finish. Other navigation,
+/// browser and sheet capsules continue to use their existing treatment.
+enum ChatTitleCapsulePalette {
+    static func body(isDark: Bool) -> Color {
+        (isDark ? Color.black : Color.white).opacity(isDark ? 0.18 : 0.21)
+    }
+
+    static func rim(isDark: Bool) -> Color {
+        (isDark ? Color.white : Color.black).opacity(isDark ? 0.16 : 0.12)
+    }
+
+    static func progress(isDark: Bool) -> Color {
+        if isDark {
+            return Color(red: 0.34, green: 0.67, blue: 1).opacity(0.25)
+        }
+        return Color(red: 0.14, green: 0.40, blue: 0.76).opacity(0.18)
+    }
+}
+
 /// Wraps the chat page's central multi-line title block (session title +
 /// model/group row + provider/thinking row) in ONE unified, horizontally
 /// centered Liquid Glass capsule on iOS 16–18 (Telegram chat header style).
@@ -1046,6 +1073,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
     var legacyTopPadding: CGFloat = 6
     var decoration: AnyView? = nil
     var softTopChrome = false
+    var chatTitleFinish = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
     func body(content: Content) -> some View {
@@ -1065,7 +1093,8 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton, softTopChrome: softTopChrome))
+            .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton,
+                                         softTopChrome: softTopChrome, chatTitleFinish: chatTitleFinish))
         } else {
             erased
                 .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : legacyTopPadding)
