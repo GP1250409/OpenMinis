@@ -190,6 +190,11 @@ struct BrowserSheetView: View {
                     AnyView(readerAddressPage)
                 }
             }
+            // The raised panel already owns the outer status-bar/home-indicator
+            // offsets; clear NavigationStack's re-injected container safe area
+            // so WKWebView isn't clipped by 4pt at the top and the bottom bar
+            // isn't double-inset by 34pt.
+            .ignoresSafeArea(.container, edges: panelLayout != nil ? [.top, .bottom] : [])
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -385,14 +390,18 @@ struct BrowserSheetView: View {
             let width = BrowserReaderChrome.domainWidth(available: proxy.size.width, fold: fold,
                                                         measuredLabel: readerDomainWidth(for: url))
             ZStack {
+                let cornerScale = max(0.01, 1 - 0.85 * fold)
                 HStack {
                     Button { dismiss() } label: { BrowserReaderCircleIcon(symbol: "xmark") }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text("Close"))
+                        .scaleEffect(cornerScale, anchor: .topLeading)
+                        .offset(x: -6 * fold, y: -4 * fold)
                     Spacer(minLength: 0)
                     readerMoreMenu
+                        .scaleEffect(cornerScale, anchor: .topTrailing)
+                        .offset(x: 6 * fold, y: -4 * fold)
                 }
-                .scaleEffect(x: 1, y: 1 - 0.26 * fold)
                 .opacity(1 - fold)
                 .allowsHitTesting(fold < 0.85)
                 .accessibilityHidden(fold >= 0.85)

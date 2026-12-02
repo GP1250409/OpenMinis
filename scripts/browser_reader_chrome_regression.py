@@ -135,8 +135,8 @@ for (width, height, top, bottom, left, right, screenCorner) in [
     let trailing = width - panel.sideOffset
     expect(panel.topOffset == max(0, top - 4), "outer edge rises toward the status bar")
     expect(panel.sideOffset >= max(left, right), "landscape clears the notch symmetrically")
-    expect(panel.bottomGap >= BrowserReaderChrome.horizontalPadding && panel.bottomGap <= 22,
-           "bottom controls sit lower while clearing the home indicator")
+    expect(panel.bottomGap >= BrowserReaderChrome.horizontalPadding,
+           "bottom controls keep at least horizontalPadding clearance")
     expect(panel.topOffset + panel.topRadius == panel.topOffset + panel.topGap + chromeSize / 2,
            "top arc and circle share their vertical center")
     expect(panel.sideOffset + panel.topRadius == panel.sideOffset + BrowserReaderChrome.horizontalPadding + chromeSize / 2 &&
@@ -144,6 +144,10 @@ for (width, height, top, bottom, left, right, screenCorner) in [
            "both top arcs share the circles' horizontal centers")
     if panel.sideOffset == 0 {
         expect(panel.bottomRadius == screenCorner, "portrait lower corners match physical iPhone display radius")
+        if screenCorner >= 30 {
+            expect(abs((panel.bottomGap + barSize / 2) - screenCorner) < 0.01,
+                   "portrait bottom capsule is concentric with the iPhone screen corner")
+        }
     } else {
         expect(panel.bottomRadius == panel.bottomGap + barSize / 2, "landscape lower corners stay concentric with bottom bar")
     }

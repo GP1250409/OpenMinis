@@ -309,15 +309,15 @@ struct BrowserReaderPanelLayout {
         sideOffset = max(0, safeLeft, safeRight)
         let barRadius = BrowserReaderChrome.toolbarHeight / 2
         if sideOffset == 0 {
-            // Portrait: lower the floating bar closer to the home indicator
-            // (still clearing its 8..13pt band) and match the panel's lower
-            // corners directly to the physical iPhone display corner radius so
-            // no gray wedges peek out at the screen corners.
+            // Portrait: place the floating bottom capsule concentric with the
+            // physical iPhone screen corners (bottomGap + barRadius == R_screen)
+            // so left/right/bottom margins match the display bezel with no gray
+            // wedges and no double safe-area gap.
             let targetGap: CGFloat
             if displayCornerRadius >= 30 {
-                targetGap = min(22, displayCornerRadius - barRadius)
+                targetGap = displayCornerRadius - barRadius
             } else if safeBottom > 0 {
-                targetGap = min(22, safeBottom - 12)
+                targetGap = safeBottom - 12
             } else {
                 targetGap = BrowserReaderChrome.horizontalPadding
             }
