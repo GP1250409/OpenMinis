@@ -600,6 +600,7 @@ struct AppearanceSettingsView: View {
     @AppStorage(NagramThemeSettings.darkSurfaceStyleKey) private var darkSurfaceStyleRaw: String = NagramDarkSurfaceStyle.system.rawValue
     @AppStorage(NagramThemeSettings.bubbleStyleKey) private var bubbleStyleRaw: String = NagramBubbleStyle.standard.rawValue
     @AppStorage(NagramThemeSettings.accentColorHexKey) private var accentColorHex: String = ""
+    @AppStorage(NagramThemeSettings.accentOpacityPercentKey) private var accentOpacityPercent: Int = 100
     @AppStorage(NagramThemeSettings.gradientBubblesKey) private var gradientBubblesEnabled: Bool = true
     @ObservedObject private var fontSettings = FontSettings.shared
 
@@ -621,11 +622,17 @@ struct AppearanceSettingsView: View {
 
     private var customAccentPickerBinding: Binding<Color> {
         Binding(
-            get: { NagramThemeSettings.color(fromHex: accentColorHex.isEmpty ? "0088FF" : accentColorHex) },
+            get: {
+                NagramThemeSettings.color(
+                    fromHex: accentColorHex.isEmpty ? "0088FF" : accentColorHex,
+                    opacityPercent: accentOpacityPercent
+                )
+            },
             set: { newColor in
-                let hex = NagramThemeSettings.hexString(from: newColor)
-                accentColorHex = hex
-                NagramThemeSettings.setAccentColorHex(hex)
+                let extracted = NagramThemeSettings.extractHexAndOpacity(from: newColor)
+                accentColorHex = extracted.hex
+                accentOpacityPercent = extracted.opacityPercent
+                NagramThemeSettings.setAccentColor(hex: extracted.hex, opacityPercent: extracted.opacityPercent)
             }
         )
     }
@@ -685,14 +692,24 @@ struct AppearanceSettingsView: View {
                                 let isSelected = accentColorHex.uppercased() == preset.id
                                 Button {
                                     accentColorHex = preset.id
-                                    NagramThemeSettings.setAccentColorHex(preset.id)
+                                    if preset.id.isEmpty {
+                                        accentOpacityPercent = 100
+                                        NagramThemeSettings.setAccentColor(hex: "", opacityPercent: 100)
+                                    } else {
+                                        NagramThemeSettings.setAccentColor(hex: preset.id, opacityPercent: accentOpacityPercent)
+                                    }
                                     UISelectionFeedbackGenerator().selectionChanged()
                                 } label: {
                                     VStack(spacing: 5) {
                                         ZStack {
                                             if let hex = preset.previewHex {
                                                 Circle()
-                                                    .fill(NagramThemeSettings.color(fromHex: String(format: "%06X", hex)))
+                                                    .fill(
+                                                        NagramThemeSettings.color(
+                                                            fromHex: String(format: "%06X", hex),
+                                                            opacityPercent: isSelected ? accentOpacityPercent : 100
+                                                        )
+                                                    )
                                                     .frame(width: 30, height: 30)
                                             } else {
                                                 Circle()
@@ -724,8 +741,23 @@ struct AppearanceSettingsView: View {
                     ColorPicker(
                         isZh ? "自定义强调色" : "Custom Accent Color",
                         selection: customAccentPickerBinding,
-                        supportsOpacity: false
+                        supportsOpacity: true
                     )
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(isZh ? "强调色不透明度" : "Accent Opacity")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(accentOpacityPercent)%")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        NagramLiquidPercentSlider(percent: $accentOpacityPercent) {
+                            NagramThemeSettings.setAccentOpacityPercent(accentOpacityPercent)
+                            postGlassSettingsChanged()
+                        }
+                    }
                 }
                 .padding(.vertical, 2)
 

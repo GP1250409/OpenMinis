@@ -92,10 +92,11 @@ private struct StickySectionLabelBackdrop: View {
     @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
     @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
     @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver)
+        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver, accentOpacityObserver)
         let bg = Color(NagramGlobalThemeBridge.sidebarBackgroundUIColor())
         if #unavailable(iOS 26.0), liquidGlassEnabled, !reduceTransparency {
             NagramVariableBlurVeil(

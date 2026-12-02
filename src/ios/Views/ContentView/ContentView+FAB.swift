@@ -28,7 +28,8 @@ extension ContentView {
         if let accent = NagramGlobalThemeBridge.accentUIColor() {
             return Color(UIColor { traits in
                 let resolved = accent.resolvedColor(with: traits)
-                return resolved.withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.34 : 0.24)
+                let baseAlpha: CGFloat = traits.userInterfaceStyle == .dark ? 0.34 : 0.24
+                return resolved.withAlphaComponent(baseAlpha * resolved.cgColor.alpha)
             })
         }
         return Self.newChatGlassTint

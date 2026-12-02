@@ -56,6 +56,14 @@ private extension UIColor {
         return "0088FF"
     }
 
+    var nagramAlpha: CGFloat {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        if getRed(&r, green: &g, blue: &b, alpha: &a) { return min(max(a, 0), 1) }
+        var w: CGFloat = 0
+        if getWhite(&w, alpha: &a) { return min(max(a, 0), 1) }
+        return min(max(cgColor.alpha, 0), 1)
+    }
+
     var nagramHSB: (h: CGFloat, s: CGFloat, b: CGFloat, a: CGFloat) {
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
         if getHue(&h, saturation: &s, brightness: &b, alpha: &a) {
@@ -382,6 +390,7 @@ enum NagramThemeSettings {
     static let darkSurfaceStyleKey = "nagramDarkSurfaceStyle"
     static let bubbleStyleKey = "nagramBubbleStyle"
     static let accentColorHexKey = "nagramAccentColorHex"
+    static let accentOpacityPercentKey = "nagramAccentOpacityPercent"
     static let gradientBubblesKey = "nagramGradientBubblesEnabled"
 
     private static let lock = NSLock()
@@ -393,6 +402,12 @@ enum NagramThemeSettings {
     }()
     nonisolated(unsafe) private static var cachedAccentHex: String = {
         UserDefaults.standard.string(forKey: accentColorHexKey) ?? ""
+    }()
+    nonisolated(unsafe) private static var cachedAccentOpacityPercent: Int = {
+        if let v = UserDefaults.standard.object(forKey: accentOpacityPercentKey) as? Int {
+            return min(max(v, 0), 100)
+        }
+        return 100
     }()
     nonisolated(unsafe) private static var cachedGradientBubbles: Bool = {
         if let v = UserDefaults.standard.object(forKey: gradientBubblesKey) as? Bool { return v }
@@ -409,12 +424,14 @@ enum NagramThemeSettings {
         let d = NagramDarkSurfaceStyle(rawValue: UserDefaults.standard.string(forKey: darkSurfaceStyleKey) ?? "") ?? .system
         let b = NagramBubbleStyle(rawValue: UserDefaults.standard.string(forKey: bubbleStyleKey) ?? "") ?? .standard
         let a = UserDefaults.standard.string(forKey: accentColorHexKey) ?? ""
+        let o = min(max((UserDefaults.standard.object(forKey: accentOpacityPercentKey) as? Int) ?? 100, 0), 100)
         let g = (UserDefaults.standard.object(forKey: gradientBubblesKey) as? Bool) ?? true
         lock.lock()
-        let changed = (cachedDarkStyle != d || cachedBubbleStyle != b || cachedAccentHex != a || cachedGradientBubbles != g)
+        let changed = (cachedDarkStyle != d || cachedBubbleStyle != b || cachedAccentHex != a || cachedAccentOpacityPercent != o || cachedGradientBubbles != g)
         cachedDarkStyle = d
         cachedBubbleStyle = b
         cachedAccentHex = a
+        cachedAccentOpacityPercent = o
         cachedGradientBubbles = g
         lock.unlock()
         if changed && notifyIfChanged {
@@ -440,6 +457,16 @@ enum NagramThemeSettings {
         _ = observer
         lock.lock(); let v = cachedAccentHex; lock.unlock()
         return v
+    }
+
+    static var accentOpacityPercent: Int {
+        _ = observer
+        lock.lock(); let v = cachedAccentOpacityPercent; lock.unlock()
+        return v
+    }
+
+    static var accentOpacity: CGFloat {
+        CGFloat(accentOpacityPercent) / 100.0
     }
 
     static var gradientBubblesEnabled: Bool {
@@ -480,6 +507,32 @@ enum NagramThemeSettings {
         if changed { NotificationCenter.default.post(name: .chatThemeChanged, object: nil) }
     }
 
+    static func setAccentOpacityPercent(_ percent: Int) {
+        _ = observer
+        let clamped = min(max(percent, 0), 100)
+        UserDefaults.standard.set(clamped, forKey: accentOpacityPercentKey)
+        lock.lock()
+        let changed = cachedAccentOpacityPercent != clamped
+        cachedAccentOpacityPercent = clamped
+        lock.unlock()
+        if changed { NotificationCenter.default.post(name: .chatThemeChanged, object: nil) }
+    }
+
+    static func setAccentColor(hex: String, opacityPercent: Int) {
+        _ = observer
+        let normalized = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted).uppercased()
+        let storedHex = normalized.count == 6 ? normalized : ""
+        let clampedOpacity = min(max(opacityPercent, 0), 100)
+        UserDefaults.standard.set(storedHex, forKey: accentColorHexKey)
+        UserDefaults.standard.set(clampedOpacity, forKey: accentOpacityPercentKey)
+        lock.lock()
+        let changed = (cachedAccentHex != storedHex || cachedAccentOpacityPercent != clampedOpacity)
+        cachedAccentHex = storedHex
+        cachedAccentOpacityPercent = clampedOpacity
+        lock.unlock()
+        if changed { NotificationCenter.default.post(name: .chatThemeChanged, object: nil) }
+    }
+
     static func setGradientBubblesEnabled(_ enabled: Bool) {
         _ = observer
         UserDefaults.standard.set(enabled, forKey: gradientBubblesKey)
@@ -494,15 +547,22 @@ enum NagramThemeSettings {
         UIColor(color).nagramHexString
     }
 
-    static func color(fromHex hex: String) -> Color {
+    static func extractHexAndOpacity(from color: Color) -> (hex: String, opacityPercent: Int) {
+        let ui = UIColor(color)
+        let pct = Int((ui.nagramAlpha * 100.0).rounded())
+        return (ui.nagramHexString, min(max(pct, 0), 100))
+    }
+
+    static func color(fromHex hex: String, opacityPercent: Int = 100) -> Color {
+        let alpha = CGFloat(min(max(opacityPercent, 0), 100)) / 100.0
         if let ui = UIColor(nagramHexString: hex) {
-            return Color(ui)
+            return Color(ui.withAlphaComponent(alpha))
         }
-        return Color(UIColor(chatHex: 0x0088FF))
+        return Color(UIColor(chatHex: 0x0088FF, alpha: alpha))
     }
 
     static var hasAnyOverride: Bool {
-        darkSurfaceStyle != .system || bubbleStyle != .standard || !accentColorHex.isEmpty
+        darkSurfaceStyle != .system || bubbleStyle != .standard || !accentColorHex.isEmpty || accentOpacityPercent < 100
     }
 }
 
@@ -603,8 +663,9 @@ private enum NagramThemeEngine {
         let dark = NagramThemeSettings.darkSurfaceStyle.rawValue
         let bubble = NagramThemeSettings.bubbleStyle.rawValue
         let accent = NagramThemeSettings.accentColorHex
+        let accentOpacity = NagramThemeSettings.accentOpacityPercent
         let grad = NagramThemeSettings.gradientBubblesEnabled ? "1" : "0"
-        return "\(baseId)|\(dark)|\(bubble)|\(accent)|\(grad)"
+        return "\(baseId)|\(dark)|\(bubble)|\(accent)|\(accentOpacity)|\(grad)"
     }
 
     static var effective: NagramEffectivePalette {
@@ -628,6 +689,8 @@ private enum NagramThemeEngine {
         let darkStyle = NagramThemeSettings.darkSurfaceStyle
         let bubbleStyle = NagramThemeSettings.bubbleStyle
         let accentHex = NagramThemeSettings.accentColorHex
+        let accentOpacityPercent = NagramThemeSettings.accentOpacityPercent
+        let accentAlpha = CGFloat(accentOpacityPercent) / 100.0
         let customAccent = UIColor(nagramHexString: accentHex)
         let gradEnabled = NagramThemeSettings.gradientBubblesEnabled
 
@@ -638,7 +701,7 @@ private enum NagramThemeEngine {
         }
 
         // Fast path 1: pure Default Theme with no Nagram overrides -> 100% original iOS semantic colors.
-        if base == nil && darkStyle == .system && bubbleStyle == .standard && customAccent == nil {
+        if base == nil && darkStyle == .system && bubbleStyle == .standard && customAccent == nil && accentOpacityPercent == 100 {
             return NagramEffectivePalette(
                 signature: signature,
                 theme: nil,
@@ -656,7 +719,7 @@ private enum NagramThemeEngine {
 
         // Fast path 2: existing custom theme with NO Nagram overrides -> preserve exact RGB pairs
         // so `ThemeMatrixFixture` stays 100% pixel-identical while adding tasteful glass tint!
-        if let base, darkStyle == .system, bubbleStyle == .standard, customAccent == nil {
+        if let base, darkStyle == .system, bubbleStyle == .standard, customAccent == nil, accentOpacityPercent == 100 {
             let isNagramPreset = base.id.hasPrefix("nagram-")
             let glassTint = makeGlassTint(background: base.background, secondary: base.secondaryBg, accent: base.tint, tinted: base.id == "nagram-night-tinted")
             let composerTint = Color(makeComposerGlassTint(inputBg: base.inputBg, accent: base.tint, tinted: base.id == "nagram-night-tinted"))
@@ -753,9 +816,11 @@ private enum NagramThemeEngine {
             borderD = UIColor(chatHex: 0x2C2C2E)
             codeBgD = UIColor(chatHex: 0x121214)
         case .tinted:
-            // Exact HSB multipliers from Nagram's `DefaultDarkTintedPresentationTheme.swift`.
+            // Exact HSB multipliers from Nagram's `DefaultDarkTintedPresentationTheme.swift`,
+            // smoothly modulated by `accentAlpha` so lowering accent opacity dials midnight tint → sleek charcoal.
             let hsb = accentD.nagramHSB
-            let safeAccent = UIColor(hue: hsb.h, saturation: max(hsb.s, 0.25), brightness: max(hsb.b, 0.18), alpha: 1.0)
+            let satScale: CGFloat = 0.15 + 0.85 * accentAlpha
+            let safeAccent = UIColor(hue: hsb.h, saturation: max(hsb.s, 0.25) * satScale, brightness: max(hsb.b, 0.18), alpha: 1.0)
             bgD = safeAccent.nagramWithMultiplied(hue: 1.024, saturation: 0.573, brightness: 0.18)
             secD = safeAccent.nagramWithMultiplied(hue: 1.024, saturation: 0.585, brightness: 0.25)
             inputD = safeAccent.nagramWithMultiplied(hue: 1.020, saturation: 0.609, brightness: 0.15)
@@ -820,15 +885,43 @@ private enum NagramThemeEngine {
             bubbleTopD = bubbleBottomD
         }
 
-        let onTintL = accentL.nagramForegroundOnFill(isDark: false)
-        let onTintD = accentD.nagramForegroundOnFill(isDark: true)
+        // Apply user-chosen Accent Opacity (`0...100%`) cleanly across bubbles, controls, and tints,
+        // computing text contrast against the composited surface so legibility never breaks.
+        let controlAlpha: CGFloat = accentOpacityPercent < 100 ? max(0.18, accentAlpha) : 1.0
+        let effectiveAccentL = accentL.withAlphaComponent(controlAlpha)
+        let effectiveAccentD = accentD.withAlphaComponent(controlAlpha)
+
+        let effectiveBubbleTopL: UIColor
+        let effectiveBubbleBottomL: UIColor
+        let effectiveBubbleTopD: UIColor
+        let effectiveBubbleBottomD: UIColor
+        if accentOpacityPercent < 100 && bubbleStyle != .neutral {
+            effectiveBubbleTopL = bubbleTopL.withAlphaComponent(accentAlpha)
+            effectiveBubbleBottomL = bubbleBottomL.withAlphaComponent(accentAlpha)
+            effectiveBubbleTopD = bubbleTopD.withAlphaComponent(accentAlpha)
+            effectiveBubbleBottomD = bubbleBottomD.withAlphaComponent(accentAlpha)
+        } else {
+            effectiveBubbleTopL = bubbleTopL
+            effectiveBubbleBottomL = bubbleBottomL
+            effectiveBubbleTopD = bubbleTopD
+            effectiveBubbleBottomD = bubbleBottomD
+        }
+
+        let compositedAccentL = accentL.nagramMixed(with: bgL, alpha: 1.0 - controlAlpha)
+        let compositedAccentD = accentD.nagramMixed(with: bgD, alpha: 1.0 - controlAlpha)
+        let onTintL = compositedAccentL.nagramForegroundOnFill(isDark: false)
+        let onTintD = compositedAccentD.nagramForegroundOnFill(isDark: true)
+
         let bubbleTextPair: ChatThemePair
         if bubbleStyle == .neutral {
             bubbleTextPair = ChatThemePair(light: seedPrimaryL, dark: seedPrimaryD)
         } else {
+            let effBubbleAlpha = accentOpacityPercent < 100 ? accentAlpha : 1.0
+            let compositedBubbleL = bubbleBottomL.nagramMixed(with: bgL, alpha: 1.0 - effBubbleAlpha)
+            let compositedBubbleD = bubbleBottomD.nagramMixed(with: bgD, alpha: 1.0 - effBubbleAlpha)
             bubbleTextPair = ChatThemePair(
-                light: bubbleBottomL.nagramForegroundOnFill(isDark: false),
-                dark: bubbleBottomD.nagramForegroundOnFill(isDark: true)
+                light: compositedBubbleL.nagramForegroundOnFill(isDark: false),
+                dark: compositedBubbleD.nagramForegroundOnFill(isDark: true)
             )
         }
 
@@ -836,18 +929,18 @@ private enum NagramThemeEngine {
         let secPair = ChatThemePair(light: secL, dark: secD)
         let inputPair = ChatThemePair(light: inputL, dark: inputD)
         let borderPair = ChatThemePair(light: borderL, dark: borderD)
-        let accentPair = ChatThemePair(light: accentL, dark: accentD)
+        let accentPair = ChatThemePair(light: effectiveAccentL, dark: effectiveAccentD)
         let onTintPair = ChatThemePair(light: onTintL, dark: onTintD)
         let disabledPair = ChatThemePair(
-            light: accentL.nagramMixed(with: bgL, alpha: 0.68),
-            dark: accentD.nagramMixed(with: bgD, alpha: 0.68)
+            light: accentL.nagramMixed(with: bgL, alpha: 0.68).withAlphaComponent(max(0.25, controlAlpha)),
+            dark: accentD.nagramMixed(with: bgD, alpha: 0.68).withAlphaComponent(max(0.25, controlAlpha))
         )
         let inlineCodeBgL = base?.inlineCodeBg.light ?? secL.nagramMixed(with: borderL, alpha: 0.35)
         let inlineCodeBgD = darkStyle == .tinted ? secD : (base?.inlineCodeBg.dark ?? UIColor(chatHex: 0x262629))
-        let thinkingBgL = accentL.nagramMixed(with: bgL, alpha: 0.93)
-        let thinkingBgD = accentD.nagramMixed(with: bgD, alpha: 0.88)
-        let thinkingBorderL = accentL.nagramMixed(with: bgL, alpha: 0.78)
-        let thinkingBorderD = accentD.nagramMixed(with: bgD, alpha: 0.72)
+        let thinkingBgL = accentL.nagramMixed(with: bgL, alpha: 1.0 - 0.07 * accentAlpha)
+        let thinkingBgD = accentD.nagramMixed(with: bgD, alpha: 1.0 - 0.12 * accentAlpha)
+        let thinkingBorderL = accentL.nagramMixed(with: bgL, alpha: 1.0 - 0.22 * accentAlpha)
+        let thinkingBorderD = accentD.nagramMixed(with: bgD, alpha: 1.0 - 0.28 * accentAlpha)
 
         let synthesized = ChatTheme(
             id: base?.id ?? "nagram-custom",
@@ -860,7 +953,7 @@ private enum NagramThemeEngine {
             primaryText: ChatThemePair(light: seedPrimaryL, dark: seedPrimaryD),
             secondaryText: ChatThemePair(light: secTextL, dark: secTextD),
             tertiaryText: ChatThemePair(light: tertTextL, dark: tertTextD),
-            userBubble: ChatThemePair(light: bubbleBottomL, dark: bubbleBottomD),
+            userBubble: ChatThemePair(light: effectiveBubbleBottomL, dark: effectiveBubbleBottomD),
             toolBg: secPair,
             toolBorder: borderPair,
             accent: accentPair,
@@ -869,7 +962,10 @@ private enum NagramThemeEngine {
             codeBg: ChatThemePair(light: base?.codeBg.light ?? UIColor(chatHex: 0xF5F6F8), dark: codeBgD),
             codeText: base?.codeText ?? ChatThemePair(light: seedPrimaryL, dark: seedPrimaryD),
             inlineCodeBg: ChatThemePair(light: inlineCodeBgL, dark: inlineCodeBgD),
-            inlineCodeText: ChatThemePair(light: accentL.nagramWithMultiplied(hue: 1.0, saturation: 1.0, brightness: 0.78), dark: accentD.nagramWithMultiplied(hue: 1.0, saturation: 0.72, brightness: 1.12)),
+            inlineCodeText: ChatThemePair(
+                light: accentL.nagramWithMultiplied(hue: 1.0, saturation: 1.0, brightness: 0.78).withAlphaComponent(controlAlpha),
+                dark: accentD.nagramWithMultiplied(hue: 1.0, saturation: 0.72, brightness: 1.12).withAlphaComponent(controlAlpha)
+            ),
             tableBorder: borderPair,
             link: accentPair,
             tint: accentPair,
@@ -886,8 +982,20 @@ private enum NagramThemeEngine {
         )
 
         let isTinted = (darkStyle == .tinted || base?.id == "nagram-night-tinted")
-        let glassTint = makeGlassTint(background: bgPair, secondary: secPair, accent: accentPair, tinted: isTinted)
-        let composerTint = Color(makeComposerGlassTint(inputBg: inputPair, accent: accentPair, tinted: isTinted))
+        let hasAccentTint = (customAccent != nil)
+        let glassTint = makeGlassTint(
+            background: bgPair,
+            secondary: secPair,
+            accent: ChatThemePair(light: accentL, dark: accentD),
+            tinted: isTinted || hasAccentTint,
+            accentWeight: hasAccentTint ? accentAlpha : (isTinted ? 0.5 + 0.5 * accentAlpha : 1.0)
+        )
+        let composerTint = Color(makeComposerGlassTint(
+            inputBg: inputPair,
+            accent: ChatThemePair(light: accentL, dark: accentD),
+            tinted: isTinted || hasAccentTint,
+            accentWeight: hasAccentTint ? accentAlpha : (isTinted ? 0.5 + 0.5 * accentAlpha : 1.0)
+        ))
         let cardEdge = UIColor { traits in
             let b = borderPair.uiColor.resolvedColor(with: traits)
             return traits.userInterfaceStyle == .dark
@@ -898,8 +1006,8 @@ private enum NagramThemeEngine {
         return NagramEffectivePalette(
             signature: signature,
             theme: synthesized,
-            userBubbleTop: ChatThemePair(light: bubbleTopL, dark: bubbleTopD),
-            userBubbleBottom: ChatThemePair(light: bubbleBottomL, dark: bubbleBottomD),
+            userBubbleTop: ChatThemePair(light: effectiveBubbleTopL, dark: effectiveBubbleTopD),
+            userBubbleBottom: ChatThemePair(light: effectiveBubbleBottomL, dark: effectiveBubbleBottomD),
             userBubbleText: bubbleTextPair,
             glassTintUIColor: glassTint,
             composerGlassTint: composerTint,
@@ -910,25 +1018,41 @@ private enum NagramThemeEngine {
         )
     }
 
-    private static func makeGlassTint(background: ChatThemePair, secondary: ChatThemePair, accent: ChatThemePair, tinted: Bool) -> UIColor {
-        UIColor { traits in
+    private static func makeGlassTint(
+        background: ChatThemePair,
+        secondary: ChatThemePair,
+        accent: ChatThemePair,
+        tinted: Bool,
+        accentWeight: CGFloat = 1.0
+    ) -> UIColor {
+        let w = min(max(accentWeight, 0), 1)
+        return UIColor { traits in
             if traits.userInterfaceStyle == .dark {
-                let base = tinted ? secondary.dark.nagramMixed(with: accent.dark, alpha: 0.14) : secondary.dark
-                return base.withAlphaComponent(tinted ? 0.34 : 0.22)
+                let base = tinted ? secondary.dark.nagramMixed(with: accent.dark, alpha: 0.16 * w) : secondary.dark
+                return base.withAlphaComponent((tinted ? 0.34 : 0.22) * (0.25 + 0.75 * w))
             } else {
-                let base = secondary.light.nagramMixed(with: background.light, alpha: 0.5)
-                return base.withAlphaComponent(0.18)
+                let base = tinted
+                    ? secondary.light.nagramMixed(with: accent.light, alpha: 0.12 * w)
+                    : secondary.light.nagramMixed(with: background.light, alpha: 0.5)
+                return base.withAlphaComponent(0.18 * (0.25 + 0.75 * w))
             }
         }
     }
 
-    private static func makeComposerGlassTint(inputBg: ChatThemePair, accent: ChatThemePair, tinted: Bool) -> UIColor {
-        UIColor { traits in
+    private static func makeComposerGlassTint(
+        inputBg: ChatThemePair,
+        accent: ChatThemePair,
+        tinted: Bool,
+        accentWeight: CGFloat = 1.0
+    ) -> UIColor {
+        let w = min(max(accentWeight, 0), 1)
+        return UIColor { traits in
             if traits.userInterfaceStyle == .dark {
-                let base = tinted ? inputBg.dark.nagramMixed(with: accent.dark, alpha: 0.12) : inputBg.dark
-                return base.withAlphaComponent(tinted ? 0.36 : 0.24)
+                let base = tinted ? inputBg.dark.nagramMixed(with: accent.dark, alpha: 0.14 * w) : inputBg.dark
+                return base.withAlphaComponent((tinted ? 0.36 : 0.24) * (0.25 + 0.75 * w))
             } else {
-                return inputBg.light.withAlphaComponent(0.24)
+                let base = tinted ? inputBg.light.nagramMixed(with: accent.light, alpha: 0.08 * w) : inputBg.light
+                return base.withAlphaComponent(0.24 * (0.25 + 0.75 * w))
             }
         }
     }

@@ -587,6 +587,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
     @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
     @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
 
     private var tintStrength: Double {
         LiquidGlassLegacySettings.tintStrength(mode: transparencyMode, percent: transparencyPercent)
@@ -605,6 +606,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
         _ = darkSurfaceStyleObserver
         _ = bubbleStyleObserver
         _ = accentHexObserver
+        _ = accentOpacityObserver
         if let tint {
             return tint.opacity(tintStrength)
         }

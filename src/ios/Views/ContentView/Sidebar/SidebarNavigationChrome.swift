@@ -14,6 +14,7 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
     @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
     @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
     @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(@ToolbarContentBuilder items: () -> Items) { self.items = items() }
@@ -23,6 +24,7 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
         _ = darkSurfaceStyleObserver
         _ = bubbleStyleObserver
         _ = accentHexObserver
+        _ = accentOpacityObserver
         return Color(NagramGlobalThemeBridge.sidebarBackgroundUIColor())
     }
 

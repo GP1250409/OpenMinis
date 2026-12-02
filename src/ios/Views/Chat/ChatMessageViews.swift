@@ -187,6 +187,7 @@ private struct UserBubbleSurface: ViewModifier {
     @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
     @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
     @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
     @AppStorage("nagramGradientBubblesEnabled") private var gradientBubblesObserver: Bool = true
 
     /// Matches `.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18))`
@@ -203,7 +204,7 @@ private struct UserBubbleSurface: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver, gradientBubblesObserver)
+        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver, accentOpacityObserver, gradientBubblesObserver)
         if isQueued {
             // Provisional look, identical on every OS version.
             content
@@ -292,6 +293,7 @@ struct ChatMessageRow: View {
     @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
     @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
     @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
     @AppStorage("nagramGradientBubblesEnabled") private var gradientBubblesObserver: Bool = true
     @ObservedObject var message: ChatMessage
     /// Only the actively streaming message needs vm access (for typing indicator & stop button).

@@ -237,13 +237,14 @@ struct ComposerSurface: ViewModifier {
     @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
     @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
     @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: ComposerGeometry.cornerRadius, style: .continuous)
     }
 
     func body(content: Content) -> some View {
-        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver)
+        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver, accentOpacityObserver)
         // Nagram philosophy: custom themes coexist with Liquid Glass by injecting a subtle
         // translucent theme tint into the glass surface rather than disabling Liquid Glass.
         if #available(iOS 26.0, *) {
