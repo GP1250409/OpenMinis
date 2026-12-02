@@ -218,6 +218,18 @@ final class ShareCoordinator: ObservableObject {
 
     // MARK: - Launch check
 
+    /// Fast launch routing may run before the delayed share flag becomes true.
+    /// Recover a fresh on-disk share through the same cover-dismissal funnel,
+    /// and let the existing share observer (not the default route) open it.
+    @MainActor
+    func deferLaunchForPendingShare() -> Bool {
+        if raiseInFlight { return true }
+        guard let pending = SharedContainerStore.loadPendingShare(),
+              Date().timeIntervalSince(pending.timestamp) < Self.bufferTTL else { return false }
+        raisePendingShare()
+        return true
+    }
+
     /// Check for stale pending shares on app launch (e.g. if the extension wrote one but the URL didn't fire).
     func checkForPendingShare() {
         shareLog.info("[Share] checkForPendingShare called")

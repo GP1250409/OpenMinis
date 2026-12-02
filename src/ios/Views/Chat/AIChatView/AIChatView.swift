@@ -156,6 +156,21 @@ struct AIChatView: View {
     var remoteDeviceId: String? = nil
     /// Model group to bind when creating a new session (from long-press FAB).
     var initialGroupId: String? = nil
+    /// Optional one-shot startup handoff. Does not participate in layout or
+    /// navigation; the parent can safely enqueue the deferred sidebar fetch.
+    private let onLaunchChatReady: (@MainActor () -> Void)?
+
+    private var launchChatIsReady: Bool {
+        guard onLaunchChatReady != nil, isChatViewVisible else { return false }
+        // The startup kernel overlay can still be covering an otherwise loaded chat.
+        switch vm.kernelStatus {
+        case .booted, .failed: break
+        default: return false
+        }
+        if sessionId == nil { return totalSessionCount != nil }
+        return !vm.isLoadingSession && (vm.hasCompletedInitialLoad || !vm.messages.isEmpty)
+    }
+
     @EnvironmentObject var shareCoordinator: ShareCoordinator
     @StateObject var cached: CachedViewModel
     /// [T-ios-crash-objectdestroy-composer-uaf] Relay for the composer's key
@@ -185,11 +200,13 @@ struct AIChatView: View {
         )
     }
 
-    init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil, initialGroupId: String? = nil) {
+    init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil,
+         initialGroupId: String? = nil, onLaunchChatReady: (@MainActor () -> Void)? = nil) {
         self.sessionId = sessionId
         self.draftId = draftId
         self.remoteDeviceId = remoteDeviceId
         self.initialGroupId = initialGroupId
+        self.onLaunchChatReady = onLaunchChatReady
         // [T-ios-aichatview-eager-cachedvm] Build the CachedViewModel INSIDE the
         // StateObject autoclosure so SwiftUI only constructs it the first time
         // this view's StateObject is created — NOT on every struct re-init.
@@ -1375,6 +1392,13 @@ struct AIChatView: View {
             if let newId, isChatViewVisible {
                 AlwaysOnController.shared.chatKeyChanged(from: vm.draftId, to: newId)
             }
+        }
+        .task(id: launchChatIsReady, priority: .utility) { @MainActor in
+            guard launchChatIsReady else { return }
+            // Hand off on a separate turn, not from a scroll/layout callback.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            onLaunchChatReady?()
         }
         .onAppear {
             wireComposerActions()
