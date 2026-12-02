@@ -610,6 +610,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     var showsShadow = true
     var softTopChrome = false
     var chatTitleFinish = false
+    var subtleCapsuleRim = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -699,8 +700,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
             }
             .overlay {
                 ZStack {
-                    if chatTitleFinish {
-                        shape.strokeBorder(ChatTitleCapsulePalette.rim(isDark: colorScheme == .dark), lineWidth: 0.8)
+                    if chatTitleFinish || softTopChrome || subtleCapsuleRim {
+                        shape.strokeBorder(Color(uiColor: ChatTitleCapsulePalette.rim(isDark: colorScheme == .dark)),
+                                           lineWidth: ChatTitleCapsulePalette.rimWidth)
                     } else if !softTopChrome {
                         shape.strokeBorder(specularRimGradient, lineWidth: style.rimWidth)
                         if colorScheme == .light {
@@ -1049,15 +1051,16 @@ enum ChatTitleCapsulePalette {
         (isDark ? Color.black : Color.white).opacity(isDark ? 0.18 : 0.21)
     }
 
-    static func rim(isDark: Bool) -> Color {
-        (isDark ? Color.white : Color.black).opacity(isDark ? 0.16 : 0.12)
+    static let rimWidth: CGFloat = 0.8
+
+    static func rim(isDark: Bool) -> UIColor {
+        UIColor(white: isDark ? 1 : 0, alpha: isDark ? 0.16 : 0.12)
     }
 
-    static func progress(isDark: Bool) -> Color {
-        if isDark {
-            return Color(red: 0.34, green: 0.67, blue: 1).opacity(0.25)
-        }
-        return Color(red: 0.14, green: 0.40, blue: 0.76).opacity(0.18)
+    // NG BrowserAddressBarComponent uses navigation primary text at 7% for
+    // reading progress. Use the caller's theme text, not a hard-coded blue.
+    static func readingProgress(primaryText: Color) -> Color {
+        primaryText.opacity(0.07)
     }
 }
 
@@ -1201,7 +1204,10 @@ final class LiquidGlassUIKitDiscView: UIView {
         rimMaskLayer.path = circlePath
 
         outerHairlineLayer.frame = bounds
-        outerHairlineLayer.path = circlePath
+        outerHairlineLayer.path = softTopChrome
+            ? UIBezierPath(ovalIn: blurView.bounds.insetBy(dx: ChatTitleCapsulePalette.rimWidth / 2,
+                                                         dy: ChatTitleCapsulePalette.rimWidth / 2)).cgPath
+            : circlePath
 
         layer.shadowPath = UIBezierPath(ovalIn: bounds).cgPath
     }
@@ -1252,8 +1258,10 @@ final class LiquidGlassUIKitDiscView: UIView {
         }
 
         rimLayer.isHidden = softTopChrome
-        outerHairlineLayer.isHidden = softTopChrome
+        outerHairlineLayer.isHidden = false
+        outerHairlineLayer.lineWidth = softTopChrome ? ChatTitleCapsulePalette.rimWidth : 0.5
         if softTopChrome {
+            outerHairlineLayer.strokeColor = ChatTitleCapsulePalette.rim(isDark: isDark).cgColor
             bodyTintLayer.backgroundColor = UIColor.clear.cgColor
             let wash = UIColor(white: 1, alpha: reduceTransparency ? 0 : (isDark ? 0.025 : 0.045)).cgColor
             washLayer.colors = [wash, wash, wash]
@@ -1620,6 +1628,7 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
     var shadowCornerRadius: CGFloat? = nil
     var interactiveOnModernOS: Bool = true
     var softTopChrome = false
+    var chatTitleFinish = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
     @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
@@ -1657,7 +1666,8 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
                     shape: shape,
                     style: style,
                     shadowCornerRadius: shadowCornerRadius,
-                    softTopChrome: softTopChrome
+                    softTopChrome: softTopChrome,
+                    chatTitleFinish: chatTitleFinish
                 ))
                 .contentShape(shape)
             if interactiveOnModernOS {

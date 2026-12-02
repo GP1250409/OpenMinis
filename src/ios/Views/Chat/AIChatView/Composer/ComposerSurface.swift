@@ -267,7 +267,8 @@ struct ComposerSurface: ViewModifier {
                     shape: shape,
                     style: .composer,
                     tint: ChatColors.composerGlassTint,
-                    shadowCornerRadius: ComposerGeometry.cornerRadius
+                    shadowCornerRadius: ComposerGeometry.cornerRadius,
+                    subtleCapsuleRim: true
                 ))
         } else {
             content

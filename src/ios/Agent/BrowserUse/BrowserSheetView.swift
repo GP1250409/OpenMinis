@@ -439,14 +439,14 @@ struct BrowserSheetView: View {
                 .frame(width: width, height: BrowserReaderChrome.controlSize - 12 * fold)
                 .background {
                     GeometryReader { proxy in
-                        Rectangle().fill(Color.primary.opacity(0.07))
+                        Rectangle().fill(ChatTitleCapsulePalette.readingProgress(primaryText: .primary))
                             .frame(width: proxy.size.width * progress)
                     }
                     .clipShape(Capsule())
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
-                .modifier(BrowserReaderGlassSurface(shape: Capsule()))
+                .modifier(BrowserReaderGlassSurface(shape: Capsule(), centerCapsule: true))
                 .frame(height: BrowserReaderChrome.controlSize, alignment: .top)
                 .contentShape(Rectangle())
         }
@@ -505,7 +505,7 @@ struct BrowserSheetView: View {
                     .padding(.trailing, 6)
                     .frame(maxWidth: .infinity)
                     .frame(height: BrowserReaderChrome.controlSize)
-                    .modifier(BrowserReaderGlassSurface(shape: Capsule(), interactive: false))
+                    .modifier(BrowserReaderGlassSurface(shape: Capsule(), interactive: false, centerCapsule: true))
                 Button(action: dismissReaderAddress) {
                     BrowserReaderCircleIcon(symbol: "xmark")
                 }
@@ -1023,10 +1023,12 @@ private struct BrowserReaderObservedHeader<Content: View>: View {
 private struct BrowserReaderGlassSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     var interactive = true
+    var centerCapsule = false
 
     func body(content: Content) -> some View {
         content.modifier(LiquidGlassFloatingSurface(shape: shape, fallbackMaterial: .regularMaterial,
-                                                    interactiveOnModernOS: interactive, softTopChrome: true))
+                                                    interactiveOnModernOS: interactive, softTopChrome: true,
+                                                    chatTitleFinish: centerCapsule))
     }
 }
 

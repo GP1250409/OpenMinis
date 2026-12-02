@@ -43,7 +43,7 @@ assert address.count('BrowserReaderAddressField(') == 1 and 'BrowserReaderRecent
 assert address.index('BrowserReaderAddressField(') < address.index('BrowserReaderRecentHistory(')
 assert 'self.selectAll(nil)' in sheet and 'field.markedTextRange == nil' in sheet
 assert '@State private var readerPresentation' in sheet and '@ObservedObject var presentation' in sheet
-assert 'Rectangle().fill(Color.primary.opacity(0.07))' in sheet and 'proxy.size.width * progress' in sheet
+assert 'Rectangle().fill(ChatTitleCapsulePalette.readingProgress(primaryText: .primary))' in sheet and 'proxy.size.width * progress' in sheet
 assert 'fold >= 0.5' in sheet and sheet.count('accessibilityHidden(fold >= 0.85)') == 2
 assert 'usesFloatingChrome && !readerBusy && !isFullscreen && !isEditingReaderAddress && readerPanel == nil' in sheet
 assert 'readerAddressTabID == pool.selectedTabId' in sheet
@@ -59,15 +59,15 @@ assert 'if #available(iOS 26.0, *) { return false }' in sheet
 assert 'matchesPanelCorners ? .infinity : 360' in sheet and 'Capsule(style: .circular)' in sheet
 bottom_bar = sheet.split('private struct BrowserReaderBottomBar:', 1)[1].split('// MARK: - Address Bar Loading Icon', 1)[0]
 assert sheet.count('BrowserReaderGlassSurface(shape:') == 4
-assert 'BrowserReaderGlassSurface(shape: Capsule())' in sheet.split('private func readerDomainButton', 1)[1].split('private var readerMoreMenu', 1)[0]
-assert 'BrowserReaderGlassSurface(shape: Capsule(), interactive: false)' in address
+assert 'BrowserReaderGlassSurface(shape: Capsule(), centerCapsule: true)' in sheet.split('private func readerDomainButton', 1)[1].split('private var readerMoreMenu', 1)[0]
+assert 'BrowserReaderGlassSurface(shape: Capsule(), interactive: false, centerCapsule: true)' in address
 circle_icon = sheet.split('private struct BrowserReaderCircleIcon:', 1)[1].split('private struct BrowserReaderBottomBar:', 1)[0]
 assert 'BrowserReaderGlassSurface(shape: Circle())' in circle_icon
 assert 'BrowserReaderGlassSurface(shape: silhouette, interactive: false)' in bottom_bar
 assert '.allowsHitTesting(false)' in bottom_bar and '.accessibilityHidden(true)' in bottom_bar
 assert '.frame(height: BrowserReaderChrome.toolbarHeight)' in bottom_bar
 reader_glass = sheet.split('private struct BrowserReaderGlassSurface<', 1)[1].split('private struct BrowserReaderCircleIcon:', 1)[0]
-assert 'LiquidGlassFloatingSurface(shape: shape' in reader_glass and 'softTopChrome: true' in reader_glass
+assert 'LiquidGlassFloatingSurface(shape: shape' in reader_glass and 'softTopChrome: true' in reader_glass and 'chatTitleFinish: centerCapsule' in reader_glass
 surface = (ios / 'Views/ContentView/Support/LiquidGlassSurface.swift').read_text()
 floating = surface.split('struct LiquidGlassFloatingSurface<', 1)[1].split('// MARK:', 1)[0]
 assert 'var softTopChrome = false' in floating and 'softTopChrome: softTopChrome' in floating
