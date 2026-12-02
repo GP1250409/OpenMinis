@@ -10,7 +10,13 @@ method=bridge[start:end].replace('private static func','static func',1)
 assert 'fadeAnimator.cancelAll()\n            textView.attributedText = attributed' in bridge
 assert 'oldPrefix.enumerateAttributes(in: range' in method
 pinned=(ios/'Views/ContentView/Sidebar/SidebarSurfaces.swift').read_text().split('// MARK: - MOD stable pinned-title presentation')[1]
-(out/'Pinned.swift').write_text('import UIKit\nimport SwiftUI\nfunc AppLocalized(_ s: String) -> String { s }\n'+pinned)
+# Include the real lightweight theme bridge, without pulling the entire glass UI
+# into this isolated UIKit fixture or substituting a different production policy.
+glass=(ios/'Views/ContentView/Support/LiquidGlassSurface.swift').read_text()
+start=glass.index('enum NagramGlobalThemeBridge {')
+end=glass.index('// MARK: - Nagram CoreAnimation Runtime', start)
+theme_bridge=glass[start:end]
+(out/'Pinned.swift').write_text('import UIKit\nimport SwiftUI\nfunc AppLocalized(_ s: String) -> String { s }\n'+theme_bridge+pinned)
 (out/'Prefix.swift').write_text('import UIKit\nenum PrefixTest {\n static let nsOriginalFontKey = NSAttributedString.Key("NSOriginalFont")\n'+method+'}\n')
 (out/'main.swift').write_text('''import UIKit
 import Foundation
