@@ -190,11 +190,11 @@ struct BrowserSheetView: View {
                     AnyView(readerAddressPage)
                 }
             }
-            // The raised panel already owns the outer status-bar/home-indicator
-            // offsets; clear NavigationStack's re-injected container safe area
-            // so WKWebView isn't clipped by 4pt at the top and the bottom bar
-            // isn't double-inset by 34pt.
-            .ignoresSafeArea(.container, edges: panelLayout != nil ? [.top, .bottom] : [])
+            // The raised panel aligns flush with `safeTop` at the top and
+            // extends to the physical screen edge at the bottom; clear only
+            // NavigationStack's bottom container safe area so the bottom bar
+            // isn't double-inset by 34pt while the top stays anchored at `safeTop`.
+            .ignoresSafeArea(.container, edges: panelLayout != nil ? .bottom : [])
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {

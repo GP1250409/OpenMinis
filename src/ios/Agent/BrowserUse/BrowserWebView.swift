@@ -303,9 +303,10 @@ struct BrowserReaderPanelLayout {
 
     init(safeTop: CGFloat, safeBottom: CGFloat, safeLeft: CGFloat, safeRight: CGFloat,
          displayCornerRadius: CGFloat = 0) {
-        // On portrait iPhones the native large sheet starts below the
-        // status-area boundary. Let the shape rise just into that boundary.
-        topOffset = max(0, safeTop - 4)
+        // Align the panel's top edge flush with the status-bar safe area so
+        // NavigationStack's inner top safe area is 0pt (no 4pt top crop and
+        // no upward overshoot when positioning floating controls).
+        topOffset = max(0, safeTop)
         sideOffset = max(0, safeLeft, safeRight)
         let barRadius = BrowserReaderChrome.toolbarHeight / 2
         if sideOffset == 0 {

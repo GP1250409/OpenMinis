@@ -133,7 +133,7 @@ for (width, height, top, bottom, left, right, screenCorner) in [
     let panel = BrowserReaderPanelLayout(safeTop: top, safeBottom: bottom, safeLeft: left, safeRight: right,
                                          displayCornerRadius: screenCorner)
     let trailing = width - panel.sideOffset
-    expect(panel.topOffset == max(0, top - 4), "outer edge rises toward the status bar")
+    expect(panel.topOffset == max(0, top), "outer edge aligns flush with the top safe area")
     expect(panel.sideOffset >= max(left, right), "landscape clears the notch symmetrically")
     expect(panel.bottomGap >= BrowserReaderChrome.horizontalPadding,
            "bottom controls keep at least horizontalPadding clearance")
