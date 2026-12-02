@@ -505,19 +505,31 @@ extension AIChatView {
                     }
             )
         }
-        .background(
-            // Fade from transparent (top) to solid background (bottom half)
-            // so scrolling content doesn't bleed through below the input bar,
-            // while keeping the gap between tool status bar and input bar clear.
-            LinearGradient(
-                stops: [
-                    .init(color: ChatColors.background.opacity(0), location: 0),
-                    .init(color: ChatColors.background, location: 0.8),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
+        .background {
+            // Telegram-style smooth background fade behind the floating
+            // composer: starts ~20pt above `inputBar` so scrolling messages
+            // melt softly into `ChatColors.background` before reaching the
+            // glass capsule, without adding full-width bottom blur.
+            let extraTop: CGFloat = 20
+            GeometryReader { geo in
+                let totalH = max(1, geo.size.height + extraTop)
+                LinearGradient(
+                    stops: [
+                        .init(color: ChatColors.background.opacity(0.0), location: 0.0),
+                        .init(color: ChatColors.background.opacity(0.16), location: min(0.30, 18 / totalH)),
+                        .init(color: ChatColors.background.opacity(0.52), location: min(0.60, 36 / totalH)),
+                        .init(color: ChatColors.background.opacity(0.84), location: min(0.85, 54 / totalH)),
+                        .init(color: ChatColors.background, location: min(1.0, 68 / totalH))
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: totalH)
+                .offset(y: -extraTop)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 }
 

@@ -646,6 +646,7 @@ struct AIChatView: View {
                                 // [T-in-chat-search] Leaves with the composer while searching.
                                 .modifier(ChatSearchComposerHider(hidden: isChatSearchActive))
                                 .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.25) : UIColor(white: 0, alpha: 0) }), radius: 6, x: 0, y: 4)
+                                .zIndex(1)
                             #if DEBUG
                             if isReadOnly {
                                 forkBanner
