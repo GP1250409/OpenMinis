@@ -169,6 +169,13 @@ extension AIChatView {
                 }
             }
             .modifier(ComposerSurface())
+            .background {
+                if #unavailable(iOS 26.0), liquidGlassEnabled {
+                    LiquidGlassFrameProbe(box: attachmentMenuAnchor)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             // [T-ios-context-usage-hint] Inner glow along the glass wall.
             // An overlay ABOVE the material (so the Liquid Glass backdrop
             // sampler never sees it) that clips itself to the same shape, so

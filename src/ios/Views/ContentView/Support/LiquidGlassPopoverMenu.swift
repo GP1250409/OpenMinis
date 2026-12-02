@@ -57,11 +57,12 @@ enum LiquidGlassPopoverMenu {
         sections: [LiquidGlassMenuSection],
         alignment: Alignment = .topTrailing,
         anchorRect: CGRect? = nil,
+        aboveComposer: Bool = false,
         previewSnapshot: UIImage? = nil,
         previewCornerRadius: CGFloat = 16,
         hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .light
     ) {
-        guard !sections.isEmpty else { return }
+        guard !sections.isEmpty, !aboveComposer || anchorRect != nil else { return }
         dismiss(animated: false)
 
         guard let topVC = findTopViewController() else { return }
@@ -75,6 +76,7 @@ enum LiquidGlassPopoverMenu {
             sections: sections,
             alignment: alignment,
             anchorRect: anchorRect,
+            aboveComposer: aboveComposer,
             safeInsets: safeInsets,
             previewSnapshot: previewSnapshot,
             previewCornerRadius: previewCornerRadius,
@@ -127,6 +129,7 @@ private struct LiquidGlassPopoverOverlayView: View {
     let sections: [LiquidGlassMenuSection]
     let alignment: Alignment
     let anchorRect: CGRect?
+    let aboveComposer: Bool
     let safeInsets: UIEdgeInsets
     let previewSnapshot: UIImage?
     let previewCornerRadius: CGFloat
@@ -154,33 +157,36 @@ private struct LiquidGlassPopoverOverlayView: View {
             // `anchorRect` (window coords) aligns pixel-for-pixel with the
             // underlying card/button with zero safe-area jump on appear/dismiss.
             GeometryReader { geo in
-                let maxHeight = max(220, geo.size.height * 0.62)
-                let panelWidth: CGFloat = 252
+                let minY = safeInsets.top + 12
+                let roomAboveComposer = max(1, anchorRect.minY - 8 - minY)
+                let normalMaxHeight = max(220, geo.size.height * 0.62)
+                let maxHeight = aboveComposer ? min(normalMaxHeight, roomAboveComposer) : normalMaxHeight
+                let panelWidth: CGFloat = aboveComposer ? min(252, max(1, geo.size.width - 24)) : 252
                 let panelEstHeight = min(maxHeight, estimatedPanelHeight)
-                let openAbove = anchorRect.midY > geo.size.height * 0.52
+                let openAbove = aboveComposer || anchorRect.midY > geo.size.height * 0.52
                 let isInPlaceMorph = (previewSnapshot == nil)
-                let rawX: CGFloat = anchorRect.midX > geo.size.width * 0.5
+                let rightAligned = !aboveComposer && anchorRect.midX > geo.size.width * 0.5
+                let rawX: CGFloat = rightAligned
                     ? anchorRect.maxX - panelWidth
                     : anchorRect.minX
                 let clampedX = min(max(12, rawX), max(12, geo.size.width - panelWidth - 12))
                 // Nagram in-place liquid morph: button-anchored menus emerge from the
                 // trigger button's own edge (`±2pt` overlap), while long-press menus
                 // with lifted previews sit 10pt away so the lifted card stays unobstructed.
-                let gap: CGFloat = isInPlaceMorph ? -2 : 10
+                let gap: CGFloat = aboveComposer ? 8 : (isInPlaceMorph ? -2 : 10)
                 let rawY: CGFloat = openAbove
                     ? anchorRect.minY - gap - panelEstHeight
                     : anchorRect.maxY + gap
-                let minY = safeInsets.top + 12
                 let maxY = max(minY, geo.size.height - safeInsets.bottom - 12 - panelEstHeight)
                 let clampedY = min(max(minY, rawY), maxY)
                 let scaleAnchor: UnitPoint = {
-                    let h: CGFloat = anchorRect.midX > geo.size.width * 0.5 ? 0.90 : 0.10
+                    let h: CGFloat = rightAligned ? 0.90 : 0.10
                     return UnitPoint(x: h, y: openAbove ? 1.0 : 0.0)
                 }()
-                let collapsedScaleX: CGFloat = isInPlaceMorph
+                let collapsedScaleX: CGFloat = aboveComposer ? 0.24 : isInPlaceMorph
                     ? min(0.82, max(0.24, anchorRect.width / panelWidth))
                     : 0.86
-                let collapsedScaleY: CGFloat = isInPlaceMorph
+                let collapsedScaleY: CGFloat = aboveComposer ? 0.22 : isInPlaceMorph
                     ? min(0.70, max(0.22, anchorRect.height / max(panelEstHeight, 44)))
                     : 0.86
 
@@ -856,7 +862,7 @@ struct LiquidGlassLongPressMenuModifier: ViewModifier {
 /// Captures a view's live window frame on demand so tap-triggered buttons
 /// (e.g. composer `+` attachment, selection toolbar `Export`) can anchor
 /// `LiquidGlassPopoverMenu` directly above or below themselves.
-private struct LiquidGlassFrameProbe: UIViewRepresentable {
+struct LiquidGlassFrameProbe: UIViewRepresentable {
     final class Box {
         weak var view: UIView?
         @MainActor

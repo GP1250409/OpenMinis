@@ -31,11 +31,13 @@ extension AIChatView {
         if #available(iOS 26.0, *) {
             attachmentNativeMenu
         } else if liquidGlassEnabled {
-            LiquidGlassAnchorMenuButton(
-                buildSections: { attachmentGlassMenuSections() },
-                label: { attachmentMenuIcon }
-            )
-            .buttonStyle(.plain)
+            Button(action: presentAttachmentGlassMenu) { attachmentMenuIcon }
+                .buttonStyle(.plain)
+                .confirmationDialog("Add Attachment", isPresented: $showAttachmentMenu) {
+                    Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
+                    Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
+                    Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
+                }
         } else if #available(iOS 17, *) {
             attachmentNativeMenu
         } else {
@@ -46,6 +48,26 @@ extension AIChatView {
                 Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
                 Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
                 Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
+            }
+        }
+    }
+
+    private func presentAttachmentGlassMenu() {
+        // Read the card (not +/- touch bounds or the empty/full chat height)
+        // in window coordinates at the moment of the tap.
+        if let rect = attachmentMenuAnchor.windowRect() {
+            LiquidGlassPopoverMenu.present(sections: attachmentGlassMenuSections(),
+                                          anchorRect: rect, aboveComposer: true)
+        } else {
+            // A brand-new hosting surface may not have its probe attached yet.
+            // Give layout one turn; never fall through to an unanchored glass panel.
+            DispatchQueue.main.async {
+                if let rect = attachmentMenuAnchor.windowRect() {
+                    LiquidGlassPopoverMenu.present(sections: attachmentGlassMenuSections(),
+                                                  anchorRect: rect, aboveComposer: true)
+                } else {
+                    showAttachmentMenu = true
+                }
             }
         }
     }

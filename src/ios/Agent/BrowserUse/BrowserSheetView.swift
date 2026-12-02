@@ -445,7 +445,7 @@ struct BrowserSheetView: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
-                .modifier(LiquidGlassFloatingSurface(shape: Capsule(), fallbackMaterial: .regularMaterial))
+                .modifier(BrowserReaderGlassSurface(shape: Capsule()))
                 .frame(height: BrowserReaderChrome.controlSize, alignment: .top)
                 .contentShape(Rectangle())
         }
@@ -504,8 +504,7 @@ struct BrowserSheetView: View {
                     .padding(.trailing, 6)
                     .frame(maxWidth: .infinity)
                     .frame(height: BrowserReaderChrome.controlSize)
-                    .modifier(LiquidGlassFloatingSurface(shape: Capsule(), fallbackMaterial: .regularMaterial,
-                                                         interactiveOnModernOS: false))
+                    .modifier(BrowserReaderGlassSurface(shape: Capsule(), interactive: false))
                 Button(action: dismissReaderAddress) {
                     BrowserReaderCircleIcon(symbol: "xmark")
                 }
@@ -997,6 +996,18 @@ private struct BrowserReaderObservedHeader<Content: View>: View {
     var body: some View { content(manager) }
 }
 
+/// One optical treatment for the reader address, circles and tool bar.
+/// Shapes and hit targets remain owned by the individual reader controls.
+private struct BrowserReaderGlassSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var interactive = true
+
+    func body(content: Content) -> some View {
+        content.modifier(LiquidGlassFloatingSurface(shape: shape, fallbackMaterial: .regularMaterial,
+                                                    interactiveOnModernOS: interactive, softTopChrome: true))
+    }
+}
+
 private struct BrowserReaderCircleIcon: View {
     let symbol: String
 
@@ -1005,14 +1016,12 @@ private struct BrowserReaderCircleIcon: View {
             .font(.system(size: 17, weight: .semibold))
             .frame(width: BrowserReaderChrome.controlSize, height: BrowserReaderChrome.controlSize)
             .contentShape(Rectangle())
-            .modifier(LiquidGlassFloatingSurface(shape: Circle(), fallbackMaterial: .regularMaterial))
+            .modifier(BrowserReaderGlassSurface(shape: Circle()))
     }
 }
 
 private struct BrowserReaderBottomBar: View {
     @ObservedObject var manager: BrowserUseManager
-    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var legacyGlassEnabled = true
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let disabled: Bool
     let touchActivity: () -> Void
     var matchesPanelCorners = false
@@ -1039,17 +1048,11 @@ private struct BrowserReaderBottomBar: View {
         }
         .frame(maxWidth: matchesPanelCorners ? .infinity : 360)
         .background {
-            Group {
-                if #unavailable(iOS 26.0), matchesPanelCorners, legacyGlassEnabled, !reduceTransparency {
-                    LiquidGlassReaderBarSurface()
-                } else {
-                    let silhouette = matchesPanelCorners ? Capsule(style: .circular) : Capsule()
-                    Color.clear.modifier(LiquidGlassFloatingSurface(shape: silhouette, fallbackMaterial: .regularMaterial,
-                                                                     interactiveOnModernOS: false))
-                }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+            let silhouette = matchesPanelCorners ? Capsule(style: .circular) : Capsule()
+            Color.clear
+                .modifier(BrowserReaderGlassSurface(shape: silhouette, interactive: false))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .disabled(disabled)
         .accessibilityIdentifier("readerBottomBar")

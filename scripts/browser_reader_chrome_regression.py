@@ -58,19 +58,20 @@ assert 'legacyGlassEnabled && UIDevice.current.userInterfaceIdiom == .phone && i
 assert 'if #available(iOS 26.0, *) { return false }' in sheet
 assert 'matchesPanelCorners ? .infinity : 360' in sheet and 'Capsule(style: .circular)' in sheet
 bottom_bar = sheet.split('private struct BrowserReaderBottomBar:', 1)[1].split('// MARK: - Address Bar Loading Icon', 1)[0]
-assert sheet.count('LiquidGlassReaderBarSurface()') == 1
-assert 'if #unavailable(iOS 26.0), matchesPanelCorners, legacyGlassEnabled, !reduceTransparency {' in bottom_bar
-assert '@Environment(\\.accessibilityReduceTransparency)' in bottom_bar
-assert 'LiquidGlassFloatingSurface(shape: silhouette, fallbackMaterial: .regularMaterial,' in bottom_bar
+assert sheet.count('BrowserReaderGlassSurface(shape:') == 4
+assert 'BrowserReaderGlassSurface(shape: Capsule())' in sheet.split('private func readerDomainButton', 1)[1].split('private var readerMoreMenu', 1)[0]
+assert 'BrowserReaderGlassSurface(shape: Capsule(), interactive: false)' in address
+circle_icon = sheet.split('private struct BrowserReaderCircleIcon:', 1)[1].split('private struct BrowserReaderBottomBar:', 1)[0]
+assert 'BrowserReaderGlassSurface(shape: Circle())' in circle_icon
+assert 'BrowserReaderGlassSurface(shape: silhouette, interactive: false)' in bottom_bar
 assert '.allowsHitTesting(false)' in bottom_bar and '.accessibilityHidden(true)' in bottom_bar
 assert '.frame(height: BrowserReaderChrome.toolbarHeight)' in bottom_bar
+reader_glass = sheet.split('private struct BrowserReaderGlassSurface<', 1)[1].split('private struct BrowserReaderCircleIcon:', 1)[0]
+assert 'LiquidGlassFloatingSurface(shape: shape' in reader_glass and 'softTopChrome: true' in reader_glass
 surface = (ios / 'Views/ContentView/Support/LiquidGlassSurface.swift').read_text()
-rim = surface.split('struct LiquidGlassReaderBarSurface:', 1)[1].split('// MARK:', 1)[0]
-assert 'Capsule(style: .circular)' in rim
-assert 'capsule.fill(.ultraThinMaterial)' in rim
-assert '.thinMaterial' not in rim
-assert 'LiquidGlassHardwareShadow(style: .floatingButton' in rim
-assert all(effect not in rim for effect in ('.drawingGroup(', '.compositingGroup(', 'takeSnapshot(', 'CABackdropLayer', 'meshTransform'))
+floating = surface.split('struct LiquidGlassFloatingSurface<', 1)[1].split('// MARK:', 1)[0]
+assert 'var softTopChrome = false' in floating and 'softTopChrome: softTopChrome' in floating
+assert 'LiquidGlassReaderBarSurface' not in surface + sheet
 assert 'panelLayout?.topGap ?? BrowserReaderChrome.topPadding' in address
 assert 'panelLayout?.bottomGap ?? BrowserReaderChrome.bottomPadding' in sheet
 assert 'isBrowser: { $0 == .browser }' in (ios / 'Views/ContentView/ContentView.swift').read_text()

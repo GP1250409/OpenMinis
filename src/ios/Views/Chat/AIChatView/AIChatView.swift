@@ -367,6 +367,8 @@ struct AIChatView: View {
     /// Populated lazily on first appearance.
     @State var totalSessionCount: Int? = nil
     @State var showBrowserSheet = false
+    @State var showChatLinkTabLimit = false
+    @State var attachmentMenuAnchor = LiquidGlassFrameProbe.Box()
     @State var showTerminal = false
     @State private var terminalInitCommand: String?
     @State var showAttachmentMenu = false
@@ -1147,6 +1149,12 @@ struct AIChatView: View {
             BrowserSheetView(pool: vm.browserTabPool, onTakeover: {
                 vm.browserTakeoverActive = true
             })
+        }
+        .alert(AppLocalized("Tabs"), isPresented: $showChatLinkTabLimit) {
+            Button(AppLocalized("Open Browser")) { showBrowserSheet = true }
+            Button(AppLocalized("Cancel"), role: .cancel) {}
+        } message: {
+            Text("Close a browser tab before opening another link.")
         }
         .sheet(isPresented: $showModelPicker) {
             NavigationStack {

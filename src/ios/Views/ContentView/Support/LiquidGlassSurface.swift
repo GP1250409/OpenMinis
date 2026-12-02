@@ -924,82 +924,6 @@ private struct LiquidGlassHardwareShadow: UIViewRepresentable {
 
 // MARK: - Legacy raised browser bottom bar
 
-/// Translucent Telegram-inspired floating glass capsule for the legacy browser
-/// bottom bar: uniform `.ultraThinMaterial` live blur + restrained specular wash
-/// + bright Fresnel rim and soft hardware shadow (no opaque `.thinMaterial` or
-/// dark bottom border seam).
-struct LiquidGlassReaderBarSurface: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
-    @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
-
-    private let capsule = Capsule(style: .circular)
-
-    private var tintStrength: Double {
-        LiquidGlassLegacySettings.tintStrength(mode: transparencyMode, percent: transparencyPercent)
-    }
-
-    var body: some View {
-        ZStack {
-            LiquidGlassHardwareShadow(style: .floatingButton, colorScheme: colorScheme,
-                                      opacityScale: Float(0.35 + 0.65 * tintStrength))
-            capsule.fill(.ultraThinMaterial)
-            capsule.fill(luminanceWash)
-            capsule.strokeBorder(fresnelRim, lineWidth: 1.0)
-        }
-    }
-
-    private var luminanceWash: LinearGradient {
-        let strength = 0.25 + 0.75 * tintStrength
-        if colorScheme == .dark {
-            return LinearGradient(
-                stops: [
-                    .init(color: .white.opacity(0.15 * strength), location: 0.0),
-                    .init(color: .white.opacity(0.03 * strength), location: 0.48),
-                    .init(color: .white.opacity(0.09 * strength), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        } else {
-            return LinearGradient(
-                stops: [
-                    .init(color: .white.opacity(0.46 * strength), location: 0.0),
-                    .init(color: .white.opacity(0.26 * strength), location: 0.48),
-                    .init(color: .white.opacity(0.36 * strength), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-    }
-
-    private var fresnelRim: LinearGradient {
-        if colorScheme == .dark {
-            return LinearGradient(
-                stops: [
-                    .init(color: .white.opacity(0.46), location: 0.0),
-                    .init(color: .white.opacity(0.09), location: 0.45),
-                    .init(color: .white.opacity(0.06), location: 0.62),
-                    .init(color: .white.opacity(0.28), location: 1.0)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        } else {
-            return LinearGradient(
-                stops: [
-                    .init(color: .white.opacity(0.95), location: 0.0),
-                    .init(color: .white.opacity(0.24), location: 0.45),
-                    .init(color: .white.opacity(0.75), location: 1.0)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
-    }
-}
-
 // MARK: - Top Navigation Bar Glass Chrome (iOS < 26)
 
 enum LiquidGlassNavBarMetrics {
@@ -1666,6 +1590,7 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
     var fallbackMaterial: Material = .ultraThinMaterial
     var shadowCornerRadius: CGFloat? = nil
     var interactiveOnModernOS: Bool = true
+    var softTopChrome = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
     @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
@@ -1702,7 +1627,8 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
                 .modifier(LiquidGlassSurface(
                     shape: shape,
                     style: style,
-                    shadowCornerRadius: shadowCornerRadius
+                    shadowCornerRadius: shadowCornerRadius,
+                    softTopChrome: softTopChrome
                 ))
                 .contentShape(shape)
             if interactiveOnModernOS {

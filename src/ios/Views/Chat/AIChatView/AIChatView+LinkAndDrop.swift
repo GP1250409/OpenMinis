@@ -150,9 +150,34 @@ extension AIChatView {
         return img
     }
 
+    /// [T-chat-link-primary-browser] An http(s) tap inside the conversation
+    /// opens the SAME browser the "…" menu's Browser entry presents —
+    /// `BrowserSheetView` over this chat's `BrowserTabPool` (raised/floating
+    /// glass chrome, address capsule, tabs, the chat's browser settings) —
+    /// instead of the lightweight reader sheet (`MinisLinkPreviewView`), which
+    /// spun up its own WKWebView behind a page-title nav bar with stock flat
+    /// controls. Scoped to conversation link taps only: OSC `minis-open`
+    /// capture, ToolLiveSheet links, HTML previews and minis:// resources keep
+    /// their existing routes.
+    func openChatLinkInPrimaryBrowser(_ url: URL) {
+        let pool = vm.browserTabPool
+        // `newTab(url:)` rather than `pool.openURL(_:)`: openURL's capacity
+        // branch navigates whichever tab is selected, which can be an agent's
+        // page mid-task. newTab only ever creates a fresh, UI-owned tab (id 0
+        // when the pool is empty, +1 otherwise) and reports failure instead of
+        // reusing someone else's.
+        if pool.newTab(url: url.absoluteString).tabId != nil {
+            withAnimation { showBrowserSheet = true }
+            return
+        }
+        // Do not switch back to the visually different preview or replace a
+        // live tab. Let the user manage tabs from the same primary browser.
+        showChatLinkTabLimit = true
+    }
+
     func handleMinisURLTap(_ url: URL) -> OpenURLAction.Result {
         if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
-            withAnimation { safariURL = url }
+            openChatLinkInPrimaryBrowser(url)
             return .handled
         }
         guard url.scheme == "minis" else { return .systemAction }
