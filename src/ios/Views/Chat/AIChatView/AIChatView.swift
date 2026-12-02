@@ -149,6 +149,10 @@ final class CachedViewModel: ObservableObject {
 
 struct AIChatView: View {
     @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramGradientBubblesEnabled") private var gradientBubblesObserver: Bool = true
     var sessionId: String? = nil
     /// The draft ID from the parent (e.g. "__new__<UUID>") for notification correlation.
     var draftId: String? = nil

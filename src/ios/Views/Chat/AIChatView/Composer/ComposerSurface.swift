@@ -48,6 +48,8 @@ struct FloatingCircleButtonSurface: ViewModifier {
 
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
+    @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
 
     /// Glyph style for icons on this surface. Inside a default-styled Button
     /// both resolve against the button tint (accent): `.secondary` is a faded
@@ -63,13 +65,23 @@ struct FloatingCircleButtonSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
+            let usesClear = LiquidGlassLegacySettings.usesClearGlass(mode: transparencyMode, percent: transparencyPercent)
+            let strength = LiquidGlassLegacySettings.tintStrength(mode: transparencyMode, percent: transparencyPercent)
+            let glass: Glass = {
+                var g: Glass = usesClear ? .clear : .regular
+                if let themeTint = ChatColors.glassTintUIColor, strength > 0.001 {
+                    g = g.tint(Color(themeTint).opacity(strength))
+                }
+                return g.interactive()
+            }()
             content
-                .glassEffect(.regular.interactive(), in: .circle)
+                .glassEffect(glass, in: .circle)
                 .contentShape(Circle())
         } else if liquidGlassEnabled {
             content
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
                 .contentShape(Circle())
+                .modifier(NagramGlassTouchEffectModifier(shape: Circle(), pressedScale: 1.12))
         } else {
             content
                 .background {
@@ -219,22 +231,41 @@ enum ComposerGeometry {
 
 struct ComposerSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
+    @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
+    @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: ComposerGeometry.cornerRadius, style: .continuous)
     }
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), ChatThemeStore.current == nil {
+        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver)
+        // Nagram philosophy: custom themes coexist with Liquid Glass by injecting a subtle
+        // translucent theme tint into the glass surface rather than disabling Liquid Glass.
+        if #available(iOS 26.0, *) {
+            let usesClear = LiquidGlassLegacySettings.usesClearGlass(mode: transparencyMode, percent: transparencyPercent)
+            let strength = LiquidGlassLegacySettings.tintStrength(mode: transparencyMode, percent: transparencyPercent)
+            let glass: Glass = {
+                var g: Glass = usesClear ? .clear : .regular
+                if let themeTint = ChatColors.composerGlassTint, strength > 0.001 {
+                    g = g.tint(themeTint.opacity(strength))
+                }
+                return g
+            }()
             content
-                .glassEffect(.regular, in: shape)
+                .glassEffect(glass, in: shape)
                 .clipShape(shape)
-        } else if liquidGlassEnabled, ChatThemeStore.current == nil {
+        } else if liquidGlassEnabled {
             content
                 .clipShape(shape)
                 .modifier(LiquidGlassSurface(
                     shape: shape,
                     style: .composer,
+                    tint: ChatColors.composerGlassTint,
                     shadowCornerRadius: ComposerGeometry.cornerRadius
                 ))
         } else {
@@ -243,7 +274,7 @@ struct ComposerSurface: ViewModifier {
                 .clipShape(shape)
                 // [MOD theme-tokens] inputBorder: only themes draw it, so the
                 // Default Theme keeps its original borderless composer.
-                .overlay(shape.strokeBorder(ChatThemeStore.current != nil ? ChatColors.inputBorder : Color.clear, lineWidth: 0.5))
+                .overlay(shape.strokeBorder(ChatColors.isCustomSurfaceActive ? ChatColors.inputBorder : Color.clear, lineWidth: 0.5))
                 .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 2)
                 .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.5) : UIColor(white: 0, alpha: 0) }), radius: 8, x: 0, y: -4)
         }

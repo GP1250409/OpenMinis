@@ -199,8 +199,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
-        collection.backgroundColor = .systemBackground
+        let bg = NagramGlobalThemeBridge.sidebarBackgroundUIColor()
+        view.backgroundColor = bg
+        collection.backgroundColor = bg
         collection.dataSource = self
         collection.delegate = self
         collection.alwaysBounceVertical = true
@@ -254,6 +255,16 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
                 MainActor.assumeIsolated {
                     self?.dateBucketFoldChanged("Recent",
                                                 collapsed: RecentSectionState.isCollapsedNow)
+                }
+            })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NagramGlobalThemeBridge.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let bg = NagramGlobalThemeBridge.sidebarBackgroundUIColor()
+                    self.view.backgroundColor = bg
+                    self.collection.backgroundColor = bg
+                    self.refreshVisible()
                 }
             })
     }

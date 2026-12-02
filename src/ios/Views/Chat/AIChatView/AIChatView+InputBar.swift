@@ -176,6 +176,11 @@ extension AIChatView {
             .overlay {
                 ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal)
             }
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .global)
+            } action: { rect in
+                NagramSendFlightAnimator.shared.updateComposerRect(rect)
+            }
             .frame(maxWidth: maxContentWidth)
             .padding(.horizontal, ComposerGeometry.horizontalInset)
             .padding(.top, ComposerGeometry.topOuterInset)

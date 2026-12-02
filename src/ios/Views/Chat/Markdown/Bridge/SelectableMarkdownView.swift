@@ -284,7 +284,7 @@ struct SelectableMarkdownView: UIViewRepresentable {
             dimmed: searchDimmed)
 
         let currentFontSize = FontSettings.shared.scaledMessage(16.5)
-        let themeID = ChatThemeStore.current?.id ?? ""
+        let themeID = ChatColors.themeRevisionSignature
         let themeChanged = context.coordinator.lastThemeID != themeID
         let fontChanged = context.coordinator.lastFontSize != currentFontSize || themeChanged
 

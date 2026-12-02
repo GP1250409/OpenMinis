@@ -33,6 +33,109 @@ private extension UIColor {
                   green: CGFloat((v >> 8) & 0xFF) / 255,
                   blue: CGFloat(v & 0xFF) / 255, alpha: alpha)
     }
+
+    convenience init?(nagramHexString hex: String) {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard cleaned.count == 6, let val = UInt32(cleaned, radix: 16) else { return nil }
+        self.init(chatHex: val, alpha: 1.0)
+    }
+
+    var nagramHexString: String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        if getRed(&r, green: &g, blue: &b, alpha: &a) {
+            return String(format: "%02X%02X%02X",
+                          Int((min(max(r, 0), 1) * 255).rounded()),
+                          Int((min(max(g, 0), 1) * 255).rounded()),
+                          Int((min(max(b, 0), 1) * 255).rounded()))
+        }
+        var w: CGFloat = 0
+        if getWhite(&w, alpha: &a) {
+            let v = Int((min(max(w, 0), 1) * 255).rounded())
+            return String(format: "%02X%02X%02X", v, v, v)
+        }
+        return "0088FF"
+    }
+
+    var nagramHSB: (h: CGFloat, s: CGFloat, b: CGFloat, a: CGFloat) {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        if getHue(&h, saturation: &s, brightness: &b, alpha: &a) {
+            return (h, s, b, a)
+        }
+        var w: CGFloat = 0
+        if getWhite(&w, alpha: &a) {
+            return (0, 0, w, a)
+        }
+        return (0.58, 0.85, 0.95, 1.0)
+    }
+
+    var nagramLightness: CGFloat {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        if getRed(&r, green: &g, blue: &b, alpha: &a) {
+            return 0.299 * r + 0.587 * g + 0.114 * b
+        }
+        var w: CGFloat = 0
+        if getWhite(&w, alpha: &a) { return w }
+        return 0.5
+    }
+
+    /// Exact Telegram / Nagram HSB multiplier (`DefaultDarkTintedPresentationTheme.swift`).
+    func nagramWithMultiplied(hue: CGFloat, saturation: CGFloat, brightness: CGFloat, alpha: CGFloat? = nil) -> UIColor {
+        let c = nagramHSB
+        var nextH = (c.h * hue).truncatingRemainder(dividingBy: 1.0)
+        if nextH < 0 { nextH += 1.0 }
+        let nextS = min(1.0, max(0.0, c.s * saturation))
+        let nextB = min(1.0, max(0.0, c.b * brightness))
+        return UIColor(hue: nextH, saturation: nextS, brightness: nextB, alpha: alpha ?? c.a)
+    }
+
+    func nagramMixed(with other: UIColor, alpha factor: CGFloat) -> UIColor {
+        let t = min(1.0, max(0.0, factor))
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        other.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return UIColor(
+            red: r1 * (1 - t) + r2 * t,
+            green: g1 * (1 - t) + g2 * t,
+            blue: b1 * (1 - t) + b2 * t,
+            alpha: a1 * (1 - t) + a2 * t
+        )
+    }
+
+    /// Exact Nagram contrast guard (`MakePresentationTheme.swift`):
+    /// Light mode darkens overly bright accents (`lightness > 0.705`);
+    /// Dark mode lifts dim accents (`B >= 0.55`).
+    func nagramContrastGuardedAccent(isDark: Bool) -> UIColor {
+        let c = nagramHSB
+        if isDark {
+            return UIColor(hue: c.h, saturation: c.s, brightness: max(c.b, 0.55), alpha: 1.0)
+        } else if nagramLightness > 0.705 {
+            return UIColor(hue: c.h, saturation: min(1.0, c.s * 1.1), brightness: min(c.b, 0.60), alpha: 1.0)
+        }
+        return self
+    }
+
+    /// Automatic high-contrast foreground text on a filled bubble / button (`0.705` light / `0.735` dark).
+    func nagramForegroundOnFill(isDark: Bool) -> UIColor {
+        let threshold: CGFloat = isDark ? 0.735 : 0.705
+        return nagramLightness > threshold ? UIColor(chatHex: 0x0D0D0D) : UIColor.white
+    }
+
+    /// Exact Nagram `bubblelessOutgoingBubbleColors` HSB pastel softening (`BubblelessPresentationTheme.swift`).
+    func nagramBubblelessSoftened(isDark: Bool) -> UIColor {
+        let c = nagramHSB
+        if c.s < 0.06 {
+            if !isDark && c.b > 0.94 {
+                return UIColor(chatHex: 0xEBEBF0)
+            }
+            return self
+        }
+        if isDark {
+            return UIColor(hue: c.h, saturation: min(0.45, max(0.20, c.s)), brightness: 0.30, alpha: 1.0)
+        } else {
+            return UIColor(hue: c.h, saturation: min(0.28, max(0.14, c.s)), brightness: 0.98, alpha: 1.0)
+        }
+    }
 }
 
 struct ChatThemePair: @unchecked Sendable {
@@ -45,6 +148,12 @@ struct ChatThemePair: @unchecked Sendable {
     let color: Color
     init(_ l: UInt32, _ d: UInt32, la: CGFloat = 1, da: CGFloat = 1) {
         let lc = UIColor(chatHex: l, alpha: la), dc = UIColor(chatHex: d, alpha: da)
+        light = lc; dark = dc
+        let ui = UIColor { $0.userInterfaceStyle == .dark ? dc : lc }
+        uiColor = ui
+        color = Color(ui)
+    }
+    init(light lc: UIColor, dark dc: UIColor) {
         light = lc; dark = dc
         let ui = UIColor { $0.userInterfaceStyle == .dark ? dc : lc }
         uiColor = ui
@@ -136,11 +245,265 @@ struct ChatTheme: Identifiable, @unchecked Sendable {
         codeChrome: .init(0x8A93A3, 0x6F7480), sheetBg: .init(0xFFFFFF, 0x1E1F22),
         fieldBg: .init(0xF0F2F7, 0x2A2B2F))
 
-    static let custom: [ChatTheme] = [.chatgpt, .claude, .deepseek]
+    // Telegram / Nagram Day: airy white & Telegram blue (#0088FF / #2EA6FF).
+    static let nagramDay = ChatTheme(
+        id: "nagram-day", name: "Telegram Day",
+        background: .init(0xFFFFFF, 0x1C1C1D), secondaryBg: .init(0xF4F6F9, 0x262628),
+        inputIconBorder: .init(0xDDE4EE, 0x3A3A3D), inputBg: .init(0xFFFFFF, 0x242426),
+        inputBorder: .init(0xDCE3EC, 0x38383B),
+        primaryText: .init(0x0D0D0F, 0xF5F5F7), secondaryText: .init(0x66707D, 0xA1A4AE),
+        tertiaryText: .init(0x96A0AD, 0x767A84),
+        userBubble: .init(0xDFF1FF, 0x244B73), toolBg: .init(0xF5F7FA, 0x242529),
+        toolBorder: .init(0xE1E7F0, 0x383A40),
+        accent: .init(0x0088FF, 0x2EA6FF), sendButton: .init(0x0088FF, 0x2EA6FF),
+        sendButtonDisabled: .init(0xBDDDFB, 0x364454),
+        codeBg: .init(0xF5F7FA, 0x15171A), codeText: .init(0x16202C, 0xEAECEF),
+        inlineCodeBg: .init(0xEAF2FA, 0x252D38), inlineCodeText: .init(0x006CD1, 0x70BEFF),
+        tableBorder: .init(0xDCE4EE, 0x353940),
+        link: .init(0x0088FF, 0x4CB5FF), tint: .init(0x0088FF, 0x2EA6FF), onTint: .init(0xFFFFFF, 0xFFFFFF),
+        thinkingBg: .init(0xF2F8FF, 0x1D2733), thinkingBorder: .init(0xD3E6FA, 0x2D4258),
+        success: .init(0x28A745, 0x32D74B), warning: .init(0xE68A00, 0xFF9F0A),
+        danger: .init(0xE53935, 0xFF453A), caution: .init(0xC99700, 0xFFD60A),
+        codeChrome: .init(0x8894A4, 0x7C8492), sheetBg: .init(0xFFFFFF, 0x1C1C1D),
+        fieldBg: .init(0xEEF3F8, 0x282A2E))
+
+    // Nagram Night Tinted: procedural deep midnight navy derived from #2EA6FF.
+    static let nagramNightTinted = ChatTheme(
+        id: "nagram-night-tinted", name: "Night Tinted",
+        background: .init(0xF9F9FB, 0x141F2B), secondaryBg: .init(0xEFF3F8, 0x1C2B3A),
+        inputIconBorder: .init(0xD8E2EE, 0x2E4357), inputBg: .init(0xFFFFFF, 0x111A24),
+        inputBorder: .init(0xD6E0EC, 0x2B3F52),
+        primaryText: .init(0x0E1520, 0xF2F7FC), secondaryText: .init(0x5B697A, 0x8BA2B8),
+        tertiaryText: .init(0x8D9AA8, 0x62788E),
+        userBubble: .init(0xDCEFFF, 0x264D73), toolBg: .init(0xF1F5FA, 0x192735),
+        toolBorder: .init(0xDCE5F0, 0x2B3F52),
+        accent: .init(0x0088FF, 0x2EA6FF), sendButton: .init(0x0088FF, 0x2EA6FF),
+        sendButtonDisabled: .init(0xBCDCF8, 0x2B4156),
+        codeBg: .init(0xF2F6FA, 0x0F1822), codeText: .init(0x162230, 0xE6EFF8),
+        inlineCodeBg: .init(0xE7F0FA, 0x1D3044), inlineCodeText: .init(0x006BD1, 0x6AC0FF),
+        tableBorder: .init(0xD6E1EE, 0x2B3F52),
+        link: .init(0x007CE8, 0x4FB8FF), tint: .init(0x0088FF, 0x2EA6FF), onTint: .init(0xFFFFFF, 0xFFFFFF),
+        thinkingBg: .init(0xEEF6FF, 0x18293A), thinkingBorder: .init(0xCDE2F8, 0x2B445E),
+        success: .init(0x239F52, 0x3FD47A), warning: .init(0xE08400, 0xFFA524),
+        danger: .init(0xDF3D3A, 0xFF5C58), caution: .init(0xC49400, 0xFFD43B),
+        codeChrome: .init(0x7B8C9E, 0x6E859C), sheetBg: .init(0xF9F9FB, 0x141F2B),
+        fieldBg: .init(0xECF2F8, 0x1E2F40))
+
+    // Nagram Bubbleless Soft: #F9F9FB / #141415 softened canvas + pastel green outgoing bubble.
+    static let nagramBubbleless = ChatTheme(
+        id: "nagram-bubbleless", name: "Bubbleless Soft",
+        background: .init(0xF9F9FB, 0x141415), secondaryBg: .init(0xF2F2F7, 0x1C1C1E),
+        inputIconBorder: .init(0xDCDCE1, 0x3A3A3C), inputBg: .init(0xFFFFFF, 0x1C1C1E),
+        inputBorder: .init(0xDCDCE1, 0x3A3A3C),
+        primaryText: .init(0x111113, 0xF5F5F7), secondaryText: .init(0x6E6E73, 0x98989F),
+        tertiaryText: .init(0x8E8E93, 0x6C6C72),
+        userBubble: .init(0xE1FFC7, 0x2B5435), toolBg: .init(0xF2F2F7, 0x1C1C1E),
+        toolBorder: .init(0xDCDCE1, 0x3A3A3C),
+        accent: .init(0x28A745, 0x4CD964), sendButton: .init(0x28A745, 0x4CD964),
+        sendButtonDisabled: .init(0xC8DEC9, 0x303832),
+        codeBg: .init(0xF2F2F7, 0x101012), codeText: .init(0x1C1C1E, 0xEBEBF0),
+        inlineCodeBg: .init(0xEAEAEE, 0x242426), inlineCodeText: .init(0x207E37, 0x6EE084),
+        tableBorder: .init(0xDCDCE1, 0x3A3A3C),
+        link: .init(0x1F8A3A, 0x5CE075), tint: .init(0x28A745, 0x4CD964), onTint: .init(0xFFFFFF, 0x0A1A0E),
+        thinkingBg: .init(0xF2F7F2, 0x1A211C), thinkingBorder: .init(0xD8E6D9, 0x2D3D30),
+        success: .init(0x28A745, 0x4CD964), warning: .init(0xD97706, 0xFF9F0A),
+        danger: .init(0xE02E2A, 0xFF453A), caution: .init(0xCA8A04, 0xFFD60A),
+        codeChrome: .init(0x8E8E93, 0x7E7E85), sheetBg: .init(0xF9F9FB, 0x141415),
+        fieldBg: .init(0xEBEBF0, 0x242426))
+
+    // Nagram Neutral: quiet gray bubbles (#F4F4F4 / #2F2F2F) + Telegram blue accents.
+    static let nagramNeutral = ChatTheme(
+        id: "nagram-neutral", name: "Neutral",
+        background: .init(0xFFFFFF, 0x000000), secondaryBg: .init(0xF5F5F7, 0x1C1C1D),
+        inputIconBorder: .init(0xE2E2E6, 0x343438), inputBg: .init(0xF8F8FA, 0x1C1C1E),
+        inputBorder: .init(0xE2E2E6, 0x323236),
+        primaryText: .init(0x0D0D0F, 0xFFFFFF), secondaryText: .init(0x6D6D72, 0x98989F),
+        tertiaryText: .init(0x98989F, 0x68686E),
+        userBubble: .init(0xF4F4F4, 0x2F2F2F), toolBg: .init(0xF6F6F8, 0x1A1A1C),
+        toolBorder: .init(0xE4E4E8, 0x323236),
+        accent: .init(0x0088FF, 0x3E88F7), sendButton: .init(0x0088FF, 0x3E88F7),
+        sendButtonDisabled: .init(0xC5DDFB, 0x2F3A4C),
+        codeBg: .init(0xF5F5F7, 0x141416), codeText: .init(0x121214, 0xF2F2F7),
+        inlineCodeBg: .init(0xECECF0, 0x262629), inlineCodeText: .init(0x006FE0, 0x6AA8FF),
+        tableBorder: .init(0xE2E2E6, 0x343438),
+        link: .init(0x0088FF, 0x5AA0FF), tint: .init(0x0088FF, 0x3E88F7), onTint: .init(0xFFFFFF, 0xFFFFFF),
+        thinkingBg: .init(0xF4F6FA, 0x171A21), thinkingBorder: .init(0xDDE4F0, 0x2A3242),
+        success: .init(0x28A745, 0x32D74B), warning: .init(0xE08400, 0xFF9F0A),
+        danger: .init(0xE02E2A, 0xFF453A), caution: .init(0xC99700, 0xFFD60A),
+        codeChrome: .init(0x8E8E93, 0x7A7A80), sheetBg: .init(0xFFFFFF, 0x000000),
+        fieldBg: .init(0xEFEFF2, 0x242426))
+
+    static let custom: [ChatTheme] = [
+        .chatgpt, .claude, .deepseek,
+        .nagramDay, .nagramNightTinted, .nagramBubbleless, .nagramNeutral
+    ]
 
     /// Ids of themes that were removed. A preference still holding one is reset
     /// to the default theme (""), so the settings list shows a checked row.
     static let retiredIds: Set<String> = ["codex", "claudecode"]
+}
+
+// MARK: - Nagram Procedural Theme Settings (Dark Tinted / Bubbleless / Accent)
+
+enum NagramDarkSurfaceStyle: String, CaseIterable, Identifiable {
+    case system = "system"
+    case pureBlack = "pureBlack"
+    case tinted = "tinted"
+
+    var id: String { rawValue }
+}
+
+enum NagramBubbleStyle: String, CaseIterable, Identifiable {
+    case standard = "standard"
+    case bubbleless = "bubbleless"
+    case neutral = "neutral"
+
+    var id: String { rawValue }
+}
+
+struct NagramAccentPreset: Identifiable, Equatable {
+    let id: String      // "" = theme default, or 6-char uppercase hex
+    let nameZh: String
+    let nameEn: String
+    let previewHex: UInt32?
+
+    static let all: [NagramAccentPreset] = [
+        NagramAccentPreset(id: "", nameZh: "跟随主题", nameEn: "Theme", previewHex: nil),
+        NagramAccentPreset(id: "0088FF", nameZh: "蔚蓝", nameEn: "Blue", previewHex: 0x0088FF),
+        NagramAccentPreset(id: "28A745", nameZh: "薄荷", nameEn: "Mint", previewHex: 0x28A745),
+        NagramAccentPreset(id: "8E63F3", nameZh: "紫罗兰", nameEn: "Violet", previewHex: 0x8E63F3),
+        NagramAccentPreset(id: "FF7A2F", nameZh: "落日", nameEn: "Sunset", previewHex: 0xFF7A2F),
+        NagramAccentPreset(id: "EC5A8E", nameZh: "樱花", nameEn: "Sakura", previewHex: 0xEC5A8E),
+        NagramAccentPreset(id: "26A5C4", nameZh: "深海", nameEn: "Cyan", previewHex: 0x26A5C4),
+    ]
+}
+
+enum NagramThemeSettings {
+    static let darkSurfaceStyleKey = "nagramDarkSurfaceStyle"
+    static let bubbleStyleKey = "nagramBubbleStyle"
+    static let accentColorHexKey = "nagramAccentColorHex"
+    static let gradientBubblesKey = "nagramGradientBubblesEnabled"
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cachedDarkStyle: NagramDarkSurfaceStyle = {
+        NagramDarkSurfaceStyle(rawValue: UserDefaults.standard.string(forKey: darkSurfaceStyleKey) ?? "") ?? .system
+    }()
+    nonisolated(unsafe) private static var cachedBubbleStyle: NagramBubbleStyle = {
+        NagramBubbleStyle(rawValue: UserDefaults.standard.string(forKey: bubbleStyleKey) ?? "") ?? .standard
+    }()
+    nonisolated(unsafe) private static var cachedAccentHex: String = {
+        UserDefaults.standard.string(forKey: accentColorHexKey) ?? ""
+    }()
+    nonisolated(unsafe) private static var cachedGradientBubbles: Bool = {
+        if let v = UserDefaults.standard.object(forKey: gradientBubblesKey) as? Bool { return v }
+        return true
+    }()
+
+    nonisolated(unsafe) private static var observer: NSObjectProtocol? = {
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in
+            refreshFromDefaults(notifyIfChanged: true)
+        }
+    }()
+
+    private static func refreshFromDefaults(notifyIfChanged: Bool) {
+        let d = NagramDarkSurfaceStyle(rawValue: UserDefaults.standard.string(forKey: darkSurfaceStyleKey) ?? "") ?? .system
+        let b = NagramBubbleStyle(rawValue: UserDefaults.standard.string(forKey: bubbleStyleKey) ?? "") ?? .standard
+        let a = UserDefaults.standard.string(forKey: accentColorHexKey) ?? ""
+        let g = (UserDefaults.standard.object(forKey: gradientBubblesKey) as? Bool) ?? true
+        lock.lock()
+        let changed = (cachedDarkStyle != d || cachedBubbleStyle != b || cachedAccentHex != a || cachedGradientBubbles != g)
+        cachedDarkStyle = d
+        cachedBubbleStyle = b
+        cachedAccentHex = a
+        cachedGradientBubbles = g
+        lock.unlock()
+        if changed && notifyIfChanged {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .chatThemeChanged, object: nil)
+            }
+        }
+    }
+
+    static var darkSurfaceStyle: NagramDarkSurfaceStyle {
+        _ = observer
+        lock.lock(); let v = cachedDarkStyle; lock.unlock()
+        return v
+    }
+
+    static var bubbleStyle: NagramBubbleStyle {
+        _ = observer
+        lock.lock(); let v = cachedBubbleStyle; lock.unlock()
+        return v
+    }
+
+    static var accentColorHex: String {
+        _ = observer
+        lock.lock(); let v = cachedAccentHex; lock.unlock()
+        return v
+    }
+
+    static var gradientBubblesEnabled: Bool {
+        _ = observer
+        lock.lock(); let v = cachedGradientBubbles; lock.unlock()
+        return v
+    }
+
+    static func setDarkSurfaceStyle(_ style: NagramDarkSurfaceStyle) {
+        _ = observer
+        UserDefaults.standard.set(style.rawValue, forKey: darkSurfaceStyleKey)
+        lock.lock()
+        let changed = cachedDarkStyle != style
+        cachedDarkStyle = style
+        lock.unlock()
+        if changed { NotificationCenter.default.post(name: .chatThemeChanged, object: nil) }
+    }
+
+    static func setBubbleStyle(_ style: NagramBubbleStyle) {
+        _ = observer
+        UserDefaults.standard.set(style.rawValue, forKey: bubbleStyleKey)
+        lock.lock()
+        let changed = cachedBubbleStyle != style
+        cachedBubbleStyle = style
+        lock.unlock()
+        if changed { NotificationCenter.default.post(name: .chatThemeChanged, object: nil) }
+    }
+
+    static func setAccentColorHex(_ hex: String) {
+        _ = observer
+        let normalized = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted).uppercased()
+        let stored = normalized.count == 6 ? normalized : ""
+        UserDefaults.standard.set(stored, forKey: accentColorHexKey)
+        lock.lock()
+        let changed = cachedAccentHex != stored
+        cachedAccentHex = stored
+        lock.unlock()
+        if changed { NotificationCenter.default.post(name: .chatThemeChanged, object: nil) }
+    }
+
+    static func setGradientBubblesEnabled(_ enabled: Bool) {
+        _ = observer
+        UserDefaults.standard.set(enabled, forKey: gradientBubblesKey)
+        lock.lock()
+        let changed = cachedGradientBubbles != enabled
+        cachedGradientBubbles = enabled
+        lock.unlock()
+        if changed { NotificationCenter.default.post(name: .chatThemeChanged, object: nil) }
+    }
+
+    static func hexString(from color: Color) -> String {
+        UIColor(color).nagramHexString
+    }
+
+    static func color(fromHex hex: String) -> Color {
+        if let ui = UIColor(nagramHexString: hex) {
+            return Color(ui)
+        }
+        return Color(UIColor(chatHex: 0x0088FF))
+    }
+
+    static var hasAnyOverride: Bool {
+        darkSurfaceStyle != .system || bubbleStyle != .standard || !accentColorHex.isEmpty
+    }
 }
 
 enum ChatThemeStore {
@@ -189,20 +552,422 @@ enum ChatThemeStore {
     }
 }
 
+// MARK: - Nagram Effective Palette Cache (O(1) per-frame color resolution)
+
+private final class NagramEffectivePalette: @unchecked Sendable {
+    let signature: String
+    let theme: ChatTheme?
+    let userBubbleTop: ChatThemePair?
+    let userBubbleBottom: ChatThemePair?
+    let userBubbleText: ChatThemePair?
+    let glassTintUIColor: UIColor?
+    let composerGlassTint: Color?
+    let sidebarCardEdgeUIColor: UIColor
+    let globalAccentUIColor: UIColor?
+    let isCustomSurfaceActive: Bool
+    let hasCustomUserBubble: Bool
+
+    init(
+        signature: String,
+        theme: ChatTheme?,
+        userBubbleTop: ChatThemePair?,
+        userBubbleBottom: ChatThemePair?,
+        userBubbleText: ChatThemePair?,
+        glassTintUIColor: UIColor?,
+        composerGlassTint: Color?,
+        sidebarCardEdgeUIColor: UIColor,
+        globalAccentUIColor: UIColor?,
+        isCustomSurfaceActive: Bool,
+        hasCustomUserBubble: Bool
+    ) {
+        self.signature = signature
+        self.theme = theme
+        self.userBubbleTop = userBubbleTop
+        self.userBubbleBottom = userBubbleBottom
+        self.userBubbleText = userBubbleText
+        self.glassTintUIColor = glassTintUIColor
+        self.composerGlassTint = composerGlassTint
+        self.sidebarCardEdgeUIColor = sidebarCardEdgeUIColor
+        self.globalAccentUIColor = globalAccentUIColor
+        self.isCustomSurfaceActive = isCustomSurfaceActive
+        self.hasCustomUserBubble = hasCustomUserBubble
+    }
+}
+
+private enum NagramThemeEngine {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cached: NagramEffectivePalette?
+
+    static var currentSignature: String {
+        let baseId = ChatThemeStore.current?.id ?? ""
+        let dark = NagramThemeSettings.darkSurfaceStyle.rawValue
+        let bubble = NagramThemeSettings.bubbleStyle.rawValue
+        let accent = NagramThemeSettings.accentColorHex
+        let grad = NagramThemeSettings.gradientBubblesEnabled ? "1" : "0"
+        return "\(baseId)|\(dark)|\(bubble)|\(accent)|\(grad)"
+    }
+
+    static var effective: NagramEffectivePalette {
+        let sig = currentSignature
+        lock.lock()
+        if let hit = cached, hit.signature == sig {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+
+        let built = build(signature: sig)
+        lock.lock()
+        cached = built
+        lock.unlock()
+        return built
+    }
+
+    private static func build(signature: String) -> NagramEffectivePalette {
+        let base = ChatThemeStore.current
+        let darkStyle = NagramThemeSettings.darkSurfaceStyle
+        let bubbleStyle = NagramThemeSettings.bubbleStyle
+        let accentHex = NagramThemeSettings.accentColorHex
+        let customAccent = UIColor(nagramHexString: accentHex)
+        let gradEnabled = NagramThemeSettings.gradientBubblesEnabled
+
+        let defaultEdge = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(white: 1, alpha: 0.30)
+                : UIColor(white: 0, alpha: 0.08)
+        }
+
+        // Fast path 1: pure Default Theme with no Nagram overrides -> 100% original iOS semantic colors.
+        if base == nil && darkStyle == .system && bubbleStyle == .standard && customAccent == nil {
+            return NagramEffectivePalette(
+                signature: signature,
+                theme: nil,
+                userBubbleTop: nil,
+                userBubbleBottom: nil,
+                userBubbleText: nil,
+                glassTintUIColor: nil,
+                composerGlassTint: nil,
+                sidebarCardEdgeUIColor: defaultEdge,
+                globalAccentUIColor: nil,
+                isCustomSurfaceActive: false,
+                hasCustomUserBubble: false
+            )
+        }
+
+        // Fast path 2: existing custom theme with NO Nagram overrides -> preserve exact RGB pairs
+        // so `ThemeMatrixFixture` stays 100% pixel-identical while adding tasteful glass tint!
+        if let base, darkStyle == .system, bubbleStyle == .standard, customAccent == nil {
+            let isNagramPreset = base.id.hasPrefix("nagram-")
+            let glassTint = makeGlassTint(background: base.background, secondary: base.secondaryBg, accent: base.tint, tinted: base.id == "nagram-night-tinted")
+            let composerTint = Color(makeComposerGlassTint(inputBg: base.inputBg, accent: base.tint, tinted: base.id == "nagram-night-tinted"))
+            let bubbleTop: ChatThemePair
+            let bubbleBottom: ChatThemePair
+            if gradEnabled && (base.id == "nagram-day" || base.id == "nagram-night-tinted") {
+                let topLight = base.userBubble.light.nagramWithMultiplied(hue: 0.98, saturation: 0.72, brightness: 1.03)
+                let topDark = base.userBubble.dark.nagramWithMultiplied(hue: 0.966, saturation: 0.61, brightness: 1.15)
+                bubbleTop = ChatThemePair(light: topLight, dark: topDark)
+                bubbleBottom = base.userBubble
+            } else {
+                bubbleTop = base.userBubble
+                bubbleBottom = base.userBubble
+            }
+            let bubbleText = ChatThemePair(
+                light: base.userBubble.light.nagramForegroundOnFill(isDark: false),
+                dark: base.userBubble.dark.nagramForegroundOnFill(isDark: true)
+            )
+            let edge = UIColor { traits in
+                let c = base.toolBorder.uiColor.resolvedColor(with: traits)
+                return traits.userInterfaceStyle == .dark
+                    ? c.nagramMixed(with: .white, alpha: 0.16)
+                    : c
+            }
+            return NagramEffectivePalette(
+                signature: signature,
+                theme: base,
+                userBubbleTop: bubbleTop,
+                userBubbleBottom: bubbleBottom,
+                userBubbleText: isNagramPreset ? bubbleText : base.primaryText,
+                glassTintUIColor: glassTint,
+                composerGlassTint: composerTint,
+                sidebarCardEdgeUIColor: edge,
+                globalAccentUIColor: isNagramPreset ? base.tint.uiColor : nil,
+                isCustomSurfaceActive: true,
+                hasCustomUserBubble: true
+            )
+        }
+
+        // Procedural Nagram synthesis: starts from base theme (or system baseline) and applies
+        // Accent Color + Dark Surface Style (Pure Black / Night Tinted) + Bubble Style (Bubbleless / Neutral).
+        let seedBgL = base?.background.light ?? UIColor(chatHex: 0xFFFFFF)
+        let seedBgD = base?.background.dark ?? UIColor(chatHex: 0x000000)
+        let seedSecL = base?.secondaryBg.light ?? UIColor(chatHex: 0xF2F2F7)
+        let seedSecD = base?.secondaryBg.dark ?? UIColor(chatHex: 0x1C1C1E)
+        let seedInputL = base?.inputBg.light ?? UIColor(chatHex: 0xFFFFFF)
+        let seedInputD = base?.inputBg.dark ?? UIColor(chatHex: 0x1E1E1F)
+        let seedBorderL = base?.toolBorder.light ?? UIColor(chatHex: 0xE2E2E7)
+        let seedBorderD = base?.toolBorder.dark ?? UIColor(chatHex: 0x38383A)
+        let seedPrimaryL = base?.primaryText.light ?? UIColor(chatHex: 0x000000)
+        let seedPrimaryD = base?.primaryText.dark ?? UIColor(chatHex: 0xFFFFFF)
+        let seedSecTextL = base?.secondaryText.light ?? UIColor(chatHex: 0x6C6C70)
+        let seedSecTextD = base?.secondaryText.dark ?? UIColor(chatHex: 0x98989F)
+        let seedTertTextL = base?.tertiaryText.light ?? UIColor(chatHex: 0xAEAEB2)
+        let seedTertTextD = base?.tertiaryText.dark ?? UIColor(chatHex: 0x636366)
+        let seedBubbleL = base?.userBubble.light ?? UIColor(chatHex: 0xE9E9EE)
+        let seedBubbleD = base?.userBubble.dark ?? UIColor(chatHex: 0x2C2C2E)
+        let seedAccentL = base?.tint.light ?? UIColor(chatHex: 0x0088FF)
+        let seedAccentD = base?.tint.dark ?? UIColor(chatHex: 0x2EA6FF)
+
+        // 1) Resolve active accent with Nagram contrast guard.
+        let accentL: UIColor
+        let accentD: UIColor
+        if let customAccent {
+            accentL = customAccent.nagramContrastGuardedAccent(isDark: false)
+            accentD = customAccent.nagramContrastGuardedAccent(isDark: true)
+        } else {
+            accentL = seedAccentL
+            accentD = seedAccentD
+        }
+
+        // 2) Resolve dark surfaces according to NagramDarkSurfaceStyle.
+        var bgL = seedBgL
+        var bgD = seedBgD
+        var secL = seedSecL
+        var secD = seedSecD
+        var inputL = seedInputL
+        var inputD = seedInputD
+        var borderL = seedBorderL
+        var borderD = seedBorderD
+        var secTextL = seedSecTextL
+        var secTextD = seedSecTextD
+        var tertTextL = seedTertTextL
+        var tertTextD = seedTertTextD
+        var codeBgD = base?.codeBg.dark ?? UIColor(chatHex: 0x161618)
+
+        switch darkStyle {
+        case .system:
+            break
+        case .pureBlack:
+            bgD = UIColor(chatHex: 0x000000)
+            secD = UIColor(chatHex: 0x1C1C1D)
+            inputD = UIColor(chatHex: 0x141415)
+            borderD = UIColor(chatHex: 0x2C2C2E)
+            codeBgD = UIColor(chatHex: 0x121214)
+        case .tinted:
+            // Exact HSB multipliers from Nagram's `DefaultDarkTintedPresentationTheme.swift`.
+            let hsb = accentD.nagramHSB
+            let safeAccent = UIColor(hue: hsb.h, saturation: max(hsb.s, 0.25), brightness: max(hsb.b, 0.18), alpha: 1.0)
+            bgD = safeAccent.nagramWithMultiplied(hue: 1.024, saturation: 0.573, brightness: 0.18)
+            secD = safeAccent.nagramWithMultiplied(hue: 1.024, saturation: 0.585, brightness: 0.25)
+            inputD = safeAccent.nagramWithMultiplied(hue: 1.020, saturation: 0.609, brightness: 0.15)
+            borderD = safeAccent.nagramWithMultiplied(hue: 1.033, saturation: 0.426, brightness: 0.34)
+            secTextD = safeAccent.nagramWithMultiplied(hue: 0.956, saturation: 0.170, brightness: 1.0, alpha: 0.62)
+            tertTextD = safeAccent.nagramWithMultiplied(hue: 1.019, saturation: 0.097, brightness: 0.56)
+            codeBgD = safeAccent.nagramWithMultiplied(hue: 1.024, saturation: 0.590, brightness: 0.13)
+        }
+
+        // 3) Resolve outgoing bubble + canvas softening according to NagramBubbleStyle.
+        var bubbleBottomL = seedBubbleL
+        var bubbleBottomD = seedBubbleD
+        var bubbleTopL = seedBubbleL
+        var bubbleTopD = seedBubbleD
+
+        if customAccent != nil {
+            // Vivid accent-tinted user bubble (Telegram / Nagram style).
+            bubbleBottomL = accentL.nagramWithMultiplied(hue: 1.0, saturation: 0.16, brightness: 0.98)
+            bubbleTopL = accentL.nagramWithMultiplied(hue: 0.98, saturation: 0.11, brightness: 1.0)
+            bubbleBottomD = accentD.nagramWithMultiplied(hue: 1.019, saturation: 0.731, brightness: 0.52)
+            bubbleTopD = bubbleBottomD.nagramWithMultiplied(hue: 0.966, saturation: 0.610, brightness: 1.12)
+        } else if darkStyle == .tinted {
+            let hsb = accentD.nagramHSB
+            let safeAccent = UIColor(hue: hsb.h, saturation: max(hsb.s, 0.25), brightness: max(hsb.b, 0.18), alpha: 1.0)
+            bubbleBottomD = safeAccent.nagramWithMultiplied(hue: 1.019, saturation: 0.731, brightness: 0.56)
+            bubbleTopD = bubbleBottomD.nagramWithMultiplied(hue: 0.966, saturation: 0.610, brightness: 1.08)
+        }
+
+        switch bubbleStyle {
+        case .standard:
+            break
+        case .bubbleless:
+            // Exact `BubblelessPresentationTheme.swift` softened canvas & pastel HSB bubbles.
+            if bgL.nagramLightness > 0.98 { bgL = UIColor(chatHex: 0xF9F9FB) }
+            if darkStyle != .tinted && bgD.nagramLightness < 0.04 { bgD = UIColor(chatHex: 0x141415) }
+            if darkStyle != .tinted {
+                secL = UIColor(chatHex: 0xF2F2F7)
+                secD = UIColor(chatHex: 0x1C1C1E)
+                borderL = UIColor(chatHex: 0xDCDCE1)
+                borderD = UIColor(chatHex: 0x3A3A3C)
+            }
+            if customAccent == nil && base == nil {
+                bubbleBottomL = UIColor(chatHex: 0xE1FFC7)
+                bubbleBottomD = UIColor(chatHex: 0x2B5435)
+                bubbleTopL = bubbleBottomL
+                bubbleTopD = bubbleBottomD
+            } else {
+                bubbleBottomL = accentL.nagramBubblelessSoftened(isDark: false)
+                bubbleBottomD = accentD.nagramBubblelessSoftened(isDark: true)
+                bubbleTopL = bubbleBottomL
+                bubbleTopD = bubbleBottomD
+            }
+        case .neutral:
+            bubbleBottomL = UIColor(chatHex: 0xF4F4F4)
+            bubbleBottomD = UIColor(chatHex: 0x2F2F2F)
+            bubbleTopL = bubbleBottomL
+            bubbleTopD = bubbleBottomD
+        }
+
+        if !gradEnabled {
+            bubbleTopL = bubbleBottomL
+            bubbleTopD = bubbleBottomD
+        }
+
+        let onTintL = accentL.nagramForegroundOnFill(isDark: false)
+        let onTintD = accentD.nagramForegroundOnFill(isDark: true)
+        let bubbleTextPair: ChatThemePair
+        if bubbleStyle == .neutral {
+            bubbleTextPair = ChatThemePair(light: seedPrimaryL, dark: seedPrimaryD)
+        } else {
+            bubbleTextPair = ChatThemePair(
+                light: bubbleBottomL.nagramForegroundOnFill(isDark: false),
+                dark: bubbleBottomD.nagramForegroundOnFill(isDark: true)
+            )
+        }
+
+        let bgPair = ChatThemePair(light: bgL, dark: bgD)
+        let secPair = ChatThemePair(light: secL, dark: secD)
+        let inputPair = ChatThemePair(light: inputL, dark: inputD)
+        let borderPair = ChatThemePair(light: borderL, dark: borderD)
+        let accentPair = ChatThemePair(light: accentL, dark: accentD)
+        let onTintPair = ChatThemePair(light: onTintL, dark: onTintD)
+        let disabledPair = ChatThemePair(
+            light: accentL.nagramMixed(with: bgL, alpha: 0.68),
+            dark: accentD.nagramMixed(with: bgD, alpha: 0.68)
+        )
+        let inlineCodeBgL = base?.inlineCodeBg.light ?? secL.nagramMixed(with: borderL, alpha: 0.35)
+        let inlineCodeBgD = darkStyle == .tinted ? secD : (base?.inlineCodeBg.dark ?? UIColor(chatHex: 0x262629))
+        let thinkingBgL = accentL.nagramMixed(with: bgL, alpha: 0.93)
+        let thinkingBgD = accentD.nagramMixed(with: bgD, alpha: 0.88)
+        let thinkingBorderL = accentL.nagramMixed(with: bgL, alpha: 0.78)
+        let thinkingBorderD = accentD.nagramMixed(with: bgD, alpha: 0.72)
+
+        let synthesized = ChatTheme(
+            id: base?.id ?? "nagram-custom",
+            name: base?.name ?? "Nagram",
+            background: bgPair,
+            secondaryBg: secPair,
+            inputIconBorder: borderPair,
+            inputBg: inputPair,
+            inputBorder: borderPair,
+            primaryText: ChatThemePair(light: seedPrimaryL, dark: seedPrimaryD),
+            secondaryText: ChatThemePair(light: secTextL, dark: secTextD),
+            tertiaryText: ChatThemePair(light: tertTextL, dark: tertTextD),
+            userBubble: ChatThemePair(light: bubbleBottomL, dark: bubbleBottomD),
+            toolBg: secPair,
+            toolBorder: borderPair,
+            accent: accentPair,
+            sendButton: accentPair,
+            sendButtonDisabled: disabledPair,
+            codeBg: ChatThemePair(light: base?.codeBg.light ?? UIColor(chatHex: 0xF5F6F8), dark: codeBgD),
+            codeText: base?.codeText ?? ChatThemePair(light: seedPrimaryL, dark: seedPrimaryD),
+            inlineCodeBg: ChatThemePair(light: inlineCodeBgL, dark: inlineCodeBgD),
+            inlineCodeText: ChatThemePair(light: accentL.nagramWithMultiplied(hue: 1.0, saturation: 1.0, brightness: 0.78), dark: accentD.nagramWithMultiplied(hue: 1.0, saturation: 0.72, brightness: 1.12)),
+            tableBorder: borderPair,
+            link: accentPair,
+            tint: accentPair,
+            onTint: onTintPair,
+            thinkingBg: ChatThemePair(light: thinkingBgL, dark: thinkingBgD),
+            thinkingBorder: ChatThemePair(light: thinkingBorderL, dark: thinkingBorderD),
+            success: base?.success ?? .init(0x28A745, 0x32D74B),
+            warning: base?.warning ?? .init(0xE08400, 0xFF9F0A),
+            danger: base?.danger ?? .init(0xE02E2A, 0xFF453A),
+            caution: base?.caution ?? .init(0xC99700, 0xFFD60A),
+            codeChrome: ChatThemePair(light: tertTextL, dark: tertTextD),
+            sheetBg: bgPair,
+            fieldBg: secPair
+        )
+
+        let isTinted = (darkStyle == .tinted || base?.id == "nagram-night-tinted")
+        let glassTint = makeGlassTint(background: bgPair, secondary: secPair, accent: accentPair, tinted: isTinted)
+        let composerTint = Color(makeComposerGlassTint(inputBg: inputPair, accent: accentPair, tinted: isTinted))
+        let cardEdge = UIColor { traits in
+            let b = borderPair.uiColor.resolvedColor(with: traits)
+            return traits.userInterfaceStyle == .dark
+                ? b.nagramMixed(with: .white, alpha: 0.16)
+                : b
+        }
+
+        return NagramEffectivePalette(
+            signature: signature,
+            theme: synthesized,
+            userBubbleTop: ChatThemePair(light: bubbleTopL, dark: bubbleTopD),
+            userBubbleBottom: ChatThemePair(light: bubbleBottomL, dark: bubbleBottomD),
+            userBubbleText: bubbleTextPair,
+            glassTintUIColor: glassTint,
+            composerGlassTint: composerTint,
+            sidebarCardEdgeUIColor: cardEdge,
+            globalAccentUIColor: accentPair.uiColor,
+            isCustomSurfaceActive: true,
+            hasCustomUserBubble: true
+        )
+    }
+
+    private static func makeGlassTint(background: ChatThemePair, secondary: ChatThemePair, accent: ChatThemePair, tinted: Bool) -> UIColor {
+        UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                let base = tinted ? secondary.dark.nagramMixed(with: accent.dark, alpha: 0.14) : secondary.dark
+                return base.withAlphaComponent(tinted ? 0.34 : 0.22)
+            } else {
+                let base = secondary.light.nagramMixed(with: background.light, alpha: 0.5)
+                return base.withAlphaComponent(0.18)
+            }
+        }
+    }
+
+    private static func makeComposerGlassTint(inputBg: ChatThemePair, accent: ChatThemePair, tinted: Bool) -> UIColor {
+        UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                let base = tinted ? inputBg.dark.nagramMixed(with: accent.dark, alpha: 0.12) : inputBg.dark
+                return base.withAlphaComponent(tinted ? 0.36 : 0.24)
+            } else {
+                return inputBg.light.withAlphaComponent(0.24)
+            }
+        }
+    }
+}
+
 enum ChatColors {
+    static var themeRevisionSignature: String { NagramThemeEngine.currentSignature }
+    static var isCustomSurfaceActive: Bool { NagramThemeEngine.effective.isCustomSurfaceActive }
+    static var hasCustomUserBubbleAppearance: Bool { NagramThemeEngine.effective.hasCustomUserBubble }
+    static var glassTintUIColor: UIColor? { NagramThemeEngine.effective.glassTintUIColor }
+    static var composerGlassTint: Color? { NagramThemeEngine.effective.composerGlassTint }
+    static var globalAccentUIColor: UIColor? { NagramThemeEngine.effective.globalAccentUIColor }
+    static var sidebarCardEdgeUIColor: UIColor { NagramThemeEngine.effective.sidebarCardEdgeUIColor }
+
+    static var userBubbleGradientColors: [Color] {
+        let eff = NagramThemeEngine.effective
+        if let top = eff.userBubbleTop, let bottom = eff.userBubbleBottom {
+            return [top.color, bottom.color]
+        }
+        return [userBubble, userBubble]
+    }
+
+    static var userBubbleTextColor: Color {
+        NagramThemeEngine.effective.userBubbleText?.color ?? primaryText
+    }
+
     // Native tokens for surfaces: never round-trip a dynamic UIColor through Color.
-    static var backgroundUIColor: UIColor { ChatThemeStore.current?.background.uiColor ?? .systemBackground }
-    static var secondaryBgUIColor: UIColor { ChatThemeStore.current?.secondaryBg.uiColor ?? .secondarySystemBackground }
+    static var backgroundUIColor: UIColor { NagramThemeEngine.effective.theme?.background.uiColor ?? .systemBackground }
+    static var secondaryBgUIColor: UIColor { NagramThemeEngine.effective.theme?.secondaryBg.uiColor ?? .secondarySystemBackground }
     /// The tint as a UIKit colour, for maths that must agree with the pixels the
     /// renderer paints. `Color.accentColor` bridged back to UIKit came back in
     /// Display P3, so a component read from the SwiftUI value disagreed with the
     /// accent the view actually draws; the bundled asset resolves in sRGB on
     /// both paths. The Default Theme therefore keeps using the app accent.
     static var tintUIColor: UIColor {
-        ChatThemeStore.current?.tint.uiColor ?? (UIColor(named: "AccentColor") ?? .tintColor)
+        NagramThemeEngine.effective.theme?.tint.uiColor ?? (UIColor(named: "AccentColor") ?? .tintColor)
     }
     private static func pick(_ f: (ChatTheme) -> ChatThemePair, _ fallback: Color) -> Color {
-        ChatThemeStore.current.map { f($0).color } ?? fallback
+        NagramThemeEngine.effective.theme.map { f($0).color } ?? fallback
     }
     static var background: Color { pick({ $0.background }, Color(UIColor.systemBackground)) }
     static var secondaryBg: Color { pick({ $0.secondaryBg }, Color(UIColor.secondarySystemBackground)) }
@@ -240,26 +1005,26 @@ enum ChatColors {
     static var groupedSheetBg: Color { pick({ $0.sheetBg }, Color(UIColor.systemGroupedBackground)) }
     static func fieldBg(_ fallback: UIColor = .tertiarySystemFill) -> Color { pick({ $0.fieldBg }, Color(fallback)) }
     /// UIKit status colours (nil-theme = the given system colour).
-    static func uiWarning(_ fallback: UIColor = .systemOrange) -> UIColor { ChatThemeStore.current?.warning.uiColor ?? fallback }
-    static func uiDanger(_ fallback: UIColor = .systemRed) -> UIColor { ChatThemeStore.current?.danger.uiColor ?? fallback }
+    static func uiWarning(_ fallback: UIColor = .systemOrange) -> UIColor { NagramThemeEngine.effective.theme?.warning.uiColor ?? fallback }
+    static func uiDanger(_ fallback: UIColor = .systemRed) -> UIColor { NagramThemeEngine.effective.theme?.danger.uiColor ?? fallback }
 }
 
 /// UIKit-side colours for the Markdown renderer. `nil` = keep the renderer's
 /// original (system) colour, so the Default Theme is pixel-identical to before.
 enum ChatMarkdownColors {
-    static var label: UIColor? { ChatThemeStore.current?.primaryText.uiColor }
-    static var secondaryLabel: UIColor? { ChatThemeStore.current?.secondaryText.uiColor }
-    static var accent: UIColor? { ChatThemeStore.current?.accent.uiColor }
-    static var codeBackground: UIColor? { ChatThemeStore.current?.codeBg.uiColor }
-    static var codeText: UIColor? { ChatThemeStore.current?.codeText.uiColor }
-    static var inlineCodeBackground: UIColor? { ChatThemeStore.current?.inlineCodeBg.uiColor }
-    static var inlineCodeText: UIColor? { ChatThemeStore.current?.inlineCodeText.uiColor }
-    static var tableBorder: UIColor? { ChatThemeStore.current?.tableBorder.uiColor }
-    static var link: UIColor? { ChatThemeStore.current?.link.uiColor }
-    static var tint: UIColor? { ChatThemeStore.current?.tint.uiColor }
-    static var success: UIColor? { ChatThemeStore.current?.success.uiColor }
-    static var codeChrome: UIColor? { ChatThemeStore.current?.codeChrome.uiColor }
-    static var background: UIColor? { ChatThemeStore.current?.background.uiColor }
+    static var label: UIColor? { NagramThemeEngine.effective.theme?.primaryText.uiColor }
+    static var secondaryLabel: UIColor? { NagramThemeEngine.effective.theme?.secondaryText.uiColor }
+    static var accent: UIColor? { NagramThemeEngine.effective.theme?.accent.uiColor }
+    static var codeBackground: UIColor? { NagramThemeEngine.effective.theme?.codeBg.uiColor }
+    static var codeText: UIColor? { NagramThemeEngine.effective.theme?.codeText.uiColor }
+    static var inlineCodeBackground: UIColor? { NagramThemeEngine.effective.theme?.inlineCodeBg.uiColor }
+    static var inlineCodeText: UIColor? { NagramThemeEngine.effective.theme?.inlineCodeText.uiColor }
+    static var tableBorder: UIColor? { NagramThemeEngine.effective.theme?.tableBorder.uiColor }
+    static var link: UIColor? { NagramThemeEngine.effective.theme?.link.uiColor }
+    static var tint: UIColor? { NagramThemeEngine.effective.theme?.tint.uiColor }
+    static var success: UIColor? { NagramThemeEngine.effective.theme?.success.uiColor }
+    static var codeChrome: UIColor? { NagramThemeEngine.effective.theme?.codeChrome.uiColor }
+    static var background: UIColor? { NagramThemeEngine.effective.theme?.background.uiColor }
 }
 
 extension Notification.Name {

@@ -216,6 +216,8 @@ struct ChatSendButton: View {
                 .accessibilityLabel(Text("Send", comment: "VoiceOver label for the send button"))
             }
         }
+        .modifier(NagramScalePulseModifier(trigger: (isBusy ? 2 : (canSend ? 1 : 0)), maxScale: 1.15))
+        .modifier(NagramGlassTouchEffectModifier(shape: Circle(), pressedScale: 1.10))
         // [T-stop-confirm] Close the confirmation when what it would stop
         // is gone. Observed on the publisher rather than via onChange so a
         // turn that ends and is immediately followed by a queued one

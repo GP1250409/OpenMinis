@@ -175,33 +175,12 @@ private struct ChatLegacyTopEdgeBlurVeil: View {
     }
 
     var body: some View {
-        ZStack {
-            if !reduceTransparency {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .mask {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .black, location: 0.0),
-                                .init(color: .black, location: 0.58),
-                                .init(color: .black.opacity(0.55), location: 0.80),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-            }
-            LinearGradient(
-                stops: [
-                    .init(color: backgroundColor.opacity(reduceTransparency ? 0.96 : 0.72), location: 0.0),
-                    .init(color: backgroundColor.opacity(reduceTransparency ? 0.78 : 0.32), location: 0.58),
-                    .init(color: backgroundColor.opacity(0.0), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
+        NagramVariableBlurVeil(
+            edge: .top,
+            maxBlurRadius: 14.0,
+            tintColor: backgroundColor,
+            reduceTransparency: reduceTransparency
+        )
         .frame(height: veilHeight)
         .background {
             WindowTopInsetProbe { next in

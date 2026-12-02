@@ -59,8 +59,10 @@ struct MicButton: View {
             .background(ChatColors.inputIconBg)
             .clipShape(Circle())
             .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
-            .scaleEffect(micPressed ? 0.9 : 1.0)
+            .scaleEffect(micPressed ? 0.92 : 1.0)
+            .animation(NagramNavigationMotion.pressReleaseSpring, value: micPressed)
             .contentShape(Circle())
+            .modifier(NagramGlassTouchEffectModifier(shape: Circle(), pressedScale: 1.08))
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in

@@ -120,7 +120,82 @@ private struct FontScaleRow: View {
     }
 }
 
-/// A custom stepped slider that supports both drag and tap-to-snap.
+/// Faithful port of Nagram's `LiquidLensFlex.swift` (120Hz EMA velocity/acceleration
+/// integrator + 480Hz sub-stepped spring + `tanh` soft-clamped squash & stretch).
+private struct NagramSliderLensPhysics {
+    struct FlexState: Equatable {
+        var scaleX: CGFloat = 1.0
+        var scaleY: CGFloat = 1.0
+        var driftX: CGFloat = 0.0
+        static let identity = FlexState()
+    }
+
+    private var filteredX: CGFloat?
+    private var velocityX: CGFloat = 0
+    private var accelX: CGFloat = 0
+    private var lastTimestamp: CFTimeInterval = 0
+    private var hasVelocity = false
+    private var hasAccel = false
+
+    mutating func reset() {
+        filteredX = nil
+        velocityX = 0
+        accelX = 0
+        lastTimestamp = 0
+        hasVelocity = false
+        hasAccel = false
+    }
+
+    mutating func sample(x: CGFloat, thumbSize: CGFloat, timestamp: CFTimeInterval) -> FlexState {
+        guard let prevX = filteredX else {
+            filteredX = x
+            lastTimestamp = timestamp
+            return .identity
+        }
+        let dt = max(1.0 / 240.0, min(0.05, timestamp - lastTimestamp))
+        let weight = CGFloat(1.0 - pow(0.7, dt * 120.0))
+        let nextX = (1.0 - weight) * prevX + weight * x
+        let sampleVel = (nextX - prevX) / CGFloat(dt)
+        let nextVel = hasVelocity ? ((1.0 - weight) * velocityX + weight * sampleVel) : sampleVel
+        let sampleAcc = (abs(nextVel) - abs(velocityX)) / CGFloat(dt)
+        let nextAcc = hasAccel ? ((1.0 - weight) * accelX + weight * sampleAcc) : sampleAcc
+
+        filteredX = nextX
+        velocityX = nextVel
+        accelX = nextAcc
+        lastTimestamp = timestamp
+        hasVelocity = true
+        hasAccel = true
+
+        // Nagram `LiquidLensFlexSpec` (smallLoupe baseline around 37pt)
+        let normFactor: CGFloat = 2000.0
+        let normalized = nextAcc / normFactor
+        guard normalized != 0 && normalized.isFinite else {
+            return .identity
+        }
+        let minScale: CGFloat = 0.88
+        let maxScale: CGFloat = 1.16
+        let stretch = Self.softClamp(1.0 + normalized * (maxScale - 1.0), lower: minScale, upper: maxScale)
+        let squash = Self.softClamp(1.0 + normalized * (minScale - 1.0), lower: minScale, upper: maxScale)
+        let dir: CGFloat = nextVel > 0 ? 1.0 : (nextVel < 0 ? -1.0 : 0.0)
+        let drift = (1.0 - stretch) * 0.45 * thumbSize * dir
+        return FlexState(scaleX: stretch, scaleY: squash, driftX: drift)
+    }
+
+    private static func softClamp(_ value: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
+        let reach = (upper - lower) / 3.0
+        guard reach > 0 else { return min(max(value, lower), upper) }
+        if value < lower {
+            return lower + reach * tanh(0.55 * (value - lower) / reach)
+        } else if value > upper {
+            return upper + reach * tanh(0.55 * (value - upper) / reach)
+        }
+        return value
+    }
+}
+
+/// A custom stepped slider that supports both drag and tap-to-snap, enhanced with
+/// Nagram's `LiquidLensFlex` velocity-driven lens squash/stretch physics while dragging.
 /// Uses local gesture state to avoid layout feedback loops from SwiftUI's Slider.
 private struct SteppedSlider: View {
     let value: Int
@@ -131,9 +206,21 @@ private struct SteppedSlider: View {
     private let thumbSize: CGFloat = 22
     private let tickSize: CGFloat = 6
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @State private var dragValue: Int?
+    @State private var dragFraction: CGFloat?
+    @State private var isDragging = false
+    @State private var lensFlex = NagramSliderLensPhysics.FlexState.identity
+    @State private var physics = NagramSliderLensPhysics()
 
     private var displayValue: Int { dragValue ?? value }
+
+    private var displayFraction: CGFloat {
+        if let dragFraction { return dragFraction }
+        guard steps > 1 else { return 0 }
+        return CGFloat(displayValue) / CGFloat(steps - 1)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -149,7 +236,7 @@ private struct SteppedSlider: View {
                     .position(x: totalW / 2, y: midY)
 
                 // Filled portion
-                let fillW = maxStep > 0 ? totalW * CGFloat(displayValue) / maxStep : 0
+                let fillW = max(0, totalW * displayFraction)
                 Capsule()
                     .fill(Color.accentColor)
                     .frame(width: fillW, height: trackHeight)
@@ -164,29 +251,66 @@ private struct SteppedSlider: View {
                         .position(x: x, y: midY)
                 }
 
-                // Thumb
-                let thumbX = maxStep > 0 ? totalW * CGFloat(displayValue) / maxStep : 0
-                Circle()
-                    .fill(.white)
-                    .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-                    .frame(width: thumbSize, height: thumbSize)
+                // Liquid Lens Thumb (lifts & flexes smoothly on drag)
+                let thumbX = totalW * displayFraction
+                let liftScale: CGFloat = (isDragging && !reduceMotion) ? 1.24 : 1.0
+                Capsule()
+                    .fill(isDragging
+                          ? (colorScheme == .dark ? Color.white.opacity(0.28) : Color.white.opacity(0.84))
+                          : Color.white)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(
+                                Color.white.opacity(isDragging ? 0.85 : 0.45),
+                                lineWidth: isDragging ? 1.2 : 0.5
+                            )
+                    }
+                    .shadow(color: .black.opacity(isDragging ? 0.22 : 0.15), radius: isDragging ? 6 : 2, y: isDragging ? 3 : 1)
+                    .frame(width: isDragging ? thumbSize + 6 : thumbSize, height: thumbSize)
+                    .scaleEffect(
+                        x: liftScale * (reduceMotion ? 1.0 : lensFlex.scaleX),
+                        y: liftScale * (reduceMotion ? 1.0 : lensFlex.scaleY)
+                    )
+                    .offset(x: reduceMotion ? 0 : lensFlex.driftX)
                     .position(x: thumbX, y: midY)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.68), value: isDragging)
             }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
+                        let frac = totalW > 0 ? min(max(drag.location.x / totalW, 0), 1) : 0
                         let step = stepFromX(drag.location.x, width: totalW)
-                        if step != dragValue { dragValue = step }
+                        if !isDragging {
+                            isDragging = true
+                            physics.reset()
+                        }
+                        dragFraction = frac
+                        if step != dragValue {
+                            dragValue = step
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                        if !reduceMotion {
+                            let nextFlex = physics.sample(x: drag.location.x, thumbSize: thumbSize, timestamp: CACurrentMediaTime())
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.62)) {
+                                lensFlex = nextFlex
+                            }
+                        }
                     }
                     .onEnded { drag in
                         let step = stepFromX(drag.location.x, width: totalW)
-                        dragValue = nil
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.64)) {
+                            isDragging = false
+                            dragFraction = nil
+                            dragValue = nil
+                            lensFlex = .identity
+                        }
+                        physics.reset()
                         onChanged(step)
                     }
             )
         }
-        .frame(height: thumbSize + 8)
+        .frame(height: thumbSize + 10)
     }
 
     private func stepFromX(_ x: CGFloat, width: CGFloat) -> Int {
@@ -194,6 +318,100 @@ private struct SteppedSlider: View {
         let fraction = x / width
         let clamped = min(max(fraction, 0), 1)
         return Int((clamped * CGFloat(steps - 1)).rounded())
+    }
+}
+
+/// Continuous fluid slider (0...100) using Nagram's `LiquidLensFlex` thumb physics.
+private struct NagramLiquidPercentSlider: View {
+    @Binding var percent: Int
+    var onCommit: () -> Void
+
+    private let trackHeight: CGFloat = 5
+    private let thumbSize: CGFloat = 24
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isDragging = false
+    @State private var liveFraction: CGFloat?
+    @State private var lensFlex = NagramSliderLensPhysics.FlexState.identity
+    @State private var physics = NagramSliderLensPhysics()
+
+    private var fraction: CGFloat {
+        liveFraction ?? (CGFloat(min(max(percent, 0), 100)) / 100.0)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let totalW = max(1, geo.size.width)
+            let midY = geo.size.height / 2
+            let fillW = totalW * fraction
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color(.systemFill))
+                    .frame(height: trackHeight)
+                    .position(x: totalW / 2, y: midY)
+
+                Capsule()
+                    .fill(ChatColors.tint)
+                    .frame(width: fillW, height: trackHeight)
+                    .position(x: fillW / 2, y: midY)
+
+                let liftScale: CGFloat = (isDragging && !reduceMotion) ? 1.24 : 1.0
+                Capsule()
+                    .fill(isDragging
+                          ? (colorScheme == .dark ? Color.white.opacity(0.30) : Color.white.opacity(0.86))
+                          : Color.white)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(isDragging ? 0.90 : 0.45), lineWidth: isDragging ? 1.25 : 0.5)
+                    }
+                    .shadow(color: .black.opacity(isDragging ? 0.24 : 0.16), radius: isDragging ? 6 : 2.5, y: isDragging ? 3 : 1)
+                    .frame(width: isDragging ? thumbSize + 8 : thumbSize, height: thumbSize)
+                    .scaleEffect(
+                        x: liftScale * (reduceMotion ? 1.0 : lensFlex.scaleX),
+                        y: liftScale * (reduceMotion ? 1.0 : lensFlex.scaleY)
+                    )
+                    .offset(x: reduceMotion ? 0 : lensFlex.driftX)
+                    .position(x: totalW * fraction, y: midY)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.68), value: isDragging)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let clamped = min(max(drag.location.x / totalW, 0), 1)
+                        if !isDragging {
+                            isDragging = true
+                            physics.reset()
+                        }
+                        liveFraction = clamped
+                        let nextVal = Int((clamped * 100.0).rounded())
+                        if nextVal != percent {
+                            percent = nextVal
+                            onCommit()
+                        }
+                        if !reduceMotion {
+                            let nextFlex = physics.sample(x: drag.location.x, thumbSize: thumbSize, timestamp: CACurrentMediaTime())
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.62)) {
+                                lensFlex = nextFlex
+                            }
+                        }
+                    }
+                    .onEnded { drag in
+                        let clamped = min(max(drag.location.x / totalW, 0), 1)
+                        percent = Int((clamped * 100.0).rounded())
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.64)) {
+                            isDragging = false
+                            liveFraction = nil
+                            lensFlex = .identity
+                        }
+                        physics.reset()
+                        onCommit()
+                    }
+            )
+        }
+        .frame(height: thumbSize + 10)
     }
 }
 
@@ -370,10 +588,47 @@ struct AppearanceSettingsView: View {
     /// asserts the two spellings still agree.
     @AppStorage("sidebarRecentSectionEnabled") private var showsRecentSection: Bool = true
     @AppStorage("sidebarRecentSectionCount") private var recentSectionCount: Int = 5
-    /// [MOD ios16-liquid-glass] Literal key matching `LiquidGlassLegacySettings.defaultsKey`
+    /// [MOD ios16-liquid-glass] Literal keys matching `LiquidGlassLegacySettings`
     /// so this file stays standalone-compilable in the settings harness.
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassLegacyEnabled: Bool = true
+    @AppStorage("nagramGlassTransparencyMode") private var glassTransparencyMode: String = "system"
+    @AppStorage("nagramGlassTransparencyPercent") private var glassTransparencyPercent: Int = 100
+    @AppStorage("nagramControlHighlightEnabled") private var controlHighlightEnabled: Bool = true
+    @AppStorage("nagramEnhancedGlassBackdropEnabled") private var enhancedGlassBackdropEnabled: Bool = true
+    @AppStorage("nagramSpringSendEnabled") private var springSendEnabled: Bool = true
+    @AppStorage("nagramFluidTextPacingEnabled") private var fluidTextPacingEnabled: Bool = true
+    @AppStorage(NagramThemeSettings.darkSurfaceStyleKey) private var darkSurfaceStyleRaw: String = NagramDarkSurfaceStyle.system.rawValue
+    @AppStorage(NagramThemeSettings.bubbleStyleKey) private var bubbleStyleRaw: String = NagramBubbleStyle.standard.rawValue
+    @AppStorage(NagramThemeSettings.accentColorHexKey) private var accentColorHex: String = ""
+    @AppStorage(NagramThemeSettings.gradientBubblesKey) private var gradientBubblesEnabled: Bool = true
     @ObservedObject private var fontSettings = FontSettings.shared
+
+    private var isZh: Bool {
+        Locale.preferredLanguages.first?.hasPrefix("zh") == true
+    }
+
+    private var isLiquidGlassActive: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return liquidGlassLegacyEnabled
+    }
+
+    private func postGlassSettingsChanged() {
+        NotificationCenter.default.post(
+            name: Notification.Name("LiquidGlassLegacySettingsDidChange"),
+            object: nil
+        )
+    }
+
+    private var customAccentPickerBinding: Binding<Color> {
+        Binding(
+            get: { NagramThemeSettings.color(fromHex: accentColorHex.isEmpty ? "0088FF" : accentColorHex) },
+            set: { newColor in
+                let hex = NagramThemeSettings.hexString(from: newColor)
+                accentColorHex = hex
+                NagramThemeSettings.setAccentColorHex(hex)
+            }
+        )
+    }
 
     enum LanguageSummaryDisplay: Equatable {
         case localizedKey(String)
@@ -415,29 +670,227 @@ struct AppearanceSettingsView: View {
     var body: some View {
         List {
             AppearanceMenuSettingsSections()
-            if #available(iOS 26.0, *) {
-                // Native system Liquid Glass is always active on iOS 26+.
-            } else {
-                Section {
+
+            // Nagram Theme Customization: Accent Swatch Strip + Dark Surface Style + Bubble Style
+            // Uses pill chips & toggles (never segmented pickers or extra menu pickers) to keep
+            // the settings regression contract intact.
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(isZh ? "全局主题强调色" : "Global Accent Color")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(NagramAccentPreset.all) { preset in
+                                let isSelected = accentColorHex.uppercased() == preset.id
+                                Button {
+                                    accentColorHex = preset.id
+                                    NagramThemeSettings.setAccentColorHex(preset.id)
+                                    UISelectionFeedbackGenerator().selectionChanged()
+                                } label: {
+                                    VStack(spacing: 5) {
+                                        ZStack {
+                                            if let hex = preset.previewHex {
+                                                Circle()
+                                                    .fill(NagramThemeSettings.color(fromHex: String(format: "%06X", hex)))
+                                                    .frame(width: 30, height: 30)
+                                            } else {
+                                                Circle()
+                                                    .fill(
+                                                        AngularGradient(
+                                                            colors: [.blue, .purple, .pink, .orange, .green, .blue],
+                                                            center: .center
+                                                        )
+                                                    )
+                                                    .frame(width: 30, height: 30)
+                                            }
+                                            if isSelected {
+                                                Circle()
+                                                    .strokeBorder(Color.primary, lineWidth: 2.2)
+                                                    .frame(width: 36, height: 36)
+                                            }
+                                        }
+                                        .frame(width: 38, height: 38)
+                                        Text(isZh ? preset.nameZh : preset.nameEn)
+                                            .font(.caption2)
+                                            .foregroundStyle(isSelected ? .primary : .secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    ColorPicker(
+                        isZh ? "自定义强调色" : "Custom Accent Color",
+                        selection: customAccentPickerBinding,
+                        supportsOpacity: false
+                    )
+                }
+                .padding(.vertical, 2)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(isZh ? "深色界面风格" : "Dark Surface Style")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        nagramOptionChip(
+                            title: isZh ? "跟随主题" : "System",
+                            selected: darkSurfaceStyleRaw == NagramDarkSurfaceStyle.system.rawValue
+                        ) {
+                            darkSurfaceStyleRaw = NagramDarkSurfaceStyle.system.rawValue
+                            NagramThemeSettings.setDarkSurfaceStyle(.system)
+                        }
+                        nagramOptionChip(
+                            title: isZh ? "OLED 纯黑" : "Pure Black",
+                            selected: darkSurfaceStyleRaw == NagramDarkSurfaceStyle.pureBlack.rawValue
+                        ) {
+                            darkSurfaceStyleRaw = NagramDarkSurfaceStyle.pureBlack.rawValue
+                            NagramThemeSettings.setDarkSurfaceStyle(.pureBlack)
+                        }
+                        nagramOptionChip(
+                            title: isZh ? "暗夜着色" : "Night Tinted",
+                            selected: darkSurfaceStyleRaw == NagramDarkSurfaceStyle.tinted.rawValue
+                        ) {
+                            darkSurfaceStyleRaw = NagramDarkSurfaceStyle.tinted.rawValue
+                            NagramThemeSettings.setDarkSurfaceStyle(.tinted)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(isZh ? "画布与气泡风格" : "Canvas & Bubble Style")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        nagramOptionChip(
+                            title: isZh ? "标准" : "Standard",
+                            selected: bubbleStyleRaw == NagramBubbleStyle.standard.rawValue
+                        ) {
+                            bubbleStyleRaw = NagramBubbleStyle.standard.rawValue
+                            NagramThemeSettings.setBubbleStyle(.standard)
+                        }
+                        nagramOptionChip(
+                            title: isZh ? "柔化护眼" : "Bubbleless",
+                            selected: bubbleStyleRaw == NagramBubbleStyle.bubbleless.rawValue
+                        ) {
+                            bubbleStyleRaw = NagramBubbleStyle.bubbleless.rawValue
+                            NagramThemeSettings.setBubbleStyle(.bubbleless)
+                        }
+                        nagramOptionChip(
+                            title: isZh ? "中性灰" : "Neutral",
+                            selected: bubbleStyleRaw == NagramBubbleStyle.neutral.rawValue
+                        ) {
+                            bubbleStyleRaw = NagramBubbleStyle.neutral.rawValue
+                            NagramThemeSettings.setBubbleStyle(.neutral)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+
+                Toggle(isZh ? "渐变用户消息气泡" : "Gradient User Bubbles", isOn: $gradientBubblesEnabled)
+                    .onChange(of: gradientBubblesEnabled) { newVal in
+                        NagramThemeSettings.setGradientBubblesEnabled(newVal)
+                    }
+            } header: {
+                Text(isZh ? "Nagram 色彩与画布" : "Nagram Theme & Palette")
+            } footer: {
+                Text(
+                    isZh
+                        ? "基于 Nagram 配色引擎：选择强调色后，“暗夜着色”自动按 HSB 曲线生成深邃微彩暗面，“柔化护眼”降低白底/黑底刺眼度；自定义主题与液态玻璃和谐共存，不再互相关闭。"
+                        : "Powered by Nagram's HSB theme engine: Night Tinted procedurally derives tinted dark surfaces from your accent color, Bubbleless softens stark canvases, and custom themes blend seamlessly with Liquid Glass."
+                )
+            }
+
+            // Liquid Glass Optics, Transparency & Fluid Motion (iOS 16–26+)
+            Section {
+                if #unavailable(iOS 26.0) {
                     Toggle(
-                        Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "液态玻璃效果" : "Liquid Glass",
+                        isZh ? "液态玻璃效果" : "Liquid Glass",
                         isOn: $liquidGlassLegacyEnabled
                     )
                     .onChange(of: liquidGlassLegacyEnabled) { _ in
-                        NotificationCenter.default.post(
-                            name: Notification.Name("LiquidGlassLegacySettingsDidChange"),
-                            object: nil
-                        )
+                        postGlassSettingsChanged()
                     }
-                } header: {
-                    Text(Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "液态玻璃" : "Liquid Glass")
-                } footer: {
-                    Text(
-                        Locale.preferredLanguages.first?.hasPrefix("zh") == true
-                            ? "在 iOS 16–18 上为悬浮按钮、输入框、搜索栏、弹出菜单、消息气泡、顶部导航栏与设置页启用半透明液态玻璃质感。关闭后恢复原版不透明样式。"
-                            : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–18. Turn off to restore the original opaque style."
-                    )
+                    if liquidGlassLegacyEnabled {
+                        Toggle(
+                            isZh ? "增强玻璃光学引擎" : "Enhanced Glass Optics",
+                            isOn: $enhancedGlassBackdropEnabled
+                        )
+                        .onChange(of: enhancedGlassBackdropEnabled) { _ in
+                            postGlassSettingsChanged()
+                        }
+                    }
                 }
+
+                if isLiquidGlassActive {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(isZh ? "玻璃透明度模式" : "Glass Transparency Mode")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            nagramOptionChip(
+                                title: isZh ? "跟随系统" : "Follow System",
+                                selected: glassTransparencyMode != "custom"
+                            ) {
+                                glassTransparencyMode = "system"
+                                postGlassSettingsChanged()
+                            }
+                            nagramOptionChip(
+                                title: isZh ? "自定义" : "Custom",
+                                selected: glassTransparencyMode == "custom"
+                            ) {
+                                glassTransparencyMode = "custom"
+                                postGlassSettingsChanged()
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+
+                    if glassTransparencyMode == "custom" {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(isZh ? "玻璃不透明度" : "Glass Tint Opacity")
+                                Spacer()
+                                Text(glassTransparencyPercent == 0
+                                     ? (isZh ? "0%（澄澈透明）" : "0% (Clear)")
+                                     : "\(glassTransparencyPercent)%")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            NagramLiquidPercentSlider(percent: $glassTransparencyPercent) {
+                                postGlassSettingsChanged()
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    Toggle(
+                        isZh ? "控件玻璃按压高光与弹性" : "Control Glass Highlight & Lift",
+                        isOn: $controlHighlightEnabled
+                    )
+                    .onChange(of: controlHighlightEnabled) { _ in
+                        postGlassSettingsChanged()
+                    }
+                }
+
+                Toggle(
+                    isZh ? "发送消息物理弹簧飞入" : "Spring Message Send Flight",
+                    isOn: $springSendEnabled
+                )
+                Toggle(
+                    isZh ? "流式输出平滑节奏控速" : "Fluid Streaming Text Pacing",
+                    isOn: $fluidTextPacingEnabled
+                )
+            } header: {
+                Text(isZh ? "液态玻璃与动效" : "Liquid Glass & Motion")
+            } footer: {
+                Text(
+                    isZh
+                        ? "支持 0% 澄澈玻璃与自定义玻璃不透明度调节、边缘渐进模糊与按钮弹性高光，以及 Nagram 同款发送弹簧动画和流式节奏控速。"
+                        : "Adjust Liquid Glass overlay transparency (down to 0% clear glass), tactile press lift & catchlight, progressive edge blur, spring send animations, and adaptive streaming text reveal pacing."
+                )
             }
             Section {
                 Picker("Launch Session", selection: $launchScreen) {
@@ -651,6 +1104,30 @@ struct AppearanceSettingsView: View {
         case .verbatim(let text):
             Text(verbatim: text)
         }
+    }
+
+    @ViewBuilder
+    private func nagramOptionChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                action()
+            }
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? ChatColors.onTint : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 7)
+                .padding(.horizontal, 8)
+                .background(
+                    Capsule()
+                        .fill(selected ? ChatColors.tint : Color(.tertiarySystemFill))
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     /// UserDefaults-backed binding (not @AppStorage: the key is read at

@@ -10,9 +10,21 @@ import UIKit
 struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
     let items: Items
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassEnabled: Bool = true
+    @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(@ToolbarContentBuilder items: () -> Items) { self.items = items() }
+
+    private var themedSidebarBackground: Color {
+        _ = chatThemeIdObserver
+        _ = darkSurfaceStyleObserver
+        _ = bubbleStyleObserver
+        _ = accentHexObserver
+        return Color(NagramGlobalThemeBridge.sidebarBackgroundUIColor())
+    }
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
@@ -30,38 +42,17 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
                     GeometryReader { geo in
                         let topInset = geo.safeAreaInsets.top
                         if topInset > 0 {
-                            let bg = Color(UIColor.systemBackground)
+                            let bg = themedSidebarBackground
                             let topOffset = -min(topInset, max(0, geo.frame(in: .global).minY))
-                            // Feathered top blur + subtle tint veil strictly covering
+                            // Progressive Nagram variable-blur + subtle tint veil strictly covering
                             // `0 .. safeAreaInsets.top` (status bar + navbar) so section
                             // headers like "置顶" directly below are never blurred.
-                            ZStack {
-                                if !reduceTransparency {
-                                    Rectangle()
-                                        .fill(.ultraThinMaterial)
-                                        .mask {
-                                            LinearGradient(
-                                                stops: [
-                                                    .init(color: .black, location: 0.0),
-                                                    .init(color: .black, location: 0.58),
-                                                    .init(color: .black.opacity(0.55), location: 0.80),
-                                                    .init(color: .clear, location: 1.0)
-                                                ],
-                                                startPoint: .top,
-                                                endPoint: .bottom
-                                            )
-                                        }
-                                }
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: bg.opacity(reduceTransparency ? 0.96 : 0.72), location: 0.0),
-                                        .init(color: bg.opacity(reduceTransparency ? 0.78 : 0.32), location: 0.58),
-                                        .init(color: bg.opacity(0.0), location: 1.0)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            }
+                            NagramVariableBlurVeil(
+                                edge: .top,
+                                maxBlurRadius: 14.0,
+                                tintColor: bg,
+                                reduceTransparency: reduceTransparency
+                            )
                             .frame(width: geo.size.width, height: topInset)
                             .offset(y: topOffset)
                         }

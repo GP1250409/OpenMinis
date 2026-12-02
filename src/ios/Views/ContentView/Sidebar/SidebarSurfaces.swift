@@ -137,19 +137,30 @@ private let folderEdgeHighlight = Color(UIColor { traits in
 /// over a separately-drawn shape.
 struct SearchBarSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
+    @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             // No .clipShape needed — glassEffect(in:) already clips to the
             // capsule, and no .shadow: the material carries its own.
-            content.glassEffect(.regular, in: .capsule)
+            let usesClear = LiquidGlassLegacySettings.usesClearGlass(mode: transparencyMode, percent: transparencyPercent)
+            let strength = LiquidGlassLegacySettings.tintStrength(mode: transparencyMode, percent: transparencyPercent)
+            let glass: Glass = {
+                var g: Glass = usesClear ? .clear : .regular
+                if let tint = NagramGlobalThemeBridge.glassTintUIColor(), strength > 0.001 {
+                    g = g.tint(Color(tint).opacity(strength))
+                }
+                return g
+            }()
+            content.glassEffect(glass, in: .capsule)
         } else if liquidGlassEnabled {
             content
                 .clipShape(Capsule())
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .composer))
         } else {
             content
-                .background(Color(UIColor.secondarySystemBackground))
+                .background(Color(NagramGlobalThemeBridge.sidebarCardUIColor()))
                 .clipShape(Capsule())
                 .shadow(color: .black.opacity(0.1), radius: 6, x: 0, y: 2)
         }
@@ -188,11 +199,20 @@ struct FABGlassMorphID: ViewModifier {
 private struct FolderSurface: ViewModifier {
     enum Kind { case lone, top, middle, bottom }
     let kind: Kind
+    @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+
     private var edgeColor: Color {
+        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver)
+        if NagramGlobalThemeBridge.isCustomSurfaceActive() {
+            return Color(NagramGlobalThemeBridge.sidebarCardEdgeUIColor())
+        }
         // Match official Minis: collapsed and expanded cards use the same
         // adaptive edge highlight (white 0.30 dark / black 0.08 light) across
         // all iOS versions.
-        folderEdgeHighlight
+        return folderEdgeHighlight
     }
     private var edgeWidth: CGFloat {
         0.75
@@ -237,11 +257,16 @@ private struct FolderSurface: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver)
+        let customTheme = NagramGlobalThemeBridge.isCustomSurfaceActive()
+        let customFill = Color(NagramGlobalThemeBridge.sidebarCardUIColor())
         content
         .background {
             // Keep the content on one structural path. Only the paint varies.
             ZStack {
-                if #available(iOS 26.0, *) {
+                if customTheme {
+                    shape.fill(customFill)
+                } else if #available(iOS 26.0, *) {
                     if kind == .lone {
                         shape.fill(Self.sampledGlassColor)
                     } else {
@@ -329,9 +354,18 @@ struct FolderMemberRowBackground: View {
 /// behind it is masked to the area OUTSIDE this body (FolderWeldStrip).
 struct FolderCardFill: View {
     static let edgeInset: CGFloat = 0.5
+    @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+
     var body: some View {
+        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver)
         Group {
-            if #available(iOS 26.0, *) {
+            if NagramGlobalThemeBridge.isCustomSurfaceActive() {
+                RoundedRectangle(cornerRadius: 16 - Self.edgeInset, style: .continuous)
+                    .fill(Color(NagramGlobalThemeBridge.sidebarCardUIColor()))
+            } else if #available(iOS 26.0, *) {
                 // Solid, like a collapsed card: the platter snapshot has a
                 // clear backdrop, where a material would lift washed out.
                 RoundedRectangle(cornerRadius: 16 - Self.edgeInset, style: .continuous)

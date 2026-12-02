@@ -22,6 +22,112 @@
 
 import UIKit
 
+/// Faithful port of Nagram-iOS's `TextRevealController` (`StreamingTextReveal`):
+/// predicts the next streaming SSE chunk arrival via EWMA inter-arrival timing
+/// and computes a smooth, stall-free reveal velocity so bursty chunks appear as
+/// a continuous fluid stream rather than stutter-and-dump batches.
+final class NagramTextRevealController {
+    private static let velocityTau: Double = 0.12
+    private static let gapEwmaAlpha: Double = 0.4
+    private static let initialGap: Double = 0.5
+    private static let stallFloor: Double = 0.10
+    private static let finalizeTime: Double = 0.30
+    private static let frameDtCap: Double = 0.05
+    private static let initialInputRate: Double = 40.0
+
+    private(set) var revealedCount: Double
+    private var velocity: Double = 0.0
+    private var avgInterArrival: Double = NagramTextRevealController.initialGap
+    private var lastSampleTime: Double?
+    private var lastSampleLength: Int?
+    private var predictedNextArrivalTime: Double?
+    private var chunkCount: Int = 0
+    private(set) var latestLength: Int
+    private(set) var isFinalizing: Bool = false
+    private var lastFrameTime: Double?
+    var durationMultiplier: Double
+
+    init(initialRevealedCount: Int, initialLength: Int, durationMultiplier: Double = 1.0) {
+        self.revealedCount = Double(initialRevealedCount)
+        self.latestLength = initialLength
+        self.durationMultiplier = max(0.0001, durationMultiplier)
+    }
+
+    var currentGlyphCount: Int { Int(revealedCount) }
+
+    func observeUpdate(latestLength: Int, at now: Double) {
+        if let lastLen = lastSampleLength {
+            if latestLength > lastLen {
+                if let lastTime = lastSampleTime {
+                    let interArrival = max(now - lastTime, 0.001)
+                    avgInterArrival = Self.gapEwmaAlpha * interArrival
+                        + (1.0 - Self.gapEwmaAlpha) * avgInterArrival
+                }
+                lastSampleTime = now
+                lastSampleLength = latestLength
+                predictedNextArrivalTime = now + avgInterArrival
+                chunkCount += 1
+            } else if latestLength < lastLen {
+                lastSampleLength = latestLength
+            }
+        } else {
+            lastSampleTime = now
+            lastSampleLength = latestLength
+            predictedNextArrivalTime = now + avgInterArrival
+            chunkCount += 1
+        }
+        self.latestLength = latestLength
+        if revealedCount > Double(latestLength) {
+            revealedCount = Double(latestLength)
+        }
+    }
+
+    func finalize(finalLength: Int) {
+        latestLength = finalLength
+        isFinalizing = true
+        if revealedCount > Double(finalLength) {
+            revealedCount = Double(finalLength)
+        }
+    }
+
+    @discardableResult
+    func tick(now: Double) -> (revealedGlyphCount: Int, isComplete: Bool) {
+        let dt = min(now - (lastFrameTime ?? now), Self.frameDtCap)
+        let lag = max(0.0, Double(latestLength) - revealedCount)
+        let targetVelocity: Double
+        if isFinalizing {
+            targetVelocity = max(velocity, lag / Self.finalizeTime)
+        } else if chunkCount < 2 {
+            targetVelocity = lag > 0.0 ? Self.initialInputRate : 0.0
+        } else if let predNext = predictedNextArrivalTime {
+            let timeToNext = max(Self.stallFloor, predNext - now)
+            targetVelocity = lag / timeToNext
+        } else {
+            targetVelocity = lag > 0.0 ? Self.initialInputRate : 0.0
+        }
+        let smoothing = min(1.0, dt / Self.velocityTau)
+        velocity += (targetVelocity - velocity) * smoothing
+        revealedCount = min(Double(latestLength), revealedCount + velocity * dt / durationMultiplier)
+        lastFrameTime = now
+        let isComplete = isFinalizing && revealedCount >= Double(latestLength)
+        return (Int(revealedCount), isComplete)
+    }
+
+    /// Adaptive stagger span (in seconds) for a newly arrived batch of `unitCount`
+    /// words/gaps, pacing them smoothly across the EWMA predicted arrival gap.
+    func adaptiveBatchWindow(unitCount: Int, charCount: Int, now: Double) -> CFTimeInterval {
+        guard unitCount > 1 else { return 0.0 }
+        let predictedGap: Double
+        if chunkCount >= 2, let pred = predictedNextArrivalTime {
+            predictedGap = max(Self.stallFloor, pred - now)
+        } else {
+            predictedGap = max(Self.stallFloor, Double(charCount) / Self.initialInputRate)
+        }
+        // Keep stagger tight enough that typing feels crisp, wide enough to bridge SSE gaps.
+        return min(0.32, max(0.06, predictedGap * 0.72))
+    }
+}
+
 /// Drives word-by-word alpha fade-in for newly appended text in an
 /// NSTextStorage. Lives on the SelectableMarkdownView Coordinator; one
 /// instance per on-screen textView.
@@ -53,9 +159,16 @@ final class TextFadeAnimator {
     /// naturally rather than queueing into an ever-growing tail.
     private static let staggerWindow: CFTimeInterval = 0.10
 
-    private static func stagger(forWordCount count: Int) -> CFTimeInterval {
+    private static var fluidPacingEnabled: Bool {
+        if let stored = UserDefaults.standard.object(forKey: "nagramFluidTextPacingEnabled") as? Bool {
+            return stored
+        }
+        return true
+    }
+
+    private static func stagger(forWordCount count: Int, window: CFTimeInterval = staggerWindow) -> CFTimeInterval {
         guard count > 0 else { return 0 }
-        return staggerWindow / CFTimeInterval(count)
+        return window / CFTimeInterval(count)
     }
 
     // MARK: - State
@@ -77,6 +190,8 @@ final class TextFadeAnimator {
 
     private var words: [FadeWord] = []
     private var displayLink: CADisplayLink?
+    private var revealController: NagramTextRevealController?
+    private var lastScheduledTailStart: CFTimeInterval = 0
 
     // MARK: - Init
 
@@ -128,13 +243,33 @@ final class TextFadeAnimator {
         guard !wordRanges.isEmpty, wordRanges.count <= Self.maxAnimatedWords else { return }
 
         let now = CACurrentMediaTime()
-        let step = Self.stagger(forWordCount: wordRanges.count)
-        // Each batch starts its ripple at `now` and overlaps any still-fading
-        // earlier batch — this is what makes the reveal read as a steady,
-        // natural flow rather than a queue that grows a longer and longer tail
-        // the faster tokens arrive (Microsoft SwiftStreamingMarkdown does the
-        // same: baseStartTime = CACurrentMediaTime() per batch).
-        let baseStart = now
+        let batchWindow: CFTimeInterval
+        let baseStart: CFTimeInterval
+        if Self.fluidPacingEnabled {
+            let controller = revealController ?? {
+                let c = NagramTextRevealController(
+                    initialRevealedCount: safeRange.location,
+                    initialLength: NSMaxRange(safeRange)
+                )
+                revealController = c
+                return c
+            }()
+            controller.observeUpdate(latestLength: NSMaxRange(safeRange), at: now)
+            batchWindow = controller.adaptiveBatchWindow(
+                unitCount: wordRanges.count,
+                charCount: safeRange.length,
+                now: now
+            )
+            // Chain smoothly onto a slightly-ahead tail (capped at +0.16s) so rapid bursts
+            // glide continuously instead of jumping in chunks, while never building latency lag.
+            baseStart = min(now + 0.16, max(now, lastScheduledTailStart))
+            lastScheduledTailStart = baseStart + batchWindow
+        } else {
+            batchWindow = Self.staggerWindow
+            baseStart = now
+            lastScheduledTailStart = now
+        }
+        let step = Self.stagger(forWordCount: wordRanges.count, window: batchWindow)
 
         // Batch all alpha-0 writes inside one begin/endEditing so TextKit only
         // posts a single processEditing pass for the whole appended tail.
@@ -179,6 +314,8 @@ final class TextFadeAnimator {
             requestRedraw()
         }
         words.removeAll(keepingCapacity: true)
+        revealController = nil
+        lastScheduledTailStart = 0
     }
 
     // MARK: - Frame loop

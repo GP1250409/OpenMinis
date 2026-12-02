@@ -24,7 +24,22 @@ extension ContentView {
         ? UIColor(red: 80/255, green: 76/255, blue: 66/255, alpha: 1)
         : UIColor(red: 183/255, green: 175/255, blue: 150/255, alpha: 1) })
 
-    /// Glass TINT for the new-chat FAB — deliberately NOT `newChatBrandColor`.
+    private static var resolvedNewChatGlassTint: Color {
+        if let accent = NagramGlobalThemeBridge.accentUIColor() {
+            return Color(UIColor { traits in
+                let resolved = accent.resolvedColor(with: traits)
+                return resolved.withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.34 : 0.24)
+            })
+        }
+        return Self.newChatGlassTint
+    }
+
+    private static var resolvedNewChatBrandColor: Color {
+        if let accent = NagramGlobalThemeBridge.accentUIColor() {
+            return Color(accent)
+        }
+        return Self.newChatBrandColor
+    }
     ///
     /// Tinting with the raw brand colour at full strength produced an opaque
     /// disc with no refraction at all (measured on device: ring pixel std 1.1
@@ -144,6 +159,7 @@ extension ContentView {
                     .frame(width: 56, height: 56)
                     .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton, tint: tint))
                     .contentShape(Circle())
+                    .modifier(NagramGlassTouchEffectModifier(shape: Circle(), pressedScale: 1.12))
                     .contentShape(.contextMenuPreview, Circle())
             } else {
                 Circle()
@@ -152,6 +168,31 @@ extension ContentView {
                     .shadow(color: .black.opacity(fallbackShadowOpacity), radius: 8, x: 0, y: 4)
                     .contentShape(.contextMenuPreview, Circle())
             }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private struct ModernFABCircleSurface<Icon: View>: View {
+        let tint: Color?
+        let icon: Icon
+        @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
+        @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
+
+        var body: some View {
+            let usesClear = LiquidGlassLegacySettings.usesClearGlass(mode: transparencyMode, percent: transparencyPercent)
+            let strength = LiquidGlassLegacySettings.tintStrength(mode: transparencyMode, percent: transparencyPercent)
+            let base: Glass = usesClear ? .clear : .regular
+            let effectiveGlass: Glass = {
+                if let tint, strength > 0.001 {
+                    return base.tint(tint.opacity(strength))
+                }
+                return base
+            }()
+            icon
+                .frame(width: 56, height: 56)
+                .glassEffect(effectiveGlass, in: .circle)
+                .contentShape(.circle)
+                .contentShape(.contextMenuPreview, Circle())
         }
     }
 
@@ -199,43 +240,7 @@ extension ContentView {
         @ViewBuilder icon: () -> Icon
     ) -> some View {
         if #available(iOS 26.0, *) {
-            icon()
-                .frame(width: 56, height: 56)
-                .glassEffect(
-                    tint.map { Glass.regular.tint($0) } ?? Glass.regular,
-                    in: .circle
-                )
-                // [T-fab-glass-contextmenu-regression] Without this the long-press
-                // menu on the new-chat FAB stops opening.
-                //
-                // The pre-glass label was `Circle().fill(...)`, a filled shape,
-                // so its hit-test region was the whole 56x56 disc and
-                // `.contextMenu` (attached to that same view) picked up a
-                // long-press anywhere on the button. The glass version's content
-                // is a bare `Image` — `.frame` only reserves space, and
-                // `.glassEffect` draws a material without contributing a
-                // hit-testable shape — so the only interactive pixels left were
-                // the glyph's own strokes. A long press on the surrounding
-                // (visually filled) area hit nothing and no menu appeared.
-                //
-                // Tapping still worked, which is what made this look like a
-                // gesture-priority fight with glassEffect rather than a hit-test
-                // hole: DraggableFAB re-applies `.frame` and `.onTapGesture` at
-                // ITS level, one layer out, so taps were being caught there.
-                // `.contextMenu` is the only one of the three attached inside.
-                //
-                // Restoring an explicit circular content shape gives the glass
-                // surface the same hit region the filled Circle had. Applied
-                // AFTER glassEffect so it covers the rendered disc.
-                .contentShape(.circle)
-                // …and the same shape again for the context-menu PREVIEW.
-                // `.contentShape(_:)` only sets the INTERACTION region; the
-                // lifted platter resolves its shape separately and otherwise
-                // falls back to the view's rectangular bounds, which is what
-                // showed a grey rounded-rect slab peeking out from under the
-                // circular button on long press. `ChatMessageRow` already
-                // declares the two shapes separately for the same reason.
-                .contentShape(.contextMenuPreview, Circle())
+            ModernFABCircleSurface(tint: tint, icon: icon())
         } else {
             LegacyFABCircleSurface(
                 tint: tint,
@@ -288,8 +293,8 @@ extension ContentView {
                 fabActions.send(.newChat)
             } label: {
                 Self.fabCircleSurface(
-                    tint: Self.newChatGlassTint,
-                    fallbackFill: Self.newChatBrandColor,
+                    tint: Self.resolvedNewChatGlassTint,
+                    fallbackFill: Self.resolvedNewChatBrandColor,
                     fallbackShadowOpacity: 0.2
                 ) {
                     NewChatFABIcon()

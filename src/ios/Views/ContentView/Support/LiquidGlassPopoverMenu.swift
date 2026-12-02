@@ -133,37 +133,56 @@ private struct LiquidGlassPopoverOverlayView: View {
     let onDismiss: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPresented = false
+    @State private var isDismissing = false
+    @State private var dismissGeneration = 0
     @State private var expandedSubmenuID: UUID?
+    @State private var frameRateClaim: NagramFrameRateBoost.Claim?
 
     private var anchorPoint: UnitPoint {
         alignment == .topLeading ? .topLeading : .topTrailing
+    }
+
+    private var openSpring: Animation {
+        reduceMotion ? .easeOut(duration: 0.12) : NagramNavigationMotion.frameMorphSpring
     }
 
     var body: some View {
         if let anchorRect {
             // Full-screen coordinate space matching `window.bounds` 1:1 so
             // `anchorRect` (window coords) aligns pixel-for-pixel with the
-            // underlying card with zero safe-area jump on appear/dismiss.
+            // underlying card/button with zero safe-area jump on appear/dismiss.
             GeometryReader { geo in
                 let maxHeight = max(220, geo.size.height * 0.62)
                 let panelWidth: CGFloat = 252
                 let panelEstHeight = min(maxHeight, estimatedPanelHeight)
                 let openAbove = anchorRect.midY > geo.size.height * 0.52
+                let isInPlaceMorph = (previewSnapshot == nil)
                 let rawX: CGFloat = anchorRect.midX > geo.size.width * 0.5
                     ? anchorRect.maxX - panelWidth
                     : anchorRect.minX
                 let clampedX = min(max(12, rawX), max(12, geo.size.width - panelWidth - 12))
+                // Nagram in-place liquid morph: button-anchored menus emerge from the
+                // trigger button's own edge (`±2pt` overlap), while long-press menus
+                // with lifted previews sit 10pt away so the lifted card stays unobstructed.
+                let gap: CGFloat = isInPlaceMorph ? -2 : 10
                 let rawY: CGFloat = openAbove
-                    ? anchorRect.minY - 10 - panelEstHeight
-                    : anchorRect.maxY + 10
+                    ? anchorRect.minY - gap - panelEstHeight
+                    : anchorRect.maxY + gap
                 let minY = safeInsets.top + 12
                 let maxY = max(minY, geo.size.height - safeInsets.bottom - 12 - panelEstHeight)
                 let clampedY = min(max(minY, rawY), maxY)
                 let scaleAnchor: UnitPoint = {
-                    let h: CGFloat = anchorRect.midX > geo.size.width * 0.5 ? 0.85 : 0.15
+                    let h: CGFloat = anchorRect.midX > geo.size.width * 0.5 ? 0.90 : 0.10
                     return UnitPoint(x: h, y: openAbove ? 1.0 : 0.0)
                 }()
+                let collapsedScaleX: CGFloat = isInPlaceMorph
+                    ? min(0.82, max(0.24, anchorRect.width / panelWidth))
+                    : 0.86
+                let collapsedScaleY: CGFloat = isInPlaceMorph
+                    ? min(0.70, max(0.22, anchorRect.height / max(panelEstHeight, 44)))
+                    : 0.86
 
                 ZStack(alignment: .topLeading) {
                     // Long-press menus with a lifted preview card use a frosted
@@ -178,7 +197,7 @@ private struct LiquidGlassPopoverOverlayView: View {
                                 Color.black.opacity(colorScheme == .dark ? 0.24 : 0.06)
                             }
                         } else {
-                            Color.black.opacity(colorScheme == .dark ? 0.26 : 0.08)
+                            Color.black.opacity(colorScheme == .dark ? 0.22 : 0.07)
                         }
                     }
                     .opacity(isPresented ? 1.0 : 0.0)
@@ -188,7 +207,7 @@ private struct LiquidGlassPopoverOverlayView: View {
                     }
 
                     // Lifted preview card locked 1:1 over the original card's
-                    // window rect (no scale jump) with crisp border + elevation.
+                    // window rect with subtle Nagram tactile lift & crisp elevation.
                     if let previewSnapshot {
                         let previewShape = RoundedRectangle(cornerRadius: previewCornerRadius, style: .continuous)
                         Image(uiImage: previewSnapshot)
@@ -216,6 +235,7 @@ private struct LiquidGlassPopoverOverlayView: View {
                                 x: 0,
                                 y: 10
                             )
+                            .scaleEffect(isPresented ? 1.0 : 0.96)
                             .opacity(isPresented ? 1.0 : 0.0)
                             .offset(x: anchorRect.minX, y: anchorRect.minY)
                             .allowsHitTesting(false)
@@ -223,7 +243,12 @@ private struct LiquidGlassPopoverOverlayView: View {
 
                     menuPanel(maxHeight: maxHeight, emphasizeShadow: true)
                         .frame(width: panelWidth)
-                        .scaleEffect(isPresented ? 1.0 : 0.88, anchor: scaleAnchor)
+                        .blur(radius: (isPresented || reduceMotion) ? 0 : 7)
+                        .scaleEffect(
+                            x: isPresented ? 1.0 : collapsedScaleX,
+                            y: isPresented ? 1.0 : collapsedScaleY,
+                            anchor: scaleAnchor
+                        )
                         .opacity(isPresented ? 1.0 : 0.0)
                         .offset(x: clampedX, y: clampedY)
                 }
@@ -231,9 +256,14 @@ private struct LiquidGlassPopoverOverlayView: View {
             }
             .ignoresSafeArea()
             .onAppear {
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                frameRateClaim = NagramFrameRateBoost.shared.claim()
+                withAnimation(openSpring) {
                     isPresented = true
                 }
+            }
+            .onDisappear {
+                frameRateClaim?.end()
+                frameRateClaim = nil
             }
         } else {
             GeometryReader { geo in
@@ -241,26 +271,32 @@ private struct LiquidGlassPopoverOverlayView: View {
                 ZStack(alignment: alignment) {
                     // Subtle dimmed scrim — tap anywhere outside to dismiss.
                     Color.black
-                        .opacity(isPresented ? (colorScheme == .dark ? 0.28 : 0.08) : 0)
+                        .opacity(isPresented ? (colorScheme == .dark ? 0.26 : 0.08) : 0)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture {
                             dismissWithAnimation()
                         }
 
-                    // Floating Liquid Glass Menu Panel
+                    // Floating Liquid Glass Menu Panel with Nagram morph & cross-blur
                     menuPanel(maxHeight: maxHeight, emphasizeShadow: false)
                         .frame(width: 252)
                         .padding(.top, 52)
                         .padding(.horizontal, 12)
-                        .scaleEffect(isPresented ? 1.0 : 0.86, anchor: anchorPoint)
+                        .blur(radius: (isPresented || reduceMotion) ? 0 : 7)
+                        .scaleEffect(isPresented ? 1.0 : 0.78, anchor: anchorPoint)
                         .opacity(isPresented ? 1.0 : 0.0)
                 }
             }
             .onAppear {
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                frameRateClaim = NagramFrameRateBoost.shared.claim()
+                withAnimation(openSpring) {
                     isPresented = true
                 }
+            }
+            .onDisappear {
+                frameRateClaim?.end()
+                frameRateClaim = nil
             }
         }
     }
@@ -483,10 +519,24 @@ private struct LiquidGlassPopoverOverlayView: View {
     }
 
     private func dismissWithAnimation(after: (() -> Void)? = nil) {
-        withAnimation(.easeOut(duration: 0.16)) {
+        // Interruptible dismissal: tapping outside mid-open immediately reverses
+        // the morph without waiting for the open spring to settle, guarded by a
+        // generation counter so duplicate taps never fire `onDismiss` twice.
+        guard !isDismissing else { return }
+        isDismissing = true
+        dismissGeneration &+= 1
+        let gen = dismissGeneration
+        let duration: Double = reduceMotion ? 0.10 : 0.18
+        if frameRateClaim == nil {
+            frameRateClaim = NagramFrameRateBoost.shared.claim()
+        }
+        withAnimation(reduceMotion ? .easeOut(duration: duration) : .spring(response: 0.22, dampingFraction: 0.92)) {
             isPresented = false
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+            guard dismissGeneration == gen else { return }
+            frameRateClaim?.end()
+            frameRateClaim = nil
             onDismiss()
             after?()
         }

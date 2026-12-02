@@ -90,6 +90,10 @@ struct MinisApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @AppStorage("appLanguage") private var appLanguage: String = ""
+    @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
     @StateObject private var shareCoordinator = ShareCoordinator.shared
     @ObservedObject private var fontSettings = FontSettings.shared
     @ObservedObject private var configConfirmGate = ConfigConfirmationGate.shared
@@ -159,6 +163,14 @@ struct MinisApp: App {
         // storm that has caused 0x8BADF00D scene-update watchdog kills on
         // markdown tables during streaming.
         NSTextContainerSetSizeGuard.install()
+        // Wire global Nagram theme tokens into the decoupled LiquidGlass / Sidebar surface bridge
+        // so sidebar chrome, folder cards, and glass tints stay harmonized with ChatColors.
+        NagramGlobalThemeBridge.isCustomSurfaceActive = { ChatColors.isCustomSurfaceActive }
+        NagramGlobalThemeBridge.sidebarBackgroundUIColor = { ChatColors.backgroundUIColor }
+        NagramGlobalThemeBridge.sidebarCardUIColor = { ChatColors.secondaryBgUIColor }
+        NagramGlobalThemeBridge.sidebarCardEdgeUIColor = { ChatColors.sidebarCardEdgeUIColor }
+        NagramGlobalThemeBridge.glassTintUIColor = { ChatColors.glassTintUIColor }
+        NagramGlobalThemeBridge.accentUIColor = { ChatColors.globalAccentUIColor }
         // Enable in-app language override for String(localized:) and UIKit strings
         Bundle.enableLanguageOverride()
         let lang = UserDefaults.standard.string(forKey: "appLanguage") ?? ""
@@ -311,6 +323,10 @@ struct MinisApp: App {
                     }
                 }
                 .environmentObject(shareCoordinator)
+                .tint({
+                    let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver)
+                    return ChatColors.globalAccentUIColor.map { Color($0) }
+                }())
                 .preferredColorScheme(
                     appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil
                 )

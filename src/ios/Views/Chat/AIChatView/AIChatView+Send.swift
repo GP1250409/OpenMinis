@@ -129,6 +129,7 @@ extension AIChatView {
         }
         speechManager.recognizedText = ""
         lastRecognizedLength = 0
+        NagramSendFlightAnimator.shared.launchFlight(text: vm.inputText)
         vm.enqueuePrompt()
         // [inline-voice] Enqueue consumed the text — clear the voice transcript
         // too, otherwise it lingers in the panel (the "residual after swipe-send"
@@ -170,6 +171,7 @@ extension AIChatView {
         // onChange binding, so doing it before send() left send() with empty text
         // → "send() GUARD FAILED" and nothing was sent. send() consumes and clears
         // inputText itself; we re-arm voice listening only AFTER it has run.
+        NagramSendFlightAnimator.shared.launchFlight(text: vm.inputText)
         vm.send()
         // [inline-voice] Stay in voice mode after sending — clear the recognized
         // text and re-arm listening for the next utterance (close with ✕).

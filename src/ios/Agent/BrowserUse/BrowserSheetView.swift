@@ -75,7 +75,7 @@ struct BrowserSheetView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color(UIColor.secondarySystemBackground))
+                    .background(ChatColors.secondaryBg)
                     .allowsHitTesting(!readerBusy)
                 }
 
@@ -175,7 +175,7 @@ struct BrowserSheetView: View {
                     }
                     .font(.system(size: 18))
                     .padding(.vertical, 10)
-                    .background(Color(UIColor.secondarySystemBackground))
+                    .background(ChatColors.secondaryBg)
                     .allowsHitTesting(!readerBusy)
                 }
             }
@@ -1085,12 +1085,12 @@ private struct BrowserAddressBarIcon: View {
         ZStack {
             Image(systemName: "globe")
                 .font(.system(size: 14))
-                .foregroundStyle(isLoading ? Color.accentColor : .secondary)
+                .foregroundStyle(isLoading ? ChatColors.tint : .secondary)
 
             if isLoading {
                 Circle()
                     .trim(from: 0, to: 0.3)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .stroke(ChatColors.tint, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                     .frame(width: 22, height: 22)
                     .rotationEffect(.degrees(spinning ? 360 : 0))
                     .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: spinning)

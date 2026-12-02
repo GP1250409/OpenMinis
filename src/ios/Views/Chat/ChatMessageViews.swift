@@ -179,7 +179,15 @@ extension EnvironmentValues {
 private struct UserBubbleSurface: ViewModifier {
     let isQueued: Bool
     @Environment(\.chatSnapshotRendering) private var snapshotRendering
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
+    @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
+    @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramGradientBubblesEnabled") private var gradientBubblesObserver: Bool = true
 
     /// Matches `.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18))`
     /// on the row exactly — including the default (non-`.continuous`) corner
@@ -189,7 +197,13 @@ private struct UserBubbleSurface: ViewModifier {
         RoundedRectangle(cornerRadius: 18)
     }
 
+    private var usesStaticGlassRim: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return liquidGlassEnabled
+    }
+
     func body(content: Content) -> some View {
+        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver, accentHexObserver, gradientBubblesObserver)
         if isQueued {
             // Provisional look, identical on every OS version.
             content
@@ -199,12 +213,66 @@ private struct UserBubbleSurface: ViewModifier {
                         .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
                         .foregroundStyle(ChatColors.secondaryText.opacity(0.5))
                 )
-        } else if #available(iOS 26.0, *), !snapshotRendering, ChatThemeStore.current == nil {
-            content.glassEffect(.regular, in: shape)
-        } else if liquidGlassEnabled, !snapshotRendering, ChatThemeStore.current == nil {
-            content.modifier(LiquidGlassSurface(shape: shape, style: .bubble))
+        } else if !snapshotRendering, !ChatColors.hasCustomUserBubbleAppearance {
+            if #available(iOS 26.0, *) {
+                let usesClear = LiquidGlassLegacySettings.usesClearGlass(mode: transparencyMode, percent: transparencyPercent)
+                content.glassEffect(usesClear ? .clear : .regular, in: shape)
+            } else if liquidGlassEnabled {
+                content.modifier(LiquidGlassSurface(shape: shape, style: .bubble))
+            } else {
+                content.background(shape.fill(ChatColors.userBubble))
+            }
         } else {
-            content.background(shape.fill(ChatColors.userBubble))
+            // Nagram custom / gradient / bubbleless / neutral user bubble with zero-blur
+            // static glass specular rim (`normalY²` inspired top-to-bottom sheen).
+            let gradientColors = ChatColors.userBubbleGradientColors
+            content
+                .background {
+                    ZStack {
+                        if gradientColors.count >= 2 {
+                            shape.fill(
+                                LinearGradient(
+                                    colors: gradientColors,
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                        } else {
+                            shape.fill(ChatColors.userBubble)
+                        }
+                        if usesStaticGlassRim && !snapshotRendering {
+                            shape.fill(
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: .white.opacity(colorScheme == .dark ? 0.11 : 0.24), location: 0.0),
+                                        .init(color: .clear, location: 0.52),
+                                        .init(color: .white.opacity(colorScheme == .dark ? 0.04 : 0.10), location: 1.0)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                        }
+                    }
+                }
+                .overlay {
+                    if usesStaticGlassRim && !snapshotRendering {
+                        shape
+                            .strokeBorder(
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: .white.opacity(colorScheme == .dark ? 0.28 : 0.60), location: 0.0),
+                                        .init(color: .white.opacity(colorScheme == .dark ? 0.05 : 0.12), location: 0.48),
+                                        .init(color: .white.opacity(colorScheme == .dark ? 0.16 : 0.36), location: 1.0)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 0.75
+                            )
+                            .allowsHitTesting(false)
+                    }
+                }
         }
     }
 }
@@ -221,6 +289,10 @@ private struct PreviewContentSizeKey: PreferenceKey {
 
 struct ChatMessageRow: View {
     @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramGradientBubblesEnabled") private var gradientBubblesObserver: Bool = true
     @ObservedObject var message: ChatMessage
     /// Only the actively streaming message needs vm access (for typing indicator & stop button).
     let isActiveMessage: Bool
@@ -457,7 +529,7 @@ struct ChatMessageRow: View {
                     HStack(spacing: 6) {
                         SearchHighlightText(userDisplayText, key: searchKey())
                             .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
-                            .foregroundStyle(message.isQueued ? ChatColors.secondaryText : ChatColors.primaryText)
+                            .foregroundStyle(message.isQueued ? ChatColors.secondaryText : ChatColors.userBubbleTextColor)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
                             .modifier(UserBubbleSurface(isQueued: message.isQueued))
