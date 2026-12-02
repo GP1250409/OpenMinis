@@ -102,16 +102,11 @@ struct NavBarStyleModifier: ViewModifier {
         } else if liquidGlassEnabled {
             // [MOD ios16-liquid-glass] Extend message list behind the transparent
             // navbar with a Telegram-style feathered top edge blur veil behind
-            // the floating glass capsules. Hide the system navigation bar
-            // directly on the main view chain when `ChatLegacyGlassNavBar` is
-            // active (compact iPhone), so no duplicate "< Back" bar appears.
+            // the floating glass capsules. Attach the veil BEFORE
+            // `.ignoresSafeArea(.container, edges: .top)` so it shares y = 0
+            // (screen top behind the status bar) with the scrolling message list,
+            // while remaining strictly beneath `.safeAreaInset(edge: .top)`.
             content
-                .ignoresSafeArea(.container, edges: .top)
-                .toolbar(
-                    (usesCustomLegacyGlassBar && horizontalSizeClass == .compact) ? .hidden : .visible,
-                    for: .navigationBar
-                )
-                .toolbarBackground(.hidden, for: .navigationBar)
                 .overlay(alignment: .top) {
                     if usesCustomLegacyGlassBar {
                         ChatLegacyTopEdgeBlurVeil(
@@ -121,6 +116,12 @@ struct NavBarStyleModifier: ViewModifier {
                         )
                     }
                 }
+                .ignoresSafeArea(.container, edges: .top)
+                .toolbar(
+                    (usesCustomLegacyGlassBar && horizontalSizeClass == .compact) ? .hidden : .visible,
+                    for: .navigationBar
+                )
+                .toolbarBackground(.hidden, for: .navigationBar)
                 .overlay(alignment: .top) {
                     if measuresSafeArea {
                         Color.clear
@@ -168,8 +169,8 @@ private struct ChatLegacyTopEdgeBlurVeil: View {
 
     private var veilHeight: CGFloat {
         let barAndFeather: CGFloat = isCompactCustomBar
-            ? (LiquidGlassNavBarMetrics.chatCapsuleHeight + 10)
-            : 52
+            ? (LiquidGlassNavBarMetrics.chatCapsuleHeight + 12)
+            : 54
         return topSafeArea + barAndFeather
     }
 
@@ -182,7 +183,7 @@ private struct ChatLegacyTopEdgeBlurVeil: View {
                         LinearGradient(
                             stops: [
                                 .init(color: .black, location: 0.0),
-                                .init(color: .black, location: 0.56),
+                                .init(color: .black, location: 0.58),
                                 .init(color: .black.opacity(0.55), location: 0.80),
                                 .init(color: .clear, location: 1.0)
                             ],
@@ -193,8 +194,8 @@ private struct ChatLegacyTopEdgeBlurVeil: View {
             }
             LinearGradient(
                 stops: [
-                    .init(color: backgroundColor.opacity(reduceTransparency ? 0.95 : 0.45), location: 0.0),
-                    .init(color: backgroundColor.opacity(reduceTransparency ? 0.76 : 0.18), location: 0.62),
+                    .init(color: backgroundColor.opacity(reduceTransparency ? 0.96 : 0.72), location: 0.0),
+                    .init(color: backgroundColor.opacity(reduceTransparency ? 0.78 : 0.32), location: 0.58),
                     .init(color: backgroundColor.opacity(0.0), location: 1.0)
                 ],
                 startPoint: .top,

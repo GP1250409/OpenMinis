@@ -26,46 +26,48 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
                 .toolbar(.visible, for: .navigationBar)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .toolbar { items }
-                .overlay(alignment: .top) {
+                .overlay {
                     GeometryReader { geo in
-                        let bg = Color(UIColor.systemBackground)
-                        // Feathered top blur + subtle tint veil strictly bounded to
-                        // `safeAreaInsets.top` (status bar + navbar) so section
-                        // headers like "置顶" directly below are never blurred.
-                        ZStack {
-                            if !reduceTransparency {
-                                Rectangle()
-                                    .fill(.ultraThinMaterial)
-                                    .mask {
-                                        LinearGradient(
-                                            stops: [
-                                                .init(color: .black, location: 0.0),
-                                                .init(color: .black, location: 0.56),
-                                                .init(color: .black.opacity(0.55), location: 0.80),
-                                                .init(color: .clear, location: 1.0)
-                                            ],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    }
+                        let topInset = geo.safeAreaInsets.top
+                        if topInset > 0 {
+                            let bg = Color(UIColor.systemBackground)
+                            let topOffset = -min(topInset, max(0, geo.frame(in: .global).minY))
+                            // Feathered top blur + subtle tint veil strictly covering
+                            // `0 .. safeAreaInsets.top` (status bar + navbar) so section
+                            // headers like "置顶" directly below are never blurred.
+                            ZStack {
+                                if !reduceTransparency {
+                                    Rectangle()
+                                        .fill(.ultraThinMaterial)
+                                        .mask {
+                                            LinearGradient(
+                                                stops: [
+                                                    .init(color: .black, location: 0.0),
+                                                    .init(color: .black, location: 0.58),
+                                                    .init(color: .black.opacity(0.55), location: 0.80),
+                                                    .init(color: .clear, location: 1.0)
+                                                ],
+                                                startPoint: .top,
+                                                endPoint: .bottom
+                                            )
+                                        }
+                                }
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: bg.opacity(reduceTransparency ? 0.96 : 0.72), location: 0.0),
+                                        .init(color: bg.opacity(reduceTransparency ? 0.78 : 0.32), location: 0.58),
+                                        .init(color: bg.opacity(0.0), location: 1.0)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
                             }
-                            LinearGradient(
-                                stops: [
-                                    .init(color: bg.opacity(reduceTransparency ? 0.95 : 0.45), location: 0.0),
-                                    .init(color: bg.opacity(reduceTransparency ? 0.76 : 0.18), location: 0.62),
-                                    .init(color: bg.opacity(0.0), location: 1.0)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
+                            .frame(width: geo.size.width, height: topInset)
+                            .offset(y: topOffset)
                         }
-                        .frame(height: geo.safeAreaInsets.top)
-                        .ignoresSafeArea(edges: .top)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
                     }
-                    .frame(height: 0)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
         } else {
             content

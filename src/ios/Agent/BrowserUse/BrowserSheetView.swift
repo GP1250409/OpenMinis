@@ -836,13 +836,14 @@ private struct BrowserReaderRaisedPanel<Content: View>: View {
         GeometryReader { safe in
             let metrics = BrowserReaderPanelLayout(
                 safeTop: safe.safeAreaInsets.top, safeBottom: safe.safeAreaInsets.bottom,
-                safeLeft: safe.safeAreaInsets.leading, safeRight: safe.safeAreaInsets.trailing)
+                safeLeft: safe.safeAreaInsets.leading, safeRight: safe.safeAreaInsets.trailing,
+                displayCornerRadius: ComposerGeometry.deviceDisplayCornerRadius)
             VStack(spacing: 0) {
                 Color.clear.frame(height: metrics.topOffset).allowsHitTesting(false)
                 let outline = UnevenRoundedRectangle(
                     topLeadingRadius: metrics.topRadius, bottomLeadingRadius: metrics.bottomRadius,
                     bottomTrailingRadius: metrics.bottomRadius, topTrailingRadius: metrics.topRadius,
-                    style: .circular)
+                    style: .continuous)
                 content(metrics)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground))

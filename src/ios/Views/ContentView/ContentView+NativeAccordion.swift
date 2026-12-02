@@ -64,7 +64,7 @@ extension ContentView {
                 }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .background(Color(UIColor.systemBackground))
+                .background(StickySectionLabelBackdrop())
             )
         case .folder:
             return AnyView(folderSectionHeader(group, nativeAccordion: true))
@@ -79,6 +79,48 @@ extension ContentView {
                 stackRow(id, group: group)
                     .opacity(group.isDimmed(id) ? RecentSectionPlanner.dimOpacity : 1)
             )
+        }
+    }
+}
+
+/// Soft translucent backdrop for sticky date/group labels ("置顶", "最近", "本月", "Groups").
+/// Only affects the background behind the label so the foreground label text stays 100% sharp
+/// while rows scrolling underneath fade softly instead of being hard-clipped.
+private struct StickySectionLabelBackdrop: View {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let bg = Color(UIColor.systemBackground)
+        if #unavailable(iOS 26.0), liquidGlassEnabled, !reduceTransparency {
+            ZStack {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0.0),
+                                .init(color: .black, location: 0.68),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+                LinearGradient(
+                    stops: [
+                        .init(color: bg.opacity(0.84), location: 0.0),
+                        .init(color: bg.opacity(0.62), location: 0.65),
+                        .init(color: bg.opacity(0.0), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        } else {
+            bg
         }
     }
 }

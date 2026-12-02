@@ -49,8 +49,9 @@ assert 'usesFloatingChrome && !readerBusy && !isFullscreen && !isEditingReaderAd
 assert 'readerAddressTabID == pool.selectedTabId' in sheet
 raised = sheet.split('private struct BrowserReaderRaisedPanel', 1)[1].split('// MARK: - Reader chrome', 1)[0]
 for connection in ('UnevenRoundedRectangle(', 'topLeadingRadius: metrics.topRadius',
-                   'bottomTrailingRadius: metrics.bottomRadius', 'style: .circular', '.clipShape(outline)',
-                   'safeBottom: safe.safeAreaInsets.bottom', '.frame(height: metrics.topOffset)'):
+                   'bottomTrailingRadius: metrics.bottomRadius', 'style: .continuous', '.clipShape(outline)',
+                   'safeBottom: safe.safeAreaInsets.bottom', 'displayCornerRadius: ComposerGeometry.deviceDisplayCornerRadius',
+                   '.frame(height: metrics.topOffset)'):
     assert connection in raised
 assert '.fullScreenCover(item: route(raised: true), onDismiss: onDismiss)' in sheet
 assert 'legacyGlassEnabled && UIDevice.current.userInterfaceIdiom == .phone && isBrowser(item)' in sheet
@@ -122,25 +123,30 @@ func expect(_ pass: Bool, _ message: String) {
 let chromeSize = BrowserReaderChrome.controlSize
 let barSize = BrowserReaderChrome.toolbarHeight
 expect(chromeSize == 44 && barSize == 48, "the new panel does not resize the controls")
-for (width, height, top, bottom, left, right) in [
-    (320.0, 568.0, 20.0, 0.0, 0.0, 0.0), (375, 667, 20, 0, 0, 0),
-    (390, 844, 47, 34, 0, 0), (430, 932, 59, 34, 0, 0), (852, 393, 0, 21, 59, 47)
-] as [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] {
-    let panel = BrowserReaderPanelLayout(safeTop: top, safeBottom: bottom, safeLeft: left, safeRight: right)
+for (width, height, top, bottom, left, right, screenCorner) in [
+    (320.0, 568.0, 20.0, 0.0, 0.0, 0.0, 0.0),
+    (375.0, 667.0, 20.0, 0.0, 0.0, 0.0, 0.0),
+    (390.0, 844.0, 47.0, 34.0, 0.0, 0.0, 47.33),
+    (430.0, 932.0, 59.0, 34.0, 0.0, 0.0, 55.0),
+    (852.0, 393.0, 0.0, 21.0, 59.0, 47.0, 55.0)
+] as [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] {
+    let panel = BrowserReaderPanelLayout(safeTop: top, safeBottom: bottom, safeLeft: left, safeRight: right,
+                                         displayCornerRadius: screenCorner)
     let trailing = width - panel.sideOffset
     expect(panel.topOffset == max(0, top - 4), "outer edge rises toward the status bar")
     expect(panel.sideOffset >= max(left, right), "landscape clears the notch symmetrically")
-    expect(panel.bottomGap >= bottom + 4, "bottom controls stay above system gestures")
+    expect(panel.bottomGap >= BrowserReaderChrome.horizontalPadding && panel.bottomGap <= 22,
+           "bottom controls sit lower while clearing the home indicator")
     expect(panel.topOffset + panel.topRadius == panel.topOffset + panel.topGap + chromeSize / 2,
            "top arc and circle share their vertical center")
     expect(panel.sideOffset + panel.topRadius == panel.sideOffset + BrowserReaderChrome.horizontalPadding + chromeSize / 2 &&
            trailing - panel.topRadius == trailing - BrowserReaderChrome.horizontalPadding - chromeSize / 2,
            "both top arcs share the circles' horizontal centers")
-    expect(height - panel.bottomRadius == height - panel.bottomGap - barSize / 2,
-           "bottom arc and capsule share their vertical center")
-    expect(panel.sideOffset + panel.bottomRadius == panel.sideOffset + panel.bottomGap + barSize / 2 &&
-           trailing - panel.bottomRadius == trailing - panel.bottomGap - barSize / 2,
-           "both bottom arcs share the capsule's horizontal centers")
+    if panel.sideOffset == 0 {
+        expect(panel.bottomRadius == screenCorner, "portrait lower corners match physical iPhone display radius")
+    } else {
+        expect(panel.bottomRadius == panel.bottomGap + barSize / 2, "landscape lower corners stay concentric with bottom bar")
+    }
     expect(trailing - panel.sideOffset > 2 * panel.bottomRadius, "bottom bar has room for its two arcs")
     let original = UIEdgeInsets(top: 2, left: 3, bottom: 1, right: 4)
     let padding = panel.padded(original, automaticTop: 4, automaticBottom: bottom)

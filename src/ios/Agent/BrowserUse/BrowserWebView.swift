@@ -292,23 +292,43 @@ enum BrowserReaderChrome {
     }
 }
 
-/// One source of truth for real circular arcs and their matching controls.
+/// One source of truth for panel corners and their matching floating controls.
 struct BrowserReaderPanelLayout {
     let topOffset: CGFloat
     let sideOffset: CGFloat
     let bottomGap: CGFloat
+    let bottomRadius: CGFloat
     let topGap = BrowserReaderChrome.horizontalPadding
     var topRadius: CGFloat { topGap + BrowserReaderChrome.controlSize / 2 }
-    var bottomRadius: CGFloat { bottomGap + BrowserReaderChrome.toolbarHeight / 2 }
 
-    init(safeTop: CGFloat, safeBottom: CGFloat, safeLeft: CGFloat, safeRight: CGFloat) {
+    init(safeTop: CGFloat, safeBottom: CGFloat, safeLeft: CGFloat, safeRight: CGFloat,
+         displayCornerRadius: CGFloat = 0) {
         // On portrait iPhones the native large sheet starts below the
         // status-area boundary. Let the shape rise just into that boundary.
         topOffset = max(0, safeTop - 4)
         sideOffset = max(0, safeLeft, safeRight)
-        // Keep the bar above the home gesture area, and use this exact
-        // same gap horizontally (not the top row’s smaller gap).
-        bottomGap = max(BrowserReaderChrome.horizontalPadding, safeBottom + 4)
+        let barRadius = BrowserReaderChrome.toolbarHeight / 2
+        if sideOffset == 0 {
+            // Portrait: lower the floating bar closer to the home indicator
+            // (still clearing its 8..13pt band) and match the panel's lower
+            // corners directly to the physical iPhone display corner radius so
+            // no gray wedges peek out at the screen corners.
+            let targetGap: CGFloat
+            if displayCornerRadius >= 30 {
+                targetGap = min(22, displayCornerRadius - barRadius)
+            } else if safeBottom > 0 {
+                targetGap = min(22, safeBottom - 12)
+            } else {
+                targetGap = BrowserReaderChrome.horizontalPadding
+            }
+            bottomGap = max(BrowserReaderChrome.horizontalPadding, targetGap)
+            bottomRadius = max(0, displayCornerRadius)
+        } else {
+            // Landscape: panel is horizontally inset from the display edges,
+            // so lower corners stay concentric with the floating bottom capsule.
+            bottomGap = max(BrowserReaderChrome.horizontalPadding, safeBottom - 3)
+            bottomRadius = bottomGap + barRadius
+        }
     }
 
     func padded(_ original: UIEdgeInsets, automaticTop: CGFloat = 0, automaticBottom: CGFloat = 0) -> UIEdgeInsets {
