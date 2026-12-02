@@ -10,6 +10,7 @@ import UIKit
 struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
     let items: Items
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassEnabled: Bool = true
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(@ToolbarContentBuilder items: () -> Items) { self.items = items() }
 
@@ -28,21 +29,40 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
                 .overlay(alignment: .top) {
                     GeometryReader { geo in
                         let bg = Color(UIColor.systemBackground)
-                        // Pure lightweight transparent gradient strictly bounded to
+                        // Feathered top blur + subtle tint veil strictly bounded to
                         // `safeAreaInsets.top` (status bar + navbar) so section
                         // headers like "置顶" directly below are never blurred.
-                        LinearGradient(
-                            stops: [
-                                .init(color: bg.opacity(0.88), location: 0.0),
-                                .init(color: bg.opacity(0.62), location: 0.68),
-                                .init(color: bg.opacity(0.0), location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+                        ZStack {
+                            if !reduceTransparency {
+                                Rectangle()
+                                    .fill(.ultraThinMaterial)
+                                    .mask {
+                                        LinearGradient(
+                                            stops: [
+                                                .init(color: .black, location: 0.0),
+                                                .init(color: .black, location: 0.56),
+                                                .init(color: .black.opacity(0.55), location: 0.80),
+                                                .init(color: .clear, location: 1.0)
+                                            ],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    }
+                            }
+                            LinearGradient(
+                                stops: [
+                                    .init(color: bg.opacity(reduceTransparency ? 0.95 : 0.45), location: 0.0),
+                                    .init(color: bg.opacity(reduceTransparency ? 0.76 : 0.18), location: 0.62),
+                                    .init(color: bg.opacity(0.0), location: 1.0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
                         .frame(height: geo.safeAreaInsets.top)
                         .ignoresSafeArea(edges: .top)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                     }
                     .frame(height: 0)
                     .allowsHitTesting(false)

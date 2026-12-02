@@ -54,6 +54,7 @@ struct NavBarStyleModifier: ViewModifier {
     @Binding var topSafeAreaInset: CGFloat
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     /// [T-agent-transcript-navbar-lost] When false, the iOS 16-18 branch skips
     /// the safe-area measuring overlay entirely.
@@ -100,10 +101,10 @@ struct NavBarStyleModifier: ViewModifier {
                 .modifier(MacOS27OpaqueNavigationBar(background: ChatColors.background))
         } else if liquidGlassEnabled {
             // [MOD ios16-liquid-glass] Extend message list behind the transparent
-            // navbar with NO extra gradient/color backing behind the three
-            // independent floating glass capsules. Hide the system navigation
-            // bar directly on the main view chain when `ChatLegacyGlassNavBar`
-            // is active (compact iPhone), so no duplicate "< Back" bar appears.
+            // navbar with a Telegram-style feathered top edge blur veil behind
+            // the floating glass capsules. Hide the system navigation bar
+            // directly on the main view chain when `ChatLegacyGlassNavBar` is
+            // active (compact iPhone), so no duplicate "< Back" bar appears.
             content
                 .ignoresSafeArea(.container, edges: .top)
                 .toolbar(
@@ -111,6 +112,15 @@ struct NavBarStyleModifier: ViewModifier {
                     for: .navigationBar
                 )
                 .toolbarBackground(.hidden, for: .navigationBar)
+                .overlay(alignment: .top) {
+                    if usesCustomLegacyGlassBar {
+                        ChatLegacyTopEdgeBlurVeil(
+                            backgroundColor: ChatColors.background,
+                            isCompactCustomBar: horizontalSizeClass == .compact,
+                            reduceTransparency: reduceTransparency
+                        )
+                    }
+                }
                 .overlay(alignment: .top) {
                     if measuresSafeArea {
                         Color.clear
@@ -144,5 +154,105 @@ struct NavBarStyleModifier: ViewModifier {
                     }
                 }
         }
+    }
+}
+
+/// Telegram-style feathered frosted-glass veil for the chat top bar on iOS 16–25.
+/// Sits inside `NavBarStyleModifier`'s overlay (above the scrolling message list
+/// and strictly below `ChatLegacyGlassNavBar` / `topBanners` in Z-order).
+private struct ChatLegacyTopEdgeBlurVeil: View {
+    let backgroundColor: Color
+    let isCompactCustomBar: Bool
+    let reduceTransparency: Bool
+    @State private var topSafeArea: CGFloat = Self.currentWindowTopInset()
+
+    private var veilHeight: CGFloat {
+        let barAndFeather: CGFloat = isCompactCustomBar
+            ? (LiquidGlassNavBarMetrics.chatCapsuleHeight + 10)
+            : 52
+        return topSafeArea + barAndFeather
+    }
+
+    var body: some View {
+        ZStack {
+            if !reduceTransparency {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0.0),
+                                .init(color: .black, location: 0.56),
+                                .init(color: .black.opacity(0.55), location: 0.80),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+            }
+            LinearGradient(
+                stops: [
+                    .init(color: backgroundColor.opacity(reduceTransparency ? 0.95 : 0.45), location: 0.0),
+                    .init(color: backgroundColor.opacity(reduceTransparency ? 0.76 : 0.18), location: 0.62),
+                    .init(color: backgroundColor.opacity(0.0), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .frame(height: veilHeight)
+        .background {
+            WindowTopInsetProbe { next in
+                if abs(next - topSafeArea) > 0.5 {
+                    topSafeArea = next
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private static func currentWindowTopInset() -> CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+        return activeScene?.windows.first(where: \.isKeyWindow)?.safeAreaInsets.top
+            ?? activeScene?.windows.first?.safeAreaInsets.top
+            ?? 47
+    }
+}
+
+private struct WindowTopInsetProbe: UIViewRepresentable {
+    let onChange: (CGFloat) -> Void
+
+    final class ProbeView: UIView {
+        var onChange: ((CGFloat) -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            report()
+        }
+        private func report() {
+            guard let window else { return }
+            let top = window.safeAreaInsets.top
+            DispatchQueue.main.async { [weak self] in
+                self?.onChange?(top)
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let v = ProbeView()
+        v.isHidden = true
+        v.isUserInteractionEnabled = false
+        v.onChange = onChange
+        return v
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        uiView.onChange = onChange
     }
 }

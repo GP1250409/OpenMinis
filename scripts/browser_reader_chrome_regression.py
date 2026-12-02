@@ -66,8 +66,9 @@ assert '.frame(height: BrowserReaderChrome.toolbarHeight)' in bottom_bar
 surface = (ios / 'Views/ContentView/Support/LiquidGlassSurface.swift').read_text()
 rim = surface.split('struct LiquidGlassReaderBarSurface:', 1)[1].split('// MARK:', 1)[0]
 assert 'Capsule(style: .circular)' in rim
-assert 'capsule.strokeBorder(.ultraThinMaterial, lineWidth: rimWidth)' in rim
-assert 'capsule.inset(by: centerInset).fill(.thinMaterial)' in rim
+assert 'capsule.fill(.ultraThinMaterial)' in rim
+assert '.thinMaterial' not in rim
+assert 'LiquidGlassHardwareShadow(style: .floatingButton' in rim
 assert all(effect not in rim for effect in ('.drawingGroup(', '.compositingGroup(', 'takeSnapshot(', 'CABackdropLayer', 'meshTransform'))
 assert 'panelLayout?.topGap ?? BrowserReaderChrome.topPadding' in address
 assert 'panelLayout?.bottomGap ?? BrowserReaderChrome.bottomPadding' in sheet

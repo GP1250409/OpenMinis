@@ -307,36 +307,71 @@ private struct LiquidGlassHardwareShadow: UIViewRepresentable {
 
 // MARK: - Legacy raised browser bottom bar
 
-/// Two system backdrop materials instead of a bright wash over the entire bar.
-/// The narrow rim responds to the live content behind it; this is not a lens
-/// or a displacement filter. The center remains frosted for icon legibility.
+/// Translucent Telegram-inspired floating glass capsule for the legacy browser
+/// bottom bar: uniform `.ultraThinMaterial` live blur + restrained specular wash
+/// + bright Fresnel rim and soft hardware shadow (no opaque `.thinMaterial` or
+/// dark bottom border seam).
 struct LiquidGlassReaderBarSurface: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private let capsule = Capsule(style: .circular)
-    private let rimWidth: CGFloat = 3
-    // Half-point overlap prevents an unfiltered seam at antialiased edges.
-    private let centerInset: CGFloat = 2.5
 
     var body: some View {
         ZStack {
-            LiquidGlassHardwareShadow(style: .navBarButton, colorScheme: colorScheme)
-            capsule.strokeBorder(.ultraThinMaterial, lineWidth: rimWidth)
-            capsule.inset(by: centerInset).fill(.thinMaterial)
-            capsule.strokeBorder(
-                LinearGradient(stops: edgeLight, startPoint: .top, endPoint: .bottom),
-                lineWidth: 0.75
+            LiquidGlassHardwareShadow(style: .floatingButton, colorScheme: colorScheme)
+            capsule.fill(.ultraThinMaterial)
+            capsule.fill(luminanceWash)
+            capsule.strokeBorder(fresnelRim, lineWidth: 1.0)
+        }
+    }
+
+    private var luminanceWash: LinearGradient {
+        if colorScheme == .dark {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.15), location: 0.0),
+                    .init(color: .white.opacity(0.03), location: 0.48),
+                    .init(color: .white.opacity(0.09), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.46), location: 0.0),
+                    .init(color: .white.opacity(0.26), location: 0.48),
+                    .init(color: .white.opacity(0.36), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
             )
         }
     }
 
-    private var edgeLight: [Gradient.Stop] {
-        let isDark = colorScheme == .dark
-        return [
-            .init(color: .white.opacity(isDark ? 0.32 : 0.72), location: 0),
-            .init(color: .clear, location: 0.48),
-            .init(color: .black.opacity(isDark ? 0.20 : 0.12), location: 1)
-        ]
+    private var fresnelRim: LinearGradient {
+        if colorScheme == .dark {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.46), location: 0.0),
+                    .init(color: .white.opacity(0.09), location: 0.45),
+                    .init(color: .white.opacity(0.06), location: 0.62),
+                    .init(color: .white.opacity(0.28), location: 1.0)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        } else {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.95), location: 0.0),
+                    .init(color: .white.opacity(0.24), location: 0.45),
+                    .init(color: .white.opacity(0.75), location: 1.0)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
     }
 }
 
