@@ -167,6 +167,41 @@ struct SearchBarSurface: ViewModifier {
     }
 }
 
+/// [T-home-theme-surface-unify] Themed canvas for the SwiftUI `List` paths
+/// (search results, select mode, iPad/Mac split sidebar).
+///
+/// The native accordion renderer already paints `sidebarBackgroundUIColor`, but
+/// a plain `List` keeps the system canvas — black in dark mode — so with a
+/// non-default chat theme the searchable/selectable list read as a different
+/// colour from the rest of Home. This hides that system canvas and paints the
+/// theme surface instead; row/card fills are untouched.
+///
+/// Standalone (no ChatColors dependency) — it reads the same
+/// `NagramGlobalThemeBridge` closure the sidebar already uses.
+struct ThemedSidebarListBackdrop: ViewModifier {
+    @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
+
+    func body(content: Content) -> some View {
+        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, bubbleStyleObserver,
+                 accentHexObserver, accentOpacityObserver)
+        // Only diverge from the platform canvas when a NON-default chat theme
+        // is active: with the default/system theme the List keeps its native
+        // backdrop (and the iPad sidebar its grouped colour), so this cannot
+        // change the stock look.
+        if NagramGlobalThemeBridge.isCustomSurfaceActive() {
+            content
+                .scrollContentBackground(.hidden)
+                .background(Color(NagramGlobalThemeBridge.sidebarBackgroundUIColor()))
+        } else {
+            content
+        }
+    }
+}
+
 /// Tags the search FAB and the expanded search bar with ONE shared
 /// `glassEffectID`.
 ///
@@ -440,7 +475,12 @@ final class StablePinnedTitle: ObservableObject {
 
     init() {
         surface.isUserInteractionEnabled = false
-        surface.backgroundColor = .systemBackground
+        // [T-home-theme-surface-unify] The sticky date/group label paints an
+        // opaque band across the list while a bucket is pinned. It used the
+        // system background, so with any non-default chat theme the band read
+        // as a grey/black stripe over the themed canvas. Follow the selected
+        // theme's sidebar surface instead; the label text/colour is unchanged.
+        surface.backgroundColor = NagramGlobalThemeBridge.sidebarBackgroundUIColor()
         label.textColor = .secondaryLabel
         label.font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .subheadline).pointSize, weight: .semibold)
         label.accessibilityTraits = .header
@@ -450,6 +490,12 @@ final class StablePinnedTitle: ObservableObject {
     }
 
     func configure(ids: [String], enabled: Bool) {
+        // [T-home-theme-surface-unify] Re-read the themed surface on every
+        // configure so a live theme switch repaints the pinned band with the
+        // rest of the list (the overlay is a UIKit view, so it does not get
+        // the SwiftUI @AppStorage invalidation the rows do).
+        let themed = NagramGlobalThemeBridge.sidebarBackgroundUIColor()
+        if surface.backgroundColor != themed { surface.backgroundColor = themed }
         if self.ids != ids {
             self.ids = ids; firstY = nil; lastY = nil
             firstProbe = nil; lastProbe = nil

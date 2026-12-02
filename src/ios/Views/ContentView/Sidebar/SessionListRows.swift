@@ -76,7 +76,7 @@ struct SessionStackRow: View {
         .overlay {
             if isRegeneratingTitle {
                 ZStack {
-                    Color(.systemBackground).opacity(0.7)
+                    Color(NagramGlobalThemeBridge.sidebarBackgroundUIColor()).opacity(0.7)
                     ProgressView()
                 }
             }
@@ -207,7 +207,7 @@ struct SessionSplitRow: View {
         .overlay {
             if isRegeneratingTitle {
                 ZStack {
-                    Color(.systemBackground).opacity(0.7)
+                    Color(NagramGlobalThemeBridge.sidebarBackgroundUIColor()).opacity(0.7)
                     ProgressView()
                 }
             }
@@ -334,7 +334,13 @@ struct SessionRowPressStyle: ButtonStyle {
             configuration.label
                 .contentShape(Rectangle())
                 .overlay(Color(.systemFill).opacity(configuration.isPressed ? 1 : 0).allowsHitTesting(false))
-                .background(Color(.systemBackground))
+                // [T-home-theme-surface-unify] A plain row used to paint the
+                // SYSTEM background under itself, which is exactly the band
+                // that clashed with a non-default chat theme (black canvas vs
+                // grey rows, and vice versa). Paint the theme's sidebar surface
+                // so the row and the list behind it are one colour; the row
+                // content, insets and press feedback are untouched.
+                .background(Color(NagramGlobalThemeBridge.sidebarBackgroundUIColor()))
         }
     }
 }

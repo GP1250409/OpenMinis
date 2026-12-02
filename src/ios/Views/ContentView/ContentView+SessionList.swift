@@ -350,6 +350,11 @@ extension ContentView {
 
         }
         .listStyle(.plain)
+        // [T-home-theme-surface-unify] Same themed canvas as the accordion
+        // renderer (and the sticky pinned band), so the search / select / iPad
+        // split paths no longer show a system black-or-grey List canvas under
+        // a custom chat theme. Rows keep their own card paints.
+        .modifier(ThemedSidebarListBackdrop())
         .onAppear {
             stablePinnedTitle.configure(
                 ids: groupedSessionIDs(filteredSessions).first(where: { $0.label == "Pinned" && $0.folderId == nil })?.ids ?? [],
@@ -461,6 +466,11 @@ extension ContentView {
 
         }
         .listStyle(.plain)
+        // [T-home-theme-surface-unify] Same themed canvas as the accordion
+        // renderer (and the sticky pinned band), so the search / select / iPad
+        // split paths no longer show a system black-or-grey List canvas under
+        // a custom chat theme. Rows keep their own card paints.
+        .modifier(ThemedSidebarListBackdrop())
         .navigationSplitViewColumnWidth(min: 340, ideal: 380, max: 500)
         // [T-macos27-liquid-glass-navbar] See MacOS27GlassWorkaround. Applied to
         // the Mac sidebar List only; the iPhone compact list (the other branch

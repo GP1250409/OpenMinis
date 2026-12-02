@@ -27,6 +27,7 @@ struct LiquidGlassMenuItem: Identifiable {
     var isSelected: Bool = false
     var isDisabled: Bool = false
     var children: [LiquidGlassMenuItem]? = nil
+    var nativeSubmenu = false
     var action: (() -> Void)? = nil
 }
 
@@ -34,6 +35,36 @@ struct LiquidGlassMenuSection: Identifiable {
     let id = UUID()
     var headerTitle: String? = nil
     let items: [LiquidGlassMenuItem]
+}
+
+/// UIKit owns placement and transition of a child menu. Its parent row
+/// lives on the glass panel rather than expanding the scroll view inline.
+private struct LiquidGlassNativeSubmenuButton: UIViewRepresentable {
+    let item: LiquidGlassMenuItem
+    let children: [LiquidGlassMenuItem]
+    let onSelect: (() -> Void) -> Void
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        button.backgroundColor = .clear
+        button.showsMenuAsPrimaryAction = true
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        button.accessibilityLabel = item.title
+        button.accessibilityValue = item.subtitle
+        button.isEnabled = !item.isDisabled
+        button.menu = UIMenu(children: children.map { child in
+            var attributes: UIMenuElement.Attributes = []
+            if child.isDisabled { attributes.insert(.disabled) }
+            if child.isDestructive { attributes.insert(.destructive) }
+            return UIAction(title: child.title, image: child.systemImage.flatMap { UIImage(systemName: $0) },
+                            attributes: attributes, state: child.isSelected ? .on : .off) { _ in
+                onSelect { child.action?() }
+            }
+        })
+    }
 }
 
 // MARK: - Presenter
@@ -58,6 +89,7 @@ enum LiquidGlassPopoverMenu {
         alignment: Alignment = .topTrailing,
         anchorRect: CGRect? = nil,
         aboveComposer: Bool = false,
+        sourceWindow: UIWindow? = nil,
         previewSnapshot: UIImage? = nil,
         previewCornerRadius: CGFloat = 16,
         hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .light
@@ -65,7 +97,7 @@ enum LiquidGlassPopoverMenu {
         guard !sections.isEmpty, !aboveComposer || anchorRect != nil else { return }
         dismiss(animated: false)
 
-        guard let topVC = findTopViewController() else { return }
+        guard let topVC = findTopViewController(in: sourceWindow) else { return }
         let safeInsets = topVC.view.window?.safeAreaInsets ?? .zero
         lastPresentedAt = CACurrentMediaTime()
         let haptic = UIImpactFeedbackGenerator(style: hapticStyle)
@@ -108,14 +140,14 @@ enum LiquidGlassPopoverMenu {
         vc.dismiss(animated: animated)
     }
 
-    private static func findTopViewController() -> UIViewController? {
+    private static func findTopViewController(in sourceWindow: UIWindow?) -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
         let keyWindow = scenes
             .flatMap(\.windows)
             .first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first
-        var top = keyWindow?.rootViewController
+        var top = (sourceWindow ?? keyWindow)?.rootViewController
         while let presented = top?.presentedViewController {
             top = presented
         }
@@ -158,7 +190,7 @@ private struct LiquidGlassPopoverOverlayView: View {
             // underlying card/button with zero safe-area jump on appear/dismiss.
             GeometryReader { geo in
                 let minY = safeInsets.top + 12
-                let roomAboveComposer = max(1, anchorRect.minY - 8 - minY)
+                let roomAboveComposer = max(1, anchorRect.minY - 5 - minY)
                 let normalMaxHeight = max(220, geo.size.height * 0.62)
                 let maxHeight = aboveComposer ? min(normalMaxHeight, roomAboveComposer) : normalMaxHeight
                 let panelWidth: CGFloat = aboveComposer ? min(252, max(1, geo.size.width - 24)) : 252
@@ -173,12 +205,12 @@ private struct LiquidGlassPopoverOverlayView: View {
                 // Nagram in-place liquid morph: button-anchored menus emerge from the
                 // trigger button's own edge (`±2pt` overlap), while long-press menus
                 // with lifted previews sit 10pt away so the lifted card stays unobstructed.
-                let gap: CGFloat = aboveComposer ? 8 : (isInPlaceMorph ? -2 : 10)
+                let gap: CGFloat = aboveComposer ? 5 : (isInPlaceMorph ? -2 : 10)
                 let rawY: CGFloat = openAbove
                     ? anchorRect.minY - gap - panelEstHeight
                     : anchorRect.maxY + gap
                 let maxY = max(minY, geo.size.height - safeInsets.bottom - 12 - panelEstHeight)
-                let clampedY = min(max(minY, rawY), maxY)
+                let clampedY = aboveComposer ? max(minY, rawY) : min(max(minY, rawY), maxY)
                 let scaleAnchor: UnitPoint = {
                     let h: CGFloat = rightAligned ? 0.90 : 0.10
                     return UnitPoint(x: h, y: openAbove ? 1.0 : 0.0)
@@ -247,7 +279,8 @@ private struct LiquidGlassPopoverOverlayView: View {
                             .allowsHitTesting(false)
                     }
 
-                    menuPanel(maxHeight: maxHeight, emphasizeShadow: true)
+                    if !aboveComposer {
+                        menuPanel(maxHeight: maxHeight, emphasizeShadow: true)
                         .frame(width: panelWidth)
                         .blur(radius: (isPresented || reduceMotion) ? 0 : 7)
                         .scaleEffect(
@@ -257,10 +290,23 @@ private struct LiquidGlassPopoverOverlayView: View {
                         )
                         .opacity(isPresented ? 1.0 : 0.0)
                         .offset(x: clampedX, y: clampedY)
+                    }
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                .overlay {
+                    if aboveComposer {
+                        // Explicit viewport coordinates. Keep the real panel's
+                        // bottom edge attached even when height was overestimated.
+                        menuPanel(maxHeight: maxHeight, emphasizeShadow: true)
+                            .frame(width: panelWidth, height: panelEstHeight, alignment: .bottom)
+                            .scaleEffect(isPresented ? 1 : 0.82, anchor: .bottomLeading)
+                            .opacity(isPresented ? 1 : 0)
+                            .position(x: clampedX + panelWidth / 2, y: clampedY + panelEstHeight / 2)
+                    }
+                }
             }
-            .ignoresSafeArea()
+            .ignoresSafeArea(.container)
+            .ignoresSafeArea(.keyboard, edges: aboveComposer ? .bottom : [])
             .onAppear {
                 frameRateClaim = NagramFrameRateBoost.shared.claim()
                 withAnimation(openSpring) {
@@ -411,7 +457,25 @@ private struct LiquidGlassPopoverOverlayView: View {
 
     @ViewBuilder
     private func menuRow(_ item: LiquidGlassMenuItem) -> some View {
-        if let children = item.children, !children.isEmpty {
+        if let children = item.children, !children.isEmpty, item.nativeSubmenu {
+            HStack(spacing: 10) {
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(item.title).font(.system(size: 16)).lineLimit(1)
+                Spacer(minLength: 8)
+                if let icon = item.systemImage {
+                    Image(systemName: icon).frame(width: 22)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .accessibilityHidden(true)
+            .overlay {
+                LiquidGlassNativeSubmenuButton(item: item, children: children) { action in
+                    dismissWithAnimation(after: action)
+                }
+            }
+        } else if let children = item.children, !children.isEmpty {
             let isExpanded = expandedSubmenuID == item.id
             VStack(spacing: 0) {
                 Button {
@@ -866,11 +930,15 @@ struct LiquidGlassFrameProbe: UIViewRepresentable {
     final class Box {
         weak var view: UIView?
         @MainActor
-        func windowRect() -> CGRect? {
+        func windowAnchor() -> (rect: CGRect, window: UIWindow)? {
             guard let v = view, let window = v.window else { return nil }
             let r = v.convert(v.bounds, to: window)
-            return r.isEmpty ? nil : r
+            guard !r.isEmpty, !r.isInfinite, !r.isNull, window.bounds.intersects(r) else { return nil }
+            return (r, window)
         }
+
+        @MainActor
+        func windowRect() -> CGRect? { windowAnchor()?.rect }
     }
 
     let box: Box

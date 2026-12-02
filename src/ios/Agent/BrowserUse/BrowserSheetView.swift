@@ -328,8 +328,9 @@ struct BrowserSheetView: View {
                                    onReaderScroll: observesReaderScroll ? receiveReaderScroll : nil)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .id(ObjectIdentifier(manager.webView))
+                        .overlay { BrowserReaderEmptyBackdrop(manager: manager) }
                 } else {
-                    Color(UIColor.systemBackground)
+                    BrowserReaderBlankColor()
                 }
             }
             // Extend only the page behind the home indicator, not the reader
@@ -986,6 +987,27 @@ private struct BrowserReaderAddressField: UIViewRepresentable {
             parent.onSubmit()
             return false
         }
+    }
+}
+
+/// A WebKit tab can paint its initial about:blank white even in dark mode.
+/// Cover only the empty document, not the web view or its navigation once a
+/// real URL commits. Loading failures are still drawn above this layer.
+private struct BrowserReaderEmptyBackdrop: View {
+    @ObservedObject var manager: BrowserUseManager
+    var body: some View {
+        if manager.currentURL.isEmpty || manager.currentURL == "about:blank" {
+            BrowserReaderBlankColor()
+        }
+    }
+}
+
+private struct BrowserReaderBlankColor: View {
+    @Environment(\.colorScheme) private var colorScheme
+    var body: some View {
+        (colorScheme == .dark ? Color(white: 0.09) : Color.white)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

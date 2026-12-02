@@ -13,11 +13,18 @@ assert 'openChatLinkInPrimaryBrowser(url)' in links.split('func handleMinisURLTa
 assert 'safariURL' not in body and 'pool.openURL(' not in body.split('        if pool.newTab',1)[1]
 assert 'LiquidGlassFrameProbe(box: attachmentMenuAnchor)' in (chat/'AIChatView+InputBar.swift').read_text()
 controls=(chat/'AIChatView+ComposerControls.swift').read_text()
-assert controls.count('anchorRect: rect, aboveComposer: true')==2
+assert controls.count('anchorRect: anchor.rect, aboveComposer: true, sourceWindow: anchor.window')==2
 assert 'showAttachmentMenu = true' in controls.split('private func presentAttachmentGlassMenu',1)[1].split('private var attachmentMenuIcon',1)[0]
 presentation=(chat/'AIChatView.swift').read_text()
 assert '.browserReaderSheet(isPresented: $showBrowserSheet' in presentation
 assert '.alert(AppLocalized("Tabs"), isPresented: $showChatLinkTabLimit)' in presentation
+assert '.position(x: clampedX + panelWidth / 2, y: clampedY + panelEstHeight / 2)' in overlay
+assert 'alignment: .bottom)' in overlay
+assert 'button.menu = UIMenu(children: children.map' in overlay
+assert 'if let children = item.children, !children.isEmpty, item.nativeSubmenu' in overlay
+browser=(root.parent/'Agent/BrowserUse/BrowserSheetView.swift').read_text()
+assert 'manager.currentURL.isEmpty || manager.currentURL == "about:blank"' in browser
+assert 'colorScheme == .dark ? Color(white: 0.09) : Color.white' in browser
 swift='''import Foundation
 func withAnimation(_ action: () -> Void) { action() }
 final class Pool {
@@ -55,7 +62,7 @@ for screen in [CGSize(width:390,height:844), CGSize(width:844,height:390), CGSiz
     for y in [screen.height-170, screen.height-230, 125] {
         let card = CGRect(x: 12, y: y, width: screen.width-24, height: 100)
         let menu = place(card, screen, top: 47, bottom: 34)
-        precondition(menu.minX == card.minX && menu.maxY == card.minY - 8 && menu.minY >= 59)
+        precondition(menu.minX == card.minX && menu.maxY == card.minY - 5 && menu.minY >= 59)
     }
 }
 let regular = place(CGRect(x:335,y:65,width:44,height:44), CGSize(width:390,height:844), top:47,bottom:34,aboveComposer:false)

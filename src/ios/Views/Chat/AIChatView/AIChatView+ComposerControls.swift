@@ -55,16 +55,16 @@ extension AIChatView {
     private func presentAttachmentGlassMenu() {
         // Read the card (not +/- touch bounds or the empty/full chat height)
         // in window coordinates at the moment of the tap.
-        if let rect = attachmentMenuAnchor.windowRect() {
+        if let anchor = attachmentMenuAnchor.windowAnchor() {
             LiquidGlassPopoverMenu.present(sections: attachmentGlassMenuSections(),
-                                          anchorRect: rect, aboveComposer: true)
+                                          anchorRect: anchor.rect, aboveComposer: true, sourceWindow: anchor.window)
         } else {
             // A brand-new hosting surface may not have its probe attached yet.
             // Give layout one turn; never fall through to an unanchored glass panel.
             DispatchQueue.main.async {
-                if let rect = attachmentMenuAnchor.windowRect() {
+                if let anchor = attachmentMenuAnchor.windowAnchor() {
                     LiquidGlassPopoverMenu.present(sections: attachmentGlassMenuSections(),
-                                                  anchorRect: rect, aboveComposer: true)
+                                                  anchorRect: anchor.rect, aboveComposer: true, sourceWindow: anchor.window)
                 } else {
                     showAttachmentMenu = true
                 }
