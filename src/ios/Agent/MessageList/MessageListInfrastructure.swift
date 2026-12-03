@@ -776,7 +776,7 @@ class SelfSizingCell: UICollectionViewCell {
         super.prepareForReuse()
         // Clear any in-flight send entrance CoreAnimation layers before reuse
         // (literal keys keep standalone UIKit test slices self-contained).
-        for key in ["nagramSendPosY", "nagramSendPosX", "nagramSendScale", "nagramSendOpacity"] {
+        for key in ["nagramSendTransform", "nagramSendOpacity"] {
             layer.removeAnimation(forKey: key)
         }
         // [T-toolgroup-accordion] A recycled cell must not inherit the previous

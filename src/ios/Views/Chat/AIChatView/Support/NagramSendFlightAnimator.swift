@@ -24,9 +24,7 @@ final class NagramSendFlightAnimator {
     static let shared = NagramSendFlightAnimator()
 
     private static let animationKeys = [
-        "nagramSendPosY",
-        "nagramSendPosX",
-        "nagramSendScale",
+        "nagramSendTransform",
         "nagramSendOpacity"
     ]
 
@@ -155,35 +153,28 @@ final class NagramSendFlightAnimator {
 
         let layer = cell.layer
 
-        // Relative presentation-only spring transforms: the model layer stays at
-        // identity / opacity 1.0, so UICollectionView layout, self-sizing, and
-        // concurrent keyboard dismissal remain 100% consistent with zero ghosting.
-        let posY = CASpringAnimation(keyPath: "transform.translation.y")
-        posY.fromValue = 44.0
-        posY.toValue = 0.0
-        posY.mass = 1.0
-        posY.stiffness = 300.0
-        posY.damping = 26.0
-        posY.duration = posY.settlingDuration
-        layer.add(posY, forKey: "nagramSendPosY")
+        // Pivot the subtle scale-bloom at the bubble's bottom-right corner
+        // (keeping the 16pt right edge locked instead of drifting left across
+        // the full-width cell) with a compact +12pt upward lift so the bubble
+        // never dips into the floating tool card or leaves a gap while the
+        // software keyboard dismisses.
+        let pivotX = max(0, cell.bounds.width * 0.5 - 20)
+        let pivotY = cell.bounds.height * 0.5
+        let startScale: CGFloat = 0.92
+        let startY: CGFloat = 12.0
+        var fromTransform = CATransform3DIdentity
+        fromTransform = CATransform3DTranslate(fromTransform, pivotX, pivotY + startY, 0)
+        fromTransform = CATransform3DScale(fromTransform, startScale, startScale, 1.0)
+        fromTransform = CATransform3DTranslate(fromTransform, -pivotX, -pivotY, 0)
 
-        let posX = CASpringAnimation(keyPath: "transform.translation.x")
-        posX.fromValue = -10.0
-        posX.toValue = 0.0
-        posX.mass = 1.0
-        posX.stiffness = 400.0
-        posX.damping = 40.0
-        posX.duration = posX.settlingDuration
-        layer.add(posX, forKey: "nagramSendPosX")
-
-        let scale = CASpringAnimation(keyPath: "transform.scale")
-        scale.fromValue = 0.94
-        scale.toValue = 1.0
-        scale.mass = 1.0
-        scale.stiffness = 380.0
-        scale.damping = 32.0
-        scale.duration = scale.settlingDuration
-        layer.add(scale, forKey: "nagramSendScale")
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(caTransform3D: fromTransform)
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        spring.mass = 1.0
+        spring.stiffness = 360.0
+        spring.damping = 34.0
+        spring.duration = spring.settlingDuration
+        layer.add(spring, forKey: "nagramSendTransform")
 
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0.0
@@ -192,7 +183,7 @@ final class NagramSendFlightAnimator {
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer.add(fade, forKey: "nagramSendOpacity")
 
-        let hold = min(max(posY.settlingDuration, 0.36), 0.58)
+        let hold = min(max(spring.settlingDuration, 0.28), 0.45)
         DispatchQueue.main.asyncAfter(deadline: .now() + hold) {
             claim.end()
         }
@@ -201,26 +192,17 @@ final class NagramSendFlightAnimator {
     private func applyAssistantReveal(to cell: UICollectionViewCell) {
         Self.clearAnimations(on: cell)
         let layer = cell.layer
-        let startTime = layer.convertTime(CACurrentMediaTime(), from: nil) + 0.09
+        let startTime = layer.convertTime(CACurrentMediaTime(), from: nil) + 0.10
 
+        // Pure opacity reveal (no downward translation) so the placeholder
+        // never pokes into the floating tool card below while fading in.
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0.0
         fade.toValue = 1.0
         fade.beginTime = startTime
-        fade.duration = 0.20
+        fade.duration = 0.18
         fade.fillMode = .backwards
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer.add(fade, forKey: "nagramSendOpacity")
-
-        let slide = CASpringAnimation(keyPath: "transform.translation.y")
-        slide.fromValue = 10.0
-        slide.toValue = 0.0
-        slide.mass = 1.0
-        slide.stiffness = 320.0
-        slide.damping = 30.0
-        slide.beginTime = startTime
-        slide.duration = slide.settlingDuration
-        slide.fillMode = .backwards
-        layer.add(slide, forKey: "nagramSendPosY")
     }
 }

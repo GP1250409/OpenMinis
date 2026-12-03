@@ -72,6 +72,10 @@ private struct LiquidGlassNativeSubmenuButton: UIViewRepresentable {
 @MainActor
 enum LiquidGlassPopoverMenu {
     private static weak var activeController: UIViewController?
+    /// Retained hosting controller for non-modal window overlays (e.g. the
+    /// composer "+" menu) so presenting the menu never resigns the composer's
+    /// first responder or drops the software keyboard out from under it.
+    private static var activeOverlayHost: UIViewController?
     /// Timestamp of the last presentation, used by long-press hosts to ignore
     /// an accidental tap fired on finger-up right after the menu opens.
     private(set) static var lastPresentedAt: CFTimeInterval = 0
@@ -97,8 +101,10 @@ enum LiquidGlassPopoverMenu {
         guard !sections.isEmpty, !aboveComposer || anchorRect != nil else { return }
         dismiss(animated: false)
 
-        guard let topVC = findTopViewController(in: sourceWindow) else { return }
-        let safeInsets = topVC.view.window?.safeAreaInsets ?? .zero
+        let topVC = findTopViewController(in: sourceWindow)
+        let targetWindow = sourceWindow ?? topVC?.view.window
+        guard targetWindow != nil || topVC != nil else { return }
+        let safeInsets = targetWindow?.safeAreaInsets ?? .zero
         lastPresentedAt = CACurrentMediaTime()
         let haptic = UIImpactFeedbackGenerator(style: hapticStyle)
         haptic.impactOccurred()
@@ -118,6 +124,27 @@ enum LiquidGlassPopoverMenu {
         )
         let host = UIHostingController(rootView: rootView)
         host.view.backgroundColor = .clear
+
+        // For composer-anchored menus ("+"), mount directly onto the window
+        // instead of presenting an `.overFullScreen` modal VC. Modal
+        // presentation resigns first responder and drops the keyboard ~300pt,
+        // leaving the menu floating at the old pre-dismiss composer position.
+        if aboveComposer, let targetWindow {
+            host.view.frame = targetWindow.bounds
+            host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            dismissClosure = { [weak host] in
+                guard let host else { return }
+                host.view.removeFromSuperview()
+                if activeOverlayHost === host {
+                    activeOverlayHost = nil
+                }
+            }
+            activeOverlayHost = host
+            targetWindow.addSubview(host.view)
+            return
+        }
+
+        guard let topVC else { return }
         host.modalPresentationStyle = .overFullScreen
         host.modalTransitionStyle = .crossDissolve
 
@@ -135,6 +162,10 @@ enum LiquidGlassPopoverMenu {
     }
 
     static func dismiss(animated: Bool = false) {
+        if let overlay = activeOverlayHost {
+            activeOverlayHost = nil
+            overlay.view.removeFromSuperview()
+        }
         guard let vc = activeController else { return }
         activeController = nil
         vc.dismiss(animated: animated)
@@ -317,6 +348,11 @@ private struct LiquidGlassPopoverOverlayView: View {
                 frameRateClaim?.end()
                 frameRateClaim = nil
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                if aboveComposer && isPresented && !isDismissing {
+                    dismissWithAnimation()
+                }
+            }
         } else {
             GeometryReader { geo in
                 let maxHeight = max(220, geo.size.height * 0.66)
@@ -349,6 +385,11 @@ private struct LiquidGlassPopoverOverlayView: View {
             .onDisappear {
                 frameRateClaim?.end()
                 frameRateClaim = nil
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                if aboveComposer && isPresented && !isDismissing {
+                    dismissWithAnimation()
+                }
             }
         }
     }
