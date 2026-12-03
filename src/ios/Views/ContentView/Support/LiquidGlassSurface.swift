@@ -1086,7 +1086,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
         } else if glassEnabled {
             MaxWidthHuggingLayout(maxWidth: maxWidth) {
                 erased
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 8)
                     .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
             }
             .background {

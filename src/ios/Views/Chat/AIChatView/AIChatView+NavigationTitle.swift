@@ -51,10 +51,10 @@ extension AIChatView {
         // the cap). This is a MITIGATION of the system snapshot behavior, not
         // a fix of it: the top-crop of the snapshot itself is UIKit-level and
         // out of SwiftUI's reach.
-        let cap = max(120, UIScreen.main.bounds.width - 120)
         let usesCompactGlassNav = !ProcessInfo.processInfo.isiOSAppOnMac
             && liquidGlassEnabled
             && hSizeClass == .compact
+        let cap = max(120, UIScreen.main.bounds.width - (usesCompactGlassNav ? 136 : 120))
         if #available(iOS 19, *) {
             titleView
                 .frame(maxWidth: cap)
@@ -561,8 +561,8 @@ extension AIChatView {
         }
         .padding(.top, 2)
         .padding(.bottom, 6)
-        .padding(.leading, 4)
-        .padding(.trailing, 4)
+        .padding(.leading, 2)
+        .padding(.trailing, 2)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
         .anchorPreference(key: CompactChatCapsuleHitAnchors.self, value: .bounds) { bounds in
@@ -593,8 +593,8 @@ extension AIChatView {
             label
                 .padding(.top, 2)
                 .padding(.bottom, 6)
-                .padding(.leading, 4)
-                .padding(.trailing, 8)
+                .padding(.leading, 3)
+                .padding(.trailing, 2)
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
                 .anchorPreference(key: CompactChatCapsuleHitAnchors.self, value: .bounds) { bounds in

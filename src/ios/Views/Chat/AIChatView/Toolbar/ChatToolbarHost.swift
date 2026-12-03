@@ -260,8 +260,9 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
 /// Full-width transparent floating navigation bar for iOS 16–18 compact chat
 /// pages when Liquid Glass is enabled. Bypasses `UINavigationBar`'s asymmetric
 /// `.principal` container insets so leading `<`, centered hugging title capsule,
-/// and trailing `...` have exact symmetric screen-edge margins (`10pt`),
-/// identical `44pt` height, and equal left/right gaps.
+/// and trailing `...` have exact symmetric screen-edge margins (`16pt`, aligned
+/// with chat message/table content edges), identical `44pt` height, and equal
+/// left/right gaps.
 struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
     let key: ChatToolbarKey
     let showsTrailing: Bool
@@ -308,7 +309,7 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                 title()
             }
             .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 16)
             .padding(.vertical, 2)
         }
     }
