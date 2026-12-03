@@ -205,14 +205,19 @@ enum NagramCAFilterRuntime {
         return filter
     }
 
-    /// Exact Nagram `LegacyGlassView.swift` vibrancy color matrix (boosts saturation
-    /// and lifts blacks by +0.05 so glass stays luminous over dark & light pages).
+    /// Balanced iOS 26 Liquid Glass vibrancy filter: boosts underlying backdrop
+    /// saturation naturally (`1.65×`) without harsh RGB clipping or neon fringes.
     static func makeNagramVibrancyMatrixFilter() -> NSObject? {
+        if let saturate = makeFilter(type: "colorSaturate") {
+            saturate.setValue(1.65 as NSNumber, forKey: "inputAmount")
+            return saturate
+        }
         guard let filter = makeFilter(type: "colorMatrix") else { return nil }
+        // Fallback perceptual saturation matrix (s = 1.55, subtle +0.025 lift).
         var matrix: [Float32] = [
-            2.6705, -1.1087999, -0.1117, 0.0, 0.049999997,
-            -0.3295, 1.8914, -0.111899994, 0.0, 0.049999997,
-            -0.3297, -1.1084, 2.8881, 0.0, 0.049999997,
+            1.4328, -0.3934, -0.0394, 0.0, 0.025,
+            -0.1172, 1.1566, -0.0394, 0.0, 0.025,
+            -0.1172, -0.3934, 1.5106, 0.0, 0.025,
             0.0, 0.0, 0.0, 1.0, 0.0
         ]
         let value = NSValue(bytes: &matrix, objCType: "{CAColorMatrix=ffffffffffffffffffff}")
@@ -272,20 +277,19 @@ struct NagramLegacyGlassBackdropView: UIViewRepresentable {
 
             let blurRadius: Double
             if isClear {
-                blurRadius = {
-                    if #available(iOS 17.0, *) { return 2.5 }
-                    return 6.0
-                }()
+                blurRadius = 6.5
             } else {
+                // Calibrated to iOS 26 Liquid Glass optical diffusion so glass
+                // surfaces feel genuinely refractive and creamy rather than thin.
                 switch style {
                 case .floatingButton, .navBarButton, .pill:
-                    blurRadius = 2.5
+                    blurRadius = 11.0
                 case .composer:
-                    blurRadius = 3.2
+                    blurRadius = 14.0
                 case .popup, .menu:
-                    blurRadius = 5.0
+                    blurRadius = 18.0
                 case .bubble:
-                    blurRadius = 2.0
+                    blurRadius = 8.0
                 }
             }
 
@@ -673,7 +677,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                         ZStack {
                             NagramLegacyGlassBackdropView(style: style, isClear: usesClearGlass)
                                 .clipShape(shape)
-                            if !softTopChrome && tintStrength > 0.001 {
+                            if tintStrength > 0.001 {
                                 shape.fill(enhancedGlassBodyFill)
                             }
                         }
@@ -690,7 +694,11 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                         }
                     } else if softTopChrome {
                         if !reduceTransparency {
-                            shape.fill(Color.white.opacity(colorScheme == .dark ? 0.025 : 0.045))
+                            if usesEnhancedCABackdrop {
+                                shape.fill(softTopEnhancedSheen)
+                            } else {
+                                shape.fill(Color.white.opacity(colorScheme == .dark ? 0.025 : 0.045))
+                            }
                         }
                     } else {
                         shape.fill(innerSpecularWash)
@@ -717,20 +725,54 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     private var enhancedGlassBodyFill: Color {
         let baseAlpha: Double
         if colorScheme == .dark {
-            switch style {
-            case .popup, .menu: baseAlpha = 0.54
-            case .composer: baseAlpha = 0.42
-            case .floatingButton, .navBarButton, .pill, .bubble: baseAlpha = 0.34
+            if softTopChrome {
+                baseAlpha = 0.44
+            } else {
+                switch style {
+                case .popup, .menu: baseAlpha = 0.66
+                case .composer: baseAlpha = 0.56
+                case .floatingButton, .navBarButton, .pill, .bubble: baseAlpha = 0.50
+                }
             }
-            return Color(UIColor(red: 28/255.0, green: 28/255.0, blue: 32/255.0, alpha: 1.0))
+            return Color(UIColor(red: 36/255.0, green: 36/255.0, blue: 40/255.0, alpha: 1.0))
                 .opacity(baseAlpha * tintStrength)
         } else {
-            switch style {
-            case .popup, .menu: baseAlpha = 0.68
-            case .composer: baseAlpha = 0.56
-            case .floatingButton, .navBarButton, .pill, .bubble: baseAlpha = 0.50
+            if softTopChrome {
+                baseAlpha = 0.48
+            } else {
+                switch style {
+                case .popup, .menu: baseAlpha = 0.72
+                case .composer: baseAlpha = 0.62
+                case .floatingButton, .navBarButton, .pill, .bubble: baseAlpha = 0.56
+                }
             }
             return Color.white.opacity(baseAlpha * tintStrength)
+        }
+    }
+
+    /// Subtle iOS 26 curved meniscus catchlight for enhanced top-chrome capsules.
+    private var softTopEnhancedSheen: LinearGradient {
+        let s = 0.30 + 0.70 * tintStrength
+        if colorScheme == .dark {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.11 * s), location: 0.0),
+                    .init(color: .white.opacity(0.02 * s), location: 0.50),
+                    .init(color: .white.opacity(0.055 * s), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.24 * s), location: 0.0),
+                    .init(color: .white.opacity(0.04 * s), location: 0.50),
+                    .init(color: .white.opacity(0.12 * s), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         }
     }
 
@@ -1230,7 +1272,7 @@ final class LiquidGlassUIKitDiscView: UIView {
             && caBackdropLayer != nil
 
         if useCA, let backdrop = caBackdropLayer {
-            let blurRadius: Double = isClear ? ({ if #available(iOS 17.0, *) { return 2.5 } else { return 6.0 } }()) : 2.5
+            let blurRadius: Double = isClear ? 6.5 : 11.0
             if let blur = NagramCAFilterRuntime.makeGaussianBlurFilter(radius: blurRadius) {
                 if !isClear, let matrix = NagramCAFilterRuntime.makeNagramVibrancyMatrixFilter() {
                     backdrop.filters = [matrix, blur]
@@ -1241,12 +1283,14 @@ final class LiquidGlassUIKitDiscView: UIView {
             caBackdropContainer.isHidden = false
             blurView.isHidden = true
             let themeTint = NagramGlobalThemeBridge.glassTintUIColor()?.resolvedColor(with: traitCollection)
-            if let themeTint {
+            if !softTopChrome, let themeTint {
                 bodyTintLayer.backgroundColor = themeTint.withAlphaComponent(themeTint.cgColor.alpha * tintStrength).cgColor
             } else {
+                let darkAlpha: CGFloat = softTopChrome ? 0.44 : 0.50
+                let lightAlpha: CGFloat = softTopChrome ? 0.48 : 0.56
                 bodyTintLayer.backgroundColor = isDark
-                    ? UIColor(red: 28/255.0, green: 28/255.0, blue: 32/255.0, alpha: 0.34 * tintStrength).cgColor
-                    : UIColor(white: 1.0, alpha: 0.50 * tintStrength).cgColor
+                    ? UIColor(red: 36/255.0, green: 36/255.0, blue: 40/255.0, alpha: darkAlpha * tintStrength).cgColor
+                    : UIColor(white: 1.0, alpha: lightAlpha * tintStrength).cgColor
             }
         } else {
             caBackdropContainer.isHidden = true
@@ -1262,9 +1306,22 @@ final class LiquidGlassUIKitDiscView: UIView {
         outerHairlineLayer.lineWidth = softTopChrome ? ChatTitleCapsulePalette.rimWidth : 0.5
         if softTopChrome {
             outerHairlineLayer.strokeColor = ChatTitleCapsulePalette.rim(isDark: isDark).cgColor
-            bodyTintLayer.backgroundColor = UIColor.clear.cgColor
-            let wash = UIColor(white: 1, alpha: reduceTransparency ? 0 : (isDark ? 0.025 : 0.045)).cgColor
-            washLayer.colors = [wash, wash, wash]
+            if !useCA {
+                bodyTintLayer.backgroundColor = UIColor.clear.cgColor
+            }
+            if useCA && !reduceTransparency {
+                let s = 0.30 + 0.70 * tintStrength
+                washLayer.colors = isDark
+                    ? [UIColor(white: 1, alpha: 0.11 * s).cgColor,
+                       UIColor(white: 1, alpha: 0.02 * s).cgColor,
+                       UIColor(white: 1, alpha: 0.055 * s).cgColor]
+                    : [UIColor(white: 1, alpha: 0.24 * s).cgColor,
+                       UIColor(white: 1, alpha: 0.04 * s).cgColor,
+                       UIColor(white: 1, alpha: 0.12 * s).cgColor]
+            } else {
+                let wash = UIColor(white: 1, alpha: reduceTransparency ? 0 : (isDark ? 0.025 : 0.045)).cgColor
+                washLayer.colors = [wash, wash, wash]
+            }
             layer.shadowColor = UIColor.black.cgColor
             layer.shadowOpacity = isDark ? 0.24 : 0.08
             layer.shadowRadius = 6

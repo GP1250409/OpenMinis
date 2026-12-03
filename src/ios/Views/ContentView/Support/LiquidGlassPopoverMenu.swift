@@ -125,11 +125,11 @@ enum LiquidGlassPopoverMenu {
         let host = UIHostingController(rootView: rootView)
         host.view.backgroundColor = .clear
 
-        // For composer-anchored menus ("+"), mount directly onto the window
-        // instead of presenting an `.overFullScreen` modal VC. Modal
-        // presentation resigns first responder and drops the keyboard ~300pt,
-        // leaving the menu floating at the old pre-dismiss composer position.
-        if aboveComposer, let targetWindow {
+        // Mount non-preview menus directly onto the key window instead of
+        // presenting an `.overFullScreen` modal VC. That avoids both:
+        //  1) resigning first responder and dropping the software keyboard on "+"
+        //  2) UIKit's modal presentation-controller setup hitch on frame 1.
+        if (aboveComposer || previewSnapshot == nil), let targetWindow {
             host.view.frame = targetWindow.bounds
             host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             dismissClosure = { [weak host] in
@@ -188,17 +188,9 @@ enum LiquidGlassPopoverMenu {
 
 // MARK: - Popover Overlay View
 
-private struct SubmenuRowFramesKey: PreferenceKey {
-    static var defaultValue: [UUID: CGRect] = [:]
-    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
-}
-
-private struct FloatingGlassSubmenu {
-    let parentId: UUID
+private struct DockedGlassSubmenu {
+    let parentItem: LiquidGlassMenuItem
     let children: [LiquidGlassMenuItem]
-    let rowFrame: CGRect
 }
 
 private struct LiquidGlassPopoverOverlayView: View {
@@ -216,9 +208,7 @@ private struct LiquidGlassPopoverOverlayView: View {
     @State private var isPresented = false
     @State private var isDismissing = false
     @State private var dismissGeneration = 0
-    @State private var expandedSubmenuID: UUID?
-    @State private var submenuRowFrames: [UUID: CGRect] = [:]
-    @State private var activeSubmenu: FloatingGlassSubmenu?
+    @State private var activeSubmenu: DockedGlassSubmenu?
     @State private var isSubmenuPresented = false
     @State private var submenuGeneration = 0
     @State private var frameRateClaim: NagramFrameRateBoost.Claim?
@@ -228,7 +218,7 @@ private struct LiquidGlassPopoverOverlayView: View {
     }
 
     private var openSpring: Animation {
-        reduceMotion ? .easeOut(duration: 0.12) : NagramNavigationMotion.frameMorphSpring
+        reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.26, dampingFraction: 0.86)
     }
 
     var body: some View {
@@ -330,7 +320,6 @@ private struct LiquidGlassPopoverOverlayView: View {
                     if !aboveComposer {
                         menuPanel(maxHeight: maxHeight, emphasizeShadow: true)
                         .frame(width: panelWidth)
-                        .blur(radius: (isPresented || reduceMotion) ? 0 : 7)
                         .scaleEffect(
                             x: isPresented ? 1.0 : collapsedScaleX,
                             y: isPresented ? 1.0 : collapsedScaleY,
@@ -352,11 +341,6 @@ private struct LiquidGlassPopoverOverlayView: View {
                             .position(x: clampedX + panelWidth / 2, y: clampedY + panelEstHeight / 2)
                     }
                 }
-                .overlay {
-                    floatingSubmenuOverlay(in: geo.size)
-                }
-                .coordinateSpace(name: "LiquidGlassPopoverRoot")
-                .onPreferenceChange(SubmenuRowFramesKey.self) { submenuRowFrames = $0 }
             }
             .ignoresSafeArea(.container)
             .ignoresSafeArea(.keyboard, edges: aboveComposer ? .bottom : [])
@@ -388,20 +372,14 @@ private struct LiquidGlassPopoverOverlayView: View {
                             dismissWithAnimation()
                         }
 
-                    // Floating Liquid Glass Menu Panel with Nagram morph & cross-blur
+                    // Floating Liquid Glass Menu Panel
                     menuPanel(maxHeight: maxHeight, emphasizeShadow: false)
                         .frame(width: 252)
                         .padding(.top, 52)
                         .padding(.horizontal, 12)
-                        .blur(radius: (isPresented || reduceMotion) ? 0 : 7)
-                        .scaleEffect(isPresented ? 1.0 : 0.78, anchor: anchorPoint)
+                        .scaleEffect(isPresented ? 1.0 : 0.84, anchor: anchorPoint)
                         .opacity(isPresented ? 1.0 : 0.0)
                 }
-                .overlay {
-                    floatingSubmenuOverlay(in: geo.size)
-                }
-                .coordinateSpace(name: "LiquidGlassPopoverRoot")
-                .onPreferenceChange(SubmenuRowFramesKey.self) { submenuRowFrames = $0 }
             }
             .onAppear {
                 frameRateClaim = NagramFrameRateBoost.shared.claim()
@@ -423,10 +401,7 @@ private struct LiquidGlassPopoverOverlayView: View {
 
     private var estimatedRowCount: Int {
         sections.reduce(0) { total, section in
-            total + section.items.reduce(0) { sub, item in
-                let childCount = (expandedSubmenuID == item.id) ? (item.children?.count ?? 0) : 0
-                return sub + 1 + childCount
-            }
+            total + section.items.count
         }
     }
 
@@ -484,22 +459,28 @@ private struct LiquidGlassPopoverOverlayView: View {
 
         Group {
             if estimatedHeight > maxHeight {
-                ScrollViewReader { scrollProxy in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        menuContent
-                    }
-                    .frame(height: maxHeight)
-                    .onChange(of: expandedSubmenuID) { target in
-                        guard let target else { return }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            withAnimation(.easeOut(duration: 0.22)) {
-                                scrollProxy.scrollTo(target, anchor: .bottom)
-                            }
-                        }
-                    }
+                ScrollView(.vertical, showsIndicators: false) {
+                    menuContent
                 }
+                .frame(height: maxHeight)
             } else {
                 menuContent
+            }
+        }
+        .opacity(isSubmenuPresented ? 0.36 : 1.0)
+        .allowsHitTesting(activeSubmenu == nil)
+        .overlay {
+            if activeSubmenu != nil {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        closeDockedSubmenu()
+                    }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let submenu = activeSubmenu {
+                dockedSubmenuPanel(submenu)
             }
         }
         .clipShape(shape)
@@ -516,22 +497,21 @@ private struct LiquidGlassPopoverOverlayView: View {
                     .allowsHitTesting(false)
             }
         }
-        .shadow(
-            color: emphasizeShadow
-                ? Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14)
-                : .clear,
-            radius: emphasizeShadow ? 6 : 0,
-            x: 0,
-            y: emphasizeShadow ? 2 : 0
-        )
-        .shadow(
-            color: emphasizeShadow
-                ? Color.black.opacity(colorScheme == .dark ? 0.55 : 0.22)
-                : .clear,
-            radius: emphasizeShadow ? 24 : 0,
-            x: 0,
-            y: emphasizeShadow ? 12 : 0
-        )
+        .background {
+            if emphasizeShadow {
+                // Single vector-path shadow (avoids per-frame alpha-mask
+                // rasterization of the live blurred panel during scale anims).
+                shape
+                    .fill(Color.black.opacity(0.001))
+                    .shadow(
+                        color: Color.black.opacity(colorScheme == .dark ? 0.50 : 0.18),
+                        radius: 18,
+                        x: 0,
+                        y: 8
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     @ViewBuilder
@@ -557,8 +537,7 @@ private struct LiquidGlassPopoverOverlayView: View {
         } else if let children = item.children, !children.isEmpty {
             Button {
                 UISelectionFeedbackGenerator().selectionChanged()
-                let rect = submenuRowFrames[item.id] ?? CGRect(x: 120, y: 300, width: 252, height: 46)
-                openFloatingSubmenu(parentId: item.id, children: children, rowFrame: rect)
+                openDockedSubmenu(parentItem: item, children: children)
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "chevron.right")
@@ -589,14 +568,6 @@ private struct LiquidGlassPopoverOverlayView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(LiquidGlassMenuRowButtonStyle())
-            .background {
-                GeometryReader { rowGeo in
-                    Color.clear.preference(
-                        key: SubmenuRowFramesKey.self,
-                        value: [item.id: rowGeo.frame(in: .named("LiquidGlassPopoverRoot"))]
-                    )
-                }
-            }
         } else {
             menuLeafRow(item, indented: false)
         }
@@ -661,79 +632,84 @@ private struct LiquidGlassPopoverOverlayView: View {
     }
 
     @ViewBuilder
-    private func floatingSubmenuOverlay(in viewportSize: CGSize) -> some View {
-        if let submenu = activeSubmenu {
-            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-            let subWidth = min(max(submenu.rowFrame.width, 224), max(1, viewportSize.width - 24))
-            let subEstHeight = CGFloat(submenu.children.count) * 46 + 12
-            let minY = safeInsets.top + 12
-            let maxY = max(minY, viewportSize.height - safeInsets.bottom - 12 - subEstHeight)
-            let spaceAbove = submenu.rowFrame.minY - minY
-            let spaceBelow = (viewportSize.height - safeInsets.bottom - 12) - submenu.rowFrame.maxY
-            let openAbove = spaceAbove >= subEstHeight + 6 || spaceAbove >= spaceBelow
-            let rawX = submenu.rowFrame.minX
-            let clampedX = min(max(12, rawX), max(12, viewportSize.width - subWidth - 12))
-            let rawY = openAbove ? (submenu.rowFrame.minY - 6 - subEstHeight) : (submenu.rowFrame.maxY + 6)
-            let clampedY = min(max(minY, rawY), maxY)
-
-            ZStack(alignment: .topLeading) {
-                Color.black
-                    .opacity(isSubmenuPresented ? (colorScheme == .dark ? 0.24 : 0.06) : 0)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        closeFloatingSubmenu()
-                    }
-
-                VStack(spacing: 0) {
-                    ForEach(Array(submenu.children.enumerated()), id: \.element.id) { idx, child in
-                        if idx > 0 {
-                            Rectangle()
-                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
-                                .frame(height: 0.5)
-                                .padding(.leading, 16)
-                        }
-                        menuLeafRow(child, indented: false)
+    private func dockedSubmenuPanel(_ submenu: DockedGlassSubmenu) -> some View {
+        let subShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        VStack(spacing: 0) {
+            // Native iOS UIMenu-style bold collapse header ("∨ 保持屏幕常亮 ☀️")
+            Button {
+                UISelectionFeedbackGenerator().selectionChanged()
+                closeDockedSubmenu()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(UIColor.label))
+                    Text(submenu.parentItem.title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color(UIColor.label))
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    if let icon = submenu.parentItem.systemImage {
+                        Image(systemName: icon)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color(UIColor.label))
+                            .frame(width: 22, alignment: .center)
                     }
                 }
-                .padding(.vertical, 6)
-                .frame(width: subWidth)
-                .clipShape(shape)
-                .modifier(LiquidGlassSurface(shape: shape, style: .menu))
-                .overlay {
-                    shape
-                        .strokeBorder(
-                            colorScheme == .dark
-                                ? Color.white.opacity(0.24)
-                                : Color.black.opacity(0.12),
-                            lineWidth: 0.75
-                        )
-                        .allowsHitTesting(false)
-                }
-                .shadow(
-                    color: Color.black.opacity(colorScheme == .dark ? 0.44 : 0.14),
-                    radius: 6,
-                    x: 0,
-                    y: 2
-                )
-                .shadow(
-                    color: Color.black.opacity(colorScheme == .dark ? 0.58 : 0.24),
-                    radius: 22,
-                    x: 0,
-                    y: 10
-                )
-                .blur(radius: (isSubmenuPresented || reduceMotion) ? 0 : 4)
-                .scaleEffect(isSubmenuPresented ? 1.0 : 0.84, anchor: openAbove ? .bottom : .top)
-                .opacity(isSubmenuPresented ? 1.0 : 0.0)
-                .offset(x: clampedX, y: clampedY)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
             }
-            .frame(width: viewportSize.width, height: viewportSize.height, alignment: .topLeading)
+            .buttonStyle(LiquidGlassMenuRowButtonStyle())
+
+            Rectangle()
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
+                .frame(height: 0.5)
+
+            ForEach(Array(submenu.children.enumerated()), id: \.element.id) { idx, child in
+                if idx > 0 {
+                    Rectangle()
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
+                        .frame(height: 0.5)
+                        .padding(.leading, 16)
+                }
+                menuLeafRow(child, indented: false)
+            }
         }
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity)
+        .clipShape(subShape)
+        .modifier(LiquidGlassSurface(shape: subShape, style: .menu))
+        .overlay {
+            subShape
+                .strokeBorder(
+                    colorScheme == .dark
+                        ? Color.white.opacity(0.24)
+                        : Color.black.opacity(0.10),
+                    lineWidth: 0.75
+                )
+                .allowsHitTesting(false)
+        }
+        .background {
+            subShape
+                .fill(Color.black.opacity(0.001))
+                .shadow(
+                    color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.14),
+                    radius: 14,
+                    x: 0,
+                    y: -4
+                )
+                .allowsHitTesting(false)
+        }
+        .scaleEffect(y: isSubmenuPresented ? 1.0 : 0.86, anchor: .bottom)
+        .offset(y: isSubmenuPresented ? 0 : 10)
+        .opacity(isSubmenuPresented ? 1.0 : 0.0)
     }
 
-    private func openFloatingSubmenu(parentId: UUID, children: [LiquidGlassMenuItem], rowFrame: CGRect) {
+    private func openDockedSubmenu(parentItem: LiquidGlassMenuItem, children: [LiquidGlassMenuItem]) {
         submenuGeneration &+= 1
         let gen = submenuGeneration
-        activeSubmenu = FloatingGlassSubmenu(parentId: parentId, children: children, rowFrame: rowFrame)
+        activeSubmenu = DockedGlassSubmenu(parentItem: parentItem, children: children)
         isSubmenuPresented = false
         DispatchQueue.main.async {
             guard submenuGeneration == gen, activeSubmenu != nil else { return }
@@ -743,12 +719,12 @@ private struct LiquidGlassPopoverOverlayView: View {
         }
     }
 
-    private func closeFloatingSubmenu() {
+    private func closeDockedSubmenu() {
         guard activeSubmenu != nil else { return }
         submenuGeneration &+= 1
         let gen = submenuGeneration
         let duration: Double = reduceMotion ? 0.10 : 0.16
-        withAnimation(reduceMotion ? .easeOut(duration: duration) : .spring(response: 0.20, dampingFraction: 0.90)) {
+        withAnimation(reduceMotion ? .easeOut(duration: duration) : .spring(response: 0.22, dampingFraction: 0.90)) {
             isSubmenuPresented = false
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
