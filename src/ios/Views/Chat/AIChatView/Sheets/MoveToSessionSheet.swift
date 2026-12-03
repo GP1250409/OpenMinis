@@ -114,6 +114,7 @@ struct MoveToSessionSheet: View {
                     }
                 }
             }
+            .modifier(LiquidGlassSheetListBackground())
             .searchable(text: $searchText, prompt: AppLocalized("Search chats..."))
             .onChange(of: searchText) { _ in scheduleSearch() }
             .navigationTitle(AppLocalized("Move to…"))

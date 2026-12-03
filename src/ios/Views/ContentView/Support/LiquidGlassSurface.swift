@@ -20,6 +20,7 @@
 //  behavior is completely untouched.
 //
 
+import ObjectiveC.runtime
 import SwiftUI
 import UIKit
 
@@ -1492,7 +1493,9 @@ struct LiquidGlassSheetChrome: ViewModifier {
         } else if #available(iOS 17.0, *) {
             erased
                 .presentationBackground {
-                    if glassEnabled {
+                    if glassEnabled && !reduceTransparency && LiquidGlassUniversalPageEngine.shared.isInstalled {
+                        Color.clear
+                    } else if glassEnabled {
                         sheetGlassBackdrop
                     } else {
                         Color(UIColor.systemGroupedBackground)
@@ -1504,7 +1507,9 @@ struct LiquidGlassSheetChrome: ViewModifier {
             // NavigationStack / List or resets scroll position to the top.
             erased
                 .presentationBackground {
-                    if glassEnabled {
+                    if glassEnabled && !reduceTransparency && LiquidGlassUniversalPageEngine.shared.isInstalled {
+                        Color.clear
+                    } else if glassEnabled {
                         sheetGlassBackdrop
                     } else {
                         Color(UIColor.systemGroupedBackground)
@@ -1613,6 +1618,11 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         }
 
         private func applyBackdrop(to controller: UIViewController, root: UIView) {
+            if LiquidGlassUniversalPageEngine.shared.isInstalled {
+                restoreBackdrop()
+                LiquidGlassUniversalPageEngine.shared.applySheetGlassIfNeeded(to: controller)
+                return
+            }
             if backdropRoot !== root {
                 restoreBackdrop()
                 backdropRoot = root
@@ -2265,5 +2275,1225 @@ final class NagramFrameRateBoost {
             displayLink = nil
             link.invalidate()
         }
+    }
+}
+
+// MARK: - Universal Sheet, Grouped Card & Navigation Bar Liquid Glass Engine (iOS 16–25)
+
+/// Calibrated Liquid Glass sheet backdrop matching iOS 26+ sheets and the
+/// popover glass language: live `CABackdropLayer` diffusion (or system material
+/// fallback), smoked obsidian / frosted pearl glass tint, soft luminance wash,
+/// and a crisp top-corner Fresnel specular rim.
+@MainActor
+final class LiquidGlassSheetBackdropView: UIView {
+    static let viewTag = 0x4C475342
+
+    private let caBackdropContainer = UIView()
+    private var caBackdropLayer: CALayer?
+    private let blurView = UIVisualEffectView(effect: nil)
+    private let bodyTintLayer = CALayer()
+    private let washLayer = CAGradientLayer()
+    private let topRimLayer = CAGradientLayer()
+    private let topRimMask = CAShapeLayer()
+    private var lastAppliedBounds: CGRect = .zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        tag = Self.viewTag
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+
+        caBackdropContainer.backgroundColor = .clear
+        caBackdropContainer.isUserInteractionEnabled = false
+        caBackdropContainer.clipsToBounds = true
+        addSubview(caBackdropContainer)
+        if let backdrop = NagramCAFilterRuntime.makeBackdropLayer(scale: 0.75) {
+            backdrop.delegate = NagramNullActionLayerDelegate.shared
+            caBackdropContainer.layer.addSublayer(backdrop)
+            caBackdropLayer = backdrop
+        }
+
+        blurView.isUserInteractionEnabled = false
+        blurView.clipsToBounds = true
+        addSubview(blurView)
+
+        bodyTintLayer.delegate = NagramNullActionLayerDelegate.shared
+        layer.addSublayer(bodyTintLayer)
+
+        washLayer.delegate = NagramNullActionLayerDelegate.shared
+        washLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        washLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        washLayer.locations = [0.0, 0.42, 1.0]
+        layer.addSublayer(washLayer)
+
+        topRimLayer.delegate = NagramNullActionLayerDelegate.shared
+        topRimLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
+        topRimLayer.endPoint = CGPoint(x: 1.0, y: 0.12)
+        topRimLayer.locations = [0.0, 0.45, 0.65, 1.0]
+        topRimMask.delegate = NagramNullActionLayerDelegate.shared
+        topRimMask.fillColor = UIColor.clear.cgColor
+        topRimMask.strokeColor = UIColor.white.cgColor
+        topRimMask.lineWidth = 1.0
+        topRimLayer.mask = topRimMask
+        layer.addSublayer(topRimLayer)
+
+        applyStyle()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        caBackdropContainer.frame = bounds
+        caBackdropLayer?.frame = bounds
+        blurView.frame = bounds
+        bodyTintLayer.frame = bounds
+        washLayer.frame = bounds
+        topRimLayer.frame = bounds
+        topRimMask.frame = bounds
+        if bounds != lastAppliedBounds {
+            lastAppliedBounds = bounds
+            updateRimPath()
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            applyStyle()
+        }
+    }
+
+    private func updateRimPath() {
+        guard bounds.width > 24, bounds.height > 24 else {
+            topRimMask.path = nil
+            return
+        }
+        let r = max(10, superview?.layer.cornerRadius ?? 10)
+        let inset: CGFloat = 0.5
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: inset, y: r + 8))
+        path.addLine(to: CGPoint(x: inset, y: r))
+        path.addArc(
+            withCenter: CGPoint(x: r, y: r),
+            radius: r - inset,
+            startAngle: .pi,
+            endAngle: .pi * 1.5,
+            clockwise: true
+        )
+        path.addLine(to: CGPoint(x: bounds.width - r, y: inset))
+        path.addArc(
+            withCenter: CGPoint(x: bounds.width - r, y: r),
+            radius: r - inset,
+            startAngle: .pi * 1.5,
+            endAngle: 0,
+            clockwise: true
+        )
+        path.addLine(to: CGPoint(x: bounds.width - inset, y: r + 8))
+        topRimMask.path = path.cgPath
+    }
+
+    func applyStyle() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+        let tintStrength = CGFloat(LiquidGlassLegacySettings.tintStrengthNow)
+        let isClear = LiquidGlassLegacySettings.usesClearGlassNow
+        let useCA = !reduceTransparency
+            && LiquidGlassLegacySettings.enhancedBackdropEnabledNow
+            && NagramCAFilterRuntime.supportsEnhancedGlass
+            && caBackdropLayer != nil
+
+        if reduceTransparency {
+            caBackdropContainer.isHidden = true
+            blurView.isHidden = true
+            bodyTintLayer.backgroundColor = UIColor.systemGroupedBackground.resolvedColor(with: traitCollection).cgColor
+            washLayer.colors = nil
+            topRimLayer.isHidden = true
+            return
+        }
+
+        if useCA {
+            caBackdropContainer.isHidden = false
+            blurView.isHidden = true
+            let blurRadius: Double = isClear ? 10.0 : 26.0
+            if let blur = NagramCAFilterRuntime.makeGaussianBlurFilter(radius: blurRadius) {
+                if !isClear, let sat = NagramCAFilterRuntime.makeFilter(type: "colorSaturate") {
+                    sat.setValue(1.45 as NSNumber, forKey: "inputAmount")
+                    caBackdropLayer?.filters = [sat, blur]
+                } else {
+                    caBackdropLayer?.filters = [blur]
+                }
+            }
+            let effectiveStrength = max(0.28, tintStrength)
+            bodyTintLayer.backgroundColor = isDark
+                ? UIColor(red: 22/255.0, green: 22/255.0, blue: 26/255.0, alpha: 0.56 * effectiveStrength).cgColor
+                : UIColor(red: 244/255.0, green: 245/255.0, blue: 248/255.0, alpha: 0.62 * effectiveStrength).cgColor
+        } else {
+            caBackdropContainer.isHidden = true
+            blurView.isHidden = false
+            blurView.effect = UIBlurEffect(style: isDark ? .systemThinMaterialDark : .systemThinMaterialLight)
+            let effectiveStrength = max(0.20, tintStrength)
+            bodyTintLayer.backgroundColor = isDark
+                ? UIColor(red: 18/255.0, green: 18/255.0, blue: 22/255.0, alpha: 0.32 * effectiveStrength).cgColor
+                : UIColor(white: 1.0, alpha: 0.24 * effectiveStrength).cgColor
+        }
+
+        let washScale = 0.30 + 0.70 * tintStrength
+        if isDark {
+            washLayer.colors = [
+                UIColor(white: 1, alpha: 0.08 * washScale).cgColor,
+                UIColor(white: 1, alpha: 0.015 * washScale).cgColor,
+                UIColor(white: 1, alpha: 0.035 * washScale).cgColor
+            ]
+            topRimLayer.colors = [
+                UIColor(white: 1, alpha: 0.34).cgColor,
+                UIColor(white: 1, alpha: 0.14).cgColor,
+                UIColor(white: 1, alpha: 0.10).cgColor,
+                UIColor(white: 1, alpha: 0.26).cgColor
+            ]
+        } else {
+            washLayer.colors = [
+                UIColor(white: 1, alpha: 0.34 * washScale).cgColor,
+                UIColor(white: 1, alpha: 0.08 * washScale).cgColor,
+                UIColor(white: 1, alpha: 0.14 * washScale).cgColor
+            ]
+            topRimLayer.colors = [
+                UIColor(white: 1, alpha: 0.88).cgColor,
+                UIColor(white: 1, alpha: 0.42).cgColor,
+                UIColor(white: 1, alpha: 0.32).cgColor,
+                UIColor(white: 1, alpha: 0.72).cgColor
+            ]
+        }
+        topRimLayer.isHidden = false
+    }
+}
+
+/// Outer-perimeter Fresnel specular glass rim for insetGrouped SwiftUI `List` /
+/// `Form` section cards. Strokes ONLY outer edges (`.single`, `.top`, `.middle`,
+/// `.bottom`) so adjacent rows inside a section never produce double seams.
+@MainActor
+private final class LiquidGlassSectionCardRimView: UIView {
+    static let viewTag = 0x4C474352
+
+    enum Position: Equatable {
+        case single, top, middle, bottom
+    }
+
+    private let rimLayer = CAGradientLayer()
+    private let rimMask = CAShapeLayer()
+    private let lightOuterHairline = CAShapeLayer()
+    private let topSheenLayer = CAGradientLayer()
+    private let topSheenMask = CAShapeLayer()
+
+    private var currentPosition: Position = .single
+    private var currentCornerRadius: CGFloat = 10
+    private var lastBounds: CGRect = .zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        tag = Self.viewTag
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        clipsToBounds = false
+
+        topSheenLayer.delegate = NagramNullActionLayerDelegate.shared
+        topSheenLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        topSheenLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        topSheenMask.delegate = NagramNullActionLayerDelegate.shared
+        topSheenLayer.mask = topSheenMask
+        layer.addSublayer(topSheenLayer)
+
+        rimLayer.delegate = NagramNullActionLayerDelegate.shared
+        rimLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
+        rimLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        rimLayer.locations = [0.0, 0.45, 0.65, 1.0]
+        rimMask.delegate = NagramNullActionLayerDelegate.shared
+        rimMask.fillColor = UIColor.clear.cgColor
+        rimMask.strokeColor = UIColor.white.cgColor
+        rimMask.lineWidth = 0.9
+        rimLayer.mask = rimMask
+        layer.addSublayer(rimLayer)
+
+        lightOuterHairline.delegate = NagramNullActionLayerDelegate.shared
+        lightOuterHairline.fillColor = UIColor.clear.cgColor
+        lightOuterHairline.lineWidth = 0.5
+        layer.addSublayer(lightOuterHairline)
+
+        applyPalette()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func configure(position: Position, cornerRadius: CGFloat) {
+        let clampedR = max(8, min(cornerRadius, 20))
+        let changed = (position != currentPosition) || abs(clampedR - currentCornerRadius) > 0.25
+        currentPosition = position
+        currentCornerRadius = clampedR
+        if changed || bounds != lastBounds {
+            rebuildGeometry()
+        }
+        applyPalette()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds != lastBounds {
+            rebuildGeometry()
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            applyPalette()
+        }
+    }
+
+    private func rebuildGeometry() {
+        lastBounds = bounds
+        guard bounds.width > 4, bounds.height > 2 else {
+            rimMask.path = nil
+            lightOuterHairline.path = nil
+            topSheenLayer.isHidden = true
+            return
+        }
+        rimLayer.frame = bounds
+        rimMask.frame = bounds
+        lightOuterHairline.frame = bounds
+
+        let r = min(currentCornerRadius, bounds.height / 2, bounds.width / 2)
+        let inset: CGFloat = 0.45
+        let rect = bounds.insetBy(dx: inset, dy: inset)
+        let path = makePerimeterPath(in: rect, radius: max(0, r - inset), position: currentPosition)
+        rimMask.path = path
+        lightOuterHairline.path = path
+
+        let showsSheen = (currentPosition == .single || currentPosition == .top)
+        topSheenLayer.isHidden = !showsSheen
+        if showsSheen {
+            let sheenH = min(18, bounds.height)
+            let sheenRect = CGRect(x: 0, y: 0, width: bounds.width, height: sheenH)
+            topSheenLayer.frame = sheenRect
+            topSheenMask.frame = sheenRect
+            let corners: UIRectCorner = (currentPosition == .single && bounds.height <= sheenH + 2)
+                ? .allCorners
+                : [.topLeft, .topRight]
+            topSheenMask.path = UIBezierPath(
+                roundedRect: sheenRect,
+                byRoundingCorners: corners,
+                cornerRadii: CGSize(width: r, height: r)
+            ).cgPath
+        }
+    }
+
+    private func makePerimeterPath(in rect: CGRect, radius r: CGFloat, position: Position) -> CGPath {
+        let p = UIBezierPath()
+        switch position {
+        case .single:
+            return UIBezierPath(roundedRect: rect, cornerRadius: r).cgPath
+        case .top:
+            p.move(to: CGPoint(x: rect.minX, y: rect.maxY + 0.5))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+            p.addArc(withCenter: CGPoint(x: rect.minX + r, y: rect.minY + r),
+                     radius: r, startAngle: .pi, endAngle: .pi * 1.5, clockwise: true)
+            p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+            p.addArc(withCenter: CGPoint(x: rect.maxX - r, y: rect.minY + r),
+                     radius: r, startAngle: .pi * 1.5, endAngle: 0, clockwise: true)
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY + 0.5))
+        case .middle:
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY - 0.5))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY + 0.5))
+            p.move(to: CGPoint(x: rect.maxX, y: rect.minY - 0.5))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY + 0.5))
+        case .bottom:
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY - 0.5))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - r))
+            p.addArc(withCenter: CGPoint(x: rect.minX + r, y: rect.maxY - r),
+                     radius: r, startAngle: .pi, endAngle: .pi * 0.5, clockwise: false)
+            p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.maxY))
+            p.addArc(withCenter: CGPoint(x: rect.maxX - r, y: rect.maxY - r),
+                     radius: r, startAngle: .pi * 0.5, endAngle: 0, clockwise: false)
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY - 0.5))
+        }
+        return p.cgPath
+    }
+
+    func applyPalette() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let tintStrength = CGFloat(LiquidGlassLegacySettings.tintStrengthNow)
+        let s = 0.35 + 0.65 * tintStrength
+        if isDark {
+            rimLayer.colors = [
+                UIColor(white: 1, alpha: 0.34).cgColor,
+                UIColor(white: 1, alpha: 0.11).cgColor,
+                UIColor(white: 1, alpha: 0.08).cgColor,
+                UIColor(white: 1, alpha: 0.22).cgColor
+            ]
+            lightOuterHairline.strokeColor = UIColor.clear.cgColor
+            topSheenLayer.colors = [
+                UIColor(white: 1, alpha: 0.075 * s).cgColor,
+                UIColor(white: 1, alpha: 0.0).cgColor
+            ]
+        } else {
+            rimLayer.colors = [
+                UIColor(white: 1, alpha: 0.92).cgColor,
+                UIColor(white: 1, alpha: 0.28).cgColor,
+                UIColor(white: 1, alpha: 0.18).cgColor,
+                UIColor(white: 1, alpha: 0.68).cgColor
+            ]
+            lightOuterHairline.strokeColor = UIColor(white: 0, alpha: 0.07 * s).cgColor
+            topSheenLayer.colors = [
+                UIColor(white: 1, alpha: 0.28 * s).cgColor,
+                UIColor(white: 1, alpha: 0.0).cgColor
+            ]
+        }
+    }
+}
+
+/// Reusable UIKit Liquid Glass capsule/circle backing attached behind native
+/// `UINavigationBar` buttons (`< Back`, `EditButton()`, plain `Done`/`Cancel`/`+`)
+/// that do not already carry SwiftUI `LiquidGlassNavBar*Chrome`.
+@MainActor
+private final class LiquidGlassUIKitNavPillView: UIView {
+    static let viewTag = 0x4C474E42
+
+    private let caBackdropContainer = UIView()
+    private var caBackdropLayer: CALayer?
+    private let blurView = UIVisualEffectView(effect: nil)
+    private let bodyTintLayer = CALayer()
+    private let washLayer = CAGradientLayer()
+    private let rimLayer = CAGradientLayer()
+    private let rimMask = CAShapeLayer()
+    private let outerHairlineLayer = CAShapeLayer()
+    private var lastLayoutBounds: CGRect = .zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        tag = Self.viewTag
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        clipsToBounds = false
+
+        caBackdropContainer.backgroundColor = .clear
+        caBackdropContainer.isUserInteractionEnabled = false
+        caBackdropContainer.clipsToBounds = true
+        addSubview(caBackdropContainer)
+        if let backdrop = NagramCAFilterRuntime.makeBackdropLayer(scale: 1.0) {
+            backdrop.delegate = NagramNullActionLayerDelegate.shared
+            caBackdropContainer.layer.addSublayer(backdrop)
+            caBackdropLayer = backdrop
+        }
+
+        blurView.isUserInteractionEnabled = false
+        blurView.clipsToBounds = true
+        addSubview(blurView)
+
+        bodyTintLayer.delegate = NagramNullActionLayerDelegate.shared
+        bodyTintLayer.masksToBounds = true
+        layer.addSublayer(bodyTintLayer)
+
+        washLayer.delegate = NagramNullActionLayerDelegate.shared
+        washLayer.masksToBounds = true
+        washLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        washLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        washLayer.locations = [0.0, 0.48, 1.0]
+        layer.addSublayer(washLayer)
+
+        rimLayer.delegate = NagramNullActionLayerDelegate.shared
+        rimLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
+        rimLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        rimMask.delegate = NagramNullActionLayerDelegate.shared
+        rimMask.fillColor = UIColor.clear.cgColor
+        rimMask.strokeColor = UIColor.white.cgColor
+        rimMask.lineWidth = 0.85
+        rimLayer.mask = rimMask
+        layer.addSublayer(rimLayer)
+
+        outerHairlineLayer.delegate = NagramNullActionLayerDelegate.shared
+        outerHairlineLayer.fillColor = UIColor.clear.cgColor
+        outerHairlineLayer.lineWidth = 0.5
+        layer.addSublayer(outerHairlineLayer)
+
+        applyPalette()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 1, bounds.height > 1 else { return }
+        if bounds != lastLayoutBounds {
+            lastLayoutBounds = bounds
+            let r = bounds.height / 2
+            caBackdropContainer.frame = bounds
+            caBackdropContainer.layer.cornerRadius = r
+            caBackdropLayer?.frame = bounds
+            blurView.frame = bounds
+            blurView.layer.cornerRadius = r
+            bodyTintLayer.frame = bounds
+            bodyTintLayer.cornerRadius = r
+            washLayer.frame = bounds
+            washLayer.cornerRadius = r
+            rimLayer.frame = bounds
+            rimMask.frame = bounds
+            rimMask.path = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.425, dy: 0.425),
+                                        cornerRadius: max(0, r - 0.425)).cgPath
+            outerHairlineLayer.frame = bounds
+            outerHairlineLayer.path = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25),
+                                                   cornerRadius: max(0, r - 0.25)).cgPath
+            layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: r).cgPath
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            applyPalette()
+        }
+    }
+
+    func applyPalette() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+        let tintStrength = CGFloat(LiquidGlassLegacySettings.tintStrengthNow)
+        let isClear = LiquidGlassLegacySettings.usesClearGlassNow
+        let useCA = !reduceTransparency
+            && LiquidGlassLegacySettings.enhancedBackdropEnabledNow
+            && NagramCAFilterRuntime.supportsEnhancedGlass
+            && caBackdropLayer != nil
+
+        if useCA {
+            caBackdropContainer.isHidden = false
+            blurView.isHidden = true
+            let blurRadius: Double = isClear ? 6.5 : 11.0
+            if let blur = NagramCAFilterRuntime.makeGaussianBlurFilter(radius: blurRadius) {
+                if !isClear, let matrix = NagramCAFilterRuntime.makeNagramVibrancyMatrixFilter() {
+                    caBackdropLayer?.filters = [matrix, blur]
+                } else {
+                    caBackdropLayer?.filters = [blur]
+                }
+            }
+            if isClear {
+                bodyTintLayer.backgroundColor = UIColor.clear.cgColor
+            } else {
+                bodyTintLayer.backgroundColor = isDark
+                    ? UIColor(red: 36/255.0, green: 36/255.0, blue: 40/255.0, alpha: 0.50 * tintStrength).cgColor
+                    : UIColor(white: 1.0, alpha: 0.56 * tintStrength).cgColor
+            }
+        } else {
+            caBackdropContainer.isHidden = true
+            blurView.isHidden = false
+            blurView.effect = reduceTransparency ? nil : UIBlurEffect(style: .systemUltraThinMaterial)
+            blurView.backgroundColor = reduceTransparency
+                ? (isDark ? .secondarySystemBackground : .systemBackground)
+                : .clear
+            bodyTintLayer.backgroundColor = UIColor.clear.cgColor
+        }
+
+        let washScale = 0.28 + 0.72 * tintStrength
+        let shadowScale = Float(0.35 + 0.65 * tintStrength)
+        if isDark {
+            washLayer.colors = [
+                UIColor(white: 1, alpha: 0.15 * washScale).cgColor,
+                UIColor(white: 1, alpha: 0.03 * washScale).cgColor,
+                UIColor(white: 1, alpha: 0.09 * washScale).cgColor
+            ]
+            rimLayer.locations = [0.0, 0.45, 0.62, 1.0]
+            rimLayer.colors = [
+                UIColor(white: 1, alpha: 0.46).cgColor,
+                UIColor(white: 1, alpha: 0.09).cgColor,
+                UIColor(white: 1, alpha: 0.06).cgColor,
+                UIColor(white: 1, alpha: 0.28).cgColor
+            ]
+            outerHairlineLayer.strokeColor = UIColor.clear.cgColor
+            layer.shadowColor = UIColor.black.cgColor
+            layer.shadowOpacity = 0.30 * shadowScale
+            layer.shadowRadius = 6
+            layer.shadowOffset = CGSize(width: 0, height: 2)
+        } else {
+            washLayer.colors = [
+                UIColor(white: 1, alpha: 0.54 * washScale).cgColor,
+                UIColor(white: 1, alpha: 0.18 * washScale).cgColor,
+                UIColor(white: 1, alpha: 0.30 * washScale).cgColor
+            ]
+            rimLayer.locations = [0.0, 0.45, 1.0]
+            rimLayer.colors = [
+                UIColor(white: 1, alpha: 0.94).cgColor,
+                UIColor(white: 1, alpha: 0.20).cgColor,
+                UIColor(white: 1, alpha: 0.72).cgColor
+            ]
+            outerHairlineLayer.strokeColor = UIColor(white: 0, alpha: 0.075 * (0.45 + 0.55 * tintStrength)).cgColor
+            layer.shadowColor = UIColor.black.cgColor
+            layer.shadowOpacity = 0.08 * shadowScale
+            layer.shadowRadius = 6
+            layer.shadowOffset = CGSize(width: 0, height: 2)
+        }
+    }
+}
+
+/// Automatically adapts EVERY SwiftUI modal sheet, pushed `NavigationStack`
+/// subpage, insetGrouped `List`/`Form` section card, and native `UINavigationBar`
+/// button (`< Back`, `EditButton()`, plain toolbar buttons) to Liquid Glass on
+/// iOS 16–25 when `liquidGlassLegacyEnabled` is ON. Strictly a no-op on iOS 26+
+/// and cleanly restores original native UIKit appearance when toggled OFF.
+@MainActor
+final class LiquidGlassUniversalPageEngine {
+    static let shared = LiquidGlassUniversalPageEngine()
+
+    private(set) var isInstalled = false
+
+    private let savedBackgrounds = NSMapTable<UIView, UIColor>.weakToStrongObjects()
+    private let savedNavButtonTints = NSMapTable<UIView, UIColor>.weakToStrongObjects()
+    private let styledCells = NSHashTable<UICollectionViewCell>.weakObjects()
+    private static let sentinelNilColor = UIColor(red: -1, green: -1, blue: -1, alpha: 0)
+
+    private init() {}
+
+    func install() {
+        if #available(iOS 26.0, *) { return }
+        guard !isInstalled else { return }
+        isInstalled = true
+
+        Self.swizzle(
+            UIViewController.self,
+            #selector(UIViewController.viewWillAppear(_:)),
+            #selector(UIViewController.lgs_viewWillAppear(_:))
+        )
+        Self.swizzle(
+            UINavigationController.self,
+            #selector(UINavigationController.viewDidLayoutSubviews),
+            #selector(UINavigationController.lgs_navViewDidLayoutSubviews)
+        )
+        Self.swizzle(
+            UINavigationBar.self,
+            #selector(UINavigationBar.layoutSubviews),
+            #selector(UINavigationBar.lgs_navBarLayoutSubviews)
+        )
+        Self.swizzle(
+            UICollectionViewCell.self,
+            #selector(UICollectionViewCell.layoutSubviews),
+            #selector(UICollectionViewCell.lgs_cellLayoutSubviews)
+        )
+
+        NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshAllWindows()
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NagramGlobalThemeBridge.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshAllWindows()
+            }
+        }
+    }
+
+    private static func swizzle(_ cls: AnyClass, _ original: Selector, _ replacement: Selector) {
+        guard let m1 = class_getInstanceMethod(cls, original),
+              let m2 = class_getInstanceMethod(cls, replacement) else { return }
+        method_exchangeImplementations(m1, m2)
+    }
+
+    private var isGlassActive: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return LiquidGlassLegacySettings.isEnabledNow && !UIAccessibility.isReduceTransparencyEnabled
+    }
+
+    // MARK: - Sheet Detection & Backdrop
+
+    func handleViewWillAppear(_ vc: UIViewController) {
+        guard isInstalled else { return }
+        if let sheetRoot = enclosingAppGlassSheet(for: vc) {
+            if isGlassActive {
+                applySheetGlass(to: sheetRoot)
+            } else {
+                restoreSheetGlass(in: sheetRoot)
+            }
+        }
+    }
+
+    func handleNavControllerLayout(_ nav: UINavigationController) {
+        guard isInstalled else { return }
+        if let sheetRoot = enclosingAppGlassSheet(for: nav) {
+            if isGlassActive {
+                applySheetGlass(to: sheetRoot)
+            } else {
+                restoreSheetGlass(in: sheetRoot)
+            }
+        }
+    }
+
+    func applySheetGlassIfNeeded(to vc: UIViewController) {
+        guard isInstalled else { return }
+        guard let sheetRoot = enclosingAppGlassSheet(for: vc) else { return }
+        if isGlassActive {
+            applySheetGlass(to: sheetRoot)
+        } else {
+            restoreSheetGlass(in: sheetRoot)
+        }
+    }
+
+    private func enclosingAppGlassSheet(for vc: UIViewController) -> UIViewController? {
+        var current: UIViewController? = vc
+        while let candidate = current {
+            if candidate.presentingViewController?.presentedViewController === candidate {
+                return isEligibleAppSheet(candidate) ? candidate : nil
+            }
+            current = candidate.parent
+        }
+        return nil
+    }
+
+    private func isEligibleAppSheet(_ vc: UIViewController) -> Bool {
+        switch vc.modalPresentationStyle {
+        case .pageSheet, .formSheet, .automatic, .popover:
+            break
+        default:
+            return false
+        }
+        if isExcludedController(vc) { return false }
+        var hasHosting = false
+        var hasExcluded = false
+        inspectControllerTree(vc, hasHosting: &hasHosting, hasExcluded: &hasExcluded)
+        guard hasHosting && !hasExcluded else { return false }
+        if let root = vc.viewIfLoaded, containsExcludedCanvasView(in: root) {
+            return false
+        }
+        return true
+    }
+
+    private func inspectControllerTree(_ vc: UIViewController, hasHosting: inout Bool, hasExcluded: inout Bool) {
+        let name = String(describing: type(of: vc))
+        if isExcludedController(vc) || isExcludedClassName(name) {
+            hasExcluded = true
+            return
+        }
+        if name.contains("HostingController") {
+            hasHosting = true
+        }
+        for child in vc.children {
+            inspectControllerTree(child, hasHosting: &hasHosting, hasExcluded: &hasExcluded)
+            if hasExcluded { return }
+        }
+    }
+
+    private func isExcludedController(_ vc: UIViewController) -> Bool {
+        vc is UIAlertController
+            || vc is UIActivityViewController
+            || vc is UIDocumentPickerViewController
+            || vc is UIImagePickerController
+    }
+
+    private func isExcludedClassName(_ name: String) -> Bool {
+        let prefixes = [
+            "PHPicker", "SFSafari", "QLPreview", "UIDocument", "UIActivity",
+            "_UIRemote", "CNContact", "MFMail", "EKEvent", "CAMImagePicker",
+            "AVPlayerViewController", "ISHTerminal", "PUPhoto"
+        ]
+        return prefixes.contains { name.contains($0) }
+    }
+
+    private func containsExcludedCanvasView(in view: UIView) -> Bool {
+        let name = String(describing: type(of: view))
+        if name.contains("WKWebView") || name.contains("ISHTerminal") || name.contains("AVPlayerLayer") {
+            return true
+        }
+        for sub in view.subviews {
+            if containsExcludedCanvasView(in: sub) { return true }
+        }
+        return false
+    }
+
+    private func applySheetGlass(to sheetRoot: UIViewController) {
+        guard let root = sheetRoot.viewIfLoaded, root.window != nil else { return }
+
+        // Install or refresh the single calibrated sheet glass backdrop at index 0.
+        if let existing = root.subviews.first(where: { $0.tag == LiquidGlassSheetBackdropView.viewTag }) as? LiquidGlassSheetBackdropView {
+            if existing.frame != root.bounds { existing.frame = root.bounds }
+            existing.applyStyle()
+            if root.subviews.first !== existing {
+                root.sendSubviewToBack(existing)
+            }
+        } else {
+            let backing = LiquidGlassSheetBackdropView(frame: root.bounds)
+            root.insertSubview(backing, at: 0)
+        }
+
+        // Clear the sheet's drop-shadow container if UIKit gave it an opaque fill.
+        if let dropShadow = root.superview,
+           String(describing: type(of: dropShadow)).contains("DropShadow") {
+            saveAndClearBackground(dropShadow)
+        }
+
+        // Recursively clear opaque controller / transition / SwiftUI List backgrounds.
+        clearControllerBackgrounds(sheetRoot, within: root)
+        clearListCanvasBackgrounds(in: root)
+    }
+
+    private func restoreSheetGlass(in sheetRoot: UIViewController) {
+        guard let root = sheetRoot.viewIfLoaded else { return }
+        if let existing = root.subviews.first(where: { $0.tag == LiquidGlassSheetBackdropView.viewTag }) {
+            existing.removeFromSuperview()
+        }
+        if let dropShadow = root.superview,
+           String(describing: type(of: dropShadow)).contains("DropShadow") {
+            restoreBackground(dropShadow)
+        }
+        restoreBackgroundsRecursively(in: root)
+    }
+
+    private func clearControllerBackgrounds(_ vc: UIViewController, within root: UIView) {
+        if let v = vc.viewIfLoaded, v === root || v.isDescendant(of: root) {
+            saveAndClearBackground(v)
+        }
+        if let nav = vc as? UINavigationController {
+            let navBar = nav.navigationBar
+            applySeamlessSheetNavBarAppearance(to: navBar)
+            for sub in nav.view.subviews {
+                let name = String(describing: type(of: sub))
+                if name.contains("NavigationTransitionView") || name.contains("WrapperView") {
+                    saveAndClearBackground(sub)
+                }
+            }
+        }
+        for child in vc.children {
+            clearControllerBackgrounds(child, within: root)
+        }
+    }
+
+    private func clearListCanvasBackgrounds(in view: UIView) {
+        if let cv = view as? UICollectionView {
+            let name = String(describing: type(of: cv))
+            if name.contains("UpdateCoalescingCollectionView") {
+                saveAndClearBackground(cv)
+                if let bg = cv.backgroundView {
+                    saveAndClearBackground(bg)
+                }
+            }
+        } else if let tv = view as? UITableView {
+            saveAndClearBackground(tv)
+            if let bg = tv.backgroundView {
+                saveAndClearBackground(bg)
+            }
+        }
+        for sub in view.subviews {
+            if sub.tag == LiquidGlassSheetBackdropView.viewTag { continue }
+            clearListCanvasBackgrounds(in: sub)
+        }
+    }
+
+    private func saveAndClearBackground(_ view: UIView) {
+        if savedBackgrounds.object(forKey: view) == nil {
+            savedBackgrounds.setObject(view.backgroundColor ?? Self.sentinelNilColor, forKey: view)
+        }
+        if view.backgroundColor != .clear {
+            view.backgroundColor = .clear
+        }
+    }
+
+    private func restoreBackground(_ view: UIView) {
+        guard let saved = savedBackgrounds.object(forKey: view) else { return }
+        savedBackgrounds.removeObject(forKey: view)
+        view.backgroundColor = (saved === Self.sentinelNilColor) ? nil : saved
+    }
+
+    private func restoreBackgroundsRecursively(in view: UIView) {
+        restoreBackground(view)
+        for sub in view.subviews {
+            restoreBackgroundsRecursively(in: sub)
+        }
+    }
+
+    private func isInsideGlassSheet(_ view: UIView) -> Bool {
+        var current: UIView? = view
+        while let v = current {
+            if v.subviews.contains(where: { $0.tag == LiquidGlassSheetBackdropView.viewTag }) {
+                return true
+            }
+            current = v.superview
+        }
+        return false
+    }
+
+    // MARK: - Grouped List Section Card Glass
+
+    func handleCellLayout(_ cell: UICollectionViewCell) {
+        guard isInstalled, cell is UICollectionViewListCell else { return }
+        guard let cv = enclosingCollectionView(for: cell),
+              String(describing: type(of: cv)).contains("UpdateCoalescingCollectionView") else { return }
+
+        guard isGlassActive, isInsideGlassSheet(cv) else {
+            restoreCellIfNeeded(cell)
+            return
+        }
+
+        // Only insetGrouped cards (standard horizontal inset >= 8pt each side).
+        guard cell.frame.minX >= 8, (cv.bounds.width - cell.frame.maxX) >= 8,
+              let bgView = cell.backgroundView,
+              String(describing: type(of: bgView)).contains("SystemBackground") else {
+            restoreCellIfNeeded(cell)
+            return
+        }
+
+        // Preserve explicit custom SwiftUI `.listRowBackground(...)` views.
+        if let cfg = cell.backgroundConfiguration, cfg.customView != nil {
+            restoreCellIfNeeded(cell)
+            return
+        }
+
+        let isDark = cell.traitCollection.userInterfaceStyle == .dark
+        let tintStrength = CGFloat(LiquidGlassLegacySettings.tintStrengthNow)
+        let fillScale = 0.45 + 0.55 * tintStrength
+        let highlighted = cell.isHighlighted || cell.isSelected
+        let targetFill: UIColor = isDark
+            ? (highlighted
+               ? UIColor(white: 1.0, alpha: 0.17)
+               : UIColor(red: 50/255.0, green: 50/255.0, blue: 56/255.0, alpha: 0.44 * fillScale))
+            : (highlighted
+               ? UIColor(white: 1.0, alpha: 0.84)
+               : UIColor(white: 1.0, alpha: 0.62 * fillScale))
+
+        if var cfg = cell.backgroundConfiguration {
+            if !Self.colorsApproximatelyEqual(cfg.backgroundColor, targetFill, traits: cell.traitCollection) {
+                cfg.backgroundColor = targetFill
+                cell.backgroundConfiguration = cfg
+            }
+        }
+        styledCells.add(cell)
+
+        // Compute section card perimeter role so there are zero seams between rows.
+        guard let indexPath = cv.indexPath(for: cell) else { return }
+        let count = cv.numberOfItems(inSection: indexPath.section)
+        let position: LiquidGlassSectionCardRimView.Position
+        if count <= 1 {
+            position = .single
+        } else if indexPath.item == 0 {
+            position = .top
+        } else if indexPath.item == count - 1 {
+            position = .bottom
+        } else {
+            position = .middle
+        }
+
+        let cornerRadius = bgView.layer.cornerRadius > 0 ? bgView.layer.cornerRadius : 10.0
+        let rim: LiquidGlassSectionCardRimView
+        if let existing = bgView.subviews.first(where: { $0.tag == LiquidGlassSectionCardRimView.viewTag }) as? LiquidGlassSectionCardRimView {
+            rim = existing
+        } else {
+            rim = LiquidGlassSectionCardRimView(frame: bgView.bounds)
+            bgView.addSubview(rim)
+        }
+        if rim.frame != bgView.bounds {
+            rim.frame = bgView.bounds
+        }
+        rim.configure(position: position, cornerRadius: cornerRadius)
+    }
+
+    private func restoreCellIfNeeded(_ cell: UICollectionViewCell) {
+        guard styledCells.contains(cell) else { return }
+        styledCells.remove(cell)
+        cell.backgroundView?.subviews
+            .filter { $0.tag == LiquidGlassSectionCardRimView.viewTag }
+            .forEach { $0.removeFromSuperview() }
+        if var cfg = cell.backgroundConfiguration, cfg.customView == nil {
+            cfg.backgroundColor = .secondarySystemGroupedBackground
+            cell.backgroundConfiguration = cfg
+        }
+    }
+
+    private func enclosingCollectionView(for view: UIView) -> UICollectionView? {
+        var current = view.superview
+        while let v = current {
+            if let cv = v as? UICollectionView { return cv }
+            current = v.superview
+        }
+        return nil
+    }
+
+    private static func colorsApproximatelyEqual(_ a: UIColor?, _ b: UIColor?, traits: UITraitCollection) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        let ra = a.resolvedColor(with: traits)
+        let rb = b.resolvedColor(with: traits)
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        guard ra.getRed(&r1, green: &g1, blue: &b1, alpha: &a1),
+              rb.getRed(&r2, green: &g2, blue: &b2, alpha: &a2) else { return ra == rb }
+        return abs(r1 - r2) < 0.005 && abs(g1 - g2) < 0.005 && abs(b1 - b2) < 0.005 && abs(a1 - a2) < 0.005
+    }
+
+    // MARK: - Navigation Bar Seamless Glass & Auto Glass Pills
+
+    private func applySeamlessSheetNavBarAppearance(to navBar: UINavigationBar) {
+        let scrollEdge = UINavigationBarAppearance()
+        scrollEdge.configureWithTransparentBackground()
+        scrollEdge.shadowColor = .clear
+
+        let standard = UINavigationBarAppearance()
+        standard.configureWithTransparentBackground()
+        standard.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
+        standard.shadowColor = .clear
+
+        navBar.standardAppearance = standard
+        navBar.scrollEdgeAppearance = scrollEdge
+        navBar.compactAppearance = standard
+        navBar.compactScrollEdgeAppearance = scrollEdge
+        navBar.topItem?.scrollEdgeAppearance = scrollEdge
+        navBar.topItem?.compactScrollEdgeAppearance = scrollEdge
+    }
+
+    func handleNavBarLayout(_ navBar: UINavigationBar) {
+        guard isInstalled else { return }
+        guard !navBar.isHidden, navBar.alpha > 0.01 else { return }
+
+        let active = isGlassActive
+        if active && isInsideGlassSheet(navBar) {
+            if navBar.topItem?.scrollEdgeAppearance == nil {
+                applySeamlessSheetNavBarAppearance(to: navBar)
+            }
+        }
+
+        var buttons: [UIControl] = []
+        collectBarButtons(in: navBar, into: &buttons)
+
+        if !active {
+            for btn in buttons {
+                removeNavPill(from: btn)
+            }
+            return
+        }
+
+        // First compute desired pill rects in navBar coordinate space for eligible plain buttons.
+        struct Candidate {
+            let button: UIControl
+            var pillInBar: CGRect
+            let isIconOnly: Bool
+        }
+
+        var candidates: [Candidate] = []
+        for btn in buttons {
+            if btn.isHidden || btn.alpha <= 0.01 || btn.bounds.width < 10 || btn.bounds.height < 10
+                || buttonHasOwnGlassChrome(btn) {
+                removeNavPill(from: btn)
+                continue
+            }
+            let (contentRect, isIconOnly) = measureBarButtonContent(btn)
+            let pillH: CGFloat = 34
+            let pillW: CGFloat = isIconOnly ? 34 : max(34, contentRect.width + 16)
+            let localPill = CGRect(
+                x: contentRect.midX - pillW / 2,
+                y: btn.bounds.midY - pillH / 2,
+                width: pillW,
+                height: pillH
+            )
+            let rectInBar = btn.convert(localPill, to: navBar)
+            candidates.append(Candidate(button: btn, pillInBar: rectInBar, isIconOnly: isIconOnly))
+        }
+
+        // Prevent adjacent leading/trailing pills (e.g. `< 设置` + `编辑`) from colliding.
+        candidates.sort { $0.pillInBar.minX < $1.pillInBar.minX }
+        let minGap: CGFloat = 6
+        if candidates.count >= 2 {
+            for i in 0..<(candidates.count - 1) {
+                let overlap = (candidates[i].pillInBar.maxX + minGap) - candidates[i + 1].pillInBar.minX
+                if overlap > 0 {
+                    let shrink = overlap / 2
+                    let leftW = max(30, candidates[i].pillInBar.width - shrink)
+                    candidates[i].pillInBar.size.width = leftW
+                    let rightNewMinX = candidates[i + 1].pillInBar.minX + shrink
+                    let rightW = max(30, candidates[i + 1].pillInBar.maxX - rightNewMinX)
+                    candidates[i + 1].pillInBar.origin.x = rightNewMinX
+                    candidates[i + 1].pillInBar.size.width = rightW
+                }
+            }
+        }
+
+        for candidate in candidates {
+            let btn = candidate.button
+            btn.clipsToBounds = false
+            let localFrame = navBar.convert(candidate.pillInBar, to: btn)
+
+            // Save & unify default system-blue bar buttons to crisp label tint inside glass.
+            if savedNavButtonTints.object(forKey: btn) == nil {
+                savedNavButtonTints.setObject(btn.tintColor ?? Self.sentinelNilColor, forKey: btn)
+            }
+            if Self.isDefaultBlueOrNilTint(btn.tintColor) {
+                btn.tintColor = .label
+            }
+
+            let pill: LiquidGlassUIKitNavPillView
+            if let existing = btn.subviews.first(where: { $0.tag == LiquidGlassUIKitNavPillView.viewTag }) as? LiquidGlassUIKitNavPillView {
+                pill = existing
+            } else {
+                pill = LiquidGlassUIKitNavPillView(frame: localFrame)
+                btn.insertSubview(pill, at: 0)
+            }
+            if btn.subviews.first !== pill {
+                btn.sendSubviewToBack(pill)
+            }
+            if abs(pill.frame.origin.x - localFrame.origin.x) > 0.5
+                || abs(pill.frame.origin.y - localFrame.origin.y) > 0.5
+                || abs(pill.frame.width - localFrame.width) > 0.5
+                || abs(pill.frame.height - localFrame.height) > 0.5 {
+                pill.frame = localFrame
+            }
+            pill.applyPalette()
+        }
+    }
+
+    private func removeNavPill(from btn: UIControl) {
+        btn.subviews
+            .filter { $0.tag == LiquidGlassUIKitNavPillView.viewTag }
+            .forEach { $0.removeFromSuperview() }
+        if let saved = savedNavButtonTints.object(forKey: btn) {
+            savedNavButtonTints.removeObject(forKey: btn)
+            btn.tintColor = (saved === Self.sentinelNilColor) ? nil : saved
+        }
+    }
+
+    private func collectBarButtons(in view: UIView, into out: inout [UIControl]) {
+        if let ctrl = view as? UIControl {
+            let name = String(describing: type(of: ctrl))
+            if name.contains("ButtonBarButton") {
+                out.append(ctrl)
+                return
+            }
+        }
+        for sub in view.subviews {
+            collectBarButtons(in: sub, into: &out)
+        }
+    }
+
+    private func buttonHasOwnGlassChrome(_ view: UIView) -> Bool {
+        for sub in view.subviews {
+            if sub.tag == LiquidGlassUIKitNavPillView.viewTag { continue }
+            let name = String(describing: type(of: sub))
+            if name.contains("HostingView")
+                || name.contains("BackdropHostView")
+                || name.contains("LiquidGlassUIKitDiscView")
+                || sub is UIVisualEffectView {
+                return true
+            }
+            if buttonHasOwnGlassChrome(sub) { return true }
+        }
+        return false
+    }
+
+    private func measureBarButtonContent(_ button: UIControl) -> (CGRect, Bool) {
+        var unionRect = CGRect.null
+        var hasText = false
+
+        func walk(_ v: UIView) {
+            for sub in v.subviews {
+                if sub.tag == LiquidGlassUIKitNavPillView.viewTag || sub.isHidden || sub.alpha <= 0.01 {
+                    continue
+                }
+                if let label = sub as? UILabel, let text = label.text, !text.isEmpty, label.bounds.width > 1 {
+                    hasText = true
+                    let r = label.convert(label.bounds, to: button)
+                    unionRect = unionRect.isNull ? r : unionRect.union(r)
+                } else if let iv = sub as? UIImageView, iv.image != nil, iv.bounds.width > 1 {
+                    let r = iv.convert(iv.bounds, to: button)
+                    unionRect = unionRect.isNull ? r : unionRect.union(r)
+                } else {
+                    walk(sub)
+                }
+            }
+        }
+        walk(button)
+
+        if unionRect.isNull || unionRect.width < 4 {
+            return (button.bounds, button.bounds.width <= 36)
+        }
+        let isIconOnly = !hasText && unionRect.width <= 26
+        return (unionRect, isIconOnly)
+    }
+
+    private static func isDefaultBlueOrNilTint(_ color: UIColor?) -> Bool {
+        guard let color else { return true }
+        if color == UIColor.systemBlue || color == UIColor.label { return true }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return false }
+        // Default UIKit systemBlue (light: 0, 0.48, 1.0; dark: 0.04, 0.52, 1.0).
+        return r < 0.12 && g > 0.42 && g < 0.62 && b > 0.90
+    }
+
+    // MARK: - Live Global Refresh
+
+    func refreshAllWindows() {
+        guard isInstalled else { return }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                if let rootVC = window.rootViewController {
+                    refreshPresentedChain(from: rootVC)
+                }
+                refreshViews(in: window)
+            }
+        }
+    }
+
+    private func refreshPresentedChain(from vc: UIViewController) {
+        if let presented = vc.presentedViewController {
+            if isEligibleAppSheet(presented) {
+                if isGlassActive {
+                    applySheetGlass(to: presented)
+                } else {
+                    restoreSheetGlass(in: presented)
+                }
+            }
+            refreshPresentedChain(from: presented)
+        }
+    }
+
+    private func refreshViews(in view: UIView) {
+        if let navBar = view as? UINavigationBar {
+            handleNavBarLayout(navBar)
+        } else if let cell = view as? UICollectionViewCell {
+            handleCellLayout(cell)
+        } else if let sheetBg = view as? LiquidGlassSheetBackdropView {
+            sheetBg.applyStyle()
+        }
+        for sub in view.subviews {
+            refreshViews(in: sub)
+        }
+    }
+}
+
+private extension UIViewController {
+    @objc func lgs_viewWillAppear(_ animated: Bool) {
+        lgs_viewWillAppear(animated)
+        LiquidGlassUniversalPageEngine.shared.handleViewWillAppear(self)
+    }
+}
+
+private extension UINavigationController {
+    @objc func lgs_navViewDidLayoutSubviews() {
+        lgs_navViewDidLayoutSubviews()
+        LiquidGlassUniversalPageEngine.shared.handleNavControllerLayout(self)
+    }
+}
+
+private extension UINavigationBar {
+    @objc func lgs_navBarLayoutSubviews() {
+        lgs_navBarLayoutSubviews()
+        LiquidGlassUniversalPageEngine.shared.handleNavBarLayout(self)
+    }
+}
+
+private extension UICollectionViewCell {
+    @objc func lgs_cellLayoutSubviews() {
+        lgs_cellLayoutSubviews()
+        LiquidGlassUniversalPageEngine.shared.handleCellLayout(self)
     }
 }

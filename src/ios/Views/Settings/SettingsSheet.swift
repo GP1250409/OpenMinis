@@ -377,6 +377,7 @@ struct SettingsSheet: View {
                 }
 
             }
+            .modifier(LiquidGlassSheetListBackground())
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

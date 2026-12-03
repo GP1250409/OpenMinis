@@ -786,6 +786,7 @@ final class LiquidGlassNavBarAppearanceManager {
         if #available(iOS 26.0, *) { return }
         guard !installed else { return }
         installed = true
+        LiquidGlassUniversalPageEngine.shared.install()
         applyAppearance()
         NotificationCenter.default.addObserver(
             forName: LiquidGlassLegacySettings.didChangeNotification,
@@ -821,27 +822,33 @@ final class LiquidGlassNavBarAppearanceManager {
         proxy.standardAppearance = standard
         proxy.scrollEdgeAppearance = scrollEdge
         proxy.compactAppearance = standard
+        proxy.compactScrollEdgeAppearance = scrollEdge
 
         // Live-refresh already-mounted navigation bars across active scenes.
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for window in scene.windows {
-                refreshNavBars(in: window, standard: standard, scrollEdge: scrollEdge)
+                refreshNavBars(in: window, standard: standard, scrollEdge: scrollEdge, enabled: enabled)
             }
         }
+        LiquidGlassUniversalPageEngine.shared.refreshAllWindows()
     }
 
     private func refreshNavBars(
         in view: UIView,
         standard: UINavigationBarAppearance,
-        scrollEdge: UINavigationBarAppearance
+        scrollEdge: UINavigationBarAppearance,
+        enabled: Bool
     ) {
         if let bar = view as? UINavigationBar {
             bar.standardAppearance = standard
             bar.scrollEdgeAppearance = scrollEdge
             bar.compactAppearance = standard
+            bar.compactScrollEdgeAppearance = scrollEdge
+            bar.topItem?.scrollEdgeAppearance = enabled ? scrollEdge : nil
+            bar.topItem?.compactScrollEdgeAppearance = enabled ? scrollEdge : nil
         }
         for sub in view.subviews {
-            refreshNavBars(in: sub, standard: standard, scrollEdge: scrollEdge)
+            refreshNavBars(in: sub, standard: standard, scrollEdge: scrollEdge, enabled: enabled)
         }
     }
 }

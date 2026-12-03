@@ -64,6 +64,7 @@ private struct SpeechLanguagePickerSheet: View {
                     }
                 }
             }
+            .modifier(LiquidGlassSheetListBackground())
             .searchable(text: $searchText, prompt: Text("Search Languages", comment: "Search field placeholder for speech language picker"))
             .navigationTitle(Text("Voice Language", comment: "Navigation title for speech language picker"))
             .navigationBarTitleDisplayMode(.inline)

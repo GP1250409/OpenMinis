@@ -11,6 +11,7 @@ struct MemoryManagementView: View {
     @State private var memoryFiles: [MemoryFileItem] = []
     @State private var forceSyncToast: String?
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     /// [T-memory-global-toggle-settings-ui-ios] Global default for whether
     /// a NEW session starts with memory enabled. Default true preserves
     /// today's behavior. Already-created sessions keep their own per-
@@ -66,17 +67,51 @@ struct MemoryManagementView: View {
             // 17.5+, so it no longer compiles for the 16.0 target.
             if showsForceSync {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            if #available(iOS 17.0, *) {
-                                Task { await forceSyncMemory() }
+                    if #available(iOS 26.0, *) {
+                        Menu {
+                            Button {
+                                if #available(iOS 17.0, *) {
+                                    Task { await forceSyncMemory() }
+                                }
+                            } label: {
+                                Label(AppLocalized("Force iCloud Sync"),
+                                      systemImage: "arrow.triangle.2.circlepath.icloud")
                             }
                         } label: {
-                            Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                            Image(systemName: "ellipsis.circle")
                         }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+                    } else if liquidGlassEnabled {
+                        Button {
+                            LiquidGlassPopoverMenu.present(sections: [
+                                LiquidGlassMenuSection(items: [
+                                    LiquidGlassMenuItem(
+                                        title: AppLocalized("Force iCloud Sync"),
+                                        systemImage: "arrow.triangle.2.circlepath.icloud"
+                                    ) {
+                                        if #available(iOS 17.0, *) {
+                                            Task { await forceSyncMemory() }
+                                        }
+                                    }
+                                ])
+                            ])
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 16, weight: .medium))
+                                .modifier(LiquidGlassNavBarIconChrome())
+                        }
+                    } else {
+                        Menu {
+                            Button {
+                                if #available(iOS 17.0, *) {
+                                    Task { await forceSyncMemory() }
+                                }
+                            } label: {
+                                Label(AppLocalized("Force iCloud Sync"),
+                                      systemImage: "arrow.triangle.2.circlepath.icloud")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
                     }
                 }
             }

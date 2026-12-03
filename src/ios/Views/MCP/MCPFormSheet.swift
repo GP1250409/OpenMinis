@@ -13,6 +13,7 @@ struct MCPFormSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = MCPStore.shared
     @ObservedObject private var envVarStore = EnvVarStore.shared
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
     /// nil = add mode; non-nil = edit the existing server (id locked).
     let server: MCPServerConfig?
@@ -126,25 +127,61 @@ struct MCPFormSheet: View {
                     Button(AppLocalized("Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            // Defer the side effect to the next runloop tick: on
-                            // iPad the toolbar Menu's own dismissal otherwise races
-                            // the pasteboard write / sheet present and swallows it,
-                            // so the tap appeared to do nothing.
-                            DispatchQueue.main.async { copyJSON() }
+                    if #available(iOS 26.0, *) {
+                        Menu {
+                            Button {
+                                DispatchQueue.main.async { copyJSON() }
+                            } label: {
+                                Label(AppLocalized("Copy JSON"), systemImage: "doc.on.doc")
+                            }
+                            Button {
+                                DispatchQueue.main.async { shareJSON() }
+                            } label: {
+                                Label(AppLocalized("Share JSON"), systemImage: "square.and.arrow.up")
+                            }
                         } label: {
-                            Label(AppLocalized("Copy JSON"), systemImage: "doc.on.doc")
+                            Image(systemName: "ellipsis.circle")
                         }
+                        .disabled(!canSave)
+                    } else if liquidGlassEnabled {
                         Button {
-                            DispatchQueue.main.async { shareJSON() }
+                            LiquidGlassPopoverMenu.present(sections: [
+                                LiquidGlassMenuSection(items: [
+                                    LiquidGlassMenuItem(title: AppLocalized("Copy JSON"), systemImage: "doc.on.doc") {
+                                        DispatchQueue.main.async { copyJSON() }
+                                    },
+                                    LiquidGlassMenuItem(title: AppLocalized("Share JSON"), systemImage: "square.and.arrow.up") {
+                                        DispatchQueue.main.async { shareJSON() }
+                                    }
+                                ])
+                            ])
                         } label: {
-                            Label(AppLocalized("Share JSON"), systemImage: "square.and.arrow.up")
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 16, weight: .medium))
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+                        .disabled(!canSave)
+                    } else {
+                        Menu {
+                            Button {
+                                // Defer the side effect to the next runloop tick: on
+                                // iPad the toolbar Menu's own dismissal otherwise races
+                                // the pasteboard write / sheet present and swallows it,
+                                // so the tap appeared to do nothing.
+                                DispatchQueue.main.async { copyJSON() }
+                            } label: {
+                                Label(AppLocalized("Copy JSON"), systemImage: "doc.on.doc")
+                            }
+                            Button {
+                                DispatchQueue.main.async { shareJSON() }
+                            } label: {
+                                Label(AppLocalized("Share JSON"), systemImage: "square.and.arrow.up")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .disabled(!canSave)   // need a name + a transport to export anything
                     }
-                    .disabled(!canSave)   // need a name + a transport to export anything
                 }
             }
             // Full-width primary Save pinned to the bottom, above the keyboard.

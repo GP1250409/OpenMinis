@@ -260,6 +260,7 @@ struct AlarmListView: View {
                         }
                     }
                     .listStyle(.insetGrouped)
+                    .modifier(LiquidGlassSheetListBackground())
                 }
             }
             .navigationTitle("Alarms")

@@ -17,6 +17,7 @@ struct RootfsResetButton: View {
 
     let style: Style
     let showBackupOption: Bool
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @State private var showResetAlert = false
     @State private var showBackupAlert = false
     @State private var isProcessing = false
@@ -57,7 +58,25 @@ struct RootfsResetButton: View {
         }
     }
 
+    @ViewBuilder
     private var compactButton: some View {
+        if #available(iOS 26.0, *) {
+            nativeCompactButton
+        } else if liquidGlassEnabled {
+            Button {
+                presentResetGlassMenu()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.red)
+                    .modifier(LiquidGlassNavBarIconChrome())
+            }
+        } else {
+            nativeCompactButton
+        }
+    }
+
+    private var nativeCompactButton: some View {
         Menu {
             Button(action: { showResetAlert = true }) {
                 Label("Reset All", systemImage: "trash")
@@ -75,7 +94,23 @@ struct RootfsResetButton: View {
         }
     }
 
+    @ViewBuilder
     private var normalButton: some View {
+        if #available(iOS 26.0, *) {
+            nativeNormalButton
+        } else if liquidGlassEnabled {
+            Button {
+                presentResetGlassMenu()
+            } label: {
+                Label("Reset Rootfs", systemImage: "arrow.clockwise")
+                    .foregroundColor(.red)
+            }
+        } else {
+            nativeNormalButton
+        }
+    }
+
+    private var nativeNormalButton: some View {
         Menu {
             Button(action: { showResetAlert = true }) {
                 Label("Reset All", systemImage: "trash")
@@ -90,6 +125,20 @@ struct RootfsResetButton: View {
             Label("Reset Rootfs", systemImage: "arrow.clockwise")
                 .foregroundColor(.red)
         }
+    }
+
+    private func presentResetGlassMenu() {
+        var items: [LiquidGlassMenuItem] = [
+            LiquidGlassMenuItem(title: AppLocalized("Reset All"), systemImage: "trash", isDestructive: true) {
+                showResetAlert = true
+            }
+        ]
+        if showBackupOption {
+            items.append(LiquidGlassMenuItem(title: AppLocalized("Reset & Backup"), systemImage: "archivebox") {
+                showBackupAlert = true
+            })
+        }
+        LiquidGlassPopoverMenu.present(sections: [LiquidGlassMenuSection(items: items)])
     }
 
     private var prominentButton: some View {
