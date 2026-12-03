@@ -416,7 +416,6 @@ private struct LiquidGlassPopoverOverlayView: View {
             + 16
     }
 
-    @ViewBuilder
     /// Mirrors native iOS `UIMenu`: when any top-level item has a leading
     /// indicator (`>` submenu chevron or `✓` selection checkmark), every row
     /// reserves the same leading accessory column (`10 + 14 + 8 = 32pt`) so
@@ -429,6 +428,7 @@ private struct LiquidGlassPopoverOverlayView: View {
         }
     }
 
+    @ViewBuilder
     private func menuPanel(maxHeight: CGFloat, emphasizeShadow: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let reserveGutter = reservesLeadingAccessoryGutter
