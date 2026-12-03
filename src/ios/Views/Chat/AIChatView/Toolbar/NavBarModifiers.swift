@@ -165,6 +165,7 @@ private struct ChatLegacyTopEdgeBlurVeil: View {
     let backgroundColor: Color
     let isCompactCustomBar: Bool
     let reduceTransparency: Bool
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @State private var topSafeArea: CGFloat = Self.currentWindowTopInset()
 
     private var veilHeight: CGFloat {
@@ -176,7 +177,7 @@ private struct ChatLegacyTopEdgeBlurVeil: View {
         NagramTopChromeFade(
             height: veilHeight,
             feather: 80,
-            background: backgroundColor,
+            background: wallpaperStore.hasActiveWallpaper ? .clear : backgroundColor,
             reduceTransparency: reduceTransparency
         )
         .background {

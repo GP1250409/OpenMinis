@@ -689,6 +689,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         static let glassDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
         private var glassDisc: LiquidGlassUIKitDiscView?
         private var glassObserver: NSObjectProtocol?
+        var fallbackMenu: UIMenu?
         var presentGlassMenu: ((CGRect) -> Void)?
 
         deinit {
@@ -726,6 +727,9 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             let enabled = LiquidGlassLegacySettings.isEnabledNow
             glassDisc?.isHidden = !enabled
             showsMenuAsPrimaryAction = !enabled
+            // Detach UIKit's native UIMenu while Liquid Glass is active so
+            // long-pressing "..." never pops up a non-glass system menu.
+            menu = enabled ? nil : fallbackMenu
             invalidateIntrinsicContentSize()
             setNeedsLayout()
         }
@@ -765,7 +769,9 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         button.tintColor = UIColor(ChatColors.primaryText)
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = AppLocalized("More options")
-        button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)
+        let builtMenu = Self.buildMenu(key: key, coordinator: context.coordinator)
+        button.fallbackMenu = builtMenu
+        button.menu = builtMenu
         let coordinator = context.coordinator
         button.presentGlassMenu = { rect in
             LiquidGlassPopoverMenu.present(sections: Self.buildLiquidGlassSections(coordinator: coordinator),
@@ -791,7 +797,17 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         context.coordinator.parent = self
         guard context.coordinator.lastKey != key else { return }
         context.coordinator.lastKey = key
-        button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)
+        let rebuilt = Self.buildMenu(key: key, coordinator: context.coordinator)
+        if let hitButton = button as? HitPaddedButton {
+            hitButton.fallbackMenu = rebuilt
+            if #available(iOS 26.0, *) {
+                button.menu = rebuilt
+            } else {
+                button.menu = LiquidGlassLegacySettings.isEnabledNow ? nil : rebuilt
+            }
+        } else {
+            button.menu = rebuilt
+        }
         #if DEBUG
         NavbarEvalStats.menuEval += 1
         NavbarEvalStats.logger.info("[NavbarEval] uikitMenuRebuild=\(NavbarEvalStats.menuEval) (toolbarPass=\(NavbarEvalStats.toolbarPass))")
@@ -1018,7 +1034,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
                         p.setScreenSaverNow(!k.screenSaverNowEnabled)
                     },
                 ],
-                nativeSubmenu: true
+                nativeSubmenu: false
             ))
         }
         sections.append(LiquidGlassMenuSection(items: sessionItems))
@@ -1045,7 +1061,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
                 subtitle: k.speedTier.title,
                 systemImage: SpeedTier.entrySymbol,
                 children: tiers,
-                nativeSubmenu: true
+                nativeSubmenu: false
             ))
         }
         if !modelItems.isEmpty {

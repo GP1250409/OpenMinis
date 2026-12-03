@@ -9,6 +9,7 @@
 //  Map of the ContentView files: ContentView/ContentView.swift.
 //
 
+import PhotosUI
 import SwiftUI
 
 // MARK: - Appearance Settings
@@ -597,12 +598,9 @@ struct AppearanceSettingsView: View {
     @AppStorage("nagramEnhancedGlassBackdropEnabled") private var enhancedGlassBackdropEnabled: Bool = true
     @AppStorage("nagramSpringSendEnabled") private var springSendEnabled: Bool = true
     @AppStorage("nagramFluidTextPacingEnabled") private var fluidTextPacingEnabled: Bool = true
-    @AppStorage(NagramThemeSettings.darkSurfaceStyleKey) private var darkSurfaceStyleRaw: String = NagramDarkSurfaceStyle.system.rawValue
-    @AppStorage(NagramThemeSettings.bubbleStyleKey) private var bubbleStyleRaw: String = NagramBubbleStyle.standard.rawValue
-    @AppStorage(NagramThemeSettings.accentColorHexKey) private var accentColorHex: String = ""
-    @AppStorage(NagramThemeSettings.accentOpacityPercentKey) private var accentOpacityPercent: Int = 100
-    @AppStorage(NagramThemeSettings.gradientBubblesKey) private var gradientBubblesEnabled: Bool = true
     @ObservedObject private var fontSettings = FontSettings.shared
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+    @State private var selectedWallpaperPhoto: PhotosPickerItem?
 
     private var isZh: Bool {
         Locale.preferredLanguages.first?.hasPrefix("zh") == true
@@ -617,23 +615,6 @@ struct AppearanceSettingsView: View {
         NotificationCenter.default.post(
             name: Notification.Name("LiquidGlassLegacySettingsDidChange"),
             object: nil
-        )
-    }
-
-    private var customAccentPickerBinding: Binding<Color> {
-        Binding(
-            get: {
-                NagramThemeSettings.color(
-                    fromHex: accentColorHex.isEmpty ? "0088FF" : accentColorHex,
-                    opacityPercent: accentOpacityPercent
-                )
-            },
-            set: { newColor in
-                let extracted = NagramThemeSettings.extractHexAndOpacity(from: newColor)
-                accentColorHex = extracted.hex
-                accentOpacityPercent = extracted.opacityPercent
-                NagramThemeSettings.setAccentColor(hex: extracted.hex, opacityPercent: extracted.opacityPercent)
-            }
         )
     }
 
@@ -678,160 +659,127 @@ struct AppearanceSettingsView: View {
         List {
             AppearanceMenuSettingsSections()
 
-            // Nagram Theme Customization: Accent Swatch Strip + Dark Surface Style + Bubble Style
-            // Uses pill chips & toggles (never segmented pickers or extra menu pickers) to keep
-            // the settings regression contract intact.
+            // Chat Wallpaper: Built-in Telegram Pattern Wallpapers + Custom Photo Picker
             Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(isZh ? "全局主题强调色" : "Global Accent Color")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(NagramAccentPreset.all) { preset in
-                                let isSelected = accentColorHex.uppercased() == preset.id
-                                Button {
-                                    accentColorHex = preset.id
-                                    if preset.id.isEmpty {
-                                        accentOpacityPercent = 100
-                                        NagramThemeSettings.setAccentColor(hex: "", opacityPercent: 100)
-                                    } else {
-                                        NagramThemeSettings.setAccentColor(hex: preset.id, opacityPercent: accentOpacityPercent)
-                                    }
-                                    UISelectionFeedbackGenerator().selectionChanged()
-                                } label: {
-                                    VStack(spacing: 5) {
-                                        ZStack {
-                                            if let hex = preset.previewHex {
-                                                Circle()
-                                                    .fill(
-                                                        NagramThemeSettings.color(
-                                                            fromHex: String(format: "%06X", hex),
-                                                            opacityPercent: isSelected ? accentOpacityPercent : 100
-                                                        )
-                                                    )
-                                                    .frame(width: 30, height: 30)
-                                            } else {
-                                                Circle()
-                                                    .fill(
-                                                        AngularGradient(
-                                                            colors: [.blue, .purple, .pink, .orange, .green, .blue],
-                                                            center: .center
-                                                        )
-                                                    )
-                                                    .frame(width: 30, height: 30)
-                                            }
-                                            if isSelected {
-                                                Circle()
-                                                    .strokeBorder(Color.primary, lineWidth: 2.2)
-                                                    .frame(width: 36, height: 36)
-                                            }
-                                        }
-                                        .frame(width: 38, height: 38)
-                                        Text(isZh ? preset.nameZh : preset.nameEn)
-                                            .font(.caption2)
-                                            .foregroundStyle(isSelected ? .primary : .secondary)
-                                    }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        // 1) None / Default background
+                        Button {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            wallpaperStore.clearWallpaper()
+                        } label: {
+                            wallpaperTile(
+                                title: isZh ? "默认" : "None",
+                                selected: !wallpaperStore.hasActiveWallpaper
+                            ) {
+                                ZStack {
+                                    Color(uiColor: .secondarySystemGroupedBackground)
+                                    Image(systemName: "slash.circle")
+                                        .font(.system(size: 20, weight: .regular))
+                                        .foregroundStyle(.secondary)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
-                        .padding(.vertical, 2)
+                        .buttonStyle(.plain)
+
+                        // 2) Custom photo from Photos library
+                        PhotosPicker(selection: $selectedWallpaperPhoto, matching: .images, photoLibrary: .shared()) {
+                            wallpaperTile(
+                                title: isZh ? "自定义照片" : "Photo",
+                                selected: wallpaperStore.isCustomActive
+                            ) {
+                                if let img = wallpaperStore.customImage {
+                                    Image(uiImage: img)
+                                        .resizable()
+                                        .scaledToFill()
+                                } else {
+                                    ZStack {
+                                        Color(uiColor: .tertiarySystemFill)
+                                        Image(systemName: "photo.badge.plus")
+                                            .font(.system(size: 20, weight: .medium))
+                                            .foregroundStyle(ChatColors.tint)
+                                    }
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+
+                        // 3) Built-in Telegram wallpapers
+                        ForEach(TelegramWallpaperPreset.all) { preset in
+                            Button {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                wallpaperStore.selectPreset(preset.id)
+                            } label: {
+                                wallpaperTile(
+                                    title: isZh ? preset.nameZh : preset.nameEn,
+                                    selected: wallpaperStore.selectionId == preset.id
+                                ) {
+                                    TelegramWallpaperCanvas(preset: preset, compactPreview: true)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    ColorPicker(
-                        isZh ? "自定义强调色" : "Custom Accent Color",
-                        selection: customAccentPickerBinding,
-                        supportsOpacity: true
+                    .padding(.vertical, 4)
+                }
+                .onChange(of: selectedWallpaperPhoto) { newItem in
+                    guard let newItem else { return }
+                    Task {
+                        if let data = try? await newItem.loadTransferable(type: Data.self) {
+                            await MainActor.run {
+                                if wallpaperStore.saveCustomPhoto(data: data) {
+                                    UISelectionFeedbackGenerator().selectionChanged()
+                                }
+                                selectedWallpaperPhoto = nil
+                            }
+                        } else {
+                            await MainActor.run { selectedWallpaperPhoto = nil }
+                        }
+                    }
+                }
+
+                if wallpaperStore.hasActiveWallpaper {
+                    Toggle(
+                        isZh ? "壁纸背景模糊" : "Blur Wallpaper",
+                        isOn: $wallpaperStore.blurEnabled
                     )
+
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text(isZh ? "强调色不透明度" : "Accent Opacity")
+                            Text(isZh ? "文字可读性遮罩" : "Readability Veil")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Text("\(accentOpacityPercent)%")
+                            Text("\(wallpaperStore.dimOpacityPercent)%")
                                 .font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        NagramLiquidPercentSlider(percent: $accentOpacityPercent) {
-                            NagramThemeSettings.setAccentOpacityPercent(accentOpacityPercent)
-                            postGlassSettingsChanged()
+                        Slider(
+                            value: Binding(
+                                get: { Double(wallpaperStore.dimOpacityPercent) },
+                                set: { wallpaperStore.dimOpacityPercent = Int($0.rounded()) }
+                            ),
+                            in: 0...60,
+                            step: 5
+                        )
+                    }
+                    .padding(.vertical, 2)
+
+                    if wallpaperStore.customImage != nil {
+                        Button(role: .destructive) {
+                            wallpaperStore.removeCustomPhoto()
+                        } label: {
+                            Text(isZh ? "移除自定义照片壁纸" : "Remove Custom Photo Wallpaper")
                         }
                     }
                 }
-                .padding(.vertical, 2)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(isZh ? "深色界面风格" : "Dark Surface Style")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        nagramOptionChip(
-                            title: isZh ? "跟随主题" : "System",
-                            selected: darkSurfaceStyleRaw == NagramDarkSurfaceStyle.system.rawValue
-                        ) {
-                            darkSurfaceStyleRaw = NagramDarkSurfaceStyle.system.rawValue
-                            NagramThemeSettings.setDarkSurfaceStyle(.system)
-                        }
-                        nagramOptionChip(
-                            title: isZh ? "OLED 纯黑" : "Pure Black",
-                            selected: darkSurfaceStyleRaw == NagramDarkSurfaceStyle.pureBlack.rawValue
-                        ) {
-                            darkSurfaceStyleRaw = NagramDarkSurfaceStyle.pureBlack.rawValue
-                            NagramThemeSettings.setDarkSurfaceStyle(.pureBlack)
-                        }
-                        nagramOptionChip(
-                            title: isZh ? "暗夜着色" : "Night Tinted",
-                            selected: darkSurfaceStyleRaw == NagramDarkSurfaceStyle.tinted.rawValue
-                        ) {
-                            darkSurfaceStyleRaw = NagramDarkSurfaceStyle.tinted.rawValue
-                            NagramThemeSettings.setDarkSurfaceStyle(.tinted)
-                        }
-                    }
-                }
-                .padding(.vertical, 2)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(isZh ? "画布与气泡风格" : "Canvas & Bubble Style")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        nagramOptionChip(
-                            title: isZh ? "标准" : "Standard",
-                            selected: bubbleStyleRaw == NagramBubbleStyle.standard.rawValue
-                        ) {
-                            bubbleStyleRaw = NagramBubbleStyle.standard.rawValue
-                            NagramThemeSettings.setBubbleStyle(.standard)
-                        }
-                        nagramOptionChip(
-                            title: isZh ? "柔化护眼" : "Bubbleless",
-                            selected: bubbleStyleRaw == NagramBubbleStyle.bubbleless.rawValue
-                        ) {
-                            bubbleStyleRaw = NagramBubbleStyle.bubbleless.rawValue
-                            NagramThemeSettings.setBubbleStyle(.bubbleless)
-                        }
-                        nagramOptionChip(
-                            title: isZh ? "中性灰" : "Neutral",
-                            selected: bubbleStyleRaw == NagramBubbleStyle.neutral.rawValue
-                        ) {
-                            bubbleStyleRaw = NagramBubbleStyle.neutral.rawValue
-                            NagramThemeSettings.setBubbleStyle(.neutral)
-                        }
-                    }
-                }
-                .padding(.vertical, 2)
-
-                Toggle(isZh ? "渐变用户消息气泡" : "Gradient User Bubbles", isOn: $gradientBubblesEnabled)
-                    .onChange(of: gradientBubblesEnabled) { newVal in
-                        NagramThemeSettings.setGradientBubblesEnabled(newVal)
-                    }
             } header: {
-                Text(isZh ? "Nagram 色彩与画布" : "Nagram Theme & Palette")
+                Text(isZh ? "聊天壁纸" : "Chat Wallpaper")
             } footer: {
                 Text(
                     isZh
-                        ? "基于 Nagram 配色引擎：选择强调色后，“暗夜着色”自动按 HSB 曲线生成深邃微彩暗面，“柔化护眼”降低白底/黑底刺眼度；自定义主题与液态玻璃和谐共存，不再互相关闭。"
-                        : "Powered by Nagram's HSB theme engine: Night Tinted procedurally derives tinted dark surfaces from your accent color, Bubbleless softens stark canvases, and custom themes blend seamlessly with Liquid Glass."
+                        ? "内置 Telegram 经典渐变与底纹壁纸（自动适配浅色/深色模式），也支持从相册自定义照片作为聊天背景。"
+                        : "Built-in Telegram gradient & pattern wallpapers adapt automatically to Light and Dark Mode, or pick any photo from your library."
                 )
             }
 
@@ -1135,6 +1083,39 @@ struct AppearanceSettingsView: View {
             Text(LocalizedStringKey(key))
         case .verbatim(let text):
             Text(verbatim: text)
+        }
+    }
+
+    @ViewBuilder
+    private func wallpaperTile<Content: View>(
+        title: String,
+        selected: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        VStack(spacing: 6) {
+            ZStack(alignment: .bottomTrailing) {
+                content()
+                    .frame(width: 66, height: 102)
+                    .clipShape(shape)
+                    .overlay(
+                        shape.strokeBorder(
+                            selected ? ChatColors.tint : Color.primary.opacity(0.14),
+                            lineWidth: selected ? 2.5 : 0.75
+                        )
+                    )
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white, ChatColors.tint)
+                        .padding(5)
+                }
+            }
+            Text(title)
+                .font(.caption2.weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? .primary : .secondary)
+                .lineLimit(1)
+                .frame(width: 68)
         }
     }
 

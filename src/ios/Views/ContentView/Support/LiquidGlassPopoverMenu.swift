@@ -445,6 +445,7 @@ private struct LiquidGlassPopoverOverlayView: View {
                             .padding(.leading, 16)
                     }
                     menuRow(item)
+                        .id(item.id)
                 }
             }
         }
@@ -456,10 +457,20 @@ private struct LiquidGlassPopoverOverlayView: View {
 
         Group {
             if estimatedHeight > maxHeight {
-                ScrollView(.vertical, showsIndicators: false) {
-                    menuContent
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        menuContent
+                    }
+                    .frame(height: maxHeight)
+                    .onChange(of: expandedSubmenuID) { target in
+                        guard let target else { return }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                            withAnimation(.easeOut(duration: 0.22)) {
+                                scrollProxy.scrollTo(target, anchor: .bottom)
+                            }
+                        }
+                    }
                 }
-                .frame(height: maxHeight)
             } else {
                 menuContent
             }

@@ -1432,24 +1432,39 @@ struct LiquidGlassSheetChrome: ViewModifier {
         let erased = AnyView(content)
         if #available(iOS 26.0, *) {
             erased
-        } else if glassEnabled {
-            if #available(iOS 17.0, *) {
-                erased
-                    .presentationBackground { sheetGlassBackdrop }
-            } else if #available(iOS 16.4, *) {
-                // On iOS 16.4–16.7, a `NavigationStack` inside a `.sheet` paints
-                // an opaque `systemBackground` on its inner hosting controller,
-                // hiding `.presentationBackground`. Clear the inner navigation
-                // stack host backgrounds so the frosted glass shines through.
-                erased
-                    .presentationBackground { sheetGlassBackdrop }
-                    .background(LegacySheetGlassBackdropHelper(installsBlurView: false))
-            } else {
-                erased
-                    .background(LegacySheetGlassBackdropHelper(installsBlurView: true, reduceTransparency: reduceTransparency))
-            }
+        } else if #available(iOS 17.0, *) {
+            erased
+                .presentationBackground {
+                    if glassEnabled {
+                        sheetGlassBackdrop
+                    } else {
+                        Color(UIColor.systemGroupedBackground)
+                    }
+                }
+        } else if #available(iOS 16.4, *) {
+            // Keep one stable structural view identity across `glassEnabled`
+            // flips so toggling Liquid Glass in Settings never tears down the
+            // NavigationStack / List or resets scroll position to the top.
+            erased
+                .presentationBackground {
+                    if glassEnabled {
+                        sheetGlassBackdrop
+                    } else {
+                        Color(UIColor.systemGroupedBackground)
+                    }
+                }
+                .background(LegacySheetGlassBackdropHelper(
+                    enabled: glassEnabled,
+                    installsBlurView: false,
+                    reduceTransparency: reduceTransparency
+                ))
         } else {
             erased
+                .background(LegacySheetGlassBackdropHelper(
+                    enabled: glassEnabled,
+                    installsBlurView: true,
+                    reduceTransparency: reduceTransparency
+                ))
         }
     }
 
@@ -1479,6 +1494,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
 /// installs a `UIVisualEffectView` on iOS 16.0–16.3 where `.presentationBackground`
 /// is unavailable.
 private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
+    var enabled: Bool = true
     var installsBlurView: Bool
     var reduceTransparency = false
 
@@ -1493,6 +1509,7 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         private var savedBackgrounds: [ObjectIdentifier: SavedBackground] = [:]
         private var refreshPending = false
         private var dismantled = false
+        var enabled = true
         var installsBlurView = true
         var reduceTransparency = false
 
@@ -1517,6 +1534,10 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
 
         private func refreshBackdrop() {
             guard !dismantled, let window else { return }
+            guard enabled else {
+                restoreBackdrop()
+                return
+            }
             // UIKit children can report an inherited presenting controller.
             // Only use the controller that was itself presented, and never
             // fall back to the app's root if presentation isn't in place yet.
@@ -1597,6 +1618,7 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
 
     func makeUIView(context: Context) -> BackdropProbe {
         let view = BackdropProbe()
+        view.enabled = enabled
         view.installsBlurView = installsBlurView
         view.reduceTransparency = reduceTransparency
         view.isHidden = true
@@ -1605,6 +1627,7 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
     }
 
     func updateUIView(_ view: BackdropProbe, context: Context) {
+        view.enabled = enabled
         view.installsBlurView = installsBlurView
         view.reduceTransparency = reduceTransparency
         view.scheduleRefresh()

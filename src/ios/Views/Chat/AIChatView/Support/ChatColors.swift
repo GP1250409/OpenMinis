@@ -1154,4 +1154,330 @@ enum ChatMarkdownColors {
 extension Notification.Name {
     /// Posted when the chat theme changes so UIKit cells re-render.
     static let chatThemeChanged = Notification.Name("minis.chatThemeChanged")
+    /// Posted when chat wallpaper selection or options change.
+    static let chatWallpaperChanged = Notification.Name("minis.chatWallpaperChanged")
+}
+
+// MARK: - Chat Wallpapers (Telegram Built-in + Custom Photo)
+
+/// Official Telegram 4-color gradient palettes paired with bundled Telegram
+/// vector-rasterized pattern overlays (`Assets.xcassets/TGPattern*.imageset`).
+struct TelegramWallpaperPreset: Identifiable, Hashable {
+    let id: String
+    let nameZh: String
+    let nameEn: String
+    let patternAsset: String
+    let lightHex: [UInt32]
+    let darkHex: [UInt32]
+
+    static let all: [TelegramWallpaperPreset] = [
+        TelegramWallpaperPreset(
+            id: "tg-classic",
+            nameZh: "经典浅绿",
+            nameEn: "TG Classic",
+            patternAsset: "TGPatternAnimals",
+            lightHex: [0xDBDDBB, 0x6BA587, 0xD5D88D, 0x88B884],
+            darkHex: [0x14261E, 0x1D3B2C, 0x11221B, 0x234636]
+        ),
+        TelegramWallpaperPreset(
+            id: "tg-space-cats",
+            nameZh: "宇航猫",
+            nameEn: "Space Cats",
+            patternAsset: "TGPatternAstronautCats",
+            lightHex: [0xB9E2FF, 0xECCBFF, 0xA2B4FF, 0xDAEACB],
+            darkHex: [0x18223D, 0x27345A, 0x1F2B4D, 0x2C3F66]
+        ),
+        TelegramWallpaperPreset(
+            id: "tg-amethyst",
+            nameZh: "紫晶晚霞",
+            nameEn: "Amethyst",
+            patternAsset: "TGPatternMagic",
+            lightHex: [0xF3C8E8, 0xD5A3E8, 0xFEC496, 0xB9A3F0],
+            darkHex: [0x2A193D, 0x3D1F4F, 0x231838, 0x4B244A]
+        ),
+        TelegramWallpaperPreset(
+            id: "tg-malibu",
+            nameZh: "海风晴空",
+            nameEn: "Malibu",
+            patternAsset: "TGPatternBeach",
+            lightHex: [0xA5CEF8, 0xE8BCEF, 0xA4B2F5, 0xB3E8F7],
+            darkHex: [0x14283D, 0x1B3B54, 0x172E4A, 0x1E4459]
+        ),
+        TelegramWallpaperPreset(
+            id: "tg-ice",
+            nameZh: "冰雪极光",
+            nameEn: "Ice",
+            patternAsset: "TGPatternSnowflakes",
+            lightHex: [0xB2E3DD, 0xBBEAD5, 0x9FB0EA, 0xB0CDEB],
+            darkHex: [0x122B30, 0x193840, 0x14263B, 0x1D3E45]
+        ),
+        TelegramWallpaperPreset(
+            id: "tg-paris",
+            nameZh: "巴黎午后",
+            nameEn: "Paris",
+            patternAsset: "TGPatternParis",
+            lightHex: [0xFFE7B2, 0xE2C0FF, 0xFFC3B2, 0xF7D1E4],
+            darkHex: [0x33202B, 0x2E1F38, 0x382328, 0x2A2033]
+        ),
+        TelegramWallpaperPreset(
+            id: "tg-pine",
+            nameZh: "松林晨雾",
+            nameEn: "Pine Glade",
+            patternAsset: "TGPatternUnderwater",
+            lightHex: [0xFBE37D, 0x83B89E, 0xFFF5C5, 0x9EC29F],
+            darkHex: [0x162920, 0x1F3A2D, 0x192E22, 0x264334]
+        ),
+        TelegramWallpaperPreset(
+            id: "tg-cosmos",
+            nameZh: "深空星夜",
+            nameEn: "Cosmos",
+            patternAsset: "TGPatternSpace",
+            lightHex: [0xB8C8EB, 0xC5B3EB, 0xA7D4EB, 0xD0C5F0],
+            darkHex: [0x0F172A, 0x1E3A5F, 0x2E1E59, 0x0D3B32]
+        ),
+    ]
+
+    static func preset(for id: String) -> TelegramWallpaperPreset? {
+        all.first { $0.id == id }
+    }
+}
+
+@MainActor
+final class ChatWallpaperStore: ObservableObject {
+    static let shared = ChatWallpaperStore()
+
+    static let selectionKey = "minis.chatWallpaperId"
+    static let blurKey = "minis.chatWallpaperBlur"
+    static let dimOpacityKey = "minis.chatWallpaperDimOpacity"
+    static let customSelectionId = "custom"
+
+    @Published private(set) var selectionId: String
+    @Published var blurEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(blurEnabled, forKey: Self.blurKey)
+            NotificationCenter.default.post(name: .chatWallpaperChanged, object: nil)
+        }
+    }
+    /// Soft readability veil over the wallpaper (0...60%) so plain-text assistant
+    /// messages remain crisp over any photo or vibrant Telegram gradient.
+    @Published var dimOpacityPercent: Int {
+        didSet {
+            let clamped = min(60, max(0, dimOpacityPercent))
+            if clamped != dimOpacityPercent {
+                dimOpacityPercent = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Self.dimOpacityKey)
+            NotificationCenter.default.post(name: .chatWallpaperChanged, object: nil)
+        }
+    }
+    @Published private(set) var customImage: UIImage?
+
+    private init() {
+        let d = UserDefaults.standard
+        selectionId = d.string(forKey: Self.selectionKey) ?? ""
+        blurEnabled = d.bool(forKey: Self.blurKey)
+        if d.object(forKey: Self.dimOpacityKey) != nil {
+            dimOpacityPercent = min(60, max(0, d.integer(forKey: Self.dimOpacityKey)))
+        } else {
+            dimOpacityPercent = 15
+        }
+        customImage = Self.loadStoredCustomImage()
+        if selectionId == Self.customSelectionId && customImage == nil {
+            selectionId = ""
+            d.set("", forKey: Self.selectionKey)
+        }
+    }
+
+    var activePreset: TelegramWallpaperPreset? {
+        TelegramWallpaperPreset.preset(for: selectionId)
+    }
+
+    var isCustomActive: Bool {
+        selectionId == Self.customSelectionId && customImage != nil
+    }
+
+    var hasActiveWallpaper: Bool {
+        activePreset != nil || isCustomActive
+    }
+
+    func selectPreset(_ id: String) {
+        selectionId = id
+        UserDefaults.standard.set(id, forKey: Self.selectionKey)
+        NotificationCenter.default.post(name: .chatWallpaperChanged, object: nil)
+    }
+
+    func clearWallpaper() {
+        selectPreset("")
+    }
+
+    @discardableResult
+    func saveCustomPhoto(data: Data) -> Bool {
+        guard let decoded = UIImage(data: data) else { return false }
+        let normalized = Self.downscaledImage(decoded, maxDimension: 2048)
+        guard let jpeg = normalized.jpegData(compressionQuality: 0.88),
+              let url = Self.customPhotoURL(createDirectory: true) else { return false }
+        do {
+            try jpeg.write(to: url, options: .atomic)
+            customImage = normalized
+            selectPreset(Self.customSelectionId)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func removeCustomPhoto() {
+        if let url = Self.customPhotoURL(createDirectory: false) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        customImage = nil
+        if selectionId == Self.customSelectionId {
+            clearWallpaper()
+        }
+    }
+
+    private static func customPhotoURL(createDirectory: Bool) -> URL? {
+        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let dir = appSupport.appendingPathComponent("ChatWallpapers", isDirectory: true)
+        if createDirectory {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir.appendingPathComponent("custom_wallpaper.jpg")
+    }
+
+    private static func loadStoredCustomImage() -> UIImage? {
+        guard let url = customPhotoURL(createDirectory: false),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
+    }
+
+    private static func downscaledImage(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return image }
+        let longest = max(size.width, size.height)
+        let targetSize: CGSize
+        if longest > maxDimension {
+            let scale = maxDimension / longest
+            targetSize = CGSize(width: floor(size.width * scale), height: floor(size.height * scale))
+        } else {
+            targetSize = size
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: targetSize, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+    }
+}
+
+/// Telegram-style 4-point organic multi-color gradient + bundled Telegram SVG-derived
+/// monochrome pattern overlay. Renders cleanly on iOS 16–26+ with zero shaders.
+struct TelegramWallpaperCanvas: View {
+    let preset: TelegramWallpaperPreset
+    var compactPreview: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let hexes = colorScheme == .dark ? preset.darkHex : preset.lightHex
+        let c0 = Color(UIColor(chatHex: hexes[0]))
+        let c1 = Color(UIColor(chatHex: hexes[1]))
+        let c2 = Color(UIColor(chatHex: hexes[2]))
+        let c3 = Color(UIColor(chatHex: hexes[3]))
+
+        GeometryReader { geo in
+            let w = max(1, geo.size.width)
+            let h = max(1, geo.size.height)
+            let radius = max(w, h) * 0.85
+
+            ZStack {
+                LinearGradient(
+                    colors: [c0, c1],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+
+                RadialGradient(
+                    colors: [c2.opacity(0.92), c2.opacity(0.0)],
+                    center: UnitPoint(x: 0.85, y: 0.14),
+                    startRadius: 0,
+                    endRadius: radius
+                )
+
+                RadialGradient(
+                    colors: [c3.opacity(0.88), c3.opacity(0.0)],
+                    center: UnitPoint(x: 0.16, y: 0.86),
+                    startRadius: 0,
+                    endRadius: radius
+                )
+
+                RadialGradient(
+                    colors: [c1.opacity(0.65), c1.opacity(0.0)],
+                    center: UnitPoint(x: 0.78, y: 0.78),
+                    startRadius: 0,
+                    endRadius: radius * 0.78
+                )
+
+                Image(preset.patternAsset)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: w, height: h)
+                    .foregroundStyle(colorScheme == .dark ? Color.white : Color.black)
+                    .opacity(colorScheme == .dark ? (compactPreview ? 0.22 : 0.14) : (compactPreview ? 0.20 : 0.13))
+                    .clipped()
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
+    }
+}
+
+/// Full-bleed reactive chat wallpaper layer behind `CollectionViewMessageListV3`.
+/// Falls back to `ChatColors.background` when no wallpaper is selected.
+struct ChatWallpaperBackdropView: View {
+    @ObservedObject private var store = ChatWallpaperStore.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if let preset = store.activePreset {
+            ZStack {
+                TelegramWallpaperCanvas(preset: preset)
+                    .blur(radius: store.blurEnabled ? 10 : 0)
+                    .scaleEffect(store.blurEnabled ? 1.06 : 1.0)
+                if store.dimOpacityPercent > 0 {
+                    (colorScheme == .dark ? Color.black : Color.white)
+                        .opacity(Double(store.dimOpacityPercent) / 100.0)
+                }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        } else if store.isCustomActive, let image = store.customImage {
+            GeometryReader { geo in
+                ZStack {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .blur(radius: store.blurEnabled ? 12 : 0)
+                        .scaleEffect(store.blurEnabled ? 1.06 : 1.0)
+                    if store.dimOpacityPercent > 0 {
+                        (colorScheme == .dark ? Color.black : Color.white)
+                            .opacity(Double(store.dimOpacityPercent) / 100.0)
+                    }
+                }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        } else {
+            ChatColors.background
+                .ignoresSafeArea()
+        }
+    }
 }

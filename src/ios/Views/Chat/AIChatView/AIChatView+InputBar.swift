@@ -518,10 +518,19 @@ extension AIChatView {
             )
         }
         .background {
-            // Telegram-style smooth background fade behind the floating
-            // composer: starts ~20pt above `inputBar` so scrolling messages
-            // melt softly into `ChatColors.background` before reaching the
-            // glass capsule, without adding full-width bottom blur.
+            ChatComposerBottomFadeView()
+        }
+    }
+}
+
+/// Telegram-style smooth background fade behind the floating composer.
+/// Observes `ChatWallpaperStore` directly so toggling a wallpaper hides or
+/// restores the opaque background wash immediately without re-evaluating `AIChatView`.
+private struct ChatComposerBottomFadeView: View {
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+
+    var body: some View {
+        if !wallpaperStore.hasActiveWallpaper {
             let extraTop: CGFloat = 20
             GeometryReader { geo in
                 let totalH = max(1, geo.size.height + extraTop)
