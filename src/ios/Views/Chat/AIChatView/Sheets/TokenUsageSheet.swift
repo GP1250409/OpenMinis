@@ -79,7 +79,6 @@ struct TokenUsageSheet: View {
                     StatRow(label: "Total Loops", value: "\(s.loopCount)", icon: "repeat")
                 }
             }
-            .modifier(LiquidGlassSheetListBackground())
             .navigationTitle("Session Token Usage")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

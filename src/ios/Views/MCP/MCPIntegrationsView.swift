@@ -16,7 +16,6 @@ struct MCPIntegrationsView: View {
     var initialEditServerId: String? = nil
 
     @ObservedObject private var store = MCPStore.shared
-    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
     @State private var editingServer: MCPServerConfig?
     @State private var showAddForm = false
@@ -85,53 +84,19 @@ struct MCPIntegrationsView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if #available(iOS 26.0, *) {
-                    Menu {
-                        Button {
-                            showAddForm = true
-                        } label: {
-                            Label(AppLocalized("Add Server"), systemImage: "plus")
-                        }
-                        Button {
-                            showJSONImport = true
-                        } label: {
-                            Label(AppLocalized("Import JSON"), systemImage: "doc.text")
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                } else if liquidGlassEnabled {
+                Menu {
                     Button {
-                        LiquidGlassPopoverMenu.present(sections: [
-                            LiquidGlassMenuSection(items: [
-                                LiquidGlassMenuItem(title: AppLocalized("Add Server"), systemImage: "plus") {
-                                    showAddForm = true
-                                },
-                                LiquidGlassMenuItem(title: AppLocalized("Import JSON"), systemImage: "doc.text") {
-                                    showJSONImport = true
-                                }
-                            ])
-                        ])
+                        showAddForm = true
                     } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                        Label(AppLocalized("Add Server"), systemImage: "plus")
                     }
-                } else {
-                    Menu {
-                        Button {
-                            showAddForm = true
-                        } label: {
-                            Label(AppLocalized("Add Server"), systemImage: "plus")
-                        }
-                        Button {
-                            showJSONImport = true
-                        } label: {
-                            Label(AppLocalized("Import JSON"), systemImage: "doc.text")
-                        }
+                    Button {
+                        showJSONImport = true
                     } label: {
-                        Image(systemName: "plus")
+                        Label(AppLocalized("Import JSON"), systemImage: "doc.text")
                     }
+                } label: {
+                    Image(systemName: "plus")
                 }
             }
         }

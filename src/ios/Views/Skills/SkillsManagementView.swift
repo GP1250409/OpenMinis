@@ -23,18 +23,10 @@ enum SkillSortKey: String, CaseIterable, Identifiable {
         case .modified: return "Date Modified"
         }
     }
-
-    var localizedTitle: String {
-        switch self {
-        case .name: return AppLocalized("Name")
-        case .modified: return AppLocalized("Date Modified")
-        }
-    }
 }
 
 struct SkillsManagementView: View {
     @ObservedObject private var store = SkillStore.shared
-    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @State private var showImportSheet = false
     @State private var showSkillsBrowser = false
     @State private var searchQuery = ""
@@ -121,150 +113,53 @@ struct SkillsManagementView: View {
         .onAppear { store.reload() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if #available(iOS 26.0, *) {
-                    // Sort menu — same structure as the file browser's (sort-key
-                    // picker + direction toggle), persisted via AppStorage.
-                    Menu {
-                        Picker(selection: $sortKeyRaw) {
-                            ForEach(SkillSortKey.allCases) { key in
-                                Text(key.label).tag(key.rawValue)
-                            }
-                        } label: {
-                            Text("Sort By")
-                        }
-                        Button {
-                            sortAscending.toggle()
-                        } label: {
-                            Label(
-                                sortAscending ? "Ascending" : "Descending",
-                                systemImage: sortAscending ? "arrow.up" : "arrow.down"
-                            )
+                // Sort menu — same structure as the file browser's (sort-key
+                // picker + direction toggle), persisted via AppStorage.
+                Menu {
+                    Picker(selection: $sortKeyRaw) {
+                        ForEach(SkillSortKey.allCases) { key in
+                            Text(key.label).tag(key.rawValue)
                         }
                     } label: {
-                        Image(systemName: "arrow.up.arrow.down")
+                        Text("Sort By")
                     }
-                } else if liquidGlassEnabled {
                     Button {
-                        let sortItems = SkillSortKey.allCases.map { key in
-                            LiquidGlassMenuItem(
-                                title: key.localizedTitle,
-                                isSelected: sortKeyRaw == key.rawValue
-                            ) {
-                                sortKeyRaw = key.rawValue
-                            }
-                        }
-                        let directionItem = LiquidGlassMenuItem(
-                            title: AppLocalized(sortAscending ? "Ascending" : "Descending"),
+                        sortAscending.toggle()
+                    } label: {
+                        Label(
+                            sortAscending ? "Ascending" : "Descending",
                             systemImage: sortAscending ? "arrow.up" : "arrow.down"
-                        ) {
-                            sortAscending.toggle()
-                        }
-                        LiquidGlassPopoverMenu.present(sections: [
-                            LiquidGlassMenuSection(headerTitle: AppLocalized("Sort By"), items: sortItems),
-                            LiquidGlassMenuSection(items: [directionItem])
-                        ])
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 14, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                        )
                     }
-                } else {
-                    Menu {
-                        Picker(selection: $sortKeyRaw) {
-                            ForEach(SkillSortKey.allCases) { key in
-                                Text(key.label).tag(key.rawValue)
-                            }
-                        } label: {
-                            Text("Sort By")
-                        }
-                        Button {
-                            sortAscending.toggle()
-                        } label: {
-                            Label(
-                                sortAscending ? "Ascending" : "Descending",
-                                systemImage: sortAscending ? "arrow.up" : "arrow.down"
-                            )
-                        }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                if #available(iOS 26.0, *) {
-                    Menu {
-                        Button {
-                            showImportSheet = true
-                        } label: {
-                            Label(AppLocalized("Import Skill"), systemImage: "square.and.arrow.down")
-                        }
-                        Button {
-                            showSkillsBrowser = true
-                        } label: {
-                            Label(AppLocalized("Minis Skills"), systemImage: "globe")
-                        }
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            Divider()
-                            Button {
-                                forceSyncAllSkills()
-                            } label: {
-                                Label(AppLocalized("Force iCloud Sync All"), systemImage: "icloud.and.arrow.up")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                } else if liquidGlassEnabled {
+                Menu {
                     Button {
-                        var sections: [LiquidGlassMenuSection] = [
-                            LiquidGlassMenuSection(items: [
-                                LiquidGlassMenuItem(title: AppLocalized("Import Skill"), systemImage: "square.and.arrow.down") {
-                                    showImportSheet = true
-                                },
-                                LiquidGlassMenuItem(title: AppLocalized("Minis Skills"), systemImage: "globe") {
-                                    showSkillsBrowser = true
-                                }
-                            ])
-                        ]
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            sections.append(LiquidGlassMenuSection(items: [
-                                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync All"), systemImage: "icloud.and.arrow.up") {
-                                    forceSyncAllSkills()
-                                }
-                            ]))
-                        }
-                        LiquidGlassPopoverMenu.present(sections: sections)
+                        showImportSheet = true
                     } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                        Label(AppLocalized("Import Skill"), systemImage: "square.and.arrow.down")
                     }
-                } else {
-                    Menu {
-                        Button {
-                            showImportSheet = true
-                        } label: {
-                            Label(AppLocalized("Import Skill"), systemImage: "square.and.arrow.down")
-                        }
-                        Button {
-                            showSkillsBrowser = true
-                        } label: {
-                            Label(AppLocalized("Minis Skills"), systemImage: "globe")
-                        }
-                        // Skill iCloud sync is wired through SyncV2; hide the
-                        // force-sync entry entirely when the user has the
-                        // feature off in Settings (no-op otherwise).
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            Divider()
-                            Button {
-                                forceSyncAllSkills()
-                            } label: {
-                                Label(AppLocalized("Force iCloud Sync All"), systemImage: "icloud.and.arrow.up")
-                            }
-                        }
+                    Button {
+                        showSkillsBrowser = true
                     } label: {
-                        Image(systemName: "plus")
+                        Label(AppLocalized("Minis Skills"), systemImage: "globe")
                     }
+                    // Skill iCloud sync is wired through SyncV2; hide the
+                    // force-sync entry entirely when the user has the
+                    // feature off in Settings (no-op otherwise).
+                    if #available(iOS 17.0, *), iCloudSyncEnabled {
+                        Divider()
+                        Button {
+                            forceSyncAllSkills()
+                        } label: {
+                            Label(AppLocalized("Force iCloud Sync All"), systemImage: "icloud.and.arrow.up")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "plus")
                 }
             }
         }

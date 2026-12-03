@@ -27,21 +27,11 @@ enum FileSortKey: String, CaseIterable, Identifiable {
         case .kind: return "Kind"
         }
     }
-
-    var localizedTitle: String {
-        switch self {
-        case .name: return AppLocalized("Name")
-        case .modified: return AppLocalized("Date Modified")
-        case .size: return AppLocalized("Size")
-        case .kind: return AppLocalized("Kind")
-        }
-    }
 }
 
 struct FileBrowserView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel: FileBrowserViewModel
-    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage("fileBrowser.sortKey") private var sortKeyRaw: String = FileSortKey.name.rawValue
     @AppStorage("fileBrowser.sortAscending") private var sortAscending: Bool = true
     @AppStorage("fileBrowser.foldersFirst") private var foldersFirst: Bool = true
@@ -101,15 +91,7 @@ struct FileBrowserView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
             }
-            .background {
-                if #available(iOS 26.0, *) {
-                    Color(UIColor.secondarySystemBackground)
-                } else if liquidGlassEnabled {
-                    Rectangle().fill(.ultraThinMaterial)
-                } else {
-                    Color(UIColor.secondarySystemBackground)
-                }
-            }
+            .background(Color(UIColor.secondarySystemBackground))
 
             // File list
             if viewModel.isLoading {
@@ -323,68 +305,7 @@ struct FileBrowserView: View {
     /// toolbar stays at one entry point. Order: navigation (go-to-parent
     /// when applicable) → create/import → display options (sort, hidden
     /// files). T-hidden-files a3e7f1d0.
-    @ViewBuilder
     private var moreMenu: some View {
-        if #available(iOS 26.0, *) {
-            nativeMoreMenu
-        } else if liquidGlassEnabled {
-            Button {
-                var sections: [LiquidGlassMenuSection] = []
-                if viewModel.canGoBack {
-                    sections.append(LiquidGlassMenuSection(items: [
-                        LiquidGlassMenuItem(title: AppLocalized("Go to Parent Folder"), systemImage: "arrow.up.doc") {
-                            viewModel.goBack()
-                        }
-                    ]))
-                }
-                sections.append(LiquidGlassMenuSection(items: [
-                    LiquidGlassMenuItem(title: AppLocalized("Import File"), systemImage: "plus") {
-                        showImportPicker = true
-                    }
-                ]))
-                let sortItems = FileSortKey.allCases.map { key in
-                    LiquidGlassMenuItem(
-                        title: key.localizedTitle,
-                        isSelected: sortKeyRaw == key.rawValue
-                    ) {
-                        sortKeyRaw = key.rawValue
-                    }
-                }
-                sections.append(LiquidGlassMenuSection(headerTitle: AppLocalized("Sort By"), items: sortItems))
-                sections.append(LiquidGlassMenuSection(items: [
-                    LiquidGlassMenuItem(
-                        title: AppLocalized(sortAscending ? "Ascending" : "Descending"),
-                        systemImage: sortAscending ? "arrow.up" : "arrow.down"
-                    ) {
-                        sortAscending.toggle()
-                    },
-                    LiquidGlassMenuItem(
-                        title: AppLocalized("Folders First"),
-                        systemImage: "folder",
-                        isSelected: foldersFirst
-                    ) {
-                        foldersFirst.toggle()
-                    },
-                    LiquidGlassMenuItem(
-                        title: AppLocalized(showHidden ? "Hide Hidden Files" : "Show Hidden Files"),
-                        systemImage: showHidden ? "eye.slash" : "eye",
-                        isSelected: showHidden
-                    ) {
-                        showHidden.toggle()
-                    }
-                ]))
-                LiquidGlassPopoverMenu.present(sections: sections)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 16, weight: .medium))
-                    .modifier(LiquidGlassNavBarIconChrome())
-            }
-        } else {
-            nativeMoreMenu
-        }
-    }
-
-    private var nativeMoreMenu: some View {
         Menu {
             if viewModel.canGoBack {
                 Button {
@@ -1656,7 +1577,6 @@ private struct DirectoryPickerView: View {
     let onSelect: (URL) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @State private var currentDir: URL
     @State private var items: [FileItem] = []
     @State private var pathComponents: [String] = []
@@ -1701,15 +1621,7 @@ private struct DirectoryPickerView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
             }
-            .background {
-                if #available(iOS 26.0, *) {
-                    Color(UIColor.secondarySystemBackground)
-                } else if liquidGlassEnabled {
-                    Rectangle().fill(.ultraThinMaterial)
-                } else {
-                    Color(UIColor.secondarySystemBackground)
-                }
-            }
+            .background(Color(UIColor.secondarySystemBackground))
 
             // Directory list
             if items.isEmpty {

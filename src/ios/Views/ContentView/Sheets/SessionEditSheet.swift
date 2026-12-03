@@ -91,7 +91,6 @@ struct SessionEditSheet: View {
                     .disabled(isRegenerating)
                 }
             }
-            .modifier(LiquidGlassSheetListBackground())
             .navigationTitle("Edit Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -5,7 +5,6 @@ import SwiftUI
 /// Sheet bindings are passed in from the parent to avoid hanging .sheet on a Section inside a List.
 struct AgentLoopModelsSection: View {
     @ObservedObject private var store = ProviderConfigStore.shared
-    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @Binding var showAddModels: Bool
     @Binding var showAddGroups: Bool
 
@@ -41,59 +40,22 @@ struct AgentLoopModelsSection: View {
                 .onDelete(perform: deleteEntries)
             }
 
-            if #available(iOS 26.0, *) {
-                Menu {
-                    Button {
-                        showAddModels = true
-                    } label: {
-                        Label("Add Models", systemImage: "cpu")
-                    }
-                    if !availableGroups.isEmpty {
-                        Button {
-                            showAddGroups = true
-                        } label: {
-                            Label("Add Group", systemImage: "square.stack.3d.up")
-                        }
-                    }
-                } label: {
-                    Label("Add Models or Groups", systemImage: "plus.circle")
-                        .font(.subheadline)
-                }
-            } else if liquidGlassEnabled {
+            Menu {
                 Button {
-                    var items: [LiquidGlassMenuItem] = [
-                        LiquidGlassMenuItem(title: AppLocalized("Add Models"), systemImage: "cpu") {
-                            showAddModels = true
-                        }
-                    ]
-                    if !availableGroups.isEmpty {
-                        items.append(LiquidGlassMenuItem(title: AppLocalized("Add Group"), systemImage: "square.stack.3d.up") {
-                            showAddGroups = true
-                        })
-                    }
-                    LiquidGlassPopoverMenu.present(sections: [LiquidGlassMenuSection(items: items)])
+                    showAddModels = true
                 } label: {
-                    Label("Add Models or Groups", systemImage: "plus.circle")
-                        .font(.subheadline)
+                    Label("Add Models", systemImage: "cpu")
                 }
-            } else {
-                Menu {
+                if !availableGroups.isEmpty {
                     Button {
-                        showAddModels = true
+                        showAddGroups = true
                     } label: {
-                        Label("Add Models", systemImage: "cpu")
+                        Label("Add Group", systemImage: "square.stack.3d.up")
                     }
-                    if !availableGroups.isEmpty {
-                        Button {
-                            showAddGroups = true
-                        } label: {
-                            Label("Add Group", systemImage: "square.stack.3d.up")
-                        }
-                    }
-                } label: {
-                    Label("Add Models or Groups", systemImage: "plus.circle")
-                        .font(.subheadline)
                 }
+            } label: {
+                Label("Add Models or Groups", systemImage: "plus.circle")
+                    .font(.subheadline)
             }
         } header: {
             HStack {
