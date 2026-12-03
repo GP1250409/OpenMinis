@@ -42,7 +42,7 @@ struct LiquidGlassMenuSection: Identifiable {
 private struct LiquidGlassNativeSubmenuButton: UIViewRepresentable {
     let item: LiquidGlassMenuItem
     let children: [LiquidGlassMenuItem]
-    let onSelect: (() -> Void) -> Void
+    let onSelect: (LiquidGlassMenuItem) -> Void
 
     func makeUIView(context: Context) -> UIButton {
         let button = UIButton(type: .system)
@@ -61,7 +61,7 @@ private struct LiquidGlassNativeSubmenuButton: UIViewRepresentable {
             if child.isDestructive { attributes.insert(.destructive) }
             return UIAction(title: child.title, image: child.systemImage.flatMap { UIImage(systemName: $0) },
                             attributes: attributes, state: child.isSelected ? .on : .off) { _ in
-                onSelect { child.action?() }
+                onSelect(child)
             }
         })
     }
@@ -471,8 +471,8 @@ private struct LiquidGlassPopoverOverlayView: View {
             .padding(.vertical, 11)
             .accessibilityHidden(true)
             .overlay {
-                LiquidGlassNativeSubmenuButton(item: item, children: children) { action in
-                    dismissWithAnimation(after: action)
+                LiquidGlassNativeSubmenuButton(item: item, children: children) { child in
+                    dismissWithAnimation(after: { child.action?() })
                 }
             }
         } else if let children = item.children, !children.isEmpty {
