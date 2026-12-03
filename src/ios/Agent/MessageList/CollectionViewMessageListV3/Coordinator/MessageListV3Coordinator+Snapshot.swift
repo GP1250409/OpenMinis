@@ -1537,6 +1537,13 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
                 }
                 syncScrollFlags()
+                NagramSendFlightAnimator.shared.animateInsertedSendRowsIfNeeded(
+                    in: cv,
+                    inserted: inserted,
+                    newItems: newItems,
+                    messages: messages,
+                    messageIndex: messageIndex
+                )
             } else {
                 snapshotLayout?.suppressContentOffsetAdjustment = false
                 isFlushing = false
