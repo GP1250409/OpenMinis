@@ -417,8 +417,21 @@ private struct LiquidGlassPopoverOverlayView: View {
     }
 
     @ViewBuilder
+    /// Mirrors native iOS `UIMenu`: when any top-level item has a leading
+    /// indicator (`>` submenu chevron or `✓` selection checkmark), every row
+    /// reserves the same leading accessory column (`10 + 14 + 8 = 32pt`) so
+    /// all item titles align cleanly on one vertical axis.
+    private var reservesLeadingAccessoryGutter: Bool {
+        sections.contains { section in
+            section.items.contains { item in
+                item.isSelected || !(item.children?.isEmpty ?? true)
+            }
+        }
+    }
+
     private func menuPanel(maxHeight: CGFloat, emphasizeShadow: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let reserveGutter = reservesLeadingAccessoryGutter
         let menuContent = VStack(spacing: 0) {
             ForEach(Array(sections.enumerated()), id: \.element.id) { sectionIdx, section in
                 if sectionIdx > 0 {
@@ -432,7 +445,8 @@ private struct LiquidGlassPopoverOverlayView: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color(UIColor.secondaryLabel))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
+                        .padding(.leading, reserveGutter ? 32 : 16)
+                        .padding(.trailing, 16)
                         .padding(.top, 8)
                         .padding(.bottom, 6)
                     Rectangle()
@@ -444,9 +458,8 @@ private struct LiquidGlassPopoverOverlayView: View {
                         Rectangle()
                             .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
                             .frame(height: 0.5)
-                            .padding(.leading, 16)
                     }
-                    menuRow(item)
+                    menuRow(item, reserveGutter: reserveGutter)
                         .id(item.id)
                 }
             }
@@ -515,18 +528,20 @@ private struct LiquidGlassPopoverOverlayView: View {
     }
 
     @ViewBuilder
-    private func menuRow(_ item: LiquidGlassMenuItem) -> some View {
+    private func menuRow(_ item: LiquidGlassMenuItem, reserveGutter: Bool) -> some View {
         if let children = item.children, !children.isEmpty, item.nativeSubmenu {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .frame(width: 14, alignment: .center)
                 Text(item.title).font(.system(size: 16)).lineLimit(1)
                 Spacer(minLength: 8)
                 if let icon = item.systemImage {
                     Image(systemName: icon).frame(width: 22)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 10)
+            .padding(.trailing, 16)
             .padding(.vertical, 11)
             .accessibilityHidden(true)
             .overlay {
@@ -539,10 +554,11 @@ private struct LiquidGlassPopoverOverlayView: View {
                 UISelectionFeedbackGenerator().selectionChanged()
                 openDockedSubmenu(parentItem: item, children: children)
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color(UIColor.secondaryLabel))
+                        .frame(width: 14, alignment: .center)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.title)
                             .font(.system(size: 16, weight: .regular))
@@ -563,18 +579,20 @@ private struct LiquidGlassPopoverOverlayView: View {
                             .frame(width: 22, alignment: .center)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.leading, 10)
+                .padding(.trailing, 16)
                 .padding(.vertical, 11)
                 .contentShape(Rectangle())
             }
             .buttonStyle(LiquidGlassMenuRowButtonStyle())
         } else {
-            menuLeafRow(item, indented: false)
+            menuLeafRow(item, reserveGutter: reserveGutter)
         }
     }
 
-    private func menuLeafRow(_ item: LiquidGlassMenuItem, indented: Bool) -> some View {
-        Button {
+    private func menuLeafRow(_ item: LiquidGlassMenuItem, reserveGutter: Bool) -> some View {
+        let showsGutter = reserveGutter || item.isSelected
+        return Button {
             guard !item.isDisabled else { return }
             let haptic = UISelectionFeedbackGenerator()
             haptic.selectionChanged()
@@ -582,19 +600,19 @@ private struct LiquidGlassPopoverOverlayView: View {
                 item.action?()
             }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: showsGutter ? 8 : 10) {
                 if item.isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
-                        .frame(width: 16, alignment: .center)
-                } else if indented {
-                    Color.clear.frame(width: 16, height: 1)
+                        .frame(width: 14, alignment: .center)
+                } else if showsGutter {
+                    Color.clear.frame(width: 14, height: 1)
                 }
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title)
-                        .font(.system(size: indented ? 15 : 16, weight: .regular))
+                        .font(.system(size: 16, weight: .regular))
                         .foregroundStyle(rowForegroundColor(item))
                         .lineLimit(1)
                     if let subtitle = item.subtitle, !subtitle.isEmpty {
@@ -612,9 +630,9 @@ private struct LiquidGlassPopoverOverlayView: View {
                         .frame(width: 22, alignment: .center)
                 }
             }
-            .padding(.leading, indented ? 20 : 16)
+            .padding(.leading, showsGutter ? 10 : 16)
             .padding(.trailing, 16)
-            .padding(.vertical, indented ? 9.5 : 11)
+            .padding(.vertical, 11)
             .contentShape(Rectangle())
         }
         .buttonStyle(LiquidGlassMenuRowButtonStyle())
@@ -640,10 +658,11 @@ private struct LiquidGlassPopoverOverlayView: View {
                 UISelectionFeedbackGenerator().selectionChanged()
                 closeDockedSubmenu()
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color(UIColor.label))
+                        .frame(width: 14, alignment: .center)
                     Text(submenu.parentItem.title)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Color(UIColor.label))
@@ -656,7 +675,8 @@ private struct LiquidGlassPopoverOverlayView: View {
                             .frame(width: 22, alignment: .center)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.leading, 10)
+                .padding(.trailing, 16)
                 .padding(.vertical, 12)
                 .contentShape(Rectangle())
             }
@@ -671,9 +691,8 @@ private struct LiquidGlassPopoverOverlayView: View {
                     Rectangle()
                         .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
                         .frame(height: 0.5)
-                        .padding(.leading, 16)
                 }
-                menuLeafRow(child, indented: false)
+                menuLeafRow(child, reserveGutter: true)
             }
         }
         .padding(.bottom, 4)
