@@ -122,7 +122,7 @@ struct MoveToSessionSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
                         Text(AppLocalized("Cancel"))
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .leading))
                     }
                 }
             }

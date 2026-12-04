@@ -806,7 +806,7 @@ struct ContentView: View {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button { activeToolSheet = nil } label: {
                                     Text("Done")
-                                        .modifier(LiquidGlassNavBarPillChrome())
+                                        .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -829,7 +829,7 @@ struct ContentView: View {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button { activeToolSheet = nil } label: {
                                     Text("Done")
-                                        .modifier(LiquidGlassNavBarPillChrome())
+                                        .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                                 }
                                 .buttonStyle(.plain)
                             }

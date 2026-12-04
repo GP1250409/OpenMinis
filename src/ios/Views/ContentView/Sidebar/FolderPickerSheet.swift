@@ -277,7 +277,7 @@ struct FolderPickerSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: {
                         Text("Cancel")
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                     }
                 }
             }

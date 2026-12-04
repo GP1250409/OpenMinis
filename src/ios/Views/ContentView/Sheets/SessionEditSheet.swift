@@ -97,7 +97,7 @@ struct SessionEditSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
                         Text("Cancel")
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .leading))
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -108,7 +108,7 @@ struct SessionEditSheet: View {
                     } label: {
                         Text("Save")
                             .bold()
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                     }
                     .disabled(editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

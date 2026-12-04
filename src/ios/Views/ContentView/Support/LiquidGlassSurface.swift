@@ -1006,12 +1006,21 @@ enum LiquidGlassNavBarShadowPolicy {
     }
 }
 
+/// [MOD ios16-nagram-sheet] 模态玻璃 Sheet 顶栏按钮所在边缘（用于首帧零动画静态同心偏移）。
+/// 非 Sheet 按钮（主界面/聊天页）保持 `.none`（0pt 偏移）。
+enum LiquidGlassSheetBarEdge {
+    case none
+    case leading
+    case trailing
+}
+
 /// Wraps a top navigation bar icon button in a Liquid Glass circle on
 /// iOS < 26 when `liquidGlassLegacyEnabled` is ON. No-op on iOS 26+ or when OFF.
 struct LiquidGlassNavBarIconChrome: ViewModifier {
     var diameter: CGFloat = 34
     var shadowPolicy: LiquidGlassNavBarShadowPolicy = .standard
     var softTopChrome = false
+    var sheetEdge: LiquidGlassSheetBarEdge = .none
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
@@ -1028,7 +1037,7 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
                                            softTopChrome: softTopChrome))
                 .contentShape(Circle())
                 .modifier(NagramGlassTouchEffectModifier(shape: Circle(), pressedScale: 1.12))
-                .modifier(LiquidGlassSheetConcentricAlignModifier())
+                .modifier(LiquidGlassSheetConcentricAlignModifier(edge: sheetEdge))
         } else {
             erased
         }
@@ -1038,6 +1047,7 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
 /// Wraps a top navigation bar text button (e.g. Cancel, Select All) in a Liquid
 /// Glass capsule on iOS < 26 when `liquidGlassLegacyEnabled` is ON.
 struct LiquidGlassNavBarPillChrome: ViewModifier {
+    var sheetEdge: LiquidGlassSheetBarEdge = .none
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
     func body(content: Content) -> some View {
@@ -1053,7 +1063,7 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
                 .contentShape(Capsule())
                 .modifier(NagramGlassTouchEffectModifier(shape: Capsule(), pressedScale: 1.07))
-                .modifier(LiquidGlassSheetConcentricAlignModifier())
+                .modifier(LiquidGlassSheetConcentricAlignModifier(edge: sheetEdge))
         } else {
             erased
         }
@@ -1082,6 +1092,11 @@ struct LiquidGlassNavBackButton: ViewModifier {
                     LiquidGlassInteractivePopRestorer()
                 }
             }
+            .onAppear {
+                if usesLegacyGlassBack {
+                    NotificationCenter.default.post(name: .liquidGlassSheetDidSettleLayout, object: nil)
+                }
+            }
             .toolbar {
                 if usesLegacyGlassBack {
                     ToolbarItem(placement: .topBarLeading) {
@@ -1090,7 +1105,7 @@ struct LiquidGlassNavBackButton: ViewModifier {
                         } label: {
                             Image(systemName: "chevron.backward")
                                 .font(.system(size: 15, weight: .semibold))
-                                .modifier(LiquidGlassNavBarIconChrome())
+                                .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .leading))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text("Back"))
@@ -1104,9 +1119,11 @@ struct LiquidGlassNavBackButton: ViewModifier {
 /// （高度 34pt，与 `LiquidGlassNavBarIconChrome` / `LiquidGlassNavBarPillChrome` 对齐）。
 /// 用于右侧同时存在两个操作（如「AI 服务商」的 `[ 编辑 | + ]`）时组成统一玻璃控制组。
 struct LiquidGlassNavBarCapsuleGroup<Content: View>: View {
+    let sheetEdge: LiquidGlassSheetBarEdge
     let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
+    init(sheetEdge: LiquidGlassSheetBarEdge = .trailing, @ViewBuilder content: () -> Content) {
+        self.sheetEdge = sheetEdge
         self.content = content()
     }
 
@@ -1117,159 +1134,34 @@ struct LiquidGlassNavBarCapsuleGroup<Content: View>: View {
         .frame(height: 34)
         .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
         .contentShape(Capsule())
-        .modifier(LiquidGlassSheetConcentricAlignModifier())
+        .modifier(LiquidGlassSheetConcentricAlignModifier(edge: sheetEdge))
     }
 }
 
-/// [MOD ios16-nagram-sheet] 模态 Sheet 导航栏玻璃按钮与面板顶角实时同心校准器：
-/// iOS 16 的 `UINavigationBar` 默认左右留白（~16pt）大于 56pt 导航栏内 34pt 按钮的顶部留白（~11pt），
-/// 导致左右按钮圆心向内偏移 ~5pt，与外圆角不同心。
-/// 本修饰器在 Sheet 根视图坐标系中实测未偏移的真实 `(Δx, Δy, r)`：
-///   1. 将按钮水平微调 `offset(x:)` 使 `Δx == Δy`（左/右/上三向等距，且不影响标题居中与垂直对齐）；
-///   2. 同步校准 `sheetPresentationController.preferredCornerRadius = Δy + r`；
-///   3. 仅在模态 Sheet 内的边缘按钮生效，跳过 push/pop 过渡态，对首页/聊天页零影响。
+/// [MOD ios16-nagram-sheet] 模态 Sheet 导航栏玻璃按钮与面板顶角静态同心对齐器（零测量、零位移动画）：
+/// iOS 16–25 模态 Sheet 导航栏高度恒为 56pt（34pt 按钮顶部留白精确为 11pt），
+/// 而 UIKit 默认导航栏左右边距在标准屏（< 414pt）精确为 16pt、大屏（>= 414pt）为 20pt。
+/// 直接在首帧按边缘方向应用静态 `.offset(x:)`（标准屏 ±5pt / 大屏 ±9pt），
+/// 彻底消除打开或 push 二级页后按钮滑动的动画；非 Sheet 按钮默认 `.none`（0pt）。
 private struct LiquidGlassSheetConcentricAlignModifier: ViewModifier {
+    let edge: LiquidGlassSheetBarEdge
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
-    @State private var horizontalOffset: CGFloat = 0
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.layoutDirection) private var layoutDirection
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
         } else {
-            content
-                .offset(x: glassEnabled ? horizontalOffset : 0)
-                // `.background` attached AFTER `.offset` measures the un-shifted UIKit layout frame,
-                // eliminating any feedback oscillation when `horizontalOffset` updates.
-                .background {
-                    if glassEnabled {
-                        LiquidGlassSheetConcentricProbe { dx in
-                            if abs(dx - horizontalOffset) > 0.25 {
-                                horizontalOffset = dx
-                            }
-                        }
-                    }
-                }
+            let baseDx: CGFloat = (glassEnabled && edge != .none)
+                ? LiquidGlassSheetMetrics.concentricHorizontalOffset(
+                    for: edge,
+                    isCompactWidth: horizontalSizeClass != .regular
+                )
+                : 0
+            let dx = layoutDirection == .rightToLeft ? -baseDx : baseDx
+            content.offset(x: dx)
         }
-    }
-}
-
-private struct LiquidGlassSheetConcentricProbe: UIViewRepresentable {
-    let onHorizontalOffset: (CGFloat) -> Void
-
-    final class ProbeView: UIView {
-        var onHorizontalOffset: ((CGFloat) -> Void)?
-        private var lastReportedOffset: CGFloat?
-        private var refreshScheduled = false
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            scheduleMeasure()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            scheduleMeasure()
-        }
-
-        func scheduleMeasure() {
-            guard window != nil, !refreshScheduled else { return }
-            refreshScheduled = true
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.refreshScheduled = false
-                self.measureAndAlign()
-            }
-        }
-
-        private func measureAndAlign() {
-            guard let window, bounds.width > 10, bounds.height > 10 else { return }
-
-            // Find both the enclosing presented modal sheet and any active navigation controller.
-            var sheetVC: UIViewController?
-            var navController: UINavigationController?
-            var responder: UIResponder? = next
-            while let current = responder {
-                if let vc = current as? UIViewController {
-                    if navController == nil {
-                        navController = (vc as? UINavigationController) ?? vc.navigationController
-                    }
-                    if vc.presentingViewController?.presentedViewController === vc,
-                       vc.sheetPresentationController != nil {
-                        sheetVC = vc
-                        break
-                    }
-                }
-                responder = current.next
-            }
-            guard let sheetVC,
-                  let sheetRoot = sheetVC.viewIfLoaded,
-                  sheetRoot.window === window,
-                  sheetRoot.bounds.width > 120 else {
-                report(0)
-                return
-            }
-
-            // Skip mid-push/pop navigation transitions and re-measure as soon as they settle.
-            if let navTransition = navController?.transitionCoordinator {
-                navTransition.animate(alongsideTransition: nil) { [weak self] _ in
-                    self?.scheduleMeasure()
-                }
-                return
-            }
-
-            let frameInSheet = convert(bounds, to: sheetRoot)
-            let topGap = frameInSheet.minY
-            guard topGap >= 4, topGap <= 36 else { return }
-
-            let leftGap = frameInSheet.minX
-            let rightGap = sheetRoot.bounds.width - frameInSheet.maxX
-            let maxEdgeMargin: CGFloat = 36
-
-            let dx: CGFloat
-            if leftGap >= 0 && leftGap <= maxEdgeMargin && frameInSheet.midX < sheetRoot.bounds.midX {
-                // Leading button: shift horizontally so leftGap == topGap.
-                dx = topGap - leftGap
-            } else if rightGap >= 0 && rightGap <= maxEdgeMargin && frameInSheet.midX > sheetRoot.bounds.midX {
-                // Trailing button/capsule: shift horizontally so rightGap == topGap.
-                dx = rightGap - topGap
-            } else {
-                report(0)
-                return
-            }
-
-            let clampedDx = max(-12, min(12, (dx * 2).rounded() / 2))
-            report(clampedDx)
-
-            // Sync outer sheet top corner radius to exact `topGap + buttonRadius`.
-            if let sheet = sheetVC.sheetPresentationController {
-                let targetRadius = max(20, min(40, ((topGap + frameInSheet.height * 0.5) * 2).rounded() / 2))
-                if abs((sheet.preferredCornerRadius ?? 0) - targetRadius) > 0.25 {
-                    sheet.preferredCornerRadius = targetRadius
-                }
-            }
-            NotificationCenter.default.post(name: .liquidGlassSheetDidSettleLayout, object: sheetRoot)
-        }
-
-        private func report(_ offset: CGFloat) {
-            if let last = lastReportedOffset, abs(last - offset) <= 0.25 {
-                return
-            }
-            lastReportedOffset = offset
-            onHorizontalOffset?(offset)
-        }
-    }
-
-    func makeUIView(context: Context) -> ProbeView {
-        let v = ProbeView()
-        v.isHidden = true
-        v.isUserInteractionEnabled = false
-        v.onHorizontalOffset = onHorizontalOffset
-        return v
-    }
-
-    func updateUIView(_ uiView: ProbeView, context: Context) {
-        uiView.onHorizontalOffset = onHorizontalOffset
-        uiView.scheduleMeasure()
     }
 }
 
@@ -1674,14 +1566,41 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
 //   4. Nagram 分组卡片/图标/行/分割线/滚动顶栏: 文件底部 `MARK: - Nagram Settings Sheet Layout & Glass Cards`
 //   5. 接入页面: `SettingsSheet.swift`、`TokenUsageSheet.swift`、`UnifiedModelPicker.swift`、`AddProviderView.swift`、`QuotaDetailSheet.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`、`SkillsManagementView.swift`、`MCPIntegrationsView.swift`、`BrowserManagementView.swift` 等
 
-/// [MOD ios16-nagram-sheet] Sheet 顶部左右圆角（28pt）与分组卡片圆角（26pt）。
-/// - `topCornerRadius = 28pt`：UIKit modal Sheet 的 `UINavigationBar` 高度固定为 56pt，其中 34pt 圆形/胶囊按钮
-///   （半径 17pt）圆心落在距顶部/侧边约 `11 + 17 = 28pt`，配合 `LiquidGlassSheetConcentricAlignModifier` 精确同心。
+/// [MOD ios16-nagram-sheet] Sheet 顶部左右圆角（28pt）、分组卡片圆角（26pt）与静态同心偏移参数。
+/// - `topCornerRadius = 28pt`：UIKit modal Sheet 的 `UINavigationBar` 高度恒为 56pt，34pt 按钮
+///   （半径 17pt）顶部留白精确为 11pt，圆心落点 `11 + 17 = 28pt`。
+/// - `concentricHorizontalOffset`：UIKit 默认左右边距在标准屏（< 414pt）精确为 16pt、大屏（>= 414pt）为 20pt，
+///   减去 11pt 顶部留白即得标准屏 `±5pt` / 大屏 `±9pt`，第 0 帧直接落位无动画。
 /// - `sectionCardCornerRadius = 26pt`：对齐 iOS 26+ 原生 `List(.insetGrouped)` 卡片与 Nagram-iOS
 ///   `PresentationResourcesItemList.cornersImage(glass: true)` (`26.0`)。
 enum LiquidGlassSheetMetrics {
     static let topCornerRadius: CGFloat = 28
     static let sectionCardCornerRadius: CGFloat = 26
+    static let navBarTopGap: CGFloat = 11
+    static let standardNavBarEdgeMargin: CGFloat = 16
+    static let largeNavBarEdgeMargin: CGFloat = 20
+
+    static func concentricHorizontalOffset(
+        for edge: LiquidGlassSheetBarEdge,
+        isCompactWidth: Bool = true
+    ) -> CGFloat {
+        let edgeMargin: CGFloat
+        if isCompactWidth {
+            let screenWidth = min(UIScreen.main.bounds.width, UIScreen.main.bounds.height)
+            edgeMargin = screenWidth >= 414 ? largeNavBarEdgeMargin : standardNavBarEdgeMargin
+        } else {
+            edgeMargin = standardNavBarEdgeMargin
+        }
+        let shift = max(0, edgeMargin - navBarTopGap)
+        switch edge {
+        case .none:
+            return 0
+        case .leading:
+            return -shift
+        case .trailing:
+            return shift
+        }
+    }
 }
 
 extension Notification.Name {

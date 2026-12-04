@@ -269,7 +269,7 @@ struct AlarmListView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: {
                         Text("Done")
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .leading))
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -278,7 +278,7 @@ struct AlarmListView: View {
                     } label: {
                         Text("Clear All")
                             .foregroundStyle(.red)
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                     }
                     .disabled(vm.alarms.isEmpty)
                     .opacity(vm.alarms.isEmpty ? 0 : 1)

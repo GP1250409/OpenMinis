@@ -669,7 +669,7 @@ struct StorageManagementView: View {
                         }
                     } label: {
                         Text(isSelecting ? AppLocalized("Done") : AppLocalized("Select"))
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                     }
                     .buttonStyle(.plain)
                 }

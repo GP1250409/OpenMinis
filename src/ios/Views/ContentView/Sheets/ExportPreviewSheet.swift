@@ -132,7 +132,7 @@ struct ExportPreviewSheet: View {
                         dismiss()
                     } label: {
                         Text(AppLocalized("Done"))
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                     }
                 }
             }

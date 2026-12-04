@@ -87,7 +87,7 @@ struct OffloadPermissionSettingsView: View {
                     configGate.enabled = true
                 } label: {
                     Text("Set All Bypass")
-                        .modifier(LiquidGlassNavBarPillChrome())
+                        .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                 }
                 .buttonStyle(.plain)
             }

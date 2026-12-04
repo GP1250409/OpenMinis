@@ -192,7 +192,7 @@ struct HelperTranscriptPage: View {
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                            .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .leading))
                     }
                     .accessibilityLabel(AppLocalized("Close"))
                 }
@@ -204,7 +204,7 @@ struct HelperTranscriptPage: View {
                             Image(systemName: "stop.circle")
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(ChatColors.danger)
-                                .modifier(LiquidGlassNavBarIconChrome())
+                                .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .trailing))
                         }
                         .accessibilityLabel(AppLocalized("Stop"))
                     }

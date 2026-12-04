@@ -83,7 +83,7 @@ struct QuotaDetailSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
                         Text("Done")
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .leading))
                     }
                     .buttonStyle(.plain)
                 }
@@ -96,7 +96,7 @@ struct QuotaDetailSheet: View {
                         } label: {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 15, weight: .medium))
-                                .modifier(LiquidGlassNavBarIconChrome())
+                                .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .trailing))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text("Refresh quota"))

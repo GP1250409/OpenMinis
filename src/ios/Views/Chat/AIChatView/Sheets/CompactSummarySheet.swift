@@ -63,7 +63,7 @@ struct CompactSummarySheet: View {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 14, weight: .semibold))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                            .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .trailing))
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {
@@ -75,7 +75,7 @@ struct CompactSummarySheet: View {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(copied ? .green : Color(UIColor.label))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                            .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .leading))
                     }
                 }
             }

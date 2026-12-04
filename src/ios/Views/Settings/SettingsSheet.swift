@@ -313,7 +313,7 @@ struct SettingsSheet: View {
                         dismiss()
                     } label: {
                         Text("Done")
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                     }
                 }
             }

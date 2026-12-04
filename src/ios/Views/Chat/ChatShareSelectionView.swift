@@ -614,7 +614,7 @@ private struct ChatSharePreviewSheet: View {
                         dismiss()
                     } label: {
                         Text(AppLocalized("Cancel"))
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .leading))
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
@@ -625,7 +625,7 @@ private struct ChatSharePreviewSheet: View {
                         ShareLink(item: target.url) {
                             Image(systemName: "square.and.arrow.up")
                                 .font(.system(size: 15, weight: .medium))
-                                .modifier(LiquidGlassNavBarIconChrome())
+                                .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .trailing))
                         }
                         .disabled(!target.enabled)
                     }

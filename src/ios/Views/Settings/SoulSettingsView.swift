@@ -114,7 +114,7 @@ struct SoulSettingsView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { save() } label: {
                     Text(AppLocalized("Save"))
-                        .modifier(LiquidGlassNavBarPillChrome())
+                        .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                 }
                 .buttonStyle(.plain)
                 .disabled(!isDirty || isBodyOverLimit)

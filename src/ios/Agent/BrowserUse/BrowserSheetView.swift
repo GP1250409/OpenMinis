@@ -220,7 +220,7 @@ struct BrowserSheetView: View {
                         Button(action: newReaderTab) {
                             Image(systemName: "plus")
                                 .font(.system(size: 15, weight: .medium))
-                                .modifier(LiquidGlassNavBarIconChrome())
+                                .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .leading))
                         }
                         .disabled(readerBusy || pool.tabs.count >= BrowserTabPool.maxTabs)
 
@@ -229,7 +229,7 @@ struct BrowserSheetView: View {
                         } label: {
                             Image(systemName: "clock.arrow.circlepath")
                                 .font(.system(size: 15, weight: .medium))
-                                .modifier(LiquidGlassNavBarIconChrome())
+                                .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .leading))
                         }
                         .disabled(readerBusy)
                     }
@@ -237,7 +237,7 @@ struct BrowserSheetView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: {
                         Text("Done")
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                     }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -606,7 +606,7 @@ struct BrowserSheetView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { readerPanel = nil } label: {
-                        Text("Done").modifier(LiquidGlassNavBarPillChrome())
+                        Text("Done").modifier(LiquidGlassNavBarPillChrome(sheetEdge: .trailing))
                     }
                 }
             }

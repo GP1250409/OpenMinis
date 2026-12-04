@@ -851,7 +851,7 @@ struct MinisLinkPreviewView: View {
                         Button { dismiss() } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 14, weight: .semibold))
-                                .modifier(LiquidGlassNavBarIconChrome())
+                                .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .leading))
                         }
                     }
                     ToolbarItem(placement: .primaryAction) {

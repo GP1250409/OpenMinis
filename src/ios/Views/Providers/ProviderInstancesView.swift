@@ -177,7 +177,7 @@ struct ProviderInstancesView: View {
                         } label: {
                             Image(systemName: "plus")
                                 .font(.system(size: 16, weight: .medium))
-                                .modifier(LiquidGlassNavBarIconChrome())
+                                .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .trailing))
                         }
                         .buttonStyle(.plain)
                     }

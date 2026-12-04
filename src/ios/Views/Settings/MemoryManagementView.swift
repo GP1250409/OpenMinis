@@ -90,7 +90,7 @@ struct MemoryManagementView: View {
                         } label: {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 15, weight: .semibold))
-                                .modifier(LiquidGlassNavBarIconChrome())
+                                .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .trailing))
                         }
                         .buttonStyle(.plain)
                     } else {

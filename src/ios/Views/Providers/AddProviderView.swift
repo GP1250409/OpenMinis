@@ -293,14 +293,14 @@ struct AddProviderView: View {
                     Button { goBack() } label: {
                         Image(systemName: "chevron.backward")
                             .font(.system(size: 15, weight: .semibold))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                            .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .leading))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Back"))
                 } else {
                     Button { requestExit() } label: {
                         Text("Cancel")
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .leading))
                     }
                     .buttonStyle(.plain)
                 }
@@ -318,7 +318,7 @@ struct AddProviderView: View {
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 14, weight: .semibold))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                            .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .trailing))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Cancel"))

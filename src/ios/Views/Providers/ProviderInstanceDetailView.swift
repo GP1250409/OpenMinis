@@ -59,7 +59,7 @@ struct ProviderInstanceDetailView: View {
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 15, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
+                        .modifier(LiquidGlassNavBarIconChrome(sheetEdge: .trailing))
                 }
                 .buttonStyle(.plain)
             }

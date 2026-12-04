@@ -73,7 +73,7 @@ private struct SpeechLanguagePickerSheet: View {
                         dismiss()
                     } label: {
                         Text(AppLocalized("Done", comment: "Dismiss speech language picker"))
-                            .modifier(LiquidGlassNavBarPillChrome())
+                            .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .leading))
                     }
                 }
             }

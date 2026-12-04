@@ -733,7 +733,7 @@ struct UnifiedModelPicker: View {
                         ToolbarItem(placement: .cancellationAction) {
                             Button { showGroupsManager = false } label: {
                                 Text("Done")
-                                    .modifier(LiquidGlassNavBarPillChrome())
+                                    .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .leading))
                             }
                         }
                     }
@@ -753,7 +753,7 @@ struct UnifiedModelPicker: View {
                         ToolbarItem(placement: .cancellationAction) {
                             Button { editingProvider = nil } label: {
                                 Text("Done")
-                                    .modifier(LiquidGlassNavBarPillChrome())
+                                    .modifier(LiquidGlassNavBarPillChrome(sheetEdge: .leading))
                             }
                         }
                     }
@@ -874,7 +874,7 @@ struct UnifiedModelPicker: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button { dismiss() } label: {
                     Text("Cancel")
-                        .modifier(LiquidGlassNavBarPillChrome())
+                        .modifier(LiquidGlassNavBarPillChrome(sheetEdge: usesLegacyGlassSheet ? .leading : .none))
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -884,7 +884,7 @@ struct UnifiedModelPicker: View {
                 } label: {
                     Text("Add (\(selectedEntryIds.count))")
                         .font(.body.weight(.semibold))
-                        .modifier(LiquidGlassNavBarPillChrome())
+                        .modifier(LiquidGlassNavBarPillChrome(sheetEdge: usesLegacyGlassSheet ? .trailing : .none))
                 }
                 .disabled(selectedEntryIds.isEmpty)
             }
@@ -892,7 +892,7 @@ struct UnifiedModelPicker: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { dismiss() } label: {
                     Text("Done")
-                        .modifier(LiquidGlassNavBarPillChrome())
+                        .modifier(LiquidGlassNavBarPillChrome(sheetEdge: usesLegacyGlassSheet ? .trailing : .none))
                 }
             }
         }
