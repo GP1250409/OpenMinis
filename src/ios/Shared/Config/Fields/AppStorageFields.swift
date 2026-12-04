@@ -95,6 +95,38 @@ struct AppStorageIntField: ConfigField {
     }
 }
 
+/// Int field that notifies open UI surfaces (e.g. `.messageListNeedsResnapshot`) on write.
+struct AppStorageNotifyingIntField: ConfigField {
+    let path: String
+    let displayName: String
+    let description: String
+    let userDefaultsKey: String
+    let defaultValue: Int
+    let notification: Notification.Name
+    var min: Int? = nil
+    var max: Int? = nil
+    var access: ConfigAccess = .readwrite
+    var risk: ConfigRisk = .normal
+    var revertable: Bool = true
+    var unit: NumberUnit = .plain
+    var zeroLabel: String? = nil
+    var valueSchema: ConfigValueSchema { .int(min: min, max: max) }
+    var readable: ConfigReadable { ConfigReadable(.number(unit, zero: zeroLabel)) }
+
+    @MainActor func read() throws -> ConfigValue {
+        if UserDefaults.standard.object(forKey: userDefaultsKey) == nil {
+            return .int(defaultValue)
+        }
+        return .int(UserDefaults.standard.integer(forKey: userDefaultsKey))
+    }
+    @MainActor func write(_ value: ConfigValue) throws {
+        try valueSchema.validate(value)
+        guard case .int(let i) = value else { throw ConfigError.typeMismatch(expected: "int") }
+        UserDefaults.standard.set(i, forKey: userDefaultsKey)
+        NotificationCenter.default.post(name: notification, object: nil)
+    }
+}
+
 struct AppStorageDoubleField: ConfigField {
     let path: String
     let displayName: String

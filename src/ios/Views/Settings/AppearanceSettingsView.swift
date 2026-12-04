@@ -582,6 +582,8 @@ struct AppearanceSettingsView: View {
     /// `ToolFoldPlanner.liveSettingsKey`. Independent: it folds the run that is
     /// still growing, whether or not a finished reply folds anything.
     @AppStorage("chat.foldToolsWhileReplying") private var foldToolsWhileReplying: Bool = false
+    /// Number of newest tool calls kept visible while replying (`0` = fold all, `1...3` = keep tail calls).
+    @AppStorage("chat.liveVisibleToolCount") private var liveVisibleToolCount: Int = 0
     /// [T-sidebar-recent-section] "显示最近分区" + "最近分区条数" (3 / 5 / 10).
     /// Literal keys on purpose: they must match `RecentSectionSettings` in the
     /// sidebar, and this file has to compile standalone in the settings
@@ -652,6 +654,16 @@ struct AppearanceSettingsView: View {
         case 120: return AppLocalized("After 2 Minutes")
         case 300: return AppLocalized("After 5 Minutes")
         default: return String(format: AppLocalized("After %d Seconds"), seconds)
+        }
+    }
+
+    private static func liveVisibleToolCountLabel(_ count: Int) -> String {
+        switch count {
+        case 0: return AppLocalized("Fold All (0)")
+        case 1: return AppLocalized("1 tool")
+        case 2: return AppLocalized("2 tools")
+        case 3: return AppLocalized("3 tools")
+        default: return AppLocalized("Fold All (0)")
         }
     }
 
@@ -1013,12 +1025,25 @@ struct AppearanceSettingsView: View {
                         // token.
                         NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)
                     }
+                if foldToolsWhileReplying {
+                    Picker(AppLocalized("Tools Shown While Replying"), selection: $liveVisibleToolCount) {
+                        // Standalone settings harnesses compile AppearanceSettingsView without ToolFoldPlanner.swift.
+                        ForEach([0, 1, 2, 3], id: \.self) { count in
+                            Text(Self.liveVisibleToolCountLabel(count)).tag(count)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of: liveVisibleToolCount) { _ in
+                        NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)
+                    }
+                }
             } header: {
                 Text("Tool Calls")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Fold Consecutive Tool Calls: once a reply has ended, the tool calls before it fold into one summary line. Tap the line to see each call.")
                     Text("Fold Tools While Replying: also fold the tool calls and thinking of a reply that is still being written. With this one on and the first one off, a run folds while the model works and opens again when its reply ends. A line you open or close by hand stays that way until the chat is reloaded.")
+                    Text("Tools Shown While Replying: keep the newest 1–3 tool calls expanded below the folded summary while the model is still working, or choose Fold All (0).")
                 }
             }
 

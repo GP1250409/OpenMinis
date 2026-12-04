@@ -163,7 +163,8 @@ enum ChatExportContent {
                 let runs = ToolFoldPlanner.foldedRuns(in: Array(m.blocks.prefix(horizon)),
                                                       ended: m.id != runningMessageId,
                                                       liveFolding: settings.live,
-                                                      endFolding: settings.end)
+                                                      endFolding: settings.end,
+                                                      liveVisibleCount: settings.liveVisibleCount)
                 if !runs.isEmpty {
                     folds[m.id] = runs.map { run in
                         // [T-fold-lead-gap] A gap keeps its row in the chat, so

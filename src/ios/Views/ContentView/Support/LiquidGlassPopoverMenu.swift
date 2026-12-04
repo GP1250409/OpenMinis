@@ -193,6 +193,20 @@ private struct DockedGlassSubmenu {
     let children: [LiquidGlassMenuItem]
 }
 
+private struct LiquidGlassMenuContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > value { value = next }
+    }
+}
+
+private struct CoupledMenuPlacement {
+    let openAbove: Bool
+    let previewY: CGFloat
+    let menuY: CGFloat
+}
+
 private struct LiquidGlassPopoverOverlayView: View {
     let sections: [LiquidGlassMenuSection]
     let alignment: Alignment
@@ -207,6 +221,7 @@ private struct LiquidGlassPopoverOverlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var hotTweaks = UIHotTweakStore.shared
     @State private var isPresented = false
+    @State private var measuredContentHeight: CGFloat? = nil
 
     private var popoverTweaks: UIHotTweakConfig.PopoverTweaks? {
         hotTweaks.active?.popover
@@ -226,6 +241,49 @@ private struct LiquidGlassPopoverOverlayView: View {
         reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.26, dampingFraction: 0.86)
     }
 
+    /// Computes coupled `(previewY, menuY)` for long-press preview menus so the
+    /// lifted session/folder card and the menu panel never overlap each other
+    /// and both stay inside `[minY, maxBottomY]`, matching native `.contextMenu`.
+    private static func solvePreviewAndMenuPlacement(
+        anchorRect: CGRect,
+        menuHeight: CGFloat,
+        viewportHeight: CGFloat,
+        minY: CGFloat,
+        maxBottomY: CGFloat,
+        gap: CGFloat
+    ) -> CoupledMenuPlacement {
+        let spaceAbove = max(0, anchorRect.minY - minY - gap)
+        let spaceBelow = max(0, maxBottomY - anchorRect.maxY - gap)
+        let openAbove: Bool
+        if spaceBelow >= menuHeight && spaceAbove < menuHeight {
+            openAbove = false
+        } else if spaceAbove >= menuHeight && spaceBelow < menuHeight {
+            openAbove = true
+        } else if spaceBelow >= menuHeight && spaceAbove >= menuHeight {
+            openAbove = anchorRect.midY > viewportHeight * 0.52
+        } else {
+            // Neither side fits without shifting the card; pick the side with more room
+            // so the lifted card only shifts the minimum distance needed.
+            openAbove = spaceAbove > spaceBelow
+        }
+
+        let maxCardY = max(minY, maxBottomY - anchorRect.height)
+        let previewY: CGFloat
+        if openAbove {
+            previewY = min(max(anchorRect.minY, minY + menuHeight + gap), maxCardY)
+        } else {
+            let maxYBeforeMenu = max(minY, maxBottomY - menuHeight - gap - anchorRect.height)
+            previewY = min(max(minY, anchorRect.minY), maxYBeforeMenu)
+        }
+
+        let rawMenuY = openAbove
+            ? previewY - gap - menuHeight
+            : previewY + anchorRect.height + gap
+        let maxMenuY = max(minY, maxBottomY - menuHeight)
+        let menuY = min(max(minY, rawMenuY), maxMenuY)
+        return CoupledMenuPlacement(openAbove: openAbove, previewY: previewY, menuY: menuY)
+    }
+
     var body: some View {
         if let anchorRect {
             // Full-screen coordinate space matching `window.bounds` 1:1 so
@@ -233,26 +291,33 @@ private struct LiquidGlassPopoverOverlayView: View {
             // underlying card/button with zero safe-area jump on appear/dismiss.
             GeometryReader { geo in
                 let minY = safeInsets.top + 12
+                let maxBottomY = geo.size.height - safeInsets.bottom - 12
                 let roomAboveComposer = max(1, anchorRect.minY - 5 - minY)
                 let normalMaxHeight = max(220, geo.size.height * 0.62)
-                let maxHeight = aboveComposer ? min(normalMaxHeight, roomAboveComposer) : normalMaxHeight
+                let hasPreview = (previewSnapshot != nil)
+                let isInPlaceMorph = !hasPreview
+                // Nagram in-place liquid morph: button-anchored menus emerge from the
+                // trigger button's own edge (`±2pt` overlap), while long-press menus
+                // with lifted previews sit 10pt away so the lifted card stays unobstructed.
+                let gap: CGFloat = aboveComposer ? 5 : (isInPlaceMorph ? -2 : 10)
+                let previewSafeMaxHeight: CGFloat = (hasPreview && !aboveComposer)
+                    ? max(120, maxBottomY - minY - anchorRect.height - gap)
+                    : normalMaxHeight
+                let maxHeight = aboveComposer
+                    ? min(normalMaxHeight, roomAboveComposer)
+                    : min(normalMaxHeight, previewSafeMaxHeight)
                 let panelWidth: CGFloat = aboveComposer ? min(252, max(1, geo.size.width - 24)) : 252
                 let panelEstHeight = min(maxHeight, estimatedPanelHeight)
                 let openAbove = aboveComposer || anchorRect.midY > geo.size.height * 0.52
-                let isInPlaceMorph = (previewSnapshot == nil)
                 let rightAligned = !aboveComposer && anchorRect.midX > geo.size.width * 0.5
                 let rawX: CGFloat = rightAligned
                     ? anchorRect.maxX - panelWidth
                     : anchorRect.minX
                 let clampedX = min(max(12, rawX), max(12, geo.size.width - panelWidth - 12))
-                // Nagram in-place liquid morph: button-anchored menus emerge from the
-                // trigger button's own edge (`±2pt` overlap), while long-press menus
-                // with lifted previews sit 10pt away so the lifted card stays unobstructed.
-                let gap: CGFloat = aboveComposer ? 5 : (isInPlaceMorph ? -2 : 10)
                 let rawY: CGFloat = openAbove
                     ? anchorRect.minY - gap - panelEstHeight
                     : anchorRect.maxY + gap
-                let maxY = max(minY, geo.size.height - safeInsets.bottom - 12 - panelEstHeight)
+                let maxY = max(minY, maxBottomY - panelEstHeight)
                 let clampedY = aboveComposer ? max(minY, rawY) : min(max(minY, rawY), maxY)
                 let scaleAnchor: UnitPoint = {
                     let h: CGFloat = rightAligned ? 0.90 : 0.10
@@ -264,6 +329,22 @@ private struct LiquidGlassPopoverOverlayView: View {
                 let collapsedScaleY: CGFloat = aboveComposer ? 0.22 : isInPlaceMorph
                     ? min(0.70, max(0.22, anchorRect.height / max(panelEstHeight, 44)))
                     : 0.86
+
+                let activeMenuHeight = min(maxHeight, measuredContentHeight ?? panelEstHeight)
+                let placement: CoupledMenuPlacement = (hasPreview && !aboveComposer)
+                    ? Self.solvePreviewAndMenuPlacement(
+                        anchorRect: anchorRect,
+                        menuHeight: activeMenuHeight,
+                        viewportHeight: geo.size.height,
+                        minY: minY,
+                        maxBottomY: maxBottomY,
+                        gap: gap
+                    )
+                    : CoupledMenuPlacement(openAbove: openAbove, previewY: anchorRect.minY, menuY: clampedY)
+                let resolvedScaleAnchor = UnitPoint(
+                    x: rightAligned ? 0.90 : 0.10,
+                    y: placement.openAbove ? 1.0 : 0.0
+                )
 
                 ZStack(alignment: .topLeading) {
                     // Long-press menus with a lifted preview card use a frosted
@@ -291,8 +372,9 @@ private struct LiquidGlassPopoverOverlayView: View {
                         dismissWithAnimation()
                     }
 
-                    // Lifted preview card locked 1:1 over the original card's
-                    // window rect with subtle Nagram tactile lift & crisp elevation.
+                    // Lifted preview card locked to the session/folder card rect,
+                    // smoothly shifting out of the menu's way when needed so the
+                    // menu never overlaps the pressed item (matching native contextMenu).
                     if let previewSnapshot {
                         let previewShape = RoundedRectangle(cornerRadius: previewCornerRadius, style: .continuous)
                         Image(uiImage: previewSnapshot)
@@ -322,20 +404,20 @@ private struct LiquidGlassPopoverOverlayView: View {
                             )
                             .scaleEffect(isPresented ? 1.0 : 0.96)
                             .opacity(isPresented ? 1.0 : 0.0)
-                            .offset(x: anchorRect.minX, y: anchorRect.minY)
+                            .offset(x: anchorRect.minX, y: isPresented ? placement.previewY : anchorRect.minY)
                             .allowsHitTesting(false)
                     }
 
                     if !aboveComposer {
                         menuPanel(maxHeight: maxHeight, emphasizeShadow: true)
-                        .frame(width: panelWidth)
-                        .scaleEffect(
-                            x: isPresented ? 1.0 : collapsedScaleX,
-                            y: isPresented ? 1.0 : collapsedScaleY,
-                            anchor: scaleAnchor
-                        )
-                        .opacity(isPresented ? 1.0 : 0.0)
-                        .offset(x: clampedX, y: clampedY)
+                            .frame(width: panelWidth)
+                            .scaleEffect(
+                                x: isPresented ? 1.0 : collapsedScaleX,
+                                y: isPresented ? 1.0 : collapsedScaleY,
+                                anchor: resolvedScaleAnchor
+                            )
+                            .opacity(isPresented ? 1.0 : 0.0)
+                            .offset(x: clampedX, y: placement.menuY)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -353,6 +435,16 @@ private struct LiquidGlassPopoverOverlayView: View {
             }
             .ignoresSafeArea(.container)
             .ignoresSafeArea(.keyboard, edges: aboveComposer ? .bottom : [])
+            .onPreferenceChange(LiquidGlassMenuContentHeightKey.self) { height in
+                guard height > 1 else { return }
+                if abs((measuredContentHeight ?? 0) - height) > 0.5 {
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        measuredContentHeight = height
+                    }
+                }
+            }
             .onAppear {
                 frameRateClaim = NagramFrameRateBoost.shared.claim()
                 withAnimation(openSpring) {
@@ -408,21 +500,21 @@ private struct LiquidGlassPopoverOverlayView: View {
         }
     }
 
-    private var estimatedRowCount: Int {
-        sections.reduce(0) { total, section in
-            total + section.items.count
-        }
-    }
-
-    private var estimatedHeaderHeight: CGFloat {
-        CGFloat(sections.filter { $0.headerTitle != nil }.count) * 30
-    }
-
     private var estimatedPanelHeight: CGFloat {
-        CGFloat(estimatedRowCount) * 46
-            + CGFloat(max(0, sections.count - 1)) * 5
-            + estimatedHeaderHeight
-            + 16
+        let vPad = CGFloat(popoverTweaks?.rowVerticalPadding ?? 11)
+        let rowsHeight = sections.reduce(CGFloat(0)) { total, section in
+            total + section.items.reduce(CGFloat(0)) { sub, item in
+                let hasSubtitle = !(item.subtitle?.isEmpty ?? true)
+                let textHeight: CGFloat = hasSubtitle ? 35 : 20
+                return sub + textHeight + vPad * 2
+            }
+        }
+        let itemSeparators = sections.reduce(CGFloat(0)) { total, section in
+            total + CGFloat(max(0, section.items.count - 1)) * 0.5
+        }
+        let sectionDividers = CGFloat(max(0, sections.count - 1)) * 5
+        let headersHeight = CGFloat(sections.filter { !($0.headerTitle?.isEmpty ?? true) }.count) * 30.5
+        return rowsHeight + itemSeparators + sectionDividers + headersHeight + 12
     }
 
     /// Mirrors native iOS `UIMenu`: when any top-level item has a leading
@@ -477,13 +569,19 @@ private struct LiquidGlassPopoverOverlayView: View {
             }
         }
         .padding(.vertical, 6)
+        .background(
+            GeometryReader { contentGeo in
+                Color.clear
+                    .preference(key: LiquidGlassMenuContentHeightKey.self, value: contentGeo.size.height)
+            }
+        )
 
         // Pure VStack when items fit (zero extra space on iOS 16); only wrap in
-        // ScrollView when the estimated height actually exceeds `maxHeight`.
-        let estimatedHeight = estimatedPanelHeight
+        // ScrollView when the measured/estimated height actually exceeds `maxHeight`.
+        let effectiveHeight = measuredContentHeight ?? estimatedPanelHeight
 
         Group {
-            if estimatedHeight > maxHeight {
+            if effectiveHeight > maxHeight {
                 ScrollView(.vertical, showsIndicators: false) {
                     menuContent
                 }

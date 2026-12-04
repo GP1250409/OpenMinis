@@ -151,6 +151,16 @@ func tool(_ kind: AssistantBlock.Kind, _ status: AssistantBlock.Status?) -> Assi
     check(!ToolFoldPlanner.holdsBack(browsing: true, alreadyFolded: false, inRunningMessage: true,
                                      liveFolding: true, shownAsRows: { true }),
           "live folding never holds the running message back")
+    let liveTail = [think(120), tool(.shellTool, .success), tool(.shellTool, .success), tool(.shellTool, .running)]
+    let tail1 = ToolFoldPlanner.foldedRuns(in: liveTail, ended: false, liveFolding: true, endFolding: true, liveVisibleCount: 1)
+    check(tail1.count == 1 && tail1[0].group.range == 0...2 && tail1[0].group.toolCount == 2,
+          "liveVisibleCount=1 folds prefix up to latest 1 live tool")
+    let tail2 = ToolFoldPlanner.foldedRuns(in: liveTail, ended: false, liveFolding: true, endFolding: true, liveVisibleCount: 2)
+    check(tail2.count == 1 && tail2[0].group.range == 0...1 && tail2[0].group.toolCount == 1,
+          "liveVisibleCount=2 keeps latest 2 live tools visible")
+    let tailSettled = ToolFoldPlanner.foldedRuns(in: liveTail, ended: true, liveFolding: true, endFolding: true, liveVisibleCount: 2)
+    check(tailSettled.count == 1 && tailSettled[0].group.range == 0...3 && !tailSettled[0].group.isLive,
+          "when ended, liveVisibleCount no longer holds back settled tail tools")
     print("TOOLFOLD_ADAPTER_PASS checks=\(checks)")
 }
 MainActor.assumeIsolated { runAdapters() }

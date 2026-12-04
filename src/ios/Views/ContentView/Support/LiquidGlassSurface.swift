@@ -1514,23 +1514,23 @@ private struct LiquidGlassSheetConcentricAlignModifier: ViewModifier {
         if #available(iOS 26.0, *) {
             content
         } else {
-            let alignEnabled = hotTweaks.active?.sheet?.concentricAlignEnabled ?? true
-            let extraShift = CGFloat(hotTweaks.active?.sheet?.concentricExtraOffsetX ?? 0)
-            let baseDx: CGFloat
-            if glassEnabled && edge != .none {
-                let nominal = alignEnabled
-                    ? LiquidGlassSheetMetrics.concentricHorizontalOffset(
-                        for: edge,
-                        isCompactWidth: horizontalSizeClass != .regular
-                    )
-                    : 0
-                baseDx = nominal + (edge == .leading ? -extraShift : extraShift)
-            } else {
-                baseDx = 0
-            }
+            let baseDx = resolvedBaseDx()
             let dx = layoutDirection == .rightToLeft ? -baseDx : baseDx
             content.offset(x: dx)
         }
+    }
+
+    private func resolvedBaseDx() -> CGFloat {
+        guard glassEnabled && edge != .none else { return 0 }
+        let alignEnabled = hotTweaks.active?.sheet?.concentricAlignEnabled ?? true
+        let extraShift = CGFloat(hotTweaks.active?.sheet?.concentricExtraOffsetX ?? 0)
+        let nominal = alignEnabled
+            ? LiquidGlassSheetMetrics.concentricHorizontalOffset(
+                for: edge,
+                isCompactWidth: horizontalSizeClass != .regular
+            )
+            : 0
+        return nominal + (edge == .leading ? -extraShift : extraShift)
     }
 }
 

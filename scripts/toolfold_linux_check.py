@@ -105,16 +105,20 @@ adapter_src = (root / 'scripts/toolfold-adapter-tests.swift').read_text()
 import json as _json
 catalog = _json.loads((ios / 'Localizable.xcstrings').read_text())['strings']
 LIVE_TITLE = 'Fold Tools While Replying'
+LIVE_VISIBLE_TITLE = 'Tools Shown While Replying'
 END_FOOTER = ('Fold Consecutive Tool Calls: once a reply has ended, the tool calls '
               'before it fold into one summary line. Tap the line to see each call.')
 LIVE_FOOTER = ('Fold Tools While Replying: also fold the tool calls and thinking of a reply '
                'that is still being written. With this one on and the first one off, a run '
                'folds while the model works and opens again when its reply ends. A line you '
                'open or close by hand stays that way until the chat is reloaded.')
+LIVE_VISIBLE_FOOTER = ('Tools Shown While Replying: keep the newest 1–3 tool calls expanded '
+                       'below the folded summary while the model is still working, or choose '
+                       'Fold All (0).')
 switch_checks = [
     ('planner gates on both switches', 'guard enabled, liveFolding || endFolding else { return [] }' in planner),
-    ('planner takes both switches, defaulting to the live behavior',
-     'liveFolding: Bool = true, endFolding: Bool = true) -> [Group]' in planner),
+    ('planner takes both switches and liveVisibleCount, defaulting to live fold-all behavior',
+     'liveFolding: Bool = true, endFolding: Bool = true,\n                     liveVisibleCount: Int = 0) -> [Group]' in planner),
     ('planner restores the pre-live unfinished-tool branch',
      'case .tool(.unfinished) where !liveFolding:' in planner),
     ('planner restores the pre-live horizon',
@@ -134,16 +138,24 @@ switch_checks = [
     ('settings shows two independent toggles with accurate copy',
      '@AppStorage("chat.foldConsecutiveTools") private var foldConsecutiveTools: Bool = false' in appearance
      and '@AppStorage("chat.foldToolsWhileReplying") private var foldToolsWhileReplying: Bool = false' in appearance
+     and '@AppStorage("chat.liveVisibleToolCount") private var liveVisibleToolCount: Int = 0' in appearance
      and 'Toggle(AppLocalized("Fold Consecutive Tool Calls"), isOn: $foldConsecutiveTools)' in appearance
      and 'Toggle(AppLocalized("Fold Tools While Replying"), isOn: $foldToolsWhileReplying)' in appearance
-     and END_FOOTER in appearance and LIVE_FOOTER in appearance),
-    ('both toggles re-plan the open chat', appearance.count('.messageListNeedsResnapshot, object: nil') >= 2),
+     and 'Picker(AppLocalized("Tools Shown While Replying"), selection: $liveVisibleToolCount)' in appearance
+     and END_FOOTER in appearance and LIVE_FOOTER in appearance and LIVE_VISIBLE_FOOTER in appearance),
+    ('both toggles re-plan the open chat', appearance.count('.messageListNeedsResnapshot, object: nil') >= 3),
     ('config registry registers both, with a notification on write',
      'path: "chat.foldToolsWhileReplying"' in registry_src
      and 'userDefaultsKey: "chat.foldToolsWhileReplying"' in registry_src
-     and registry_src.count('notification: .messageListNeedsResnapshot') >= 2),
-    ('18-language copy for the three new strings',
-     all(len(catalog[k].get('localizations', {})) == 18 for k in (LIVE_TITLE, END_FOOTER, LIVE_FOOTER))),
+     and 'path: "chat.liveVisibleToolCount"' in registry_src
+     and registry_src.count('notification: .messageListNeedsResnapshot') >= 3),
+    ('18-language copy for the new strings',
+     all(len(catalog[k].get('localizations', {})) == 18 for k in (
+         LIVE_TITLE, LIVE_VISIBLE_TITLE, 'Fold All (0)', '1 tool', '2 tools', '3 tools',
+         END_FOOTER, LIVE_FOOTER, LIVE_VISIBLE_FOOTER))),
+    ('list and export forward liveVisibleCount',
+     'liveVisibleCount: settings.liveVisibleCount' in coord_src
+     and 'liveVisibleCount: settings.liveVisibleCount' in (ios / 'Views/Chat/ChatExportRenderer.swift').read_text()),
     ('the adapter suite covers all four combinations and the manual close',
      'liveFolding: true, endFolding: false' in adapter_src
      and 'liveFolding: false, endFolding: true' in adapter_src

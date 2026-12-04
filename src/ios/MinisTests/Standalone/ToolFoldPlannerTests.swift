@@ -388,6 +388,24 @@ print("swManualOnOff=\(sw("KTTt", live: true, end: true, ended: true))")
 print("swHoldOff=\(hb2(true, false, true, false, false))|\(hb2(true, false, false, true, false))")
 print("swHoldOn=\(hb2(true, false, true, false, true))|\(hb2(true, false, false, true, true))")
 print("swHorizon=\(ToolFoldPlanner.foldHorizon(blockIds: ["a", "b", "c", "d"], separators: ["b"]))")
+func lv(_ s: String, visible: Int, ended: Bool = false, end: Bool = true) -> String {
+    let chars = Array(s)
+    let inputs = ToolFoldPlanner.markingNotes(parse(s)) { chars[$0] == "o" }
+    let g = ToolFoldPlanner.plan(inputs, enabled: true, ended: ended,
+                                 liveFolding: true, endFolding: end,
+                                 liveVisibleCount: visible)
+    if g.isEmpty { return "none" }
+    return g.map {
+        let gaps = $0.visibleGaps.isEmpty ? "" : "@\($0.visibleGaps.map(String.init).joined(separator: ","))"
+        return "\($0.range.lowerBound)-\($0.range.upperBound):\($0.toolCount)/\($0.runningCount)/\($0.isLive ? "live" : "done")\(gaps)"
+    }.joined(separator: ",")
+}
+print("lvTail4=\(lv("TTTR", visible: 1))|\(lv("TTTR", visible: 2))|\(lv("TTTR", visible: 3))|\(lv("TTTR", visible: 0))")
+print("lvEndSettle=\(lv("TTTT", visible: 2, ended: true, end: true))|\(lv("TTTT", visible: 2, ended: true, end: false))")
+print("lvThinkPrefix=\(lv("K", visible: 1))|\(lv("KT", visible: 1))|\(lv("KTR", visible: 1))")
+print("lvLeadGap=\(lv("KoT", visible: 1))|\(lv("KoTR", visible: 1))")
+print("lvParallelRun=\(lv("TRR", visible: 1))")
+print("lvClosedThenTail=\(lv("TTtTTTR", visible: 1, end: true))|\(lv("TTtTTTR", visible: 1, end: false))")
 """#
 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tfp-\(UUID().uuidString)")
 try! FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -789,12 +807,13 @@ check("running message plans all current blocks live, while each run keeps folde
       && plan.contains("var folded = ToolFoldPlanner.foldedRuns(in: Array(message.blocks.prefix(horizon)),")
       && plan.contains("ended: !isRunning,")
       && plan.contains("liveFolding: settings.live,")
-      && plan.contains("endFolding: settings.end)"))
+      && plan.contains("endFolding: settings.end,")
+      && plan.contains("liveVisibleCount: settings.liveVisibleCount)"))
 check("the planner supports live tail folding (ended: false -> isLive) and ended closing [T-fold-stopped-tools] [T-fold-live-process]",
       plannerSrc.contains("static func plan(_ blocks: [Input], enabled: Bool, ended: Bool = false,")
-      && plannerSrc.contains("liveFolding: Bool = true, endFolding: Bool = true) -> [Group] {")
+      && plannerSrc.contains("liveFolding: Bool = true, endFolding: Bool = true,\n                     liveVisibleCount: Int = 0) -> [Group] {")
       && plannerSrc.contains("static func foldedRuns(in blocks: [AssistantBlock], ended: Bool,")
-      && plannerSrc.contains("liveFolding: Bool = true, endFolding: Bool = true) -> [FoldedRun] {")
+      && plannerSrc.contains("liveFolding: Bool = true, endFolding: Bool = true,\n                           liveVisibleCount: Int = 0) -> [FoldedRun] {")
       && plannerSrc.contains("if endFolding, let s = start, foldsAtClose() {")
       && plannerSrc.contains("qualifies(tools, thinks) && !(tools == 0 && !leadGaps.isEmpty)")
       && plannerSrc.contains("[T-fold-live-process]"))
@@ -802,7 +821,8 @@ check("the share export passes the same two inputs (horizon + task end)",
       read("Views/Chat/ChatExportRenderer.swift")
         .contains("ended: m.id != runningMessageId,")
         && read("Views/Chat/ChatExportRenderer.swift").contains("liveFolding: settings.live,")
-        && read("Views/Chat/ChatExportRenderer.swift").contains("endFolding: settings.end)"))
+        && read("Views/Chat/ChatExportRenderer.swift").contains("endFolding: settings.end,")
+        && read("Views/Chat/ChatExportRenderer.swift").contains("liveVisibleCount: settings.liveVisibleCount)"))
 check("the list re-plans on the vm's turn-ended signal, not only on the isProcessing edge",
       v3.contains("caller: \"toolFold-turnEnded\"") && v3.contains("vm.toolFoldTurnEndedSignal"))
 
@@ -941,18 +961,29 @@ check("the planner still plans a running message only through its latest reply s
       has("swHorizon=2") && plannerSrc.contains("guard !liveFolding else { return message.blocks.count }"))
 check("the two keys are separate and both default OFF",
       plannerSrc.contains("static let liveSettingsKey = \"chat.foldToolsWhileReplying\"")
+      && plannerSrc.contains("static let liveVisibleCountKey = \"chat.liveVisibleToolCount\"")
       && plannerSrc.contains("static var isEnabled: Bool {\n        isEndFoldingEnabled || isLiveFoldingEnabled\n    }"))
+check("live visible tail count keeps newest 1-3 tools expanded while folding earlier prefix [T-fold-two-switches]",
+      has("lvTail4=0-2:3/0/done|0-1:2/0/done|0-0:1/0/done|0-3:4/1/live")
+      && has("lvEndSettle=0-3:4/0/done|none")
+      && has("lvThinkPrefix=0-0:0/0/live|0-0:0/0/done|0-1:1/0/done")
+      && has("lvLeadGap=none|0-2:1/0/done@1")
+      && has("lvParallelRun=0-1:2/1/live")
+      && has("lvClosedThenTail=0-1:2/0/done,3-5:3/0/done|3-5:3/0/done"))
 
 print("▶️  settings")
 check("Appearance has the toggle, default off",
       content.contains("@AppStorage(\"chat.foldConsecutiveTools\") private var foldConsecutiveTools: Bool = false"))
 check("[T-fold-two-switches] Appearance has the second toggle too, independent and default off",
       content.contains("@AppStorage(\"chat.foldToolsWhileReplying\") private var foldToolsWhileReplying: Bool = false")
+      && content.contains("@AppStorage(\"chat.liveVisibleToolCount\") private var liveVisibleToolCount: Int = 0")
       && content.contains("Toggle(AppLocalized(\"Fold Tools While Replying\"), isOn: $foldToolsWhileReplying)")
+      && content.contains("Picker(AppLocalized(\"Tools Shown While Replying\"), selection: $liveVisibleToolCount)")
       && content.contains("Toggle(AppLocalized(\"Fold Consecutive Tool Calls\"), isOn: $foldConsecutiveTools)"))
 check("[T-fold-two-switches] both toggles re-plan the open chat, and the CLI path does too",
-      content.components(separatedBy: "NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)").count - 1 >= 2
+      content.components(separatedBy: "NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)").count - 1 >= 3
       && registry.contains("path: \"chat.foldToolsWhileReplying\"")
+      && registry.contains("path: \"chat.liveVisibleToolCount\"")
       && registry.contains("notification: .messageListNeedsResnapshot"))
 check("the toggle re-lays the open chat out",
       content.contains("NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)"))
@@ -1008,7 +1039,9 @@ print("▶️  localization")
 let keys = ["Fold Consecutive Tool Calls", "Tool Calls",
             "Consecutive tool calls are shown as one line. Tap it to see each call.",
             "Ran %lld tools", "%lld failed", "%lld cancelled", "Shows each tool call", "Hides the tool calls",
-            "Running %lld tools", "%lld done", "Thinking…"]
+            "Running %lld tools", "%lld done", "Thinking…",
+            "Tools Shown While Replying", "Fold All (0)", "1 tool", "2 tools", "3 tools",
+            "Tools Shown While Replying: keep the newest 1–3 tool calls expanded below the folded summary while the model is still working, or choose Fold All (0)."]
 let locales = ["de", "es", "fil", "fr", "hr", "id", "ja", "ko", "ms", "pl", "pt-BR", "ro", "ru", "th", "tr", "zh-Hans", "zh-Hant"]
 for k in keys {
     guard let r = catalog.range(of: "\n    \"\(k)\" : {") else { check("xcstrings has \"\(k)\"", false); continue }
