@@ -528,6 +528,13 @@ extension AIChatView {
 /// restores the opaque background wash immediately without re-evaluating `AIChatView`.
 private struct ChatComposerBottomFadeView: View {
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var usesClassicWallpaperFade: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return wallpaperStore.hasActiveWallpaper && !liquidGlassEnabled
+    }
 
     var body: some View {
         if !wallpaperStore.hasActiveWallpaper {
@@ -544,6 +551,36 @@ private struct ChatComposerBottomFadeView: View {
                     ],
                     startPoint: .top,
                     endPoint: .bottom
+                )
+                .frame(height: totalH)
+                .offset(y: -extraTop)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        } else if usesClassicWallpaperFade {
+            // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：底部输入框及安全区下方使用柔和羽化磨砂，
+            // 承接壁纸色调并避免滚动消息从输入框底部漏出半截文字。
+            let extraTop: CGFloat = 18
+            GeometryReader { geo in
+                let totalH = max(1, geo.size.height + extraTop + 44)
+                Group {
+                    if reduceTransparency {
+                        ChatColors.background.opacity(0.92)
+                    } else {
+                        Rectangle().fill(.regularMaterial)
+                    }
+                }
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .black.opacity(0.35), location: min(0.28, 22 / totalH)),
+                            .init(color: .black.opacity(0.82), location: min(0.62, 52 / totalH)),
+                            .init(color: .black, location: min(1.0, 76 / totalH))
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 )
                 .frame(height: totalH)
                 .offset(y: -extraTop)

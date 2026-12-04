@@ -47,6 +47,7 @@ struct FloatingCircleButtonSurface: ViewModifier {
     var legacyShadowRadius: CGFloat = 5
 
     @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
     @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
@@ -82,6 +83,13 @@ struct FloatingCircleButtonSurface: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
                 .contentShape(Circle())
                 .modifier(NagramGlassTouchEffectModifier(shape: Circle(), pressedScale: 1.12))
+        } else if wallpaperStore.hasActiveWallpaper {
+            // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：悬浮滚屏按钮与输入框/工具条统一经典磨砂圆底
+            content
+                .background(ChatWallpaperClassicFill(shape: Circle()))
+                .clipShape(Circle())
+                .overlay(Circle().stroke(ChatWallpaperClassicStyle.hairlineBorder(for: colorScheme), lineWidth: 0.5))
+                .shadow(color: ChatWallpaperClassicStyle.shadowColor(for: colorScheme), radius: legacyShadowRadius, y: 2)
         } else {
             content
                 .background {
@@ -233,6 +241,8 @@ struct ComposerSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
     @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
     @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
     @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
@@ -270,6 +280,14 @@ struct ComposerSurface: ViewModifier {
                     shadowCornerRadius: ComposerGeometry.cornerRadius,
                     subtleCapsuleRim: true
                 ))
+        } else if wallpaperStore.hasActiveWallpaper {
+            // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：统一经典磨砂输入卡片，
+            // 直接填充于 `shape` 内部以保持 `[T-popup-white-patch]` 不变量。
+            content
+                .background(ChatWallpaperClassicFill(shape: shape))
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(ChatWallpaperClassicStyle.hairlineBorder(for: colorScheme), lineWidth: 0.5))
+                .shadow(color: ChatWallpaperClassicStyle.shadowColor(for: colorScheme), radius: 10, x: 0, y: 2)
         } else {
             content
                 .background(shape.fill(ChatColors.inputBg))

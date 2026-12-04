@@ -1481,3 +1481,49 @@ struct ChatWallpaperBackdropView: View {
         }
     }
 }
+
+// MARK: - Classic Frosted Surface over Chat Wallpaper (Non-Glass Mode)
+
+/// [MOD wallpaper-classic-surface] 经典非玻璃模式下启用聊天壁纸时的统一磨砂卡片参数（方案 A）：
+/// 统一顶栏、输入框、底部安全区遮罩、工具实时条、滚屏悬浮按钮、提问卡片、深度思考条与工具胶囊的
+/// 材质层级，消除「全透明漏花纹 / 半透明漏字 / 硬切纯色块」混排割裂感；无壁纸时完全保持原样。
+enum ChatWallpaperClassicStyle {
+    /// 磨砂层之上叠加的统一可读性底色不透明度（保证文字锐利同时透出柔和壁纸色调）。
+    static func veilOpacity(for colorScheme: ColorScheme) -> Double {
+        colorScheme == .dark ? 0.56 : 0.74
+    }
+
+    /// 卡片外缘统一细描边（深色微高光 / 浅色细分隔）。
+    static func hairlineBorder(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)
+    }
+
+    /// 卡片阴影色。
+    static func shadowColor(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? Color.black.opacity(0.36) : Color.black.opacity(0.10)
+    }
+}
+
+/// [MOD wallpaper-classic-surface] 统一经典壁纸磨砂填充层（直接填充于 `shape` 内部，
+/// 遵循 `[T-popup-white-patch]` 不在宿主 CALayer 设置矩形底色的约束）。
+struct ChatWallpaperClassicFill<S: Shape>: View {
+    let shape: S
+    var accentTint: Color? = nil
+    var accentTintOpacity: Double = 0.0
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        ZStack {
+            if reduceTransparency {
+                shape.fill(ChatColors.inputBg)
+            } else {
+                shape.fill(.regularMaterial)
+                shape.fill(ChatColors.inputBg.opacity(ChatWallpaperClassicStyle.veilOpacity(for: colorScheme)))
+            }
+            if let accentTint, accentTintOpacity > 0 {
+                shape.fill(accentTint.opacity(accentTintOpacity))
+            }
+        }
+    }
+}

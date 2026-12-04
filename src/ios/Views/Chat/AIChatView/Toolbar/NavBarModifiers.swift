@@ -53,6 +53,7 @@ struct NavTitleFrameModifier: ViewModifier {
 struct NavBarStyleModifier: ViewModifier {
     @Binding var topSafeAreaInset: CGFloat
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -133,9 +134,14 @@ struct NavBarStyleModifier: ViewModifier {
                     }
                 }
         } else {
-            // iOS 16–18: opaque navbar background
+            // [MOD wallpaper-classic-surface] iOS 16–25 非玻璃模式下：有壁纸时用经典系统磨砂顶栏
+            // 承接壁纸色调，无壁纸时保持原不透明纯色顶栏。
+            let usesFrostedWallpaperBar = wallpaperStore.hasActiveWallpaper && !reduceTransparency
             content
-                .toolbarBackground(ChatColors.background, for: .navigationBar)
+                .toolbarBackground(
+                    usesFrostedWallpaperBar ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(ChatColors.background),
+                    for: .navigationBar
+                )
                 .toolbarBackground(.visible, for: .navigationBar)
                 .overlay(alignment: .top) {
                     if measuresSafeArea {

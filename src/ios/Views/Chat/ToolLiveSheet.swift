@@ -3338,6 +3338,8 @@ private struct ToolPreviewThumbnail: View {
 /// is what avoids it here.
 private struct ToolStatusBarSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+    @Environment(\.colorScheme) private var colorScheme
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
@@ -3351,6 +3353,16 @@ private struct ToolStatusBarSurface: ViewModifier {
                 .clipShape(shape)
                 .modifier(LiquidGlassSurface(shape: shape, style: .popup,
                                            shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
+        } else if wallpaperStore.hasActiveWallpaper {
+            // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：底部工具实时条与输入框统一经典磨砂材质
+            content
+                .background(ChatWallpaperClassicFill(shape: shape))
+                .clipShape(shape)
+                .overlay(
+                    shape
+                        .stroke(ChatWallpaperClassicStyle.hairlineBorder(for: colorScheme), lineWidth: 0.5)
+                )
+                .shadow(color: ChatWallpaperClassicStyle.shadowColor(for: colorScheme), radius: 8, x: 0, y: 4)
         } else {
             content
                 .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor.systemBackground }))

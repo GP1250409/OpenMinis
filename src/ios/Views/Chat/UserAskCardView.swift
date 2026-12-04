@@ -501,7 +501,7 @@ struct UserAskCardView: View {
             retryAccessory
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Color.gray.opacity(0.08))
+        .background(UserAskCardBackground(tint: .gray, plainOpacity: 0.08))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.8))
     }
@@ -555,9 +555,30 @@ struct UserAskCardView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(ChatColors.tint.opacity(0.07))
+        .background(UserAskCardBackground(tint: ChatColors.tint, plainOpacity: 0.07))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ChatColors.tint.opacity(0.35), lineWidth: 0.8))
+    }
+}
+
+/// [MOD wallpaper-classic-surface] 提问卡片底板：有聊天壁纸时垫统一经典磨砂层 + 语义淡色，
+/// 避免背景花纹直接透穿文字；无壁纸时完全保持原 `tint.opacity(plainOpacity)`。
+private struct UserAskCardBackground: View {
+    let tint: Color
+    let plainOpacity: Double
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if wallpaperStore.hasActiveWallpaper {
+            ChatWallpaperClassicFill(
+                shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                accentTint: tint,
+                accentTintOpacity: colorScheme == .dark ? 0.14 : 0.09
+            )
+        } else {
+            tint.opacity(plainOpacity)
+        }
     }
 }
 
@@ -650,7 +671,7 @@ private struct UserAskPendingCard: View {
             actionBar
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(tint.opacity(0.07))
+        .background(UserAskCardBackground(tint: tint, plainOpacity: 0.07))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.45), lineWidth: 1))
         .onChange(of: ask.currentIndex) { _ in
@@ -1203,7 +1224,7 @@ private struct UserAskResolvedCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(tint.opacity(0.07))
+        .background(UserAskCardBackground(tint: tint, plainOpacity: 0.07))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.35), lineWidth: 0.8))
         .opacity(dismissReason == .supersededByUserMessage ? 0.6 : 1)

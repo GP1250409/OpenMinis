@@ -463,7 +463,7 @@ struct ToolCapsuleView: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .background(Color(UIColor.systemGray6))
+            .background(ChatInlineWallpaperCardFill(shape: Capsule(), fallback: Color(UIColor.systemGray6)))
             .clipShape(Capsule())
             .overlay(
                 Group {
@@ -1269,7 +1269,15 @@ struct ThinkingBlockView: View {
         // pass. Keep the title at its top, never vertically centre the new
         // shorter content in the old expanded cell during that hand-off.
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(ChatColors.thinkingBg)
+        .background(
+            ChatInlineWallpaperCardFill(
+                shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                fallback: ChatColors.thinkingBg,
+                accentTint: ChatColors.thinkingAccent,
+                darkAccentOpacity: 0.12,
+                lightAccentOpacity: 0.08
+            )
+        )
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
@@ -1542,5 +1550,29 @@ private struct ToolCopyButton: View {
                 .foregroundStyle(copied ? accentColor : accentColor.opacity(0.4))
         }
         .animation(.easeInOut(duration: 0.15), value: copied)
+    }
+}
+
+/// [MOD wallpaper-classic-surface] 消息流内工具胶囊/深度思考卡片底板：
+/// 有聊天壁纸时使用统一经典磨砂层（按需叠语义淡色），无壁纸时完全保持原色。
+private struct ChatInlineWallpaperCardFill<S: Shape>: View {
+    let shape: S
+    let fallback: Color
+    var accentTint: Color? = nil
+    var darkAccentOpacity: Double = 0.0
+    var lightAccentOpacity: Double = 0.0
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if wallpaperStore.hasActiveWallpaper {
+            ChatWallpaperClassicFill(
+                shape: shape,
+                accentTint: accentTint,
+                accentTintOpacity: colorScheme == .dark ? darkAccentOpacity : lightAccentOpacity
+            )
+        } else {
+            shape.fill(fallback)
+        }
     }
 }
