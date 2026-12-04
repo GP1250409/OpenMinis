@@ -38,17 +38,17 @@ extension AIChatView {
                     Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
                     Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
                 }
-        } else if #available(iOS 17, *) {
-            attachmentNativeMenu
         } else {
-            Button { showAttachmentMenu = true } label: {
+            // [MOD wallpaper-classic-surface] 非玻璃 iOS 16–25 统一使用锚定浮层菜单（`attachmentPopupMenu`），
+            // 背景与输入框和 `/` 菜单完全一致，取代系统原生底部 ActionSheet / Menu。
+            Button {
+                if vm.showSlashMenu { vm.dismissSlashMenu() }
+                if vm.showMentionMenu { vm.dismissMentionMenu() }
+                showAttachmentMenu.toggle()
+            } label: {
                 attachmentMenuIcon
             }
-            .confirmationDialog("Add Attachment", isPresented: $showAttachmentMenu) {
-                Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
-                Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
-                Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
-            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -268,6 +268,7 @@ extension AIChatView {
     /// `/` button that opens the slash command menu.
     private var slashMenuButton: some View {
         Button {
+            if showAttachmentMenu { showAttachmentMenu = false }
             if vm.showSlashMenu {
                 vm.dismissSlashMenu()
             } else {

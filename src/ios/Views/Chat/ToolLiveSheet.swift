@@ -3338,14 +3338,19 @@ private struct ToolPreviewThumbnail: View {
 /// is what avoids it here.
 private struct ToolStatusBarSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
     }
 
     func body(content: Content) -> some View {
+        let _ = (chatThemeIdObserver, darkSurfaceStyleObserver, accentHexObserver)
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: shape)
         } else if liquidGlassEnabled {
@@ -3354,9 +3359,15 @@ private struct ToolStatusBarSurface: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: shape, style: .popup,
                                            shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
         } else if wallpaperStore.hasActiveWallpaper {
-            // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：底部工具实时条与输入框统一经典磨砂材质
+            // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：底部工具实时条与输入框、顶栏一致使用 `.regularMaterial` 跟随壁纸
             content
-                .background(ChatWallpaperClassicFill(shape: shape))
+                .background {
+                    if reduceTransparency {
+                        shape.fill(ChatColors.inputBg)
+                    } else {
+                        shape.fill(.regularMaterial)
+                    }
+                }
                 .clipShape(shape)
                 .overlay(
                     shape
@@ -3365,11 +3376,16 @@ private struct ToolStatusBarSurface: ViewModifier {
                 .shadow(color: ChatWallpaperClassicStyle.shadowColor(for: colorScheme), radius: 8, x: 0, y: 4)
         } else {
             content
-                .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor.systemBackground }))
+                .background(Color(UIColor { traits in
+                    ChatColors.inputBgUIColor.resolvedColor(with: traits)
+                }))
                 .clipShape(shape)
                 .overlay(
                     shape
-                        .stroke(Color(UIColor.separator).opacity(0.3), lineWidth: 0.5)
+                        .stroke(
+                            ChatColors.isCustomSurfaceActive ? ChatColors.inputBorder : Color(UIColor.separator).opacity(0.3),
+                            lineWidth: 0.5
+                        )
                 )
                 .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.08, alpha: 0.75) : UIColor(white: 0, alpha: 0.12) }), radius: 8, x: 0, y: 4)
         }

@@ -55,6 +55,15 @@ extension AIChatView {
     private static let slashPickerFixedHeight: CGFloat =
         slashPickerRowHeight * CGFloat(slashPickerVisibleRows) + popupRowInset * 2
 
+    /// True on iOS 16–25 when Liquid Glass is OFF: the `+` attachment menu
+    /// renders as an anchored popup using `InputBarPopupSurface` so its
+    /// background matches the composer & `/` menu (theme `inputBg` or wallpaper
+    /// `.regularMaterial`) instead of a bare system ActionSheet / Menu.
+    var usesClassicAttachmentPopup: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return !liquidGlassEnabled
+    }
+
     @ViewBuilder
     var inputPopupOverlay: some View {
         ZStack {
@@ -66,13 +75,17 @@ extension AIChatView {
                 popupOverlayContainer(onDismiss: { vm.dismissMentionMenu() }) {
                     mentionMenu
                 }
+            } else if showAttachmentMenu && usesClassicAttachmentPopup {
+                popupOverlayContainer(onDismiss: { showAttachmentMenu = false }) {
+                    attachmentPopupMenu
+                }
             }
         }
-        // Single spring drives both popups' show/hide transitions. Short
-        // snappy curve (~0.22s) — instant on `/` / `@` keypress with a
-        // touch of overshoot to read as iOS 26-native.
+        // Single spring drives all composer popups' show/hide transitions. Short
+        // snappy curve (~0.22s) — instant on `+` / `/` / `@` tap/keypress.
         .animation(.spring(response: 0.18, dampingFraction: 0.82), value: vm.showSlashMenu)
         .animation(.spring(response: 0.18, dampingFraction: 0.82), value: vm.showMentionMenu)
+        .animation(.spring(response: 0.18, dampingFraction: 0.82), value: showAttachmentMenu)
     }
 
     /// [T-ipad-inputbar-height-zero] Bounds of the window hosting the chat, in
@@ -321,9 +334,66 @@ extension AIChatView {
         }
     }
 
+    /// [MOD wallpaper-classic-surface] 非玻璃模式下 `+` 附件锚定弹层菜单：
+    /// 复用 `InputBarPopupSurface`，与输入框及 `/` 菜单背景 100% 一致（无壁纸跟主题 `inputBg`，有壁纸跟壁纸 `.regularMaterial`）。
+    private var attachmentPopupMenu: some View {
+        let shape = RoundedRectangle(cornerRadius: AIChatView.popupCornerRadius, style: .continuous)
+        return HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                attachmentPopupRow(title: AppLocalized("Take Photo"), systemImage: "camera") {
+                    showAttachmentMenu = false
+                    showCamera = true
+                }
+                Divider()
+                    .padding(.horizontal, 12)
+                attachmentPopupRow(title: AppLocalized("Choose Photos & Videos"), systemImage: "photo.on.rectangle") {
+                    showAttachmentMenu = false
+                    showPhotoPicker = true
+                }
+                Divider()
+                    .padding(.horizontal, 12)
+                attachmentPopupRow(title: AppLocalized("Add File"), systemImage: "doc") {
+                    showAttachmentMenu = false
+                    showDocumentPicker = true
+                }
+            }
+            .padding(.vertical, 6)
+            .frame(minWidth: 224)
+            .fixedSize(horizontal: true, vertical: false)
+            .modifier(InputBarPopupSurface(shape: shape))
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: maxContentWidth)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+    }
+
+    private func attachmentPopupRow(title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(ChatColors.secondaryText)
+                    .frame(width: 22, alignment: .center)
+                Text(title)
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(ChatColors.primaryText)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private struct InputBarPopupSurface: ViewModifier {
         let shape: RoundedRectangle
         @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+        @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+        @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
         func body(content: Content) -> some View {
             if #available(iOS 26.0, *) {
@@ -335,12 +405,34 @@ extension AIChatView {
                     .clipShape(shape)
                     .modifier(LiquidGlassSurface(shape: shape, style: .popup,
                                                shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
-            } else {
+            } else if wallpaperStore.hasActiveWallpaper {
+                // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：`+` / `/` / `@` 菜单与输入框、顶栏
+                // 一致使用 `.regularMaterial` 跟随壁纸（无障碍降透时回退 `ChatColors.inputBg`）。
                 content
-                    .background(.regularMaterial, in: shape)
+                    .background {
+                        if reduceTransparency {
+                            shape.fill(ChatColors.inputBg)
+                        } else {
+                            shape.fill(.regularMaterial)
+                        }
+                    }
                     .clipShape(shape)
                     .overlay(
-                        shape.strokeBorder(Self.edgeHighlight, lineWidth: 0.5)
+                        shape.strokeBorder(ChatWallpaperClassicStyle.hairlineBorder(for: colorScheme), lineWidth: 0.5)
+                    )
+                    .shadow(color: Color.black.opacity(0.06), radius: 2, x: 0, y: 1)
+                    .shadow(color: Self.ambientShadow, radius: 18, x: 0, y: 8)
+            } else {
+                // [MOD wallpaper-classic-surface] 非玻璃无壁纸时，`+` / `/` / `@` 菜单背景与输入框
+                // (`ChatColors.inputBg`) 保持完全一致，随聊天主题切换。
+                content
+                    .background(shape.fill(ChatColors.inputBg))
+                    .clipShape(shape)
+                    .overlay(
+                        shape.strokeBorder(
+                            ChatColors.isCustomSurfaceActive ? ChatColors.inputBorder : Self.edgeHighlight,
+                            lineWidth: 0.5
+                        )
                     )
                     .shadow(color: Color.black.opacity(0.06), radius: 2, x: 0, y: 1)
                     .shadow(color: Self.ambientShadow, radius: 18, x: 0, y: 8)

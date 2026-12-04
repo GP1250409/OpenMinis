@@ -463,7 +463,7 @@ struct ToolCapsuleView: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .background(ChatInlineWallpaperCardFill(shape: Capsule(), fallback: Color(UIColor.systemGray6)))
+            .background(ChatInlineWallpaperCardFill(shape: Capsule(), fallback: ChatColors.toolBg))
             .clipShape(Capsule())
             .overlay(
                 Group {

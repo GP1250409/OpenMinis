@@ -47,6 +47,7 @@ struct FloatingCircleButtonSurface: ViewModifier {
     var legacyShadowRadius: CGFloat = 5
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
@@ -84,20 +85,32 @@ struct FloatingCircleButtonSurface: ViewModifier {
                 .contentShape(Circle())
                 .modifier(NagramGlassTouchEffectModifier(shape: Circle(), pressedScale: 1.12))
         } else if wallpaperStore.hasActiveWallpaper {
-            // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：悬浮滚屏按钮与输入框/工具条统一经典磨砂圆底
+            // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：滚屏按钮与输入框、顶栏一致使用 `.regularMaterial` 跟随壁纸
             content
-                .background(ChatWallpaperClassicFill(shape: Circle()))
+                .background {
+                    if reduceTransparency {
+                        Circle().fill(ChatColors.inputBg)
+                    } else {
+                        Circle().fill(.regularMaterial)
+                    }
+                }
                 .clipShape(Circle())
                 .overlay(Circle().stroke(ChatWallpaperClassicStyle.hairlineBorder(for: colorScheme), lineWidth: 0.5))
                 .shadow(color: ChatWallpaperClassicStyle.shadowColor(for: colorScheme), radius: legacyShadowRadius, y: 2)
         } else {
+            // [MOD wallpaper-classic-surface] 非玻璃无壁纸时跟随聊天主题底色与边框（默认主题保持原系统底色）
             content
                 .background {
-                    Color(.systemBackground)
-                        .opacity(colorScheme == .dark ? 0.8 : legacyLightOpacity)
+                    (ChatColors.isCustomSurfaceActive ? ChatColors.inputBg : Color(.systemBackground))
+                        .opacity(colorScheme == .dark ? 0.90 : legacyLightOpacity)
                         .clipShape(Circle())
                 }
-                .overlay(Circle().stroke(Color.gray.opacity(legacyStrokeOpacity), lineWidth: 0.5))
+                .overlay(
+                    Circle().stroke(
+                        ChatColors.isCustomSurfaceActive ? ChatColors.inputBorder : Color.gray.opacity(legacyStrokeOpacity),
+                        lineWidth: 0.5
+                    )
+                )
                 .shadow(color: .black.opacity(legacyShadowOpacity), radius: legacyShadowRadius, y: 2)
         }
     }
@@ -243,6 +256,7 @@ struct ComposerSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
     @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
     @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
@@ -281,10 +295,17 @@ struct ComposerSurface: ViewModifier {
                     subtleCapsuleRim: true
                 ))
         } else if wallpaperStore.hasActiveWallpaper {
-            // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：统一经典磨砂输入卡片，
+            // [MOD wallpaper-classic-surface] 非玻璃 + 壁纸模式：输入框与顶部标题栏使用完全一致的
+            // 系统 `.regularMaterial` 跟随壁纸（无障碍降透时回退 `ChatColors.inputBg`），
             // 直接填充于 `shape` 内部以保持 `[T-popup-white-patch]` 不变量。
             content
-                .background(ChatWallpaperClassicFill(shape: shape))
+                .background {
+                    if reduceTransparency {
+                        shape.fill(ChatColors.inputBg)
+                    } else {
+                        shape.fill(.regularMaterial)
+                    }
+                }
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(ChatWallpaperClassicStyle.hairlineBorder(for: colorScheme), lineWidth: 0.5))
                 .shadow(color: ChatWallpaperClassicStyle.shadowColor(for: colorScheme), radius: 10, x: 0, y: 2)

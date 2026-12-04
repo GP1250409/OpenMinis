@@ -545,7 +545,7 @@ struct HelperBlockView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(HelperAccent.color.opacity(0.07))
+        .background(HelperCardBackground())
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -555,6 +555,25 @@ struct HelperBlockView: View {
         .onTapGesture { detailBlock = block }
         .onAppear { pulse = true }
         .accessibilityIdentifier("assistantDelegateBlock")
+    }
+
+    /// [MOD wallpaper-classic-surface] 子代理内联卡片底板：有聊天壁纸时垫统一经典磨砂层 + 淡紫语义叠加，
+    /// 避免壁纸花纹透穿文字；无壁纸时完全保持原 `HelperAccent.color.opacity(0.07)`。
+    private struct HelperCardBackground: View {
+        @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+        @Environment(\.colorScheme) private var colorScheme
+
+        var body: some View {
+            if wallpaperStore.hasActiveWallpaper {
+                ChatWallpaperClassicFill(
+                    shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                    accentTint: HelperAccent.color,
+                    accentTintOpacity: colorScheme == .dark ? 0.14 : 0.09
+                )
+            } else {
+                HelperAccent.color.opacity(0.07)
+            }
+        }
     }
 
     @ViewBuilder

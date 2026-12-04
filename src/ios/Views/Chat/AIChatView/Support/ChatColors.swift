@@ -1082,6 +1082,10 @@ enum ChatColors {
     // Native tokens for surfaces: never round-trip a dynamic UIColor through Color.
     static var backgroundUIColor: UIColor { NagramThemeEngine.effective.theme?.background.uiColor ?? .systemBackground }
     static var secondaryBgUIColor: UIColor { NagramThemeEngine.effective.theme?.secondaryBg.uiColor ?? .secondarySystemBackground }
+    static var inputBgUIColor: UIColor {
+        NagramThemeEngine.effective.theme?.inputBg.uiColor
+            ?? UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.12, alpha: 1) : .white }
+    }
     /// The tint as a UIKit colour, for maths that must agree with the pixels the
     /// renderer paints. `Color.accentColor` bridged back to UIKit came back in
     /// Display P3, so a component read from the SwiftUI value disagreed with the

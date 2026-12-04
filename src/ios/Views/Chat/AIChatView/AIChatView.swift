@@ -723,6 +723,9 @@ struct AIChatView: View {
                 // only acts when the player is expanded; otherwise it's a no-op.
                 .simultaneousGesture(
                     TapGesture().onEnded {
+                        if showAttachmentMenu && usesClassicAttachmentPopup {
+                            showAttachmentMenu = false
+                        }
                         if vm.speakEnabled && vm.speechPlayerExpanded {
                             withAnimation(.easeInOut(duration: 0.16)) {
                                 vm.speechPlayerExpanded = false
