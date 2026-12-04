@@ -64,12 +64,16 @@ struct EnvironmentVariablesView: View {
         .navigationTitle("Environment Variables")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // [MOD ios16-nagram-sheet] 环境变量右上角 `+` 适配圆形液态玻璃按钮
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showingAddSheet = true
                 } label: {
                     Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
+                .buttonStyle(.plain)
             }
         }
         .sheet(isPresented: $showingAddSheet, onDismiss: formDismissed) {

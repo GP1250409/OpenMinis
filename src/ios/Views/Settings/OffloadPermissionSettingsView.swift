@@ -76,7 +76,7 @@ struct OffloadPermissionSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Set All Bypass") {
+                Button {
                     manager.setAllBypass()
                     // The minis-config master switch is a separate
                     // store from OffloadPermissionManager (different
@@ -85,7 +85,11 @@ struct OffloadPermissionSettingsView: View {
                     // does enable everything the user can see on this
                     // screen.
                     configGate.enabled = true
+                } label: {
+                    Text("Set All Bypass")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
+                .buttonStyle(.plain)
             }
         }
     }

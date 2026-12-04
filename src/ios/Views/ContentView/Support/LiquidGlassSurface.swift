@@ -1513,17 +1513,18 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
 
 // MARK: - Sheet Liquid Glass Backdrop (iOS 16–25)
 // [MOD ios16-nagram-sheet] 玻璃面板核心参数与组件总览（grep "ios16-nagram-sheet" 可一键定位全部调参点）：
-//   1. Sheet 顶部左右圆角: `LiquidGlassSheetMetrics.topCornerRadius` (38pt，对齐 Nagram SheetComponent / iOS 26+)
+//   1. Sheet 顶部左右圆角: `LiquidGlassSheetMetrics.topCornerRadius` (28pt，与 56pt Sheet 导航栏内 34pt 按钮精确同心: 11+17=28pt)
 //   2. Sheet 磨砂底板与圆角注入: `LiquidGlassSheetChrome` + `LegacySheetGlassBackdropHelper` (iOS 16.0–16.3 回退)
 //   3. 导航栏返回键与右侧组合胶囊: `LiquidGlassNavBackButton` (纯圆形 `<`) + `LiquidGlassNavBarCapsuleGroup` (34pt 合并胶囊)
 //   4. Nagram 分组卡片/图标/行/分割线/滚动顶栏: 文件底部 `MARK: - Nagram Settings Sheet Layout & Glass Cards`
-//   5. 接入页面: `SettingsSheet.swift`、`TokenUsageSheet.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`
+//   5. 接入页面: `SettingsSheet.swift`、`TokenUsageSheet.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`、`SkillsManagementView.swift`、`MCPIntegrationsView.swift`、`BrowserManagementView.swift` 等
 
-/// [MOD ios16-nagram-sheet] Sheet 顶部左右圆角（38pt），对齐 iOS 26+ Liquid Glass、
-/// Nagram-iOS `SheetComponent` (`topCornerRadius = 38.0`) 及 OpenMinis
-/// `BrowserReaderPanelLayout.topRadius` (`16 + 44/2 = 38.0`)。
+/// [MOD ios16-nagram-sheet] Sheet 顶部左右圆角（28pt）。
+/// UIKit modal Sheet 的 `UINavigationBar` 高度固定为 56pt，其中 34pt 圆形/胶囊按钮（半径 17pt）
+/// 的圆心固定落在距顶部/侧边约 `11 + 17 = 28pt` 处（任意直径 d 均满足 `(56 - d)/2 + d/2 = 28pt`），
+/// 因此 28pt 能让左上 `<` 圆形、右上「完成」胶囊、`+` 圆形与双按钮合并胶囊全部与面板顶角精确同心。
 enum LiquidGlassSheetMetrics {
-    static let topCornerRadius: CGFloat = 38
+    static let topCornerRadius: CGFloat = 28
 }
 
 /// Reveal the backing of an opted-in glass sheet without changing row fills.

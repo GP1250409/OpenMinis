@@ -36,12 +36,17 @@ struct BrowserManagementView: View {
             cookiesSection
             domainListSection
         }
+        .modifier(LiquidGlassSheetListBackground())
         .searchable(text: $searchText, prompt: "Filter by domain")
         .navigationTitle("Browser Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Done") { dismiss() }
+                Button { dismiss() } label: {
+                    Text("Done")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
+                .buttonStyle(.plain)
             }
         }
         .confirmationDialog("Clear All Cookies?", isPresented: $showClearConfirm, titleVisibility: .visible) {

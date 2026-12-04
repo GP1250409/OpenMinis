@@ -14,6 +14,11 @@ struct ProviderInstancesView: View {
     @Environment(\.displayScale) private var displayScale
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassToolbar: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
     /// [T-provider-group-swipe-actions] Swipe-to-edit target. Value-driven so
     /// the swipe opens the SAME detail screen the row's NavigationLink does,
     /// rather than a second editor that could drift from it.
@@ -130,41 +135,9 @@ struct ProviderInstancesView: View {
             // [MOD ios16-nagram-sheet] 右侧合并「编辑」与「+」按钮：
             // - iOS 26+: ToolbarItemGroup 自动合成为系统原生右侧液态玻璃胶囊
             // - iOS 16–25 液态玻璃: `LiquidGlassNavBarCapsuleGroup` 合并为 `[ 编辑 | + ]` 34pt 玻璃胶囊，
-            //   左侧只保留 `LiquidGlassNavBackButton` 圆形 `<` 返回键，避免挤压中间标题
-            if #available(iOS 26.0, *) {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if !store.instances.isEmpty {
-                        Button(listEditMode.isEditing ? "Done" : "Edit") {
-                            withAnimation {
-                                listEditMode = listEditMode.isEditing ? .inactive : .active
-                            }
-                        }
-                    }
-                    Menu {
-                        Button {
-                            showAddProvider = true
-                        } label: {
-                            Label(AppLocalized("Add Provider"), systemImage: "plus")
-                        }
-                        Button {
-                            showImportFile = true
-                        } label: {
-                            Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
-                        }
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            Divider()
-                            Button {
-                                Task { await forceSyncProviders() }
-                            } label: {
-                                Label(AppLocalized("Force iCloud Sync"),
-                                      systemImage: "arrow.triangle.2.circlepath.icloud")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                }
-            } else if liquidGlassEnabled {
+            //   左侧只保留 `LiquidGlassNavBackButton` 圆形 `<` 返回键，避免挤压中间标题。
+            // 注：不用 `if #available` 直接包 ToolbarContentBuilder，以兼容 Xcode 27 SDK 对 iOS 16.0 的限制。
+            if usesLegacyGlassToolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if !store.instances.isEmpty {
                         LiquidGlassNavBarCapsuleGroup {

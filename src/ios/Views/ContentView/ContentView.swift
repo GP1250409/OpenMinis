@@ -801,27 +801,41 @@ struct ContentView: View {
             case .rootfsManagement:
                 NavigationStack {
                     RootfsManagementView()
+                        .modifier(LiquidGlassSheetListBackground())
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("Done") { activeToolSheet = nil }
+                                Button { activeToolSheet = nil } label: {
+                                    Text("Done")
+                                        .modifier(LiquidGlassNavBarPillChrome())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                 }
+                .modifier(LiquidGlassSheetChrome())
             case .browser:
                 BrowserSheetView(pool: browserPool)
             case .browserManagement:
                 NavigationStack {
                     BrowserManagementView(pool: browserPool)
                 }
+                .modifier(LiquidGlassSheetListBackground())
+                .modifier(LiquidGlassSheetChrome())
             case .syncMigrationDetail:
                 NavigationStack {
                     SyncMigrationDetailView()
+                        .modifier(LiquidGlassSheetListBackground())
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("Done") { activeToolSheet = nil }
+                                Button { activeToolSheet = nil } label: {
+                                    Text("Done")
+                                        .modifier(LiquidGlassNavBarPillChrome())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                 }
+                .modifier(LiquidGlassSheetChrome())
             }
         }
         // Something else is taking over the screen (an incoming share, a

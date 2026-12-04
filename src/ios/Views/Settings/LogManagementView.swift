@@ -210,7 +210,10 @@ struct LogManagementView: View {
                         showShareSheet = true
                     } label: {
                         Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }

@@ -24,6 +24,12 @@ struct MCPIntegrationsView: View {
     @State private var toolsServer: MCPServerConfig?
     /// One-shot consumption of initialEditServerId.
     @State private var consumedInitialEdit = false
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassToolbar: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
 
     var body: some View {
         List {
@@ -83,34 +89,59 @@ struct MCPIntegrationsView: View {
             }
         }
         .toolbar {
+            // [MOD ios16-nagram-sheet] MCP 集成右上角 `+` 适配圆形液态玻璃按钮 + 玻璃弹层菜单
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                if usesLegacyGlassToolbar {
                     Button {
-                        showAddForm = true
+                        LiquidGlassPopoverMenu.present(sections: [
+                            LiquidGlassMenuSection(items: [
+                                LiquidGlassMenuItem(title: AppLocalized("Add Server"), systemImage: "plus") {
+                                    showAddForm = true
+                                },
+                                LiquidGlassMenuItem(title: AppLocalized("Import JSON"), systemImage: "doc.text") {
+                                    showJSONImport = true
+                                },
+                            ])
+                        ])
                     } label: {
-                        Label(AppLocalized("Add Server"), systemImage: "plus")
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
-                    Button {
-                        showJSONImport = true
+                    .buttonStyle(.plain)
+                } else {
+                    Menu {
+                        Button {
+                            showAddForm = true
+                        } label: {
+                            Label(AppLocalized("Add Server"), systemImage: "plus")
+                        }
+                        Button {
+                            showJSONImport = true
+                        } label: {
+                            Label(AppLocalized("Import JSON"), systemImage: "doc.text")
+                        }
                     } label: {
-                        Label(AppLocalized("Import JSON"), systemImage: "doc.text")
+                        Image(systemName: "plus")
                     }
-                } label: {
-                    Image(systemName: "plus")
                 }
             }
         }
         .sheet(isPresented: $showAddForm) {
             MCPFormSheet(server: nil)
+                .modifier(LiquidGlassSheetChrome())
         }
         .sheet(item: $editingServer) { server in
             MCPFormSheet(server: server)
+                .modifier(LiquidGlassSheetChrome())
         }
         .sheet(isPresented: $showJSONImport) {
             MCPJSONImportSheet()
+                .modifier(LiquidGlassSheetChrome())
         }
         .sheet(item: $toolsServer) { server in
             MCPToolsSheet(serverName: server.id)
+                .modifier(LiquidGlassSheetChrome())
         }
     }
 

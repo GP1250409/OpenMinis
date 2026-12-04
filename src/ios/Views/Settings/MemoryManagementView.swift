@@ -17,6 +17,12 @@ struct MemoryManagementView: View {
     /// session memoryEnabled value (toggled via the /memory slash command)
     /// and are not affected when this global is changed.
     @AppStorage("memory.global.enabled") private var memoryGlobalEnabled: Bool = true
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassToolbar: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
 
     var body: some View {
         List {
@@ -29,6 +35,7 @@ struct MemoryManagementView: View {
             ForEach(memoryFiles) { file in
                 NavigationLink {
                     MemoryFileEditView(fileName: file.name, isGlobal: file.isGlobal)
+                        .modifier(LiquidGlassNavBackButton())
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
@@ -66,17 +73,39 @@ struct MemoryManagementView: View {
             // 17.5+, so it no longer compiles for the 16.0 target.
             if showsForceSync {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    if usesLegacyGlassToolbar {
                         Button {
-                            if #available(iOS 17.0, *) {
-                                Task { await forceSyncMemory() }
+                            LiquidGlassPopoverMenu.present(sections: [
+                                LiquidGlassMenuSection(items: [
+                                    LiquidGlassMenuItem(
+                                        title: AppLocalized("Force iCloud Sync"),
+                                        systemImage: "arrow.triangle.2.circlepath.icloud"
+                                    ) {
+                                        if #available(iOS 17.0, *) {
+                                            Task { await forceSyncMemory() }
+                                        }
+                                    }
+                                ])
+                            ])
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 15, weight: .semibold))
+                                .modifier(LiquidGlassNavBarIconChrome())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Menu {
+                            Button {
+                                if #available(iOS 17.0, *) {
+                                    Task { await forceSyncMemory() }
+                                }
+                            } label: {
+                                Label(AppLocalized("Force iCloud Sync"),
+                                      systemImage: "arrow.triangle.2.circlepath.icloud")
                             }
                         } label: {
-                            Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                            Image(systemName: "ellipsis.circle")
                         }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
                     }
                 }
             }

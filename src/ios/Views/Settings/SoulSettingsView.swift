@@ -112,8 +112,12 @@ struct SoulSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(AppLocalized("Save")) { save() }
-                    .disabled(!isDirty || isBodyOverLimit)
+                Button { save() } label: {
+                    Text(AppLocalized("Save"))
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
+                .buttonStyle(.plain)
+                .disabled(!isDirty || isBodyOverLimit)
             }
         }
         .onAppear(perform: reload)

@@ -58,7 +58,10 @@ struct ProviderInstanceDetailView: View {
                     showExportShare = true
                 } label: {
                     Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
+                .buttonStyle(.plain)
             }
         }
         .sheet(item: $quotaConsoleURL) { url in

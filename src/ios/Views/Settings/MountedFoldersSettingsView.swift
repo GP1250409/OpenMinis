@@ -100,7 +100,10 @@ struct MountedFoldersSettingsView: View {
                     showingPicker = true
                 } label: {
                     Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
+                .buttonStyle(.plain)
                 .disabled(model.isAtCapacity)
             }
         }
