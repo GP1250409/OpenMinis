@@ -283,15 +283,26 @@ struct AddProviderView: View {
         List {
             steppedContent
         }
+        .modifier(LiquidGlassSheetListBackground())
         .animation(.spring(response: 0.35, dampingFraction: 0.88), value: currentStep)
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 if selectedType != nil {
-                    Button("Back") { goBack() }
+                    Button { goBack() } label: {
+                        Image(systemName: "chevron.backward")
+                            .font(.system(size: 15, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Back"))
                 } else {
-                    Button("Cancel") { requestExit() }
+                    Button { requestExit() } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             // [T-add-provider-unsaved-exit-confirm] Explicit close affordance
@@ -306,7 +317,10 @@ struct AddProviderView: View {
                         requestExit()
                     } label: {
                         Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel(Text("Cancel"))
                 }
             }

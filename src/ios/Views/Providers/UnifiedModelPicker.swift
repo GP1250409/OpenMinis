@@ -722,8 +722,9 @@ struct UnifiedModelPicker: View {
         .toolbar { toolbarContent }
         .sheet(isPresented: $showCreateGroupSheet) {
             NavigationStack {
-                UnifiedModelPicker(config: createGroupConfig())
+                UnifiedModelPicker(config: createGroupConfig(), usesLegacyGlassSheet: usesLegacyGlassSheet)
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .sheet(isPresented: $showGroupsManager) {
             NavigationStack {
@@ -737,6 +738,7 @@ struct UnifiedModelPicker: View {
                         }
                     }
             }
+            .modifier(LiquidGlassSheetListBackground())
             .modifier(LiquidGlassSheetChrome())
         }
         .sheet(item: $editingProvider) { target in
@@ -756,6 +758,7 @@ struct UnifiedModelPicker: View {
                         }
                     }
             }
+            .modifier(LiquidGlassSheetListBackground())
             .modifier(LiquidGlassSheetChrome())
         }
         .sheet(item: $quotaDetailProvider) { target in

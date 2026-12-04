@@ -127,6 +127,7 @@ extension ContentView {
             NavigationStack {
                 AddProviderView()
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .sheet(isPresented: $showSelectModels) {
             NavigationStack {

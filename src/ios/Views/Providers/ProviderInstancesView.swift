@@ -221,6 +221,7 @@ struct ProviderInstancesView: View {
             NavigationStack {
                 AddProviderView()
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .fileImporter(isPresented: $showImportFile, allowedContentTypes: [.json]) { result in
             switch result {

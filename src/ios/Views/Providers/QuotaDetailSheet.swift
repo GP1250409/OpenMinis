@@ -72,6 +72,7 @@ struct QuotaDetailSheet: View {
                     }
                 }
             }
+            .modifier(LiquidGlassSheetListBackground())
             .refreshable { await refresh() }
             .sheet(item: $consoleURL) { url in
                 MinisLinkPreviewView(url: url, browserPool: nil)
@@ -80,7 +81,11 @@ struct QuotaDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button { dismiss() } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                    .buttonStyle(.plain)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if quota.isRefreshing(instanceId) {
@@ -90,12 +95,16 @@ struct QuotaDetailSheet: View {
                             Task { await refresh() }
                         } label: {
                             Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 15, weight: .medium))
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityLabel(Text("Refresh quota"))
                     }
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome())
         .quotaWatch(instanceId: instanceId, reason: "detailSheet")
     }
 

@@ -1247,6 +1247,7 @@ private struct LiquidGlassSheetConcentricProbe: UIViewRepresentable {
                     sheet.preferredCornerRadius = targetRadius
                 }
             }
+            NotificationCenter.default.post(name: .liquidGlassSheetDidSettleLayout, object: sheetRoot)
         }
 
         private func report(_ offset: CGFloat) {
@@ -1667,23 +1668,31 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
 
 // MARK: - Sheet Liquid Glass Backdrop (iOS 16–25)
 // [MOD ios16-nagram-sheet] 玻璃面板核心参数与组件总览（grep "ios16-nagram-sheet" 可一键定位全部调参点）：
-//   1. Sheet 顶部左右圆角: `LiquidGlassSheetMetrics.topCornerRadius` (28pt，与 56pt Sheet 导航栏内 34pt 按钮精确同心: 11+17=28pt)
-//   2. Sheet 磨砂底板与圆角注入: `LiquidGlassSheetChrome` + `LegacySheetGlassBackdropHelper` (iOS 16.0–16.3 回退)
-//   3. 导航栏返回键与右侧组合胶囊: `LiquidGlassNavBackButton` (纯圆形 `<`) + `LiquidGlassNavBarCapsuleGroup` (34pt 合并胶囊)
+//   1. Sheet 顶部左右圆角与分组卡片圆角: `LiquidGlassSheetMetrics` (`topCornerRadius = 28pt`, `sectionCardCornerRadius = 26pt`)
+//   2. Sheet 磨砂底板、圆角注入与分组卡片/搜索框同步: `LiquidGlassSheetChrome` + `LiquidGlassInsetGroupedCardRounder` + `LegacySheetGlassBackdropHelper`
+//   3. 导航栏返回键、右侧组合胶囊与同心对齐: `LiquidGlassNavBackButton` + `LiquidGlassNavBarCapsuleGroup` + `LiquidGlassSheetConcentricAlignModifier`
 //   4. Nagram 分组卡片/图标/行/分割线/滚动顶栏: 文件底部 `MARK: - Nagram Settings Sheet Layout & Glass Cards`
-//   5. 接入页面: `SettingsSheet.swift`、`TokenUsageSheet.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`、`SkillsManagementView.swift`、`MCPIntegrationsView.swift`、`BrowserManagementView.swift` 等
+//   5. 接入页面: `SettingsSheet.swift`、`TokenUsageSheet.swift`、`UnifiedModelPicker.swift`、`AddProviderView.swift`、`QuotaDetailSheet.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`、`SkillsManagementView.swift`、`MCPIntegrationsView.swift`、`BrowserManagementView.swift` 等
 
-/// [MOD ios16-nagram-sheet] Sheet 顶部左右圆角（28pt）。
-/// UIKit modal Sheet 的 `UINavigationBar` 高度固定为 56pt，其中 34pt 圆形/胶囊按钮（半径 17pt）
-/// 的圆心固定落在距顶部/侧边约 `11 + 17 = 28pt` 处（任意直径 d 均满足 `(56 - d)/2 + d/2 = 28pt`），
-/// 因此 28pt 能让左上 `<` 圆形、右上「完成」胶囊、`+` 圆形与双按钮合并胶囊全部与面板顶角精确同心。
+/// [MOD ios16-nagram-sheet] Sheet 顶部左右圆角（28pt）与分组卡片圆角（26pt）。
+/// - `topCornerRadius = 28pt`：UIKit modal Sheet 的 `UINavigationBar` 高度固定为 56pt，其中 34pt 圆形/胶囊按钮
+///   （半径 17pt）圆心落在距顶部/侧边约 `11 + 17 = 28pt`，配合 `LiquidGlassSheetConcentricAlignModifier` 精确同心。
+/// - `sectionCardCornerRadius = 26pt`：对齐 iOS 26+ 原生 `List(.insetGrouped)` 卡片与 Nagram-iOS
+///   `PresentationResourcesItemList.cornersImage(glass: true)` (`26.0`)。
 enum LiquidGlassSheetMetrics {
     static let topCornerRadius: CGFloat = 28
+    static let sectionCardCornerRadius: CGFloat = 26
 }
 
-/// Reveal the backing of an opted-in glass sheet without changing row fills.
-/// Keep the native list background when glass is off, on iOS 26+, or when
-/// accessibility requires an opaque surface. Apply this to the list itself.
+extension Notification.Name {
+    static let liquidGlassSheetDidSettleLayout = Notification.Name("LiquidGlassSheetDidSettleLayout")
+}
+
+/// Reveal the backing of an opted-in glass sheet without changing row fills,
+/// and sync iOS 16–25 inset-grouped `List` section card corners to `26pt` +
+/// capsule search bars (matching iOS 26+ / Nagram-iOS without UIKit swizzling).
+/// Keep the native list background & `10pt` corners when glass is off, on iOS 26+,
+/// or when accessibility requires an opaque surface. Apply this to the list itself.
 struct LiquidGlassSheetListBackground: ViewModifier {
     var enabled = true
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
@@ -1693,15 +1702,325 @@ struct LiquidGlassSheetListBackground: ViewModifier {
         if #available(iOS 26.0, *) {
             content
         } else if enabled {
-            content.scrollContentBackground(glassEnabled && !reduceTransparency ? .hidden : .automatic)
+            content
+                .scrollContentBackground(glassEnabled && !reduceTransparency ? .hidden : .automatic)
+                .onAppear {
+                    NotificationCenter.default.post(name: .liquidGlassSheetDidSettleLayout, object: nil)
+                }
         } else {
             content
         }
     }
 }
 
-/// Gives a presented `.sheet` a translucent frosted Liquid Glass backdrop and
-/// concentric large top corners (`38pt`, matching iOS 26+ / Nagram-iOS) on
+/// [MOD ios16-nagram-sheet] 零 swizzling 的玻璃 Sheet 分组卡片圆角与胶囊搜索框同步器（仅 iOS 16–25）。
+/// 仅作用域限定在当前模态 Sheet 内的 SwiftUI `UpdateCoalescingCollectionView` 与 `UISearchBar`，
+/// 通过公开 KVO（`contentOffset` / `contentSize` / `bounds`）实时将分组卡片首尾行圆角从默认 `10pt`
+/// 同步到 iOS 26+ 的 `26pt` 连续圆角（单行自动取 `min(26, height/2)` 胶囊圆角），并将搜索框同步为胶囊形态。
+/// 不影响首页侧边栏、聊天消息列表或 `.listRowBackground(Color.clear)` 自定义行；关闭液态玻璃时自动还原为 `10pt`。
+private struct LiquidGlassInsetGroupedCardRounder: UIViewRepresentable {
+    var enabled: Bool
+
+    final class ObserverView: UIView {
+        var enabled = true
+        private weak var sheetRoot: UIView?
+        private var observations: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
+        private var observedCollectionViews: [ObjectIdentifier: WeakCollectionView] = [:]
+        private var settleObserver: NSObjectProtocol?
+        private var scanPending = false
+        private var roundPassPending = false
+        private var dismantled = false
+
+        private struct WeakCollectionView {
+            weak var value: UICollectionView?
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                teardownObservers()
+            } else {
+                installSettleObserver()
+                scheduleScan()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            scheduleScan()
+        }
+
+        func scheduleScan() {
+            guard window != nil, !scanPending, !dismantled else { return }
+            scanPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.scanPending = false
+                self.refreshSheetLists()
+            }
+        }
+
+        private func scheduleRoundPass() {
+            guard window != nil, !roundPassPending, !dismantled else { return }
+            roundPassPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.dismantled else { return }
+                self.roundPassPending = false
+                let r: CGFloat = self.enabled ? LiquidGlassSheetMetrics.sectionCardCornerRadius : 10
+                for weakCV in self.observedCollectionViews.values {
+                    if let cv = weakCV.value {
+                        self.roundVisibleCells(in: cv, maxRadius: r)
+                    }
+                }
+                if let root = self.sheetRoot {
+                    var cvs: [UICollectionView] = []
+                    var sbs: [UISearchBar] = []
+                    self.collectTargets(in: root, collectionViews: &cvs, searchBars: &sbs)
+                    for sb in sbs {
+                        self.roundSearchBar(sb, capsule: self.enabled)
+                    }
+                }
+            }
+        }
+
+        private func installSettleObserver() {
+            guard settleObserver == nil else { return }
+            settleObserver = NotificationCenter.default.addObserver(
+                forName: .liquidGlassSheetDidSettleLayout,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let self, !self.dismantled else { return }
+                if let target = note.object as? UIView,
+                   let root = self.sheetRoot,
+                   target !== root {
+                    return
+                }
+                self.scheduleScan()
+            }
+        }
+
+        private func resolveSheetRoot() -> UIView? {
+            guard let window else { return nil }
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let vc = current as? UIViewController,
+                   vc.presentingViewController?.presentedViewController === vc,
+                   let root = vc.viewIfLoaded,
+                   root.window === window,
+                   isDescendant(of: root) {
+                    return root
+                }
+                responder = current.next
+            }
+            return nil
+        }
+
+        private func refreshSheetLists() {
+            guard !dismantled else { return }
+            guard let root = resolveSheetRoot() else {
+                teardownObservers()
+                return
+            }
+            if sheetRoot !== root {
+                teardownObservers()
+                sheetRoot = root
+                installSettleObserver()
+            }
+
+            var foundCVs: [UICollectionView] = []
+            var foundSearchBars: [UISearchBar] = []
+            collectTargets(in: root, collectionViews: &foundCVs, searchBars: &foundSearchBars)
+
+            let activeIds = Set(foundCVs.map { ObjectIdentifier($0) })
+            for staleId in Array(observations.keys) where !activeIds.contains(staleId) {
+                observations.removeValue(forKey: staleId)
+                observedCollectionViews.removeValue(forKey: staleId)
+            }
+
+            let targetRadius: CGFloat = enabled ? LiquidGlassSheetMetrics.sectionCardCornerRadius : 10
+
+            for cv in foundCVs {
+                let key = ObjectIdentifier(cv)
+                if observations[key] == nil {
+                    observedCollectionViews[key] = WeakCollectionView(value: cv)
+                    let offsetObs = cv.observe(\.contentOffset, options: [.new]) { [weak self, weak cv] _, _ in
+                        guard let self, let cv, !self.dismantled else { return }
+                        MainActor.assumeIsolated {
+                            let r: CGFloat = self.enabled ? LiquidGlassSheetMetrics.sectionCardCornerRadius : 10
+                            self.roundVisibleCells(in: cv, maxRadius: r)
+                            self.scheduleRoundPass()
+                        }
+                    }
+                    let sizeObs = cv.observe(\.contentSize, options: [.new]) { [weak self, weak cv] _, _ in
+                        guard let self, let cv, !self.dismantled else { return }
+                        MainActor.assumeIsolated {
+                            let r: CGFloat = self.enabled ? LiquidGlassSheetMetrics.sectionCardCornerRadius : 10
+                            self.roundVisibleCells(in: cv, maxRadius: r)
+                            self.scheduleRoundPass()
+                        }
+                    }
+                    let boundsObs = cv.observe(\.bounds, options: [.new]) { [weak self, weak cv] _, _ in
+                        guard let self, let cv, !self.dismantled else { return }
+                        MainActor.assumeIsolated {
+                            let r: CGFloat = self.enabled ? LiquidGlassSheetMetrics.sectionCardCornerRadius : 10
+                            self.roundVisibleCells(in: cv, maxRadius: r)
+                            self.scheduleRoundPass()
+                        }
+                    }
+                    observations[key] = [offsetObs, sizeObs, boundsObs]
+                }
+                roundVisibleCells(in: cv, maxRadius: targetRadius)
+            }
+
+            for sb in foundSearchBars {
+                roundSearchBar(sb, capsule: enabled)
+            }
+        }
+
+        private func collectTargets(
+            in view: UIView,
+            collectionViews: inout [UICollectionView],
+            searchBars: inout [UISearchBar]
+        ) {
+            if let cv = view as? UICollectionView {
+                // Only target SwiftUI List's backing collection view — never custom UIKit grids/chats.
+                if String(describing: type(of: cv)).contains("UpdateCoalescingCollectionView") {
+                    collectionViews.append(cv)
+                }
+            } else if let sb = view as? UISearchBar {
+                searchBars.append(sb)
+            }
+            for sub in view.subviews {
+                collectTargets(in: sub, collectionViews: &collectionViews, searchBars: &searchBars)
+            }
+        }
+
+        private func isGroupedCardCell(_ cell: UICollectionViewCell) -> Bool {
+            if let bg = cell.backgroundView {
+                if bg.isHidden { return false }
+                let name = String(describing: type(of: bg))
+                if name.contains("SystemBackground") { return true }
+                if bg.layer.cornerRadius >= 6 { return true }
+                if bg.subviews.contains(where: { $0.bounds.height > 4 && $0.layer.cornerRadius >= 6 }) {
+                    return true
+                }
+            }
+            return cell.layer.cornerRadius >= 6
+        }
+
+        private func applyCorners(to layer: CALayer, radius: CGFloat, corners: CACornerMask) {
+            if layer.cornerCurve != .continuous {
+                layer.cornerCurve = .continuous
+            }
+            if abs(layer.cornerRadius - radius) > 0.25 {
+                layer.cornerRadius = radius
+            }
+            if layer.maskedCorners != corners {
+                layer.maskedCorners = corners
+            }
+        }
+
+        private func roundVisibleCells(in cv: UICollectionView, maxRadius: CGFloat) {
+            for cell in cv.visibleCells {
+                guard let indexPath = cv.indexPath(for: cell),
+                      indexPath.section < cv.numberOfSections else { continue }
+                let count = cv.numberOfItems(inSection: indexPath.section)
+                guard count > 0, isGroupedCardCell(cell) else { continue }
+
+                let isFirst = indexPath.item == 0
+                let isLast = indexPath.item == count - 1
+                var corners: CACornerMask = []
+                if isFirst { corners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
+                if isLast  { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
+
+                let h = cell.bounds.height
+                let radius: CGFloat
+                if isFirst && isLast {
+                    radius = min(maxRadius, max(10, h * 0.5))
+                } else if isFirst || isLast {
+                    radius = min(maxRadius, max(10, h))
+                } else {
+                    radius = 0
+                }
+
+                let shouldClip = radius > 0
+                if cell.clipsToBounds != shouldClip {
+                    cell.clipsToBounds = shouldClip
+                }
+                applyCorners(to: cell.layer, radius: radius, corners: corners)
+
+                if let bg = cell.backgroundView {
+                    if bg.clipsToBounds != shouldClip { bg.clipsToBounds = shouldClip }
+                    applyCorners(to: bg.layer, radius: radius, corners: corners)
+                    for sub in bg.subviews where sub.bounds.height > 4 && sub.bounds.width > 4 {
+                        if sub.layer.cornerRadius > 0 || sub.clipsToBounds || shouldClip {
+                            applyCorners(to: sub.layer, radius: radius, corners: corners)
+                        }
+                    }
+                }
+                if let selBg = cell.selectedBackgroundView {
+                    if selBg.clipsToBounds != shouldClip { selBg.clipsToBounds = shouldClip }
+                    applyCorners(to: selBg.layer, radius: radius, corners: corners)
+                    for sub in selBg.subviews where sub.bounds.height > 4 && sub.bounds.width > 4 {
+                        if sub.layer.cornerRadius > 0 || sub.clipsToBounds || shouldClip {
+                            applyCorners(to: sub.layer, radius: radius, corners: corners)
+                        }
+                    }
+                }
+            }
+        }
+
+        private func roundSearchBar(_ searchBar: UISearchBar, capsule: Bool) {
+            let tf = searchBar.searchTextField
+            guard tf.bounds.height > 10 else { return }
+            let r: CGFloat = capsule ? (tf.bounds.height * 0.5) : 10
+            if tf.layer.cornerCurve != .continuous { tf.layer.cornerCurve = .continuous }
+            if abs(tf.layer.cornerRadius - r) > 0.25 { tf.layer.cornerRadius = r }
+            if !tf.clipsToBounds { tf.clipsToBounds = true }
+            for sub in tf.subviews where sub.bounds.height > 10 && sub.bounds.width > 10 && sub.layer.cornerRadius > 0 {
+                if sub.layer.cornerCurve != .continuous { sub.layer.cornerCurve = .continuous }
+                if abs(sub.layer.cornerRadius - r) > 0.25 { sub.layer.cornerRadius = r }
+            }
+        }
+
+        private func teardownObservers() {
+            if let obs = settleObserver {
+                NotificationCenter.default.removeObserver(obs)
+                settleObserver = nil
+            }
+            observations.removeAll()
+            observedCollectionViews.removeAll()
+            sheetRoot = nil
+        }
+
+        func dismantle() {
+            dismantled = true
+            teardownObservers()
+        }
+    }
+
+    func makeUIView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.enabled = enabled
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: ObserverView, context: Context) {
+        view.enabled = enabled
+        view.scheduleScan()
+    }
+
+    static func dismantleUIView(_ view: ObserverView, coordinator: ()) {
+        view.dismantle()
+    }
+}
+
+/// Gives a presented `.sheet` a translucent frosted Liquid Glass backdrop,
+/// concentric top corners (`28pt`, dynamically aligned by `LiquidGlassSheetConcentricAlignModifier`),
+/// and `26pt` inset-grouped section card corners + capsule search bars on
 /// iOS 16–25 when `liquidGlassLegacyEnabled` is ON. Uses `.presentationBackground`
 /// + `.presentationCornerRadius` on iOS 16.4+ and a UIKit visual-effect /
 /// `sheetPresentationController.preferredCornerRadius` fallback on iOS 16.0–16.3.
@@ -1735,6 +2054,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
                     }
                 }
                 .presentationCornerRadius(glassEnabled ? LiquidGlassSheetMetrics.topCornerRadius : nil)
+                .background(LiquidGlassInsetGroupedCardRounder(enabled: glassEnabled))
         } else if #available(iOS 16.4, *) {
             // Keep one stable structural view identity across `glassEnabled`
             // flips so toggling Liquid Glass in Settings never tears down the
@@ -1754,6 +2074,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
                     appliesCornerRadius: false,
                     reduceTransparency: reduceTransparency
                 ))
+                .background(LiquidGlassInsetGroupedCardRounder(enabled: glassEnabled))
         } else {
             erased
                 .background(LegacySheetGlassBackdropHelper(
@@ -1762,6 +2083,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
                     appliesCornerRadius: true,
                     reduceTransparency: reduceTransparency
                 ))
+                .background(LiquidGlassInsetGroupedCardRounder(enabled: glassEnabled))
         }
     }
 
