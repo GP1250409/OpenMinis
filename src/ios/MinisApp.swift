@@ -172,6 +172,30 @@ struct MinisApp: App {
         NagramGlobalThemeBridge.sidebarCardEdgeUIColor = { ChatColors.sidebarCardEdgeUIColor }
         NagramGlobalThemeBridge.glassTintUIColor = { ChatColors.glassTintUIColor }
         NagramGlobalThemeBridge.accentUIColor = { ChatColors.globalAccentUIColor }
+        ChatWallpaperClassicTweakBridge.veilOpacityOverride = { isDark in
+            let w = UIHotTweakStore.currentIfEnabled()?.classicWallpaper
+            return isDark ? w?.veilOpacityDark : w?.veilOpacityLight
+        }
+        ChatWallpaperClassicTweakBridge.hairlineAlphaOverride = { isDark in
+            let w = UIHotTweakStore.currentIfEnabled()?.classicWallpaper
+            return isDark ? w?.hairlineAlphaDark : w?.hairlineAlphaLight
+        }
+        ChatWallpaperClassicTweakBridge.shadowAlphaOverride = { isDark in
+            let w = UIHotTweakStore.currentIfEnabled()?.classicWallpaper
+            return isDark ? w?.shadowAlphaDark : w?.shadowAlphaLight
+        }
+        Task { @MainActor in
+            _ = UIHotTweakStore.shared
+            NotificationCenter.default.addObserver(
+                forName: UIHotTweakStore.didChangeNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                MainActor.assumeIsolated {
+                    ChatWallpaperStore.shared.objectWillChange.send()
+                }
+            }
+        }
         // Enable in-app language override for String(localized:) and UIKit strings
         Bundle.enableLanguageOverride()
         let lang = UserDefaults.standard.string(forKey: "appLanguage") ?? ""

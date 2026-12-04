@@ -205,7 +205,12 @@ private struct LiquidGlassPopoverOverlayView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var hotTweaks = UIHotTweakStore.shared
     @State private var isPresented = false
+
+    private var popoverTweaks: UIHotTweakConfig.PopoverTweaks? {
+        hotTweaks.active?.popover
+    }
     @State private var isDismissing = false
     @State private var dismissGeneration = 0
     @State private var activeSubmenu: DockedGlassSubmenu?
@@ -270,10 +275,14 @@ private struct LiquidGlassPopoverOverlayView: View {
                             ZStack {
                                 Rectangle()
                                     .fill(.ultraThinMaterial)
-                                Color.black.opacity(colorScheme == .dark ? 0.24 : 0.06)
+                                Color.black.opacity(colorScheme == .dark
+                                    ? (popoverTweaks?.dimmerAlphaDark ?? 0.24)
+                                    : (popoverTweaks?.dimmerAlphaLight ?? 0.06))
                             }
                         } else {
-                            Color.black.opacity(colorScheme == .dark ? 0.22 : 0.07)
+                            Color.black.opacity(colorScheme == .dark
+                                ? (popoverTweaks?.dimmerAlphaDark ?? 0.22)
+                                : (popoverTweaks?.dimmerAlphaLight ?? 0.07))
                         }
                     }
                     .opacity(isPresented ? 1.0 : 0.0)
@@ -430,8 +439,11 @@ private struct LiquidGlassPopoverOverlayView: View {
 
     @ViewBuilder
     private func menuPanel(maxHeight: CGFloat, emphasizeShadow: Bool = false) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let cornerRadius = CGFloat(popoverTweaks?.cornerRadius ?? 20)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let reserveGutter = reservesLeadingAccessoryGutter
+        let leadingPad = CGFloat(popoverTweaks?.rowLeadingPadding ?? 10)
+        let trailingPad = CGFloat(popoverTweaks?.rowTrailingPadding ?? 16)
         let menuContent = VStack(spacing: 0) {
             ForEach(Array(sections.enumerated()), id: \.element.id) { sectionIdx, section in
                 if sectionIdx > 0 {
@@ -445,8 +457,8 @@ private struct LiquidGlassPopoverOverlayView: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color(UIColor.secondaryLabel))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, reserveGutter ? 32 : 16)
-                        .padding(.trailing, 16)
+                        .padding(.leading, reserveGutter ? (leadingPad + 22) : trailingPad)
+                        .padding(.trailing, trailingPad)
                         .padding(.top, 8)
                         .padding(.bottom, 6)
                     Rectangle()
@@ -503,9 +515,9 @@ private struct LiquidGlassPopoverOverlayView: View {
                 shape
                     .strokeBorder(
                         colorScheme == .dark
-                            ? Color.white.opacity(0.22)
-                            : Color.black.opacity(0.12),
-                        lineWidth: 0.75
+                            ? Color.white.opacity(popoverTweaks?.borderAlphaDark ?? 0.22)
+                            : Color.black.opacity(popoverTweaks?.borderAlphaLight ?? 0.12),
+                        lineWidth: CGFloat(popoverTweaks?.borderWidth ?? 0.75)
                     )
                     .allowsHitTesting(false)
             }
@@ -517,7 +529,9 @@ private struct LiquidGlassPopoverOverlayView: View {
                 shape
                     .fill(Color.black.opacity(0.001))
                     .shadow(
-                        color: Color.black.opacity(colorScheme == .dark ? 0.50 : 0.18),
+                        color: Color.black.opacity(colorScheme == .dark
+                            ? (popoverTweaks?.shadowAlphaDark ?? 0.50)
+                            : (popoverTweaks?.shadowAlphaLight ?? 0.18)),
                         radius: 18,
                         x: 0,
                         y: 8
@@ -529,6 +543,9 @@ private struct LiquidGlassPopoverOverlayView: View {
 
     @ViewBuilder
     private func menuRow(_ item: LiquidGlassMenuItem, reserveGutter: Bool) -> some View {
+        let leadingPad = CGFloat(popoverTweaks?.rowLeadingPadding ?? 10)
+        let trailingPad = CGFloat(popoverTweaks?.rowTrailingPadding ?? 16)
+        let vPad = CGFloat(popoverTweaks?.rowVerticalPadding ?? 11)
         if let children = item.children, !children.isEmpty, item.nativeSubmenu {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
@@ -540,9 +557,9 @@ private struct LiquidGlassPopoverOverlayView: View {
                     Image(systemName: icon).frame(width: 22)
                 }
             }
-            .padding(.leading, 10)
-            .padding(.trailing, 16)
-            .padding(.vertical, 11)
+            .padding(.leading, leadingPad)
+            .padding(.trailing, trailingPad)
+            .padding(.vertical, vPad)
             .accessibilityHidden(true)
             .overlay {
                 LiquidGlassNativeSubmenuButton(item: item, children: children) { child in
@@ -579,9 +596,9 @@ private struct LiquidGlassPopoverOverlayView: View {
                             .frame(width: 22, alignment: .center)
                     }
                 }
-                .padding(.leading, 10)
-                .padding(.trailing, 16)
-                .padding(.vertical, 11)
+                .padding(.leading, leadingPad)
+                .padding(.trailing, trailingPad)
+                .padding(.vertical, vPad)
                 .contentShape(Rectangle())
             }
             .buttonStyle(LiquidGlassMenuRowButtonStyle())
@@ -592,6 +609,9 @@ private struct LiquidGlassPopoverOverlayView: View {
 
     private func menuLeafRow(_ item: LiquidGlassMenuItem, reserveGutter: Bool) -> some View {
         let showsGutter = reserveGutter || item.isSelected
+        let leadingPad = CGFloat(popoverTweaks?.rowLeadingPadding ?? 10)
+        let trailingPad = CGFloat(popoverTweaks?.rowTrailingPadding ?? 16)
+        let vPad = CGFloat(popoverTweaks?.rowVerticalPadding ?? 11)
         return Button {
             guard !item.isDisabled else { return }
             let haptic = UISelectionFeedbackGenerator()
@@ -630,9 +650,9 @@ private struct LiquidGlassPopoverOverlayView: View {
                         .frame(width: 22, alignment: .center)
                 }
             }
-            .padding(.leading, showsGutter ? 10 : 16)
-            .padding(.trailing, 16)
-            .padding(.vertical, 11)
+            .padding(.leading, showsGutter ? leadingPad : trailingPad)
+            .padding(.trailing, trailingPad)
+            .padding(.vertical, vPad)
             .contentShape(Rectangle())
         }
         .buttonStyle(LiquidGlassMenuRowButtonStyle())
@@ -651,7 +671,10 @@ private struct LiquidGlassPopoverOverlayView: View {
 
     @ViewBuilder
     private func dockedSubmenuPanel(_ submenu: DockedGlassSubmenu) -> some View {
-        let subShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let cornerRadius = CGFloat(popoverTweaks?.cornerRadius ?? 20)
+        let leadingPad = CGFloat(popoverTweaks?.rowLeadingPadding ?? 10)
+        let trailingPad = CGFloat(popoverTweaks?.rowTrailingPadding ?? 16)
+        let subShape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         VStack(spacing: 0) {
             // Native iOS UIMenu-style bold collapse header ("∨ 保持屏幕常亮 ☀️")
             Button {
@@ -675,8 +698,8 @@ private struct LiquidGlassPopoverOverlayView: View {
                             .frame(width: 22, alignment: .center)
                     }
                 }
-                .padding(.leading, 10)
-                .padding(.trailing, 16)
+                .padding(.leading, leadingPad)
+                .padding(.trailing, trailingPad)
                 .padding(.vertical, 12)
                 .contentShape(Rectangle())
             }
@@ -703,9 +726,9 @@ private struct LiquidGlassPopoverOverlayView: View {
             subShape
                 .strokeBorder(
                     colorScheme == .dark
-                        ? Color.white.opacity(0.24)
-                        : Color.black.opacity(0.10),
-                    lineWidth: 0.75
+                        ? Color.white.opacity(popoverTweaks?.borderAlphaDark ?? 0.24)
+                        : Color.black.opacity(popoverTweaks?.borderAlphaLight ?? 0.10),
+                    lineWidth: CGFloat(popoverTweaks?.borderWidth ?? 0.75)
                 )
                 .allowsHitTesting(false)
         }
@@ -713,7 +736,9 @@ private struct LiquidGlassPopoverOverlayView: View {
             subShape
                 .fill(Color.black.opacity(0.001))
                 .shadow(
-                    color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.14),
+                    color: Color.black.opacity(colorScheme == .dark
+                        ? (popoverTweaks?.shadowAlphaDark ?? 0.45)
+                        : (popoverTweaks?.shadowAlphaLight ?? 0.14)),
                     radius: 14,
                     x: 0,
                     y: -4

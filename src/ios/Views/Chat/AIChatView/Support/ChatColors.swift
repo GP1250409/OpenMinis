@@ -1484,23 +1484,36 @@ struct ChatWallpaperBackdropView: View {
 
 // MARK: - Classic Frosted Surface over Chat Wallpaper (Non-Glass Mode)
 
+/// Decoupled live-tweak bridge for classic frosted surfaces over chat wallpaper,
+/// keeping `ChatColors.swift` standalone-compilable in unit/UI regression targets.
+enum ChatWallpaperClassicTweakBridge {
+    nonisolated(unsafe) static var veilOpacityOverride: (Bool) -> Double? = { _ in nil }
+    nonisolated(unsafe) static var hairlineAlphaOverride: (Bool) -> Double? = { _ in nil }
+    nonisolated(unsafe) static var shadowAlphaOverride: (Bool) -> Double? = { _ in nil }
+}
+
 /// [MOD wallpaper-classic-surface] 经典非玻璃模式下启用聊天壁纸时的统一磨砂卡片参数（方案 A）：
 /// 统一顶栏、输入框、底部安全区遮罩、工具实时条、滚屏悬浮按钮、提问卡片、深度思考条与工具胶囊的
 /// 材质层级，消除「全透明漏花纹 / 半透明漏字 / 硬切纯色块」混排割裂感；无壁纸时完全保持原样。
 enum ChatWallpaperClassicStyle {
     /// 磨砂层之上叠加的统一可读性底色不透明度（保证文字锐利同时透出柔和壁纸色调）。
     static func veilOpacity(for colorScheme: ColorScheme) -> Double {
-        colorScheme == .dark ? 0.56 : 0.74
+        let isDark = colorScheme == .dark
+        return ChatWallpaperClassicTweakBridge.veilOpacityOverride(isDark) ?? (isDark ? 0.56 : 0.74)
     }
 
     /// 卡片外缘统一细描边（深色微高光 / 浅色细分隔）。
     static func hairlineBorder(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)
+        let isDark = colorScheme == .dark
+        let alpha = ChatWallpaperClassicTweakBridge.hairlineAlphaOverride(isDark) ?? (isDark ? 0.14 : 0.09)
+        return isDark ? Color.white.opacity(alpha) : Color.black.opacity(alpha)
     }
 
     /// 卡片阴影色。
     static func shadowColor(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? Color.black.opacity(0.36) : Color.black.opacity(0.10)
+        let isDark = colorScheme == .dark
+        let alpha = ChatWallpaperClassicTweakBridge.shadowAlphaOverride(isDark) ?? (isDark ? 0.36 : 0.10)
+        return Color.black.opacity(alpha)
     }
 }
 

@@ -119,6 +119,316 @@ enum LiquidGlassLegacySettings {
     }
 }
 
+// MARK: - Live JSON UI Hot-Tweak Engine (/var/minis/shared/ui-tweaks.json)
+
+/// JSON-driven live visual parameter overrides for fast on-device iteration.
+/// Reads `<AppGroup>/MinisFileProvider/shared/ui-tweaks.json` (which maps to
+/// `/var/minis/shared/ui-tweaks.json` inside iSH) and automatically reloads on
+/// disk changes or foreground transitions without rebuilding the IPA.
+/// When the file is missing or `"enabled": false`, all fields are inactive and
+/// production defaults apply unchanged.
+struct UIHotTweakConfig: Codable, Equatable, Sendable {
+    struct GlassTweaks: Codable, Equatable, Sendable {
+        var blurNavBar: Double?
+        var blurComposer: Double?
+        var blurPopup: Double?
+        var blurBubble: Double?
+        var blurClear: Double?
+        var bodyFillAlphaDark: Double?
+        var bodyFillAlphaLight: Double?
+        var softTopAlphaDark: Double?
+        var softTopAlphaLight: Double?
+        var composerFillAlphaDark: Double?
+        var composerFillAlphaLight: Double?
+        var popupFillAlphaDark: Double?
+        var popupFillAlphaLight: Double?
+        var rimWidth: Double?
+        var rimPeakDark: Double?
+        var rimMidDark: Double?
+        var rimTailDark: Double?
+        var rimPeakLight: Double?
+        var rimMidLight: Double?
+        var rimTailLight: Double?
+        var lightHairlineOpacity: Double?
+        var specularTopDark: Double?
+        var specularMidDark: Double?
+        var specularBottomDark: Double?
+        var specularTopLight: Double?
+        var specularMidLight: Double?
+        var specularBottomLight: Double?
+        var shadowOpacityScale: Double?
+    }
+
+    struct TitleCapsuleTweaks: Codable, Equatable, Sendable {
+        var bodyAlphaDark: Double?
+        var bodyAlphaLight: Double?
+        var rimWidth: Double?
+        var rimAlphaDark: Double?
+        var rimAlphaLight: Double?
+        var readingProgressAlpha: Double?
+        var horizontalPadding: Double?
+        var height: Double?
+    }
+
+    struct SheetTweaks: Codable, Equatable, Sendable {
+        var topCornerRadius: Double?
+        var backdropSheenScale: Double?
+        var navPillHeight: Double?
+        var navPillHorizontalPadding: Double?
+        var concentricAlignEnabled: Bool?
+        var concentricExtraOffsetX: Double?
+    }
+
+    struct SectionCardTweaks: Codable, Equatable, Sendable {
+        var cornerRadius: Double?
+        var cardFillAlphaDark: Double?
+        var cardFillAlphaLight: Double?
+        var cardRimAlphaDark: Double?
+        var cardRimAlphaLight: Double?
+        var cardRimWidth: Double?
+        var sectionSpacing: Double?
+        var horizontalPadding: Double?
+        var topFadeHeightExtra: Double?
+        var topFadeFeather: Double?
+        var topFadePeakOpacity: Double?
+        var topFadeBlurRadius: Double?
+    }
+
+    struct PopoverTweaks: Codable, Equatable, Sendable {
+        var cornerRadius: Double?
+        var rowVerticalPadding: Double?
+        var rowLeadingPadding: Double?
+        var rowTrailingPadding: Double?
+        var borderAlphaDark: Double?
+        var borderAlphaLight: Double?
+        var borderWidth: Double?
+        var shadowAlphaDark: Double?
+        var shadowAlphaLight: Double?
+        var dimmerAlphaDark: Double?
+        var dimmerAlphaLight: Double?
+    }
+
+    struct ClassicWallpaperTweaks: Codable, Equatable, Sendable {
+        var veilOpacityDark: Double?
+        var veilOpacityLight: Double?
+        var hairlineAlphaDark: Double?
+        var hairlineAlphaLight: Double?
+        var shadowAlphaDark: Double?
+        var shadowAlphaLight: Double?
+    }
+
+    var enabled: Bool = false
+    var showHud: Bool = false
+    var glass: GlassTweaks?
+    var titleCapsule: TitleCapsuleTweaks?
+    var sheet: SheetTweaks?
+    var sectionCard: SectionCardTweaks?
+    var popover: PopoverTweaks?
+    var classicWallpaper: ClassicWallpaperTweaks?
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        showHud = try c.decodeIfPresent(Bool.self, forKey: .showHud) ?? false
+        glass = try c.decodeIfPresent(GlassTweaks.self, forKey: .glass)
+        titleCapsule = try c.decodeIfPresent(TitleCapsuleTweaks.self, forKey: .titleCapsule)
+        sheet = try c.decodeIfPresent(SheetTweaks.self, forKey: .sheet)
+        sectionCard = try c.decodeIfPresent(SectionCardTweaks.self, forKey: .sectionCard)
+        popover = try c.decodeIfPresent(PopoverTweaks.self, forKey: .popover)
+        classicWallpaper = try c.decodeIfPresent(ClassicWallpaperTweaks.self, forKey: .classicWallpaper)
+    }
+}
+
+private final class UIHotTweakSnapshotBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var config = UIHotTweakConfig()
+
+    func get() -> UIHotTweakConfig {
+        lock.lock()
+        defer { lock.unlock() }
+        return config
+    }
+
+    func set(_ newValue: UIHotTweakConfig) {
+        lock.lock()
+        config = newValue
+        lock.unlock()
+    }
+}
+
+@MainActor
+final class UIHotTweakStore: ObservableObject {
+    static let shared = UIHotTweakStore()
+    static let didChangeNotification = Notification.Name("UIHotTweakStoreDidChange")
+
+    private nonisolated static let snapshotBox = UIHotTweakSnapshotBox()
+    private nonisolated static let appGroupID = "group.com.minismod"
+
+    @Published private(set) var config = UIHotTweakConfig()
+    @Published private(set) var revision: Int = 0
+    @Published private(set) var lastStatus: String = "inactive"
+    @Published private(set) var resolvedPath: String = ""
+
+    private var dirWatchSource: DispatchSourceFileSystemObject?
+    private var fileWatchSource: DispatchSourceFileSystemObject?
+    private var pendingReload: DispatchWorkItem?
+    private var lifecycleObservers: [NSObjectProtocol] = []
+
+    var active: UIHotTweakConfig? {
+        config.enabled ? config : nil
+    }
+
+    nonisolated static func currentIfEnabled() -> UIHotTweakConfig? {
+        let current = snapshotBox.get()
+        return current.enabled ? current : nil
+    }
+
+    private init() {
+        resolvedPath = Self.resolveConfigURL()?.path ?? ""
+        reloadFromDisk()
+        startDirectoryWatcher()
+        for name in [UIApplication.didBecomeActiveNotification, UIApplication.willEnterForegroundNotification] {
+            lifecycleObservers.append(
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.reloadFromDisk()
+                    }
+                }
+            )
+        }
+    }
+
+    deinit {
+        for observer in lifecycleObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        dirWatchSource?.cancel()
+        fileWatchSource?.cancel()
+    }
+
+    static func resolveConfigURL() -> URL? {
+        if let env = ProcessInfo.processInfo.environment["MINIS_UI_TWEAKS_PATH"], !env.isEmpty {
+            return URL(fileURLWithPath: env)
+        }
+        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else {
+            return nil
+        }
+        return container
+            .appendingPathComponent("MinisFileProvider", isDirectory: true)
+            .appendingPathComponent("shared", isDirectory: true)
+            .appendingPathComponent("ui-tweaks.json")
+    }
+
+    func reloadFromDisk() {
+        guard let url = Self.resolveConfigURL() else {
+            applyConfig(UIHotTweakConfig(), status: "no-container")
+            return
+        }
+        resolvedPath = url.path
+        armFileWatcher(for: url)
+
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            applyConfig(UIHotTweakConfig(), status: "not-found")
+            return
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            let decoded = try JSONDecoder().decode(UIHotTweakConfig.self, from: data)
+            applyConfig(decoded, status: decoded.enabled ? "active" : "disabled")
+        } catch {
+            lastStatus = "json-error: \(error.localizedDescription)"
+        }
+    }
+
+    func saveConfig(_ newConfig: UIHotTweakConfig) {
+        guard let url = Self.resolveConfigURL() else {
+            applyConfig(newConfig, status: newConfig.enabled ? "active-mem" : "disabled")
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(newConfig)
+            try data.write(to: url, options: .atomic)
+            applyConfig(newConfig, status: newConfig.enabled ? "saved" : "disabled")
+            armFileWatcher(for: url)
+        } catch {
+            lastStatus = "save-error: \(error.localizedDescription)"
+        }
+    }
+
+    private func applyConfig(_ newConfig: UIHotTweakConfig, status: String) {
+        lastStatus = status
+        Self.snapshotBox.set(newConfig)
+        if config != newConfig {
+            config = newConfig
+            revision &+= 1
+            NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
+        }
+        UIHotTweakHudController.shared.sync(enabled: newConfig.enabled && newConfig.showHud)
+    }
+
+    private func scheduleDebouncedReload() {
+        pendingReload?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.reloadFromDisk()
+            }
+        }
+        pendingReload = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+    }
+
+    private func startDirectoryWatcher() {
+        guard let url = Self.resolveConfigURL() else { return }
+        let dirURL = url.deletingLastPathComponent()
+        guard FileManager.default.fileExists(atPath: dirURL.path) else { return }
+        let fd = open(dirURL.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .rename, .delete, .attrib],
+            queue: .main
+        )
+        source.setEventHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.scheduleDebouncedReload()
+            }
+        }
+        source.setCancelHandler {
+            close(fd)
+        }
+        dirWatchSource = source
+        source.resume()
+    }
+
+    private func armFileWatcher(for url: URL) {
+        fileWatchSource?.cancel()
+        fileWatchSource = nil
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        let fd = open(url.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .extend, .rename, .delete, .attrib],
+            queue: .main
+        )
+        source.setEventHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.scheduleDebouncedReload()
+            }
+        }
+        source.setCancelHandler {
+            close(fd)
+        }
+        fileWatchSource = source
+        source.resume()
+    }
+}
+
 // MARK: - Decoupled Global Theme Surface Bridge
 
 /// Lightweight closure bridge so standalone harnesses (`minismod_accordion_regression.py`)
@@ -248,11 +558,13 @@ private final class NagramNullActionLayerDelegate: NSObject, CALayerDelegate {
 struct NagramLegacyGlassBackdropView: UIViewRepresentable {
     let style: LiquidGlassStyle
     let isClear: Bool
+    var blurRadiusOverride: Double? = nil
 
     final class BackdropHostView: UIView {
         private var backdropLayer: CALayer?
         private var appliedClear: Bool?
         private var appliedStyle: LiquidGlassStyle?
+        private var appliedBlurOverride: Double?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -269,14 +581,17 @@ struct NagramLegacyGlassBackdropView: UIViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError() }
 
-        func configure(style: LiquidGlassStyle, isClear: Bool) {
-            guard appliedStyle != style || appliedClear != isClear else { return }
+        func configure(style: LiquidGlassStyle, isClear: Bool, blurRadiusOverride: Double?) {
+            guard appliedStyle != style || appliedClear != isClear || appliedBlurOverride != blurRadiusOverride else { return }
             appliedStyle = style
             appliedClear = isClear
+            appliedBlurOverride = blurRadiusOverride
             guard let backdropLayer else { return }
 
             let blurRadius: Double
-            if isClear {
+            if let blurRadiusOverride {
+                blurRadius = blurRadiusOverride
+            } else if isClear {
                 blurRadius = 6.5
             } else {
                 // Calibrated to iOS 26 Liquid Glass optical diffusion so glass
@@ -310,12 +625,12 @@ struct NagramLegacyGlassBackdropView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> BackdropHostView {
         let view = BackdropHostView()
-        view.configure(style: style, isClear: isClear)
+        view.configure(style: style, isClear: isClear, blurRadiusOverride: blurRadiusOverride)
         return view
     }
 
     func updateUIView(_ uiView: BackdropHostView, context: Context) {
-        uiView.configure(style: style, isClear: isClear)
+        uiView.configure(style: style, isClear: isClear, blurRadiusOverride: blurRadiusOverride)
     }
 }
 
@@ -409,14 +724,17 @@ struct NagramTopChromeFade: View {
     let reduceTransparency: Bool
 
     @AppStorage(LiquidGlassLegacySettings.enhancedBackdropKey) private var enhancedBackdrop: Bool = true
+    @ObservedObject private var hotTweaks = UIHotTweakStore.shared
 
     var body: some View {
         let start = max(0, 1 - feather / max(1, height))
         let middle = start + (1 - start) * 0.55
-        let peak = reduceTransparency ? 0.95 : 0.45
+        let defaultPeak = reduceTransparency ? 0.95 : 0.45
+        let peak = reduceTransparency ? 0.95 : (hotTweaks.active?.sectionCard?.topFadePeakOpacity ?? defaultPeak)
+        let blurRadius = CGFloat(hotTweaks.active?.sectionCard?.topFadeBlurRadius ?? 1.0)
         ZStack {
             if !reduceTransparency && enhancedBackdrop && NagramCAFilterRuntime.supportsVariableBlur {
-                NagramVariableBlurUIView(maxBlurRadius: 1, fromBottom: false)
+                NagramVariableBlurUIView(maxBlurRadius: blurRadius, fromBottom: false)
             }
             LinearGradient(stops: [
                 .init(color: background.opacity(peak), location: 0),
@@ -626,6 +944,35 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     @AppStorage("nagramBubbleStyle") private var bubbleStyleObserver: String = "standard"
     @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
     @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
+    @ObservedObject private var hotTweaks = UIHotTweakStore.shared
+
+    private var glassTweaks: UIHotTweakConfig.GlassTweaks? {
+        hotTweaks.active?.glass
+    }
+
+    private var effectiveBlurRadiusOverride: Double? {
+        guard let g = glassTweaks else { return nil }
+        if usesClearGlass {
+            return g.blurClear
+        }
+        switch style {
+        case .floatingButton, .navBarButton, .pill:
+            return g.blurNavBar
+        case .composer:
+            return g.blurComposer
+        case .popup, .menu:
+            return g.blurPopup
+        case .bubble:
+            return g.blurBubble
+        }
+    }
+
+    private var effectiveRimWidth: CGFloat {
+        if let override = glassTweaks?.rimWidth {
+            return CGFloat(override)
+        }
+        return style.rimWidth
+    }
 
     private var tintStrength: Double {
         LiquidGlassLegacySettings.tintStrength(mode: transparencyMode, percent: transparencyPercent)
@@ -655,6 +1002,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let shadowScale = Float((glassTweaks?.shadowOpacityScale ?? 1.0) * (0.35 + 0.65 * tintStrength))
         content
             .background {
                 ZStack {
@@ -663,7 +1011,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                             style: style,
                             colorScheme: colorScheme,
                             cornerRadiusOverride: shadowCornerRadius,
-                            opacityScale: Float(0.35 + 0.65 * tintStrength)
+                            opacityScale: shadowScale
                         )
                     }
                     if style == .bubble {
@@ -675,8 +1023,12 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                         shape.fill(opaqueFallbackColor)
                     } else if usesEnhancedCABackdrop {
                         ZStack {
-                            NagramLegacyGlassBackdropView(style: style, isClear: usesClearGlass)
-                                .clipShape(shape)
+                            NagramLegacyGlassBackdropView(
+                                style: style,
+                                isClear: usesClearGlass,
+                                blurRadiusOverride: effectiveBlurRadiusOverride
+                            )
+                            .clipShape(shape)
                             if tintStrength > 0.001 {
                                 shape.fill(enhancedGlassBodyFill)
                             }
@@ -712,7 +1064,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                         shape.strokeBorder(Color(uiColor: ChatTitleCapsulePalette.rim(isDark: colorScheme == .dark)),
                                            lineWidth: ChatTitleCapsulePalette.rimWidth)
                     } else if !softTopChrome {
-                        shape.strokeBorder(specularRimGradient, lineWidth: style.rimWidth)
+                        shape.strokeBorder(specularRimGradient, lineWidth: effectiveRimWidth)
                         if colorScheme == .light {
                             shape.strokeBorder(Color.black.opacity(lightOuterHairlineOpacity * (0.45 + 0.55 * tintStrength)), lineWidth: 0.5)
                         }
@@ -726,24 +1078,24 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
         let baseAlpha: Double
         if colorScheme == .dark {
             if softTopChrome {
-                baseAlpha = 0.44
+                baseAlpha = glassTweaks?.softTopAlphaDark ?? 0.44
             } else {
                 switch style {
-                case .popup, .menu: baseAlpha = 0.66
-                case .composer: baseAlpha = 0.56
-                case .floatingButton, .navBarButton, .pill, .bubble: baseAlpha = 0.50
+                case .popup, .menu: baseAlpha = glassTweaks?.popupFillAlphaDark ?? 0.66
+                case .composer: baseAlpha = glassTweaks?.composerFillAlphaDark ?? 0.56
+                case .floatingButton, .navBarButton, .pill, .bubble: baseAlpha = glassTweaks?.bodyFillAlphaDark ?? 0.50
                 }
             }
             return Color(UIColor(red: 36/255.0, green: 36/255.0, blue: 40/255.0, alpha: 1.0))
                 .opacity(baseAlpha * tintStrength)
         } else {
             if softTopChrome {
-                baseAlpha = 0.48
+                baseAlpha = glassTweaks?.softTopAlphaLight ?? 0.48
             } else {
                 switch style {
-                case .popup, .menu: baseAlpha = 0.72
-                case .composer: baseAlpha = 0.62
-                case .floatingButton, .navBarButton, .pill, .bubble: baseAlpha = 0.56
+                case .popup, .menu: baseAlpha = glassTweaks?.popupFillAlphaLight ?? 0.72
+                case .composer: baseAlpha = glassTweaks?.composerFillAlphaLight ?? 0.62
+                case .floatingButton, .navBarButton, .pill, .bubble: baseAlpha = glassTweaks?.bodyFillAlphaLight ?? 0.56
                 }
             }
             return Color.white.opacity(baseAlpha * tintStrength)
@@ -820,9 +1172,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     private var innerSpecularWash: LinearGradient {
         let strength = style == .bubble ? 1.0 : (usesEnhancedCABackdrop ? (0.28 + 0.72 * tintStrength) : (0.18 + 0.82 * tintStrength))
         if colorScheme == .dark {
-            let top: Double = ((style == .bubble) ? 0.10 : 0.15) * strength
-            let mid: Double = ((style == .bubble) ? 0.02 : 0.03) * strength
-            let bottom: Double = ((style == .bubble) ? 0.06 : 0.09) * strength
+            let top: Double = (glassTweaks?.specularTopDark ?? ((style == .bubble) ? 0.10 : 0.15)) * strength
+            let mid: Double = (glassTweaks?.specularMidDark ?? ((style == .bubble) ? 0.02 : 0.03)) * strength
+            let bottom: Double = (glassTweaks?.specularBottomDark ?? ((style == .bubble) ? 0.06 : 0.09)) * strength
             return LinearGradient(
                 stops: [
                     .init(color: .white.opacity(top), location: 0.0),
@@ -833,9 +1185,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                 endPoint: .bottom
             )
         } else {
-            let top: Double = ((style == .menu) ? 0.28 : ((style == .bubble) ? 0.42 : 0.56)) * strength
-            let mid: Double = ((style == .menu) ? 0.06 : ((style == .bubble) ? 0.14 : 0.20)) * strength
-            let bottom: Double = ((style == .menu) ? 0.14 : ((style == .bubble) ? 0.24 : 0.32)) * strength
+            let top: Double = (glassTweaks?.specularTopLight ?? ((style == .menu) ? 0.28 : ((style == .bubble) ? 0.42 : 0.56))) * strength
+            let mid: Double = (glassTweaks?.specularMidLight ?? ((style == .menu) ? 0.06 : ((style == .bubble) ? 0.14 : 0.20))) * strength
+            let bottom: Double = (glassTweaks?.specularBottomLight ?? ((style == .menu) ? 0.14 : ((style == .bubble) ? 0.24 : 0.32))) * strength
             return LinearGradient(
                 stops: [
                     .init(color: .white.opacity(top), location: 0.0),
@@ -852,9 +1204,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     /// bottom-trailing, softer across the sides (calibrated to Nagram's foreground rim).
     private var specularRimGradient: LinearGradient {
         if colorScheme == .dark {
-            let peak: Double = (style == .bubble) ? 0.30 : 0.48
-            let mid: Double = (style == .bubble) ? 0.06 : 0.09
-            let tail: Double = (style == .bubble) ? 0.18 : 0.30
+            let peak: Double = glassTweaks?.rimPeakDark ?? ((style == .bubble) ? 0.30 : 0.48)
+            let mid: Double = glassTweaks?.rimMidDark ?? ((style == .bubble) ? 0.06 : 0.09)
+            let tail: Double = glassTweaks?.rimTailDark ?? ((style == .bubble) ? 0.18 : 0.30)
             return LinearGradient(
                 stops: [
                     .init(color: .white.opacity(peak), location: 0.0),
@@ -866,9 +1218,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                 endPoint: .bottomTrailing
             )
         } else {
-            let peak: Double = (style == .bubble) ? 0.80 : 0.96
-            let mid: Double = (style == .bubble) ? 0.12 : 0.20
-            let tail: Double = (style == .bubble) ? 0.55 : 0.74
+            let peak: Double = glassTweaks?.rimPeakLight ?? ((style == .bubble) ? 0.80 : 0.96)
+            let mid: Double = glassTweaks?.rimMidLight ?? ((style == .bubble) ? 0.12 : 0.20)
+            let tail: Double = glassTweaks?.rimTailLight ?? ((style == .bubble) ? 0.55 : 0.74)
             return LinearGradient(
                 stops: [
                     .init(color: .white.opacity(peak), location: 0.0),
@@ -882,6 +1234,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     }
 
     private var lightOuterHairlineOpacity: Double {
+        if let override = glassTweaks?.lightHairlineOpacity {
+            return override
+        }
         switch style {
         case .bubble: return 0.055
         case .navBarButton: return 0.075
@@ -1049,17 +1404,20 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
 struct LiquidGlassNavBarPillChrome: ViewModifier {
     var sheetEdge: LiquidGlassSheetBarEdge = .none
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @ObservedObject private var hotTweaks = UIHotTweakStore.shared
 
     func body(content: Content) -> some View {
         let erased = AnyView(content)
+        let hPad = CGFloat(hotTweaks.active?.sheet?.navPillHorizontalPadding ?? 12)
+        let pillHeight = CGFloat(hotTweaks.active?.sheet?.navPillHeight ?? 34)
         if #available(iOS 26.0, *) {
             erased
         } else if glassEnabled {
             erased
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Color(UIColor.label))
-                .padding(.horizontal, 12)
-                .frame(height: 34)
+                .padding(.horizontal, hPad)
+                .frame(height: pillHeight)
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
                 .contentShape(Capsule())
                 .modifier(NagramGlassTouchEffectModifier(shape: Capsule(), pressedScale: 1.07))
@@ -1121,6 +1479,7 @@ struct LiquidGlassNavBackButton: ViewModifier {
 struct LiquidGlassNavBarCapsuleGroup<Content: View>: View {
     let sheetEdge: LiquidGlassSheetBarEdge
     let content: Content
+    @ObservedObject private var hotTweaks = UIHotTweakStore.shared
 
     init(sheetEdge: LiquidGlassSheetBarEdge = .trailing, @ViewBuilder content: () -> Content) {
         self.sheetEdge = sheetEdge
@@ -1128,10 +1487,11 @@ struct LiquidGlassNavBarCapsuleGroup<Content: View>: View {
     }
 
     var body: some View {
+        let pillHeight = CGFloat(hotTweaks.active?.sheet?.navPillHeight ?? 34)
         HStack(spacing: 0) {
             content
         }
-        .frame(height: 34)
+        .frame(height: pillHeight)
         .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
         .contentShape(Capsule())
         .modifier(LiquidGlassSheetConcentricAlignModifier(edge: sheetEdge))
@@ -1148,17 +1508,26 @@ private struct LiquidGlassSheetConcentricAlignModifier: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.layoutDirection) private var layoutDirection
+    @ObservedObject private var hotTweaks = UIHotTweakStore.shared
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
         } else {
-            let baseDx: CGFloat = (glassEnabled && edge != .none)
-                ? LiquidGlassSheetMetrics.concentricHorizontalOffset(
-                    for: edge,
-                    isCompactWidth: horizontalSizeClass != .regular
-                )
-                : 0
+            let alignEnabled = hotTweaks.active?.sheet?.concentricAlignEnabled ?? true
+            let extraShift = CGFloat(hotTweaks.active?.sheet?.concentricExtraOffsetX ?? 0)
+            let baseDx: CGFloat
+            if glassEnabled && edge != .none {
+                let nominal = alignEnabled
+                    ? LiquidGlassSheetMetrics.concentricHorizontalOffset(
+                        for: edge,
+                        isCompactWidth: horizontalSizeClass != .regular
+                    )
+                    : 0
+                baseDx = nominal + (edge == .leading ? -extraShift : extraShift)
+            } else {
+                baseDx = 0
+            }
             let dx = layoutDirection == .rightToLeft ? -baseDx : baseDx
             content.offset(x: dx)
         }
@@ -1197,19 +1566,26 @@ private struct MaxWidthHuggingLayout: Layout {
 /// browser and sheet capsules continue to use their existing treatment.
 enum ChatTitleCapsulePalette {
     static func body(isDark: Bool) -> Color {
-        (isDark ? Color.black : Color.white).opacity(isDark ? 0.18 : 0.21)
+        let tc = UIHotTweakStore.currentIfEnabled()?.titleCapsule
+        let alpha = isDark ? (tc?.bodyAlphaDark ?? 0.18) : (tc?.bodyAlphaLight ?? 0.21)
+        return (isDark ? Color.black : Color.white).opacity(alpha)
     }
 
-    static let rimWidth: CGFloat = 0.8
+    static var rimWidth: CGFloat {
+        CGFloat(UIHotTweakStore.currentIfEnabled()?.titleCapsule?.rimWidth ?? 0.8)
+    }
 
     static func rim(isDark: Bool) -> UIColor {
-        UIColor(white: isDark ? 1 : 0, alpha: isDark ? 0.16 : 0.12)
+        let tc = UIHotTweakStore.currentIfEnabled()?.titleCapsule
+        let alpha = isDark ? (tc?.rimAlphaDark ?? 0.16) : (tc?.rimAlphaLight ?? 0.12)
+        return UIColor(white: isDark ? 1 : 0, alpha: alpha)
     }
 
     // NG BrowserAddressBarComponent uses navigation primary text at 7% for
     // reading progress. Use the caller's theme text, not a hard-coded blue.
     static func readingProgress(primaryText: Color) -> Color {
-        primaryText.opacity(0.07)
+        let alpha = UIHotTweakStore.currentIfEnabled()?.titleCapsule?.readingProgressAlpha ?? 0.07
+        return primaryText.opacity(alpha)
     }
 }
 
@@ -1227,16 +1603,19 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
     var softTopChrome = false
     var chatTitleFinish = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @ObservedObject private var hotTweaks = UIHotTweakStore.shared
 
     func body(content: Content) -> some View {
         let erased = AnyView(content)
+        let hPad = CGFloat(hotTweaks.active?.titleCapsule?.horizontalPadding ?? 8)
+        let capHeight = CGFloat(hotTweaks.active?.titleCapsule?.height ?? Double(LiquidGlassNavBarMetrics.chatCapsuleHeight))
         if #available(iOS 26.0, *) {
             erased.frame(maxWidth: maxWidth)
         } else if glassEnabled {
             MaxWidthHuggingLayout(maxWidth: maxWidth) {
                 erased
-                    .padding(.horizontal, 8)
-                    .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
+                    .padding(.horizontal, hPad)
+                    .frame(height: capHeight, alignment: .center)
             }
             .background {
                 // Between the material and the labels; never changes layout or hits.
@@ -1315,9 +1694,12 @@ final class LiquidGlassUIKitDiscView: UIView {
         layer.addSublayer(outerHairlineLayer)
 
         applyAppearance()
-        for name in [LiquidGlassLegacySettings.didChangeNotification, NagramGlobalThemeBridge.didChangeNotification] {
+        for name in [LiquidGlassLegacySettings.didChangeNotification, NagramGlobalThemeBridge.didChangeNotification, UIHotTweakStore.didChangeNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.applyAppearance() }
+                MainActor.assumeIsolated {
+                    self?.setNeedsLayout()
+                    self?.applyAppearance()
+                }
             })
         }
     }
@@ -1378,8 +1760,11 @@ final class LiquidGlassUIKitDiscView: UIView {
             && NagramCAFilterRuntime.supportsEnhancedGlass
             && caBackdropLayer != nil
 
+        let glassTweaks = UIHotTweakStore.currentIfEnabled()?.glass
         if useCA, let backdrop = caBackdropLayer {
-            let blurRadius: Double = isClear ? 6.5 : 11.0
+            let blurRadius: Double = isClear
+                ? (glassTweaks?.blurClear ?? 6.5)
+                : (glassTweaks?.blurNavBar ?? 11.0)
             if let blur = NagramCAFilterRuntime.makeGaussianBlurFilter(radius: blurRadius) {
                 if !isClear, let matrix = NagramCAFilterRuntime.makeNagramVibrancyMatrixFilter() {
                     backdrop.filters = [matrix, blur]
@@ -1393,8 +1778,12 @@ final class LiquidGlassUIKitDiscView: UIView {
             if !softTopChrome, let themeTint {
                 bodyTintLayer.backgroundColor = themeTint.withAlphaComponent(themeTint.cgColor.alpha * tintStrength).cgColor
             } else {
-                let darkAlpha: CGFloat = softTopChrome ? 0.44 : 0.50
-                let lightAlpha: CGFloat = softTopChrome ? 0.48 : 0.56
+                let darkAlpha: CGFloat = softTopChrome
+                    ? CGFloat(glassTweaks?.softTopAlphaDark ?? 0.44)
+                    : CGFloat(glassTweaks?.bodyFillAlphaDark ?? 0.50)
+                let lightAlpha: CGFloat = softTopChrome
+                    ? CGFloat(glassTweaks?.softTopAlphaLight ?? 0.48)
+                    : CGFloat(glassTweaks?.bodyFillAlphaLight ?? 0.56)
                 bodyTintLayer.backgroundColor = isDark
                     ? UIColor(red: 36/255.0, green: 36/255.0, blue: 40/255.0, alpha: darkAlpha * tintStrength).cgColor
                     : UIColor(white: 1.0, alpha: lightAlpha * tintStrength).cgColor
@@ -1409,6 +1798,7 @@ final class LiquidGlassUIKitDiscView: UIView {
         }
 
         rimLayer.isHidden = softTopChrome
+        rimMaskLayer.lineWidth = CGFloat(glassTweaks?.rimWidth ?? 1.0)
         outerHairlineLayer.isHidden = false
         outerHairlineLayer.lineWidth = softTopChrome ? ChatTitleCapsulePalette.rimWidth : 0.5
         if softTopChrome {
@@ -1429,26 +1819,30 @@ final class LiquidGlassUIKitDiscView: UIView {
                 let wash = UIColor(white: 1, alpha: reduceTransparency ? 0 : (isDark ? 0.025 : 0.045)).cgColor
                 washLayer.colors = [wash, wash, wash]
             }
+            let shadowMult = Float(glassTweaks?.shadowOpacityScale ?? 1.0)
             layer.shadowColor = UIColor.black.cgColor
-            layer.shadowOpacity = isDark ? 0.24 : 0.08
+            layer.shadowOpacity = (isDark ? 0.24 : 0.08) * shadowMult
             layer.shadowRadius = 6
             layer.shadowOffset = CGSize(width: 0, height: 2)
             return
         }
         let washScale = 0.28 + 0.72 * tintStrength
-        let shadowScale = Float(0.35 + 0.65 * tintStrength)
+        let shadowScale = Float((glassTweaks?.shadowOpacityScale ?? 1.0) * (0.35 + 0.65 * Double(tintStrength)))
         if isDark {
             washLayer.colors = [
-                UIColor(white: 1, alpha: 0.15 * washScale).cgColor,
-                UIColor(white: 1, alpha: 0.03 * washScale).cgColor,
-                UIColor(white: 1, alpha: 0.09 * washScale).cgColor
+                UIColor(white: 1, alpha: CGFloat(glassTweaks?.specularTopDark ?? 0.15) * washScale).cgColor,
+                UIColor(white: 1, alpha: CGFloat(glassTweaks?.specularMidDark ?? 0.03) * washScale).cgColor,
+                UIColor(white: 1, alpha: CGFloat(glassTweaks?.specularBottomDark ?? 0.09) * washScale).cgColor
             ]
+            let peak = CGFloat(glassTweaks?.rimPeakDark ?? 0.48)
+            let mid = CGFloat(glassTweaks?.rimMidDark ?? 0.09)
+            let tail = CGFloat(glassTweaks?.rimTailDark ?? 0.30)
             rimLayer.locations = [0.0, 0.45, 0.62, 1.0]
             rimLayer.colors = [
-                UIColor(white: 1, alpha: 0.48).cgColor,
-                UIColor(white: 1, alpha: 0.09).cgColor,
-                UIColor(white: 1, alpha: 0.06).cgColor,
-                UIColor(white: 1, alpha: 0.30).cgColor
+                UIColor(white: 1, alpha: peak).cgColor,
+                UIColor(white: 1, alpha: mid).cgColor,
+                UIColor(white: 1, alpha: mid * 0.67).cgColor,
+                UIColor(white: 1, alpha: tail).cgColor
             ]
             outerHairlineLayer.strokeColor = UIColor.clear.cgColor
             layer.shadowColor = UIColor.black.cgColor
@@ -1457,17 +1851,18 @@ final class LiquidGlassUIKitDiscView: UIView {
             layer.shadowOffset = CGSize(width: 0, height: 2)
         } else {
             washLayer.colors = [
-                UIColor(white: 1, alpha: 0.56 * washScale).cgColor,
-                UIColor(white: 1, alpha: 0.20 * washScale).cgColor,
-                UIColor(white: 1, alpha: 0.32 * washScale).cgColor
+                UIColor(white: 1, alpha: CGFloat(glassTweaks?.specularTopLight ?? 0.56) * washScale).cgColor,
+                UIColor(white: 1, alpha: CGFloat(glassTweaks?.specularMidLight ?? 0.20) * washScale).cgColor,
+                UIColor(white: 1, alpha: CGFloat(glassTweaks?.specularBottomLight ?? 0.32) * washScale).cgColor
             ]
             rimLayer.locations = [0.0, 0.45, 1.0]
             rimLayer.colors = [
-                UIColor(white: 1, alpha: 0.96).cgColor,
-                UIColor(white: 1, alpha: 0.20).cgColor,
-                UIColor(white: 1, alpha: 0.74).cgColor
+                UIColor(white: 1, alpha: CGFloat(glassTweaks?.rimPeakLight ?? 0.96)).cgColor,
+                UIColor(white: 1, alpha: CGFloat(glassTweaks?.rimMidLight ?? 0.20)).cgColor,
+                UIColor(white: 1, alpha: CGFloat(glassTweaks?.rimTailLight ?? 0.74)).cgColor
             ]
-            outerHairlineLayer.strokeColor = UIColor(white: 0, alpha: 0.075 * (0.45 + 0.55 * tintStrength)).cgColor
+            let hairline = CGFloat(glassTweaks?.lightHairlineOpacity ?? 0.075)
+            outerHairlineLayer.strokeColor = UIColor(white: 0, alpha: hairline * (0.45 + 0.55 * tintStrength)).cgColor
             layer.shadowColor = UIColor.black.cgColor
             layer.shadowOpacity = 0.085 * shadowScale
             layer.shadowRadius = 7
@@ -1574,12 +1969,17 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
 /// - `sectionCardCornerRadius = 26pt`：对齐 iOS 26+ 原生 `List(.insetGrouped)` 卡片与 Nagram-iOS
 ///   `PresentationResourcesItemList.cornersImage(glass: true)` (`26.0`)。
 enum LiquidGlassSheetMetrics {
-    static let topCornerRadius: CGFloat = 28
-    static let sectionCardCornerRadius: CGFloat = 26
+    static var topCornerRadius: CGFloat {
+        CGFloat(UIHotTweakStore.currentIfEnabled()?.sheet?.topCornerRadius ?? 28)
+    }
+    static var sectionCardCornerRadius: CGFloat {
+        CGFloat(UIHotTweakStore.currentIfEnabled()?.sectionCard?.cornerRadius ?? 26)
+    }
     static let navBarTopGap: CGFloat = 11
     static let standardNavBarEdgeMargin: CGFloat = 16
     static let largeNavBarEdgeMargin: CGFloat = 20
 
+    @MainActor
     static func concentricHorizontalOffset(
         for edge: LiquidGlassSheetBarEdge,
         isCompactWidth: Bool = true
@@ -1639,9 +2039,11 @@ struct LiquidGlassSheetListBackground: ViewModifier {
 /// 不影响首页侧边栏、聊天消息列表或 `.listRowBackground(Color.clear)` 自定义行；关闭液态玻璃时自动还原为 `10pt`。
 private struct LiquidGlassInsetGroupedCardRounder: UIViewRepresentable {
     var enabled: Bool
+    var tweakRevision: Int = 0
 
     final class ObserverView: UIView {
         var enabled = true
+        var lastTweakRevision: Int = -1
         private weak var sheetRoot: UIView?
         private var observations: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
         private var observedCollectionViews: [ObjectIdentifier: WeakCollectionView] = [:]
@@ -1922,6 +2324,7 @@ private struct LiquidGlassInsetGroupedCardRounder: UIViewRepresentable {
     func makeUIView(context: Context) -> ObserverView {
         let view = ObserverView()
         view.enabled = enabled
+        view.lastTweakRevision = tweakRevision
         view.isHidden = true
         view.isUserInteractionEnabled = false
         return view
@@ -1929,7 +2332,12 @@ private struct LiquidGlassInsetGroupedCardRounder: UIViewRepresentable {
 
     func updateUIView(_ view: ObserverView, context: Context) {
         view.enabled = enabled
-        view.scheduleScan()
+        if view.lastTweakRevision != tweakRevision {
+            view.lastTweakRevision = tweakRevision
+            view.scheduleScan()
+        } else {
+            view.scheduleScan()
+        }
     }
 
     static func dismantleUIView(_ view: ObserverView, coordinator: ()) {
@@ -1950,9 +2358,14 @@ struct LiquidGlassSheetChrome: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ObservedObject private var hotTweaks = UIHotTweakStore.shared
 
     private var tintStrength: Double {
         LiquidGlassLegacySettings.tintStrength(mode: transparencyMode, percent: transparencyPercent)
+    }
+
+    private var effectiveCornerRadius: CGFloat {
+        CGFloat(hotTweaks.active?.sheet?.topCornerRadius ?? 28)
     }
 
     func body(content: Content) -> some View {
@@ -1972,8 +2385,8 @@ struct LiquidGlassSheetChrome: ViewModifier {
                         Color(UIColor.systemGroupedBackground)
                     }
                 }
-                .presentationCornerRadius(glassEnabled ? LiquidGlassSheetMetrics.topCornerRadius : nil)
-                .background(LiquidGlassInsetGroupedCardRounder(enabled: glassEnabled))
+                .presentationCornerRadius(glassEnabled ? effectiveCornerRadius : nil)
+                .background(LiquidGlassInsetGroupedCardRounder(enabled: glassEnabled, tweakRevision: hotTweaks.revision))
         } else if #available(iOS 16.4, *) {
             // Keep one stable structural view identity across `glassEnabled`
             // flips so toggling Liquid Glass in Settings never tears down the
@@ -1986,14 +2399,14 @@ struct LiquidGlassSheetChrome: ViewModifier {
                         Color(UIColor.systemGroupedBackground)
                     }
                 }
-                .presentationCornerRadius(glassEnabled ? LiquidGlassSheetMetrics.topCornerRadius : nil)
+                .presentationCornerRadius(glassEnabled ? effectiveCornerRadius : nil)
                 .background(LegacySheetGlassBackdropHelper(
                     enabled: glassEnabled,
                     installsBlurView: false,
                     appliesCornerRadius: false,
                     reduceTransparency: reduceTransparency
                 ))
-                .background(LiquidGlassInsetGroupedCardRounder(enabled: glassEnabled))
+                .background(LiquidGlassInsetGroupedCardRounder(enabled: glassEnabled, tweakRevision: hotTweaks.revision))
         } else {
             erased
                 .background(LegacySheetGlassBackdropHelper(
@@ -2002,12 +2415,13 @@ struct LiquidGlassSheetChrome: ViewModifier {
                     appliesCornerRadius: true,
                     reduceTransparency: reduceTransparency
                 ))
-                .background(LiquidGlassInsetGroupedCardRounder(enabled: glassEnabled))
+                .background(LiquidGlassInsetGroupedCardRounder(enabled: glassEnabled, tweakRevision: hotTweaks.revision))
         }
     }
 
     @ViewBuilder
     private var sheetGlassBackdrop: some View {
+        let sheenScale = hotTweaks.active?.sheet?.backdropSheenScale ?? 1.0
         ZStack {
             if reduceTransparency {
                 Color(UIColor.systemBackground)
@@ -2019,9 +2433,9 @@ struct LiquidGlassSheetChrome: ViewModifier {
                 if tintStrength > 0.001 {
                     LinearGradient(
                         stops: [
-                            .init(color: .white.opacity((colorScheme == .dark ? 0.08 : 0.32) * tintStrength), location: 0.0),
-                            .init(color: .white.opacity((colorScheme == .dark ? 0.01 : 0.08) * tintStrength), location: 0.45),
-                            .init(color: .white.opacity((colorScheme == .dark ? 0.04 : 0.16) * tintStrength), location: 1.0)
+                            .init(color: .white.opacity((colorScheme == .dark ? 0.08 : 0.32) * tintStrength * sheenScale), location: 0.0),
+                            .init(color: .white.opacity((colorScheme == .dark ? 0.01 : 0.08) * tintStrength * sheenScale), location: 0.45),
+                            .init(color: .white.opacity((colorScheme == .dark ? 0.04 : 0.16) * tintStrength * sheenScale), location: 1.0)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -3030,6 +3444,7 @@ struct NagramGlassSection<Content: View>: View {
     @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ObservedObject private var hotTweaks = UIHotTweakStore.shared
 
     init(
         header: LocalizedStringKey? = nil,
@@ -3039,6 +3454,10 @@ struct NagramGlassSection<Content: View>: View {
         self.header = header
         self.footer = footer
         self.content = content()
+    }
+
+    private var sectionTweaks: UIHotTweakConfig.SectionCardTweaks? {
+        hotTweaks.active?.sectionCard
     }
 
     private var usesGlassGeometry: Bool {
@@ -3052,7 +3471,7 @@ struct NagramGlassSection<Content: View>: View {
     }
 
     private var cardRadius: CGFloat {
-        usesGlassGeometry ? 26 : 12
+        usesGlassGeometry ? CGFloat(sectionTweaks?.cornerRadius ?? 26) : 12
     }
 
     private var cardFill: Color {
@@ -3062,12 +3481,18 @@ struct NagramGlassSection<Content: View>: View {
         _ = accentOpacityObserver
         if usesTranslucentLegacyCard {
             if NagramGlobalThemeBridge.isCustomSurfaceActive() {
+                let defaultCustomAlpha = colorScheme == .dark ? 0.78 : 0.82
+                let alpha = colorScheme == .dark
+                    ? (sectionTweaks?.cardFillAlphaDark ?? defaultCustomAlpha)
+                    : (sectionTweaks?.cardFillAlphaLight ?? defaultCustomAlpha)
                 return Color(NagramGlobalThemeBridge.sidebarCardUIColor())
-                    .opacity(colorScheme == .dark ? 0.78 : 0.82)
+                    .opacity(alpha)
             }
+            let darkAlpha = sectionTweaks?.cardFillAlphaDark ?? 0.74
+            let lightAlpha = sectionTweaks?.cardFillAlphaLight ?? 0.76
             return colorScheme == .dark
-                ? Color(UIColor(red: 28 / 255.0, green: 28 / 255.0, blue: 30 / 255.0, alpha: 0.74))
-                : Color.white.opacity(0.76)
+                ? Color(UIColor(red: 28 / 255.0, green: 28 / 255.0, blue: 30 / 255.0, alpha: darkAlpha))
+                : Color.white.opacity(lightAlpha)
         }
         if NagramGlobalThemeBridge.isCustomSurfaceActive() {
             return Color(NagramGlobalThemeBridge.sidebarCardUIColor())
@@ -3077,15 +3502,18 @@ struct NagramGlassSection<Content: View>: View {
 
     private var cardRimColor: Color {
         if usesTranslucentLegacyCard {
+            let darkAlpha = sectionTweaks?.cardRimAlphaDark ?? 0.11
+            let lightAlpha = sectionTweaks?.cardRimAlphaLight ?? 0.68
             return colorScheme == .dark
-                ? Color.white.opacity(0.11)
-                : Color.white.opacity(0.68)
+                ? Color.white.opacity(darkAlpha)
+                : Color.white.opacity(lightAlpha)
         }
         return Color.clear
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
+        let rimWidth = CGFloat(sectionTweaks?.cardRimWidth ?? 0.5)
         VStack(alignment: .leading, spacing: 0) {
             if let header {
                 Text(header)
@@ -3102,7 +3530,7 @@ struct NagramGlassSection<Content: View>: View {
             .background(cardFill, in: shape)
             .clipShape(shape)
             .overlay(
-                shape.strokeBorder(cardRimColor, lineWidth: 0.5)
+                shape.strokeBorder(cardRimColor, lineWidth: rimWidth)
             )
 
             if let footer {
@@ -3129,9 +3557,14 @@ struct NagramSheetScrollView<Content: View>: View {
     @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ObservedObject private var hotTweaks = UIHotTweakStore.shared
 
     init(@ViewBuilder content: () -> Content) {
         self.content = content()
+    }
+
+    private var sectionTweaks: UIHotTweakConfig.SectionCardTweaks? {
+        hotTweaks.active?.sectionCard
     }
 
     private var usesLegacyGlassChrome: Bool {
@@ -3160,11 +3593,15 @@ struct NagramSheetScrollView<Content: View>: View {
     }
 
     var body: some View {
+        let spacing = CGFloat(sectionTweaks?.sectionSpacing ?? 22)
+        let hPad = CGFloat(sectionTweaks?.horizontalPadding ?? 16)
+        let fadeExtra = CGFloat(sectionTweaks?.topFadeHeightExtra ?? 18)
+        let fadeFeather = CGFloat(sectionTweaks?.topFadeFeather ?? 42)
         ScrollView {
-            VStack(spacing: 22) {
+            VStack(spacing: spacing) {
                 content
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, hPad)
             .padding(.top, 10)
             .padding(.bottom, 28)
         }
@@ -3175,10 +3612,10 @@ struct NagramSheetScrollView<Content: View>: View {
                 GeometryReader { geo in
                     let topInset = geo.safeAreaInsets.top
                     if topInset > 1 {
-                        let height = topInset + 18
+                        let height = topInset + fadeExtra
                         NagramTopChromeFade(
                             height: height,
-                            feather: 42,
+                            feather: fadeFeather,
                             background: topFadeColor,
                             reduceTransparency: reduceTransparency
                         )
@@ -3190,5 +3627,280 @@ struct NagramSheetScrollView<Content: View>: View {
                 .accessibilityHidden(true)
             }
         }
+    }
+}
+
+// MARK: - Optional Floating HUD for On-Device Live Parameter Tuning
+
+private final class UIHotTweakPassthroughWindow: UIWindow {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if let root = rootViewController, root.presentedViewController != nil {
+            return super.hitTest(point, with: event)
+        }
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        if hit === self || hit === rootViewController?.view {
+            return nil
+        }
+        return hit
+    }
+}
+
+@MainActor
+private final class UIHotTweakHudViewController: UIViewController {
+    private let pillButton = UIButton(type: .system)
+    private var panStartOrigin: CGPoint = .zero
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+
+        var config = UIButton.Configuration.filled()
+        config.title = "UI Tweak"
+        config.image = UIImage(systemName: "slider.horizontal.3")
+        config.imagePadding = 5
+        config.cornerStyle = .capsule
+        config.baseBackgroundColor = UIColor.systemBlue.withAlphaComponent(0.88)
+        config.baseForegroundColor = .white
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var outgoing = incoming
+            outgoing.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
+            return outgoing
+        }
+        pillButton.configuration = config
+        pillButton.layer.shadowColor = UIColor.black.cgColor
+        pillButton.layer.shadowOpacity = 0.22
+        pillButton.layer.shadowRadius = 6
+        pillButton.layer.shadowOffset = CGSize(width: 0, height: 2)
+        pillButton.sizeToFit()
+
+        let safeTop = view.safeAreaInsets.top > 0 ? view.safeAreaInsets.top : 58
+        pillButton.frame = CGRect(
+            x: max(16, view.bounds.width - pillButton.bounds.width - 16),
+            y: safeTop + 62,
+            width: pillButton.bounds.width,
+            height: pillButton.bounds.height
+        )
+        pillButton.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
+        pillButton.addTarget(self, action: #selector(openEditor), for: .touchUpInside)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pillButton.addGestureRecognizer(pan)
+        view.addSubview(pillButton)
+    }
+
+    @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            panStartOrigin = pillButton.frame.origin
+        case .changed:
+            let t = gesture.translation(in: view)
+            let maxX = max(8, view.bounds.width - pillButton.bounds.width - 8)
+            let maxY = max(44, view.bounds.height - pillButton.bounds.height - 20)
+            pillButton.frame.origin = CGPoint(
+                x: min(max(8, panStartOrigin.x + t.x), maxX),
+                y: min(max(44, panStartOrigin.y + t.y), maxY)
+            )
+        default:
+            break
+        }
+    }
+
+    @objc private func openEditor() {
+        guard presentedViewController == nil else { return }
+        let host = UIHostingController(rootView: UIHotTweakEditorSheet { [weak self] in
+            self?.dismiss(animated: true)
+        })
+        if let sheet = host.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.largestUndimmedDetentIdentifier = .medium
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = 24
+        }
+        present(host, animated: true)
+    }
+}
+
+@MainActor
+final class UIHotTweakHudController {
+    static let shared = UIHotTweakHudController()
+    private var hudWindow: UIHotTweakPassthroughWindow?
+
+    private init() {}
+
+    func sync(enabled: Bool) {
+        if !enabled {
+            hudWindow?.isHidden = true
+            hudWindow = nil
+            return
+        }
+        if hudWindow != nil { return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                if UIHotTweakStore.currentIfEnabled()?.showHud == true {
+                    self?.sync(enabled: true)
+                }
+            }
+            return
+        }
+        let window = UIHotTweakPassthroughWindow(windowScene: scene)
+        window.windowLevel = .statusBar + 1
+        window.backgroundColor = .clear
+        window.rootViewController = UIHotTweakHudViewController()
+        window.isHidden = false
+        hudWindow = window
+    }
+}
+
+private struct UIHotTweakEditorSheet: View {
+    let onDismiss: () -> Void
+    @ObservedObject private var store = UIHotTweakStore.shared
+    @State private var draft: UIHotTweakConfig = UIHotTweakStore.shared.config
+
+    private func binding(_ get: @escaping (UIHotTweakConfig) -> Double,
+                         _ set: @escaping (inout UIHotTweakConfig, Double) -> Void) -> Binding<Double> {
+        Binding(
+            get: { get(draft) },
+            set: { newValue in
+                set(&draft, newValue)
+                store.saveConfig(draft)
+            }
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    sliderRow("Blur NavBar", value: binding({ $0.glass?.blurNavBar ?? 11.0 }, {
+                        var g = $0.glass ?? .init(); g.blurNavBar = $1; $0.glass = g
+                    }), range: 0...28, step: 0.5)
+                    sliderRow("Fill Alpha (Dark)", value: binding({ $0.glass?.bodyFillAlphaDark ?? 0.50 }, {
+                        var g = $0.glass ?? .init(); g.bodyFillAlphaDark = $1; $0.glass = g
+                    }), range: 0...1, step: 0.02)
+                    sliderRow("Fill Alpha (Light)", value: binding({ $0.glass?.bodyFillAlphaLight ?? 0.56 }, {
+                        var g = $0.glass ?? .init(); g.bodyFillAlphaLight = $1; $0.glass = g
+                    }), range: 0...1, step: 0.02)
+                    sliderRow("Rim Width", value: binding({ $0.glass?.rimWidth ?? 1.0 }, {
+                        var g = $0.glass ?? .init(); g.rimWidth = $1; $0.glass = g
+                    }), range: 0...2.5, step: 0.05)
+                    sliderRow("Shadow Scale", value: binding({ $0.glass?.shadowOpacityScale ?? 1.0 }, {
+                        var g = $0.glass ?? .init(); g.shadowOpacityScale = $1; $0.glass = g
+                    }), range: 0...2.0, step: 0.05)
+                } header: {
+                    Text("Liquid Glass")
+                }
+
+                Section {
+                    sliderRow("Sheet Corner Radius", value: binding({ $0.sheet?.topCornerRadius ?? 28.0 }, {
+                        var s = $0.sheet ?? .init(); s.topCornerRadius = $1; $0.sheet = s
+                    }), range: 12...44, step: 0.5)
+                    sliderRow("Nav Pill Extra X", value: binding({ $0.sheet?.concentricExtraOffsetX ?? 0.0 }, {
+                        var s = $0.sheet ?? .init(); s.concentricExtraOffsetX = $1; $0.sheet = s
+                    }), range: -12...12, step: 0.5)
+                    sliderRow("Card Corner Radius", value: binding({ $0.sectionCard?.cornerRadius ?? 26.0 }, {
+                        var c = $0.sectionCard ?? .init(); c.cornerRadius = $1; $0.sectionCard = c
+                    }), range: 8...36, step: 1)
+                    sliderRow("Card Fill (Dark)", value: binding({ $0.sectionCard?.cardFillAlphaDark ?? 0.74 }, {
+                        var c = $0.sectionCard ?? .init(); c.cardFillAlphaDark = $1; $0.sectionCard = c
+                    }), range: 0.1...1.0, step: 0.02)
+                    sliderRow("Card Fill (Light)", value: binding({ $0.sectionCard?.cardFillAlphaLight ?? 0.76 }, {
+                        var c = $0.sectionCard ?? .init(); c.cardFillAlphaLight = $1; $0.sectionCard = c
+                    }), range: 0.1...1.0, step: 0.02)
+                    sliderRow("Card Rim (Dark)", value: binding({ $0.sectionCard?.cardRimAlphaDark ?? 0.11 }, {
+                        var c = $0.sectionCard ?? .init(); c.cardRimAlphaDark = $1; $0.sectionCard = c
+                    }), range: 0...0.8, step: 0.02)
+                    sliderRow("Card Rim (Light)", value: binding({ $0.sectionCard?.cardRimAlphaLight ?? 0.68 }, {
+                        var c = $0.sectionCard ?? .init(); c.cardRimAlphaLight = $1; $0.sectionCard = c
+                    }), range: 0...1.0, step: 0.02)
+                    sliderRow("Top Fade Feather", value: binding({ $0.sectionCard?.topFadeFeather ?? 42.0 }, {
+                        var c = $0.sectionCard ?? .init(); c.topFadeFeather = $1; $0.sectionCard = c
+                    }), range: 8...90, step: 2)
+                } header: {
+                    Text("Sheet & Section Cards")
+                }
+
+                Section {
+                    sliderRow("Title Body (Dark)", value: binding({ $0.titleCapsule?.bodyAlphaDark ?? 0.18 }, {
+                        var t = $0.titleCapsule ?? .init(); t.bodyAlphaDark = $1; $0.titleCapsule = t
+                    }), range: 0...0.8, step: 0.02)
+                    sliderRow("Title Body (Light)", value: binding({ $0.titleCapsule?.bodyAlphaLight ?? 0.21 }, {
+                        var t = $0.titleCapsule ?? .init(); t.bodyAlphaLight = $1; $0.titleCapsule = t
+                    }), range: 0...0.8, step: 0.02)
+                    sliderRow("Title Rim Width", value: binding({ $0.titleCapsule?.rimWidth ?? 0.8 }, {
+                        var t = $0.titleCapsule ?? .init(); t.rimWidth = $1; $0.titleCapsule = t
+                    }), range: 0...2.0, step: 0.05)
+                    sliderRow("Popover Corner", value: binding({ $0.popover?.cornerRadius ?? 20.0 }, {
+                        var p = $0.popover ?? .init(); p.cornerRadius = $1; $0.popover = p
+                    }), range: 8...32, step: 1)
+                } header: {
+                    Text("Title Capsule & Popover")
+                }
+
+                Section {
+                    sliderRow("Classic Veil (Dark)", value: binding({ $0.classicWallpaper?.veilOpacityDark ?? 0.56 }, {
+                        var w = $0.classicWallpaper ?? .init(); w.veilOpacityDark = $1; $0.classicWallpaper = w
+                    }), range: 0.1...1.0, step: 0.02)
+                    sliderRow("Classic Veil (Light)", value: binding({ $0.classicWallpaper?.veilOpacityLight ?? 0.74 }, {
+                        var w = $0.classicWallpaper ?? .init(); w.veilOpacityLight = $1; $0.classicWallpaper = w
+                    }), range: 0.1...1.0, step: 0.02)
+                    sliderRow("Classic Border (Dark)", value: binding({ $0.classicWallpaper?.hairlineAlphaDark ?? 0.14 }, {
+                        var w = $0.classicWallpaper ?? .init(); w.hairlineAlphaDark = $1; $0.classicWallpaper = w
+                    }), range: 0...0.5, step: 0.02)
+                    sliderRow("Classic Border (Light)", value: binding({ $0.classicWallpaper?.hairlineAlphaLight ?? 0.09 }, {
+                        var w = $0.classicWallpaper ?? .init(); w.hairlineAlphaLight = $1; $0.classicWallpaper = w
+                    }), range: 0...0.5, step: 0.02)
+                } header: {
+                    Text("Classic Wallpaper Frosted Surface")
+                }
+
+                Section {
+                    Button("Reload from ui-tweaks.json") {
+                        store.reloadFromDisk()
+                        draft = store.config
+                    }
+                    Button("Reset All Overrides", role: .destructive) {
+                        var clean = UIHotTweakConfig()
+                        clean.enabled = true
+                        clean.showHud = draft.showHud
+                        draft = clean
+                        store.saveConfig(clean)
+                    }
+                    Button("Hide Floating Pill") {
+                        draft.showHud = false
+                        store.saveConfig(draft)
+                        onDismiss()
+                    }
+                } footer: {
+                    Text("Saved live to /var/minis/shared/ui-tweaks.json (\(store.lastStatus))")
+                        .font(.caption)
+                }
+            }
+            .navigationTitle("UI Hot Tweaks")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { onDismiss() }
+                }
+            }
+            .onAppear {
+                draft = store.config
+            }
+        }
+    }
+
+    private func sliderRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).font(.subheadline)
+                Spacer()
+                Text(String(format: "%.2f", value.wrappedValue))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: value, in: range, step: step)
+        }
+        .padding(.vertical, 2)
     }
 }

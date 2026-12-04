@@ -1,0 +1,48 @@
+name: UI Slice Preview (Fast PNG)
+on:
+  workflow_dispatch:
+    inputs:
+      tweaks_json:
+        description: 'Optional ui-tweaks.json content to apply during preview'
+        required: false
+        default: ''
+        type: string
+      runner:
+        description: 'macOS runner label (macos-latest allocates faster)'
+        required: false
+        default: 'macos-latest'
+        type: choice
+        options:
+          - macos-latest
+          - macos-26
+jobs:
+  preview:
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Prepare optional tweaks JSON
+        id: tweaks
+        env:
+          TWEAKS_JSON: ${{ inputs.tweaks_json }}
+        run: |
+          if [ -n "$TWEAKS_JSON" ]; then
+            printf '%s\n' "$TWEAKS_JSON" > /tmp/ui-tweaks.json
+            echo "flag=--tweaks /tmp/ui-tweaks.json" >> "$GITHUB_OUTPUT"
+          else
+            echo "flag=" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Render UI slice screenshots on iOS Simulator
+        run: |
+          set -o pipefail
+          python3 scripts/ui_slice_preview.py ${{ steps.tweaks.outputs.flag }} 2>&1 | tee ui-slice-preview.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-preview-pngs
+          path: |
+            build/ui-preview/*.png
+            build/ui-preview/*.log
+            ui-slice-preview.log
