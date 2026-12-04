@@ -11,6 +11,10 @@
 import SwiftUI
 
 // MARK: - Settings Sheet
+// [MOD ios16-nagram-sheet] 设置主界面已切换为 Nagram 风格 `NagramSheetScrollView` + `NagramGlassSection`
+// （26pt 分组卡片、30×30pt 渐变图标徽章、52pt 行高、双缩进分割线、38pt 面板顶部圆角）。
+// 公共卡片/圆角/顶栏雾幕参数统一定义在 `ContentView/Support/LiquidGlassSurface.swift`；
+// 导航栈上的 `LiquidGlassSheetListBackground()` 负责让二级设置页继续透出磨砂玻璃底板。
 
 enum SettingsDestination: Hashable {
     case providers
@@ -50,318 +54,224 @@ struct SettingsSheet: View {
 
     var body: some View {
         NavigationStack(path: $navPath) {
-            List {
-                Section {
+            NagramSheetScrollView {
+                NagramGlassSection(
+                    header: "LLM Providers",
+                    footer: "Configure which models the agent uses, manage API keys & OAuth for each provider, and create model groups for fallback or load balancing."
+                ) {
                     NavigationLink {
                         ProviderInstancesView()
                     } label: {
-                        if #available(iOS 26, *) {
-                            Label("Manage Providers", systemImage: "key.circle.fill")
-                        } else {
-                            Label("Manage Providers", systemImage: "lock.circle.fill")
-                        }
+                        NagramSettingsRowLabel("Manage Providers", systemIcon: "key.fill", palette: .blue)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
 
                     NavigationLink {
                         ModelGroupsView()
                     } label: {
-                        Label("Model Groups", systemImage: "gearshape.circle.fill")
+                        NagramSettingsRowLabel("Model Groups", systemIcon: "square.grid.2x2.fill", palette: .violet)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
 
                     NavigationLink {
                         UsageStatsView()
                     } label: {
-                        Label("Token Usage", systemImage: "chart.line.uptrend.xyaxis.circle.fill")
+                        NagramSettingsRowLabel("Token Usage", systemIcon: "chart.line.uptrend.xyaxis", palette: .purple)
                     }
-                } header: {
-                    Text("LLM Providers")
-                } footer: {
-                    Text("Configure which models the agent uses, manage API keys & OAuth for each provider, and create model groups for fallback or load balancing.")
+                    .buttonStyle(NagramSettingsRowButtonStyle())
                 }
 
-                Section("Appearance") {
+                NagramGlassSection(header: "Appearance") {
                     NavigationLink(value: SettingsDestination.appearance) {
-                        Label {
-                            Text("Appearance")
-                        } icon: {
-                            Image(systemName: "paintbrush.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Appearance", systemIcon: "paintbrush.fill", palette: .lightBlue)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
                 }
 
-                Section("Agent Runtime") {
+                NagramGlassSection(header: "Agent Runtime") {
                     // [T-tools-granular-switches] First row: per-tool switches.
                     NavigationLink {
                         ToolsSettingsView()
                     } label: {
-                        Label {
-                            Text(AppLocalized("Agent Tools"))
-                        } icon: {
-                            Image(systemName: "wrench.and.screwdriver.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
-                        }
+                        NagramSettingsRowLabel(verbatim: AppLocalized("Agent Tools"), systemIcon: "wrench.and.screwdriver.fill", palette: .violet)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
+
                     // [T-sub-agents-v1] Directly under Agent Tools: the two pages
                     // are the tool surface (which tools exist) and the delegation
                     // surface (who runs a delegated task), so they read as a pair.
                     NavigationLink {
                         HelperSettingsView()
                     } label: {
-                        Label {
-                            Text(AppLocalized("Sub Agents"))
-                        } icon: {
-                            // [T-agent-icon] Same violet and glyph the agent block
-                            // and tool sheet use in chat, so the settings row reads
-                            // as the same feature. `glyph` is the bare figure pair
-                            // meant for a caller that already draws the disc — the
-                            // wider person.2.wave.2 reached the edge of the 21pt
-                            // circle at this section's icon size.
-                            Image(systemName: HelperAccent.glyph)
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(HelperAccent.color, in: Circle())
-                        }
+                        // [T-agent-icon] Same violet and glyph the agent block
+                        // and tool sheet use in chat, so the settings row reads
+                        // as the same feature.
+                        NagramSettingsRowLabel(verbatim: AppLocalized("Sub Agents"), systemIcon: HelperAccent.glyph, palette: .custom(HelperAccent.color))
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
+
                     NavigationLink {
                         SkillsManagementView()
                     } label: {
-                        Label {
-                            Text("Skills")
-                        } icon: {
-                            Image(systemName: "puzzlepiece.extension")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.blue, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Skills", systemIcon: "puzzlepiece.extension.fill", palette: .blue)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
+
                     NavigationLink {
                         SoulSettingsView()
                     } label: {
-                        Label {
-                            Text("Soul")
-                        } icon: {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.pink, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Soul", systemIcon: "sparkles", palette: .pink)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
+
                     NavigationLink {
                         MemoryManagementView()
                     } label: {
-                        Label {
-                            Text("Memory")
-                        } icon: {
-                            Image(systemName: "brain.head.profile")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.purple, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Memory", systemIcon: "brain.head.profile", palette: .purple)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
+
                     NavigationLink {
                         MCPIntegrationsView()
                     } label: {
-                        Label {
-                            Text("MCP Integrations")
-                        } icon: {
-                            Image(systemName: "square.stack.3d.up")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.teal, in: Circle())
-                        }
+                        NagramSettingsRowLabel("MCP Integrations", systemIcon: "square.stack.3d.up.fill", palette: .teal)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
+
                     NavigationLink {
                         EnvironmentVariablesView()
                     } label: {
-                        Label {
-                            Text("Environment Variables")
-                        } icon: {
-                            Image(systemName: "terminal")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.green, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Environment Variables", systemIcon: "terminal.fill", palette: .green)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
                 }
 
-                Section("Storage") {
+                NagramGlassSection(header: "Storage") {
                     NavigationLink {
                         StorageManagementView()
                     } label: {
-                        Label {
-                            Text("Storage")
-                        } icon: {
-                            Image(systemName: "archivebox")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.blue, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Storage", systemIcon: "archivebox.fill", palette: .blue)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
+
                     NavigationLink {
                         SharedFoldersSettingsView()
                     } label: {
-                        Label {
-                            Text("Shared Folders")
-                        } icon: {
-                            Image(systemName: "folder.fill.badge.person.crop")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.green, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Shared Folders", systemIcon: "folder.fill.badge.person.crop", palette: .green)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
+
                     NavigationLink {
                         MountedFoldersSettingsView()
                     } label: {
-                        Label {
-                            Text("Mount External Folders")
-                        } icon: {
-                            Image(systemName: "externaldrive.badge.plus")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.orange, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Mount External Folders", systemIcon: "externaldrive.badge.plus", palette: .orange)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
                     if #available(iOS 17.0, *) {
+                        NagramSettingsDivider()
+
                         NavigationLink {
                             // v2 is the default sync engine; legacy v1
                             // settings page is unreachable from here.
                             CloudSyncSettingsV2View()
                         } label: {
-                            Label {
-                                Text("iCloud Sync")
-                            } icon: {
-                                Image(systemName: "icloud")
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 21, height: 21)
-                                    .background(.cyan, in: Circle())
-                            }
+                            NagramSettingsRowLabel("iCloud Sync", systemIcon: "icloud.fill", palette: .lightBlue)
                         }
+                        .buttonStyle(NagramSettingsRowButtonStyle())
                     }
+
+                    NagramSettingsDivider()
+
                     NavigationLink {
                         BackupAndRestoreView()
                     } label: {
-                        Label {
-                            // Not just "Backup": this screen is both halves of
-                            // the feature, and on a new device restore is the
-                            // only one the user is looking for.
-                            Text("Backup & Restore")
-                        } icon: {
-                            // arrow.triangle.2.circlepath reads as a round trip
-                            // rather than a one-way export.
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
-                        }
+                        // Not just "Backup": this screen is both halves of
+                        // the feature, and on a new device restore is the
+                        // only one the user is looking for.
+                        NagramSettingsRowLabel("Backup & Restore", systemIcon: "arrow.triangle.2.circlepath", palette: .violet)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
                 }
 
-                Section("Permissions") {
+                NagramGlassSection(header: "Permissions") {
                     NavigationLink {
                         OffloadPermissionSettingsView()
                     } label: {
-                        Label {
-                            Text("Permissions")
-                        } icon: {
-                            Image(systemName: "lock.shield")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.red, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Permissions", systemIcon: "lock.shield.fill", palette: .red)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
                     if BiometricAuth.isAvailable {
+                        NagramSettingsDivider()
+
                         NavigationLink {
                             FaceIDProtectionSettingsView()
                         } label: {
-                            Label {
-                                Text("\(BiometricAuth.biometryDisplayName) Protection")
-                            } icon: {
-                                // Match SF Symbol to the device's actual sensor — Touch ID
-                                // devices showed a Face ID glyph here before.
-                                Image(systemName: BiometricAuth.biometryIconName)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 21, height: 21)
-                                    .background(.teal, in: Circle())
-                            }
+                            // Match SF Symbol to the device's actual sensor — Touch ID
+                            // devices showed a Face ID glyph here before.
+                            NagramSettingsRowLabel("\(BiometricAuth.biometryDisplayName) Protection", systemIcon: BiometricAuth.biometryIconName, palette: .teal)
                         }
+                        .buttonStyle(NagramSettingsRowButtonStyle())
                     }
                 }
 
-                Section("Logs") {
+                NagramGlassSection(header: "Logs") {
                     NavigationLink {
                         LogManagementView()
                     } label: {
-                        Label {
-                            Text("Logs")
-                        } icon: {
-                            Image(systemName: "doc.text")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.gray, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Logs", systemIcon: "doc.text.fill", palette: .gray)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
                 }
 
-                Section("About") {
+                NagramGlassSection(header: "About") {
                     NavigationLink {
                         AboutView()
                     } label: {
-                        Label {
-                            Text("About Minis")
-                        } icon: {
-                            Image(systemName: "info")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
-                        }
+                        NagramSettingsRowLabel("About Minis", systemIcon: "info.circle.fill", palette: .violet)
                     }
-                    Link(destination: URL(string: "https://openminis.github.io/privacy-policy.html")!) {
-                        Label {
-                            Text("Privacy Policy")
-                        } icon: {
-                            Image(systemName: "hand.raised")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.teal, in: Circle())
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
+
+                    Button {
+                        if let url = URL(string: "https://openminis.github.io/privacy-policy.html") {
+                            UIApplication.shared.open(url)
                         }
+                    } label: {
+                        NagramSettingsRowLabel("Privacy Policy", systemIcon: "hand.raised.fill", palette: .teal)
                     }
+                    .buttonStyle(NagramSettingsRowButtonStyle())
+
+                    NagramSettingsDivider()
+
                     Button {
                         showFeedbackDialog = true
                     } label: {
-                        Label {
-                            Text("Feedback")
-                        } icon: {
-                            Image(systemName: "bubble.left.and.bubble.right.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
-                        }
+                        NagramSettingsRowLabel("Feedback", systemIcon: "bubble.left.and.bubble.right.fill", palette: .blue)
                     }
-                    .foregroundStyle(.primary)
+                    .buttonStyle(NagramSettingsRowButtonStyle())
                     .confirmationDialog("Feedback", isPresented: $showFeedbackDialog, titleVisibility: .visible) {
                         Button("Report a Bug (GitHub)") {
                             if let url = Self.makeBugReportURL() { UIApplication.shared.open(url) }
@@ -375,7 +285,6 @@ struct SettingsSheet: View {
                         Button("Cancel", role: .cancel) {}
                     }
                 }
-
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -480,6 +389,7 @@ struct SettingsSheet: View {
                 applyPendingDeepLink()
             }
         }
+        .modifier(LiquidGlassSheetListBackground())
         .modifier(LiquidGlassSheetChrome())
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .appFontScale()

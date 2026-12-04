@@ -1452,6 +1452,18 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
 }
 
 // MARK: - Sheet Liquid Glass Backdrop (iOS 16–25)
+// [MOD ios16-nagram-sheet] 玻璃面板核心参数与组件总览（grep "ios16-nagram-sheet" 可一键定位全部调参点）：
+//   1. Sheet 顶部左右圆角: `LiquidGlassSheetMetrics.topCornerRadius` (38pt，对齐 Nagram SheetComponent / iOS 26+)
+//   2. Sheet 磨砂底板与圆角注入: `LiquidGlassSheetChrome` + `LegacySheetGlassBackdropHelper` (iOS 16.0–16.3 回退)
+//   3. Nagram 分组卡片/图标/行/分割线/滚动顶栏: 文件底部 `MARK: - Nagram Settings Sheet Layout & Glass Cards`
+//   4. 接入页面: `SettingsSheet.swift`、`TokenUsageSheet.swift`
+
+/// [MOD ios16-nagram-sheet] Sheet 顶部左右圆角（38pt），对齐 iOS 26+ Liquid Glass、
+/// Nagram-iOS `SheetComponent` (`topCornerRadius = 38.0`) 及 OpenMinis
+/// `BrowserReaderPanelLayout.topRadius` (`16 + 44/2 = 38.0`)。
+enum LiquidGlassSheetMetrics {
+    static let topCornerRadius: CGFloat = 38
+}
 
 /// Reveal the backing of an opted-in glass sheet without changing row fills.
 /// Keep the native list background when glass is off, on iOS 26+, or when
@@ -1472,14 +1484,22 @@ struct LiquidGlassSheetListBackground: ViewModifier {
     }
 }
 
-/// Gives a presented `.sheet` a translucent frosted Liquid Glass backdrop on
+/// Gives a presented `.sheet` a translucent frosted Liquid Glass backdrop and
+/// concentric large top corners (`38pt`, matching iOS 26+ / Nagram-iOS) on
 /// iOS 16–25 when `liquidGlassLegacyEnabled` is ON. Uses `.presentationBackground`
-/// on iOS 16.4+ and a UIKit visual-effect fallback on iOS 16.0–16.3. No-op on
-/// iOS 26+ or when Liquid Glass is OFF.
+/// + `.presentationCornerRadius` on iOS 16.4+ and a UIKit visual-effect /
+/// `sheetPresentationController.preferredCornerRadius` fallback on iOS 16.0–16.3.
+/// No-op on iOS 26+ or when Liquid Glass is OFF.
 struct LiquidGlassSheetChrome: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(LiquidGlassLegacySettings.transparencyModeKey) private var transparencyMode: String = "system"
+    @AppStorage(LiquidGlassLegacySettings.transparencyPercentKey) private var transparencyPercent: Int = 100
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var tintStrength: Double {
+        LiquidGlassLegacySettings.tintStrength(mode: transparencyMode, percent: transparencyPercent)
+    }
 
     func body(content: Content) -> some View {
         // Erase the sheet's root `NavigationStack` generic tree ONCE before
@@ -1498,6 +1518,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
                         Color(UIColor.systemGroupedBackground)
                     }
                 }
+                .presentationCornerRadius(glassEnabled ? LiquidGlassSheetMetrics.topCornerRadius : nil)
         } else if #available(iOS 16.4, *) {
             // Keep one stable structural view identity across `glassEnabled`
             // flips so toggling Liquid Glass in Settings never tears down the
@@ -1510,9 +1531,11 @@ struct LiquidGlassSheetChrome: ViewModifier {
                         Color(UIColor.systemGroupedBackground)
                     }
                 }
+                .presentationCornerRadius(glassEnabled ? LiquidGlassSheetMetrics.topCornerRadius : nil)
                 .background(LegacySheetGlassBackdropHelper(
                     enabled: glassEnabled,
                     installsBlurView: false,
+                    appliesCornerRadius: false,
                     reduceTransparency: reduceTransparency
                 ))
         } else {
@@ -1520,6 +1543,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
                 .background(LegacySheetGlassBackdropHelper(
                     enabled: glassEnabled,
                     installsBlurView: true,
+                    appliesCornerRadius: true,
                     reduceTransparency: reduceTransparency
                 ))
         }
@@ -1532,15 +1556,20 @@ struct LiquidGlassSheetChrome: ViewModifier {
                 Color(UIColor.systemBackground)
             } else {
                 Rectangle().fill(.ultraThinMaterial)
-                LinearGradient(
-                    stops: [
-                        .init(color: .white.opacity(colorScheme == .dark ? 0.08 : 0.32), location: 0.0),
-                        .init(color: .white.opacity(colorScheme == .dark ? 0.01 : 0.08), location: 0.45),
-                        .init(color: .white.opacity(colorScheme == .dark ? 0.04 : 0.16), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                if let themeTint = NagramGlobalThemeBridge.glassTintUIColor(), tintStrength > 0.001 {
+                    Color(themeTint).opacity(tintStrength)
+                }
+                if tintStrength > 0.001 {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity((colorScheme == .dark ? 0.08 : 0.32) * tintStrength), location: 0.0),
+                            .init(color: .white.opacity((colorScheme == .dark ? 0.01 : 0.08) * tintStrength), location: 0.45),
+                            .init(color: .white.opacity((colorScheme == .dark ? 0.04 : 0.16) * tintStrength), location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
             }
         }
     }
@@ -1548,11 +1577,12 @@ struct LiquidGlassSheetChrome: ViewModifier {
 
 /// iOS 16 fallback for translucent glass sheets: clears opaque `UINavigationController`
 /// / child `UIHostingController` backgrounds so frosted glass shines through, and
-/// installs a `UIVisualEffectView` on iOS 16.0–16.3 where `.presentationBackground`
-/// is unavailable.
+/// installs a `UIVisualEffectView` + `preferredCornerRadius` on iOS 16.0–16.3 where
+/// `.presentationBackground` / `.presentationCornerRadius` are unavailable.
 private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
     var enabled: Bool = true
     var installsBlurView: Bool
+    var appliesCornerRadius: Bool = false
     var reduceTransparency = false
 
     final class BackdropProbe: UIView {
@@ -1563,11 +1593,14 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
 
         private weak var backdropRoot: UIView?
         private var backdrop: UIVisualEffectView?
+        private weak var styledSheetController: UISheetPresentationController?
+        private var savedPreferredCornerRadius: CGFloat?
         private var savedBackgrounds: [ObjectIdentifier: SavedBackground] = [:]
         private var refreshPending = false
         private var dismantled = false
         var enabled = true
         var installsBlurView = true
+        var appliesCornerRadius = false
         var reduceTransparency = false
 
         override func didMoveToWindow() {
@@ -1617,6 +1650,16 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
                 restoreBackdrop()
                 backdropRoot = root
             }
+            if appliesCornerRadius, let sheet = controller.sheetPresentationController {
+                if styledSheetController !== sheet {
+                    restoreCornerRadius()
+                    styledSheetController = sheet
+                    savedPreferredCornerRadius = sheet.preferredCornerRadius
+                }
+                sheet.preferredCornerRadius = LiquidGlassSheetMetrics.topCornerRadius
+            } else {
+                restoreCornerRadius()
+            }
             clearBackgrounds(in: controller, within: root)
             guard installsBlurView else {
                 backdrop?.removeFromSuperview()
@@ -1656,7 +1699,16 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
             }
         }
 
+        private func restoreCornerRadius() {
+            if let sheet = styledSheetController {
+                sheet.preferredCornerRadius = savedPreferredCornerRadius
+            }
+            styledSheetController = nil
+            savedPreferredCornerRadius = nil
+        }
+
         private func restoreBackdrop() {
+            restoreCornerRadius()
             backdrop?.removeFromSuperview()
             backdrop = nil
             for snapshot in savedBackgrounds.values {
@@ -1677,6 +1729,7 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         let view = BackdropProbe()
         view.enabled = enabled
         view.installsBlurView = installsBlurView
+        view.appliesCornerRadius = appliesCornerRadius
         view.reduceTransparency = reduceTransparency
         view.isHidden = true
         view.isUserInteractionEnabled = false
@@ -1686,6 +1739,7 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
     func updateUIView(_ view: BackdropProbe, context: Context) {
         view.enabled = enabled
         view.installsBlurView = installsBlurView
+        view.appliesCornerRadius = appliesCornerRadius
         view.reduceTransparency = reduceTransparency
         view.scheduleRefresh()
     }
@@ -2264,6 +2318,420 @@ final class NagramFrameRateBoost {
         if activeCount == 0, let link = displayLink {
             displayLink = nil
             link.invalidate()
+        }
+    }
+}
+
+// MARK: - Nagram Settings Sheet Layout & Glass Cards
+// [MOD ios16-nagram-sheet] Nagram-iOS 风格设置/用量面板可调参数索引（基于 iOS 16 真机实验）：
+//   - 图标徽章配色/尺寸/圆角: `NagramSettingsIconPalette` / `NagramSettingsIconBadge` (30×30pt, r=8pt)
+//   - 行高/左右内边距/图标文字间距: `NagramSettingsRowLabel` (minHeight=52pt, paddingH=16pt, spacing=14pt)
+//   - 卡片内部分割线缩进: `NagramSettingsDivider` (leading=60pt 对齐标题, trailing=16pt)
+//   - 分组卡片圆角/半透明底色/微光描边: `NagramGlassSection` (玻璃 r=26pt / 传统 r=12pt)
+//   - 列表左右边距/组间距/顶部雾幕: `NagramSheetScrollView` (paddingH=16pt, spacing=22pt, NagramTopChromeFade)
+
+/// [MOD ios16-nagram-sheet] Nagram-iOS 设置项图标徽章色板，对应 `PresentationResourcesSettings.swift`。
+enum NagramSettingsIconPalette {
+    case blue
+    case lightBlue
+    case violet
+    case purple
+    case pink
+    case teal
+    case green
+    case orange
+    case red
+    case gray
+    case custom(Color)
+
+    var gradientColors: [Color] {
+        switch self {
+        case .blue:
+            return [Color(red: 0.25, green: 0.64, blue: 1.0), Color(red: 0.04, green: 0.52, blue: 1.0)]
+        case .lightBlue:
+            return [Color(red: 0.36, green: 0.79, blue: 0.98), Color(red: 0.20, green: 0.68, blue: 0.90)]
+        case .violet:
+            return [Color(red: 0.49, green: 0.48, blue: 0.98), Color(red: 0.37, green: 0.36, blue: 0.90)]
+        case .purple:
+            return [Color(red: 0.78, green: 0.45, blue: 0.95), Color(red: 0.69, green: 0.32, blue: 0.87)]
+        case .pink:
+            return [Color(red: 1.0, green: 0.39, blue: 0.51), Color(red: 1.0, green: 0.22, blue: 0.37)]
+        case .teal:
+            return [Color(red: 0.19, green: 0.84, blue: 0.79), Color(red: 0.0, green: 0.78, blue: 0.75)]
+        case .green:
+            return [Color(red: 0.32, green: 0.85, blue: 0.46), Color(red: 0.20, green: 0.78, blue: 0.35)]
+        case .orange:
+            return [Color(red: 1.0, green: 0.70, blue: 0.25), Color(red: 1.0, green: 0.62, blue: 0.04)]
+        case .red:
+            return [Color(red: 1.0, green: 0.41, blue: 0.38), Color(red: 1.0, green: 0.27, blue: 0.23)]
+        case .gray:
+            return [Color(red: 0.68, green: 0.68, blue: 0.70), Color(red: 0.56, green: 0.56, blue: 0.58)]
+        case .custom(let color):
+            return [color.opacity(0.86), color]
+        }
+    }
+}
+
+/// Nagram-iOS `30×30pt` rounded-square (`8pt` continuous) gradient icon badge.
+struct NagramSettingsIconBadge: View {
+    private let systemName: String?
+    private let customImage: Image?
+    private let palette: NagramSettingsIconPalette
+
+    init(systemName: String, palette: NagramSettingsIconPalette) {
+        self.systemName = systemName
+        self.customImage = nil
+        self.palette = palette
+    }
+
+    init(customImage: Image, palette: NagramSettingsIconPalette) {
+        self.systemName = nil
+        self.customImage = customImage
+        self.palette = palette
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        ZStack {
+            shape
+                .fill(
+                    LinearGradient(
+                        colors: palette.gradientColors,
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            shape
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.24), Color.white.opacity(0.0)],
+                        startPoint: .topLeading,
+                        endPoint: .center
+                    )
+                )
+            if let customImage {
+                customImage
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 16, height: 16)
+                    .foregroundStyle(.white)
+            } else if let systemName {
+                Image(systemName: systemName)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+        }
+        .frame(width: 30, height: 30)
+        .overlay(
+            shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+        )
+    }
+}
+
+/// Full-width press highlight matching Nagram-iOS `itemHighlightedBackgroundColor`.
+struct NagramSettingsRowButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(
+                configuration.isPressed
+                    ? (colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06))
+                    : Color.clear
+            )
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+/// Dual-inset hairline separator matching Nagram-iOS `.glass` `ItemListDisclosureItem`
+/// (`leading = 60pt` aligned to row label after `16 + 30 + 14`, `trailing = 16pt`).
+struct NagramSettingsDivider: View {
+    var leadingInset: CGFloat = 60
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Rectangle()
+            .fill(Color(UIColor.separator).opacity(0.55))
+            .frame(height: 1.0 / max(1, displayScale))
+            .padding(.leading, leadingInset)
+            .padding(.trailing, 16)
+    }
+}
+
+/// Nagram-iOS Settings row layout (`52pt` min height, `30×30` icon badge,
+/// `14pt` icon-label gap, optional trailing value text and disclosure chevron).
+struct NagramSettingsRowLabel: View {
+    private let localizedTitle: LocalizedStringKey?
+    private let verbatimTitle: String?
+    private let systemIcon: String?
+    private let customIcon: Image?
+    private let palette: NagramSettingsIconPalette
+    private let detail: String?
+    private let showsChevron: Bool
+
+    init(
+        _ title: LocalizedStringKey,
+        systemIcon: String,
+        palette: NagramSettingsIconPalette,
+        detail: String? = nil,
+        showsChevron: Bool = true
+    ) {
+        self.localizedTitle = title
+        self.verbatimTitle = nil
+        self.systemIcon = systemIcon
+        self.customIcon = nil
+        self.palette = palette
+        self.detail = detail
+        self.showsChevron = showsChevron
+    }
+
+    init(
+        verbatim title: String,
+        systemIcon: String,
+        palette: NagramSettingsIconPalette,
+        detail: String? = nil,
+        showsChevron: Bool = true
+    ) {
+        self.localizedTitle = nil
+        self.verbatimTitle = title
+        self.systemIcon = systemIcon
+        self.customIcon = nil
+        self.palette = palette
+        self.detail = detail
+        self.showsChevron = showsChevron
+    }
+
+    init(
+        _ title: LocalizedStringKey,
+        customIcon: Image,
+        palette: NagramSettingsIconPalette,
+        detail: String? = nil,
+        showsChevron: Bool = true
+    ) {
+        self.localizedTitle = title
+        self.verbatimTitle = nil
+        self.systemIcon = nil
+        self.customIcon = customIcon
+        self.palette = palette
+        self.detail = detail
+        self.showsChevron = showsChevron
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            if let customIcon {
+                NagramSettingsIconBadge(customImage: customIcon, palette: palette)
+            } else if let systemIcon {
+                NagramSettingsIconBadge(systemName: systemIcon, palette: palette)
+            }
+            Group {
+                if let localizedTitle {
+                    Text(localizedTitle)
+                } else if let verbatimTitle {
+                    Text(verbatim: verbatimTitle)
+                }
+            }
+            .font(.body)
+            .foregroundStyle(Color(UIColor.label))
+            .multilineTextAlignment(.leading)
+
+            Spacer(minLength: 8)
+
+            if let detail {
+                Text(detail)
+                    .font(.body)
+                    .foregroundStyle(Color(UIColor.secondaryLabel))
+                    .monospacedDigit()
+            }
+
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(UIColor.tertiaryLabel))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
+    }
+}
+
+/// [MOD ios16-nagram-sheet] Nagram-iOS 分组卡片容器（玻璃模式 r=26pt，对齐
+/// `PresentationResourcesItemList.cornersImage(glass: true)`；关闭玻璃退回 r=12pt）。
+/// 调卡片透明度/描边亮度可直接修改下方 `cardFill` 与 `cardRimColor`。
+struct NagramGlassSection<Content: View>: View {
+    let header: LocalizedStringKey?
+    let footer: LocalizedStringKey?
+    let content: Content
+
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    init(
+        header: LocalizedStringKey? = nil,
+        footer: LocalizedStringKey? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.header = header
+        self.footer = footer
+        self.content = content()
+    }
+
+    private var usesGlassGeometry: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return glassEnabled
+    }
+
+    private var usesTranslucentLegacyCard: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return glassEnabled && !reduceTransparency
+    }
+
+    private var cardRadius: CGFloat {
+        usesGlassGeometry ? 26 : 12
+    }
+
+    private var cardFill: Color {
+        _ = chatThemeIdObserver
+        _ = darkSurfaceStyleObserver
+        _ = accentHexObserver
+        _ = accentOpacityObserver
+        if usesTranslucentLegacyCard {
+            if NagramGlobalThemeBridge.isCustomSurfaceActive() {
+                return Color(NagramGlobalThemeBridge.sidebarCardUIColor())
+                    .opacity(colorScheme == .dark ? 0.78 : 0.82)
+            }
+            return colorScheme == .dark
+                ? Color(UIColor(red: 28 / 255.0, green: 28 / 255.0, blue: 30 / 255.0, alpha: 0.74))
+                : Color.white.opacity(0.76)
+        }
+        if NagramGlobalThemeBridge.isCustomSurfaceActive() {
+            return Color(NagramGlobalThemeBridge.sidebarCardUIColor())
+        }
+        return Color(UIColor.secondarySystemGroupedBackground)
+    }
+
+    private var cardRimColor: Color {
+        if usesTranslucentLegacyCard {
+            return colorScheme == .dark
+                ? Color.white.opacity(0.11)
+                : Color.white.opacity(0.68)
+        }
+        return Color.clear
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            if let header {
+                Text(header)
+                    .font(.footnote)
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color(UIColor.secondaryLabel))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 7)
+            }
+
+            VStack(spacing: 0) {
+                content
+            }
+            .background(cardFill, in: shape)
+            .clipShape(shape)
+            .overlay(
+                shape.strokeBorder(cardRimColor, lineWidth: 0.5)
+            )
+
+            if let footer {
+                Text(footer)
+                    .font(.footnote)
+                    .foregroundStyle(Color(UIColor.secondaryLabel))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 7)
+            }
+        }
+    }
+}
+
+/// [MOD ios16-nagram-sheet] Nagram-iOS 面板滚动容器（左右边距 16pt、组间距 22pt）；
+/// iOS 16–25 玻璃模式下隐藏原生导航栏硬分割线，并在顶栏叠加 `NagramTopChromeFade` 柔化雾幕。
+struct NagramSheetScrollView<Content: View>: View {
+    let content: Content
+
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage("nagramDarkSurfaceStyle") private var darkSurfaceStyleObserver: String = "system"
+    @AppStorage("nagramAccentColorHex") private var accentHexObserver: String = ""
+    @AppStorage("nagramAccentOpacityPercent") private var accentOpacityObserver: Int = 100
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    private var usesLegacyGlassChrome: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return glassEnabled
+    }
+
+    private var canvasBackground: Color {
+        _ = chatThemeIdObserver
+        _ = darkSurfaceStyleObserver
+        _ = accentHexObserver
+        _ = accentOpacityObserver
+        if usesLegacyGlassChrome && !reduceTransparency {
+            return .clear
+        }
+        if NagramGlobalThemeBridge.isCustomSurfaceActive() {
+            return Color(NagramGlobalThemeBridge.sidebarBackgroundUIColor())
+        }
+        return Color(UIColor.systemGroupedBackground)
+    }
+
+    private var topFadeColor: Color {
+        colorScheme == .dark
+            ? Color(UIColor(red: 18 / 255.0, green: 18 / 255.0, blue: 20 / 255.0, alpha: 1))
+            : Color(UIColor(red: 245 / 255.0, green: 245 / 255.0, blue: 248 / 255.0, alpha: 1))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+                content
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 28)
+        }
+        .background(canvasBackground.ignoresSafeArea())
+        .toolbarBackground(usesLegacyGlassChrome ? .hidden : .automatic, for: .navigationBar)
+        .overlay(alignment: .top) {
+            if usesLegacyGlassChrome {
+                GeometryReader { geo in
+                    let topInset = geo.safeAreaInsets.top
+                    if topInset > 1 {
+                        let height = topInset + 18
+                        NagramTopChromeFade(
+                            height: height,
+                            feather: 42,
+                            background: topFadeColor,
+                            reduceTransparency: reduceTransparency
+                        )
+                        .frame(width: geo.size.width, height: height)
+                        .offset(y: -topInset)
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
     }
 }

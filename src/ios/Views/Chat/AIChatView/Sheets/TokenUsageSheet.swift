@@ -20,6 +20,8 @@ import UniformTypeIdentifiers
 import WebKit
 
 // MARK: - Token Usage Sheet
+// [MOD ios16-nagram-sheet] 会话 Token 用量面板已统一接入 `NagramSheetScrollView` + `NagramGlassSection`
+// （与 `SettingsSheet` 共用 `LiquidGlassSurface.swift` 中的 26pt 卡片、30×30pt 图标徽章、双缩进分割线与 38pt 面板顶角）。
 
 struct TokenUsageSheet: View {
     @ObservedObject var vm: AIChatViewModel
@@ -27,56 +29,63 @@ struct TokenUsageSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            NagramSheetScrollView {
                 let s = vm.sessionTokenStats
 
-                Section("Context") {
-                    StatRow(label: "Context Used", value: formatted(s.context), icon: "text.alignleft")
+                NagramGlassSection(header: "Context") {
+                    StatRow(label: "Context Used", value: formatted(s.context), icon: "text.alignleft", palette: .blue)
                     if let window = vm.currentModelContextWindow {
-                        StatRow(label: "Context Window", value: formatted(window), icon: "arrow.left.and.right")
+                        NagramSettingsDivider()
+                        StatRow(label: "Context Window", value: formatted(window), icon: "arrow.left.and.right", palette: .lightBlue)
                     }
                     if let maxOut = vm.currentModelMaxOutputTokens {
-                        StatRow(label: "Max Output", value: formatted(maxOut), icon: "arrow.up.to.line")
+                        NagramSettingsDivider()
+                        StatRow(label: "Max Output", value: formatted(maxOut), icon: "arrow.up.to.line", palette: .violet)
                     }
                 }
 
                 if let thinkingInfo = vm.currentModelThinkingInfo {
-                    Section("Thinking") {
-                        StatRow(label: "Thinking", value: thinkingInfo.enabled ? "On" : "Off", icon: "lightbulb", customIcon: Image("ThinkingIcon"))
+                    NagramGlassSection(header: "Thinking") {
+                        StatRow(label: "Thinking", value: thinkingInfo.enabled ? "On" : "Off", icon: "lightbulb", customIcon: Image("ThinkingIcon"), palette: .purple)
                         if thinkingInfo.enabled {
-                            StatRow(label: "Level", value: thinkingInfo.level, icon: "slider.horizontal.3")
+                            NagramSettingsDivider()
+                            StatRow(label: "Level", value: thinkingInfo.level, icon: "slider.horizontal.3", palette: .violet)
                         }
-                        StatRow(label: "Supported", value: thinkingInfo.supported ? "Yes" : "No", icon: "checkmark.circle")
+                        NagramSettingsDivider()
+                        StatRow(label: "Supported", value: thinkingInfo.supported ? "Yes" : "No", icon: "checkmark.circle.fill", palette: .green)
                     }
                 }
 
-                Section("Tokens (Session Total)") {
+                NagramGlassSection(header: "Tokens (Session Total)") {
                     let inputTotal = s.input + s.cacheRead + s.cacheWrite
-                    StatRow(label: "Input (incl. cache)", value: formatted(inputTotal), icon: "arrow.down.circle")
-                    StatRow(label: "Output", value: formatted(s.output), icon: "arrow.up.circle")
+                    StatRow(label: "Input (incl. cache)", value: formatted(inputTotal), icon: "arrow.down.circle.fill", palette: .blue)
+                    NagramSettingsDivider()
+                    StatRow(label: "Output", value: formatted(s.output), icon: "arrow.up.circle.fill", palette: .teal)
                 }
 
-                Section("Cache (Session Total)") {
-                    StatRow(label: "Cache Read", value: formatted(s.cacheRead), icon: "arrow.triangle.2.circlepath")
-                    StatRow(label: "Cache Write", value: formatted(s.cacheWrite), icon: "square.and.arrow.down")
+                NagramGlassSection(header: "Cache (Session Total)") {
+                    StatRow(label: "Cache Read", value: formatted(s.cacheRead), icon: "arrow.triangle.2.circlepath", palette: .green)
+                    NagramSettingsDivider()
+                    StatRow(label: "Cache Write", value: formatted(s.cacheWrite), icon: "square.and.arrow.down.fill", palette: .orange)
                     // [T-ios-token-usage-cache-hit-rate] Cache hit rate = cache read
                     // over total input (incl. cache) — the same denominator as the
                     // "Input (incl. cache)" row above (input + cacheRead + cacheWrite).
                     // Shows how much of this session's input was served from cache.
                     let totalInput = s.input + s.cacheRead + s.cacheWrite
                     if totalInput > 0 && s.cacheRead > 0 {
+                        NagramSettingsDivider()
                         let hitRate = Double(s.cacheRead) / Double(totalInput) * 100
-                        StatRow(label: "Cache Hit Rate", value: String(format: "%.1f%%", hitRate), icon: "percent")
+                        StatRow(label: "Cache Hit Rate", value: String(format: "%.1f%%", hitRate), icon: "percent", palette: .pink)
                     }
                 }
 
-                Section("Speed") {
+                NagramGlassSection(header: "Speed") {
                     let speed = vm.sessionOutputTokensPerSecond
-                    StatRow(label: "Output Speed", value: speed > 0 ? String(format: "%.1f tok/s", speed) : "—", icon: "speedometer")
+                    StatRow(label: "Output Speed", value: speed > 0 ? String(format: "%.1f tok/s", speed) : "—", icon: "speedometer", palette: .orange)
                 }
 
-                Section("Agent Loop") {
-                    StatRow(label: "Total Loops", value: "\(s.loopCount)", icon: "repeat")
+                NagramGlassSection(header: "Agent Loop") {
+                    StatRow(label: "Total Loops", value: "\(s.loopCount)", icon: "repeat", palette: .gray)
                 }
             }
             .navigationTitle("Session Token Usage")
@@ -105,24 +114,13 @@ private struct StatRow: View {
     let value: String
     let icon: String
     var customIcon: Image?
+    var palette: NagramSettingsIconPalette = .blue
 
     var body: some View {
-        HStack {
-            if let customIcon {
-                Label {
-                    Text(label)
-                } icon: {
-                    customIcon
-                        .resizable()
-                        .frame(width: 14, height: 14)
-                }
-            } else {
-                Label(label, systemImage: icon)
-            }
-            Spacer()
-            Text(value)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+        if let customIcon {
+            NagramSettingsRowLabel(label, customIcon: customIcon, palette: palette, detail: value, showsChevron: false)
+        } else {
+            NagramSettingsRowLabel(label, systemIcon: icon, palette: palette, detail: value, showsChevron: false)
         }
     }
 }
