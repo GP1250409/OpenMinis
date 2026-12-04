@@ -1028,6 +1028,7 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
                                            softTopChrome: softTopChrome))
                 .contentShape(Circle())
                 .modifier(NagramGlassTouchEffectModifier(shape: Circle(), pressedScale: 1.12))
+                .modifier(LiquidGlassSheetConcentricAlignModifier())
         } else {
             erased
         }
@@ -1052,6 +1053,7 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
                 .contentShape(Capsule())
                 .modifier(NagramGlassTouchEffectModifier(shape: Capsule(), pressedScale: 1.07))
+                .modifier(LiquidGlassSheetConcentricAlignModifier())
         } else {
             erased
         }
@@ -1115,6 +1117,158 @@ struct LiquidGlassNavBarCapsuleGroup<Content: View>: View {
         .frame(height: 34)
         .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
         .contentShape(Capsule())
+        .modifier(LiquidGlassSheetConcentricAlignModifier())
+    }
+}
+
+/// [MOD ios16-nagram-sheet] 模态 Sheet 导航栏玻璃按钮与面板顶角实时同心校准器：
+/// iOS 16 的 `UINavigationBar` 默认左右留白（~16pt）大于 56pt 导航栏内 34pt 按钮的顶部留白（~11pt），
+/// 导致左右按钮圆心向内偏移 ~5pt，与外圆角不同心。
+/// 本修饰器在 Sheet 根视图坐标系中实测未偏移的真实 `(Δx, Δy, r)`：
+///   1. 将按钮水平微调 `offset(x:)` 使 `Δx == Δy`（左/右/上三向等距，且不影响标题居中与垂直对齐）；
+///   2. 同步校准 `sheetPresentationController.preferredCornerRadius = Δy + r`；
+///   3. 仅在模态 Sheet 内的边缘按钮生效，跳过 push/pop 过渡态，对首页/聊天页零影响。
+private struct LiquidGlassSheetConcentricAlignModifier: ViewModifier {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @State private var horizontalOffset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content
+                .offset(x: glassEnabled ? horizontalOffset : 0)
+                // `.background` attached AFTER `.offset` measures the un-shifted UIKit layout frame,
+                // eliminating any feedback oscillation when `horizontalOffset` updates.
+                .background {
+                    if glassEnabled {
+                        LiquidGlassSheetConcentricProbe { dx in
+                            if abs(dx - horizontalOffset) > 0.25 {
+                                horizontalOffset = dx
+                            }
+                        }
+                    }
+                }
+        }
+    }
+}
+
+private struct LiquidGlassSheetConcentricProbe: UIViewRepresentable {
+    let onHorizontalOffset: (CGFloat) -> Void
+
+    final class ProbeView: UIView {
+        var onHorizontalOffset: ((CGFloat) -> Void)?
+        private var lastReportedOffset: CGFloat?
+        private var refreshScheduled = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            scheduleMeasure()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            scheduleMeasure()
+        }
+
+        func scheduleMeasure() {
+            guard window != nil, !refreshScheduled else { return }
+            refreshScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.refreshScheduled = false
+                self.measureAndAlign()
+            }
+        }
+
+        private func measureAndAlign() {
+            guard let window, bounds.width > 10, bounds.height > 10 else { return }
+
+            // Find both the enclosing presented modal sheet and any active navigation controller.
+            var sheetVC: UIViewController?
+            var navController: UINavigationController?
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let vc = current as? UIViewController {
+                    if navController == nil {
+                        navController = (vc as? UINavigationController) ?? vc.navigationController
+                    }
+                    if vc.presentingViewController?.presentedViewController === vc,
+                       vc.sheetPresentationController != nil {
+                        sheetVC = vc
+                        break
+                    }
+                }
+                responder = current.next
+            }
+            guard let sheetVC,
+                  let sheetRoot = sheetVC.viewIfLoaded,
+                  sheetRoot.window === window,
+                  sheetRoot.bounds.width > 120 else {
+                report(0)
+                return
+            }
+
+            // Skip mid-push/pop navigation transitions and re-measure as soon as they settle.
+            if let navTransition = navController?.transitionCoordinator {
+                navTransition.animate(alongsideTransition: nil) { [weak self] _ in
+                    self?.scheduleMeasure()
+                }
+                return
+            }
+
+            let frameInSheet = convert(bounds, to: sheetRoot)
+            let topGap = frameInSheet.minY
+            guard topGap >= 4, topGap <= 36 else { return }
+
+            let leftGap = frameInSheet.minX
+            let rightGap = sheetRoot.bounds.width - frameInSheet.maxX
+            let maxEdgeMargin: CGFloat = 36
+
+            let dx: CGFloat
+            if leftGap >= 0 && leftGap <= maxEdgeMargin && frameInSheet.midX < sheetRoot.bounds.midX {
+                // Leading button: shift horizontally so leftGap == topGap.
+                dx = topGap - leftGap
+            } else if rightGap >= 0 && rightGap <= maxEdgeMargin && frameInSheet.midX > sheetRoot.bounds.midX {
+                // Trailing button/capsule: shift horizontally so rightGap == topGap.
+                dx = rightGap - topGap
+            } else {
+                report(0)
+                return
+            }
+
+            let clampedDx = max(-12, min(12, (dx * 2).rounded() / 2))
+            report(clampedDx)
+
+            // Sync outer sheet top corner radius to exact `topGap + buttonRadius`.
+            if let sheet = sheetVC.sheetPresentationController {
+                let targetRadius = max(20, min(40, ((topGap + frameInSheet.height * 0.5) * 2).rounded() / 2))
+                if abs((sheet.preferredCornerRadius ?? 0) - targetRadius) > 0.25 {
+                    sheet.preferredCornerRadius = targetRadius
+                }
+            }
+        }
+
+        private func report(_ offset: CGFloat) {
+            if let last = lastReportedOffset, abs(last - offset) <= 0.25 {
+                return
+            }
+            lastReportedOffset = offset
+            onHorizontalOffset?(offset)
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let v = ProbeView()
+        v.isHidden = true
+        v.isUserInteractionEnabled = false
+        v.onHorizontalOffset = onHorizontalOffset
+        return v
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        uiView.onHorizontalOffset = onHorizontalOffset
+        uiView.scheduleMeasure()
     }
 }
 
