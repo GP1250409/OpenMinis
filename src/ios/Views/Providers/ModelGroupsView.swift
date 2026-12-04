@@ -42,6 +42,7 @@ struct ModelGroupsView: View {
                     ForEach(store.modelGroups) { group in
                         NavigationLink {
                             ModelGroupDetailView(groupId: group.id)
+                                .modifier(LiquidGlassNavBackButton())
                         } label: {
                             GroupRow(group: group)
                         }
@@ -236,6 +237,7 @@ struct ModelGroupsView: View {
         // and push a blank, inescapable screen. See SwipeEditDestination.swift.
         .swipeEditDestination(item: $editingGroupId) { id in
             ModelGroupDetailView(groupId: id)
+                .modifier(LiquidGlassNavBackButton())
         }
         // Names the group and spells out the consequence the store actually
         // has: removeGroup clears any default / voice / vision pointer aimed

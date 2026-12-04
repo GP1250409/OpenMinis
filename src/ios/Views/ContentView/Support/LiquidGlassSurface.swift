@@ -1058,6 +1058,66 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
     }
 }
 
+/// [MOD ios16-nagram-sheet] 将 iOS 16–25 二级/三级设置页默认的 `< 设置` 返回按钮替换为
+/// 纯圆形 `<` 液态玻璃按钮（与 iOS 26 / Nagram 及聊天页返回键保持一致），并按需通过
+/// `LiquidGlassInteractivePopRestorer` 恢复系统右滑返回手势。
+/// iOS 26+ 或关闭液态玻璃时自动透传为系统原生返回键。
+struct LiquidGlassNavBackButton: ViewModifier {
+    var restoresInteractivePop: Bool = true
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+
+    private var usesLegacyGlassBack: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return glassEnabled
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .navigationBarBackButtonHidden(usesLegacyGlassBack)
+            .background {
+                if usesLegacyGlassBack && restoresInteractivePop {
+                    LiquidGlassInteractivePopRestorer()
+                }
+            }
+            .toolbar {
+                if usesLegacyGlassBack {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "chevron.backward")
+                                .font(.system(size: 15, weight: .semibold))
+                                .modifier(LiquidGlassNavBarIconChrome())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Back"))
+                    }
+                }
+            }
+    }
+}
+
+/// [MOD ios16-nagram-sheet] Nagram / iOS 26 风格的导航栏多按钮合并液态玻璃胶囊
+/// （高度 34pt，与 `LiquidGlassNavBarIconChrome` / `LiquidGlassNavBarPillChrome` 对齐）。
+/// 用于右侧同时存在两个操作（如「AI 服务商」的 `[ 编辑 | + ]`）时组成统一玻璃控制组。
+struct LiquidGlassNavBarCapsuleGroup<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            content
+        }
+        .frame(height: 34)
+        .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
+        .contentShape(Capsule())
+    }
+}
+
 /// Native iOS 16 `Layout` that hugs its child's natural (untruncated) width
 /// whenever `idealWidth <= maxWidth`, and only clamps to `maxWidth` (triggering
 /// ellipsis truncation) when the widest line actually exceeds `maxWidth`.
@@ -1455,8 +1515,9 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
 // [MOD ios16-nagram-sheet] 玻璃面板核心参数与组件总览（grep "ios16-nagram-sheet" 可一键定位全部调参点）：
 //   1. Sheet 顶部左右圆角: `LiquidGlassSheetMetrics.topCornerRadius` (38pt，对齐 Nagram SheetComponent / iOS 26+)
 //   2. Sheet 磨砂底板与圆角注入: `LiquidGlassSheetChrome` + `LegacySheetGlassBackdropHelper` (iOS 16.0–16.3 回退)
-//   3. Nagram 分组卡片/图标/行/分割线/滚动顶栏: 文件底部 `MARK: - Nagram Settings Sheet Layout & Glass Cards`
-//   4. 接入页面: `SettingsSheet.swift`、`TokenUsageSheet.swift`
+//   3. 导航栏返回键与右侧组合胶囊: `LiquidGlassNavBackButton` (纯圆形 `<`) + `LiquidGlassNavBarCapsuleGroup` (34pt 合并胶囊)
+//   4. Nagram 分组卡片/图标/行/分割线/滚动顶栏: 文件底部 `MARK: - Nagram Settings Sheet Layout & Glass Cards`
+//   5. 接入页面: `SettingsSheet.swift`、`TokenUsageSheet.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`
 
 /// [MOD ios16-nagram-sheet] Sheet 顶部左右圆角（38pt），对齐 iOS 26+ Liquid Glass、
 /// Nagram-iOS `SheetComponent` (`topCornerRadius = 38.0`) 及 OpenMinis

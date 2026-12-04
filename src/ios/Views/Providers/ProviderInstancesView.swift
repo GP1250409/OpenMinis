@@ -10,6 +10,8 @@ struct ProviderInstancesView: View {
     @State private var importMessage: String?
     @State private var showImportResult = false
     @State private var forceSyncToast: String?
+    @State private var listEditMode: EditMode = .inactive
+    @Environment(\.displayScale) private var displayScale
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     /// [T-provider-group-swipe-actions] Swipe-to-edit target. Value-driven so
@@ -35,6 +37,7 @@ struct ProviderInstancesView: View {
                         ForEach(instancesOfType) { instance in
                             NavigationLink {
                                 ProviderInstanceDetailView(instanceId: instance.id)
+                                    .modifier(LiquidGlassNavBackButton())
                             } label: {
                                 InstanceRow(instance: instance)
                             }
@@ -91,6 +94,7 @@ struct ProviderInstancesView: View {
                     ForEach(shadows) { shadow in
                         NavigationLink {
                             ShadowVoiceProviderDetailView(instanceId: shadow.instanceId)
+                                .modifier(LiquidGlassNavBackButton())
                         } label: {
                             ShadowVoiceRow(shadow: shadow)
                         }
@@ -116,16 +120,26 @@ struct ProviderInstancesView: View {
                 }
             }
         }
+        .environment(\.editMode, $listEditMode)
+        .onChange(of: store.instances.isEmpty) { isEmpty in
+            if isEmpty { listEditMode = .inactive }
+        }
         .navigationTitle("Providers")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !store.instances.isEmpty {
-                ToolbarItem(placement: .topBarLeading) {
-                    EditButton()
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                if #available(iOS 26.0, *) {
+            // [MOD ios16-nagram-sheet] 右侧合并「编辑」与「+」按钮：
+            // - iOS 26+: ToolbarItemGroup 自动合成为系统原生右侧液态玻璃胶囊
+            // - iOS 16–25 液态玻璃: `LiquidGlassNavBarCapsuleGroup` 合并为 `[ 编辑 | + ]` 34pt 玻璃胶囊，
+            //   左侧只保留 `LiquidGlassNavBackButton` 圆形 `<` 返回键，避免挤压中间标题
+            if #available(iOS 26.0, *) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !store.instances.isEmpty {
+                        Button(listEditMode.isEditing ? "Done" : "Edit") {
+                            withAnimation {
+                                listEditMode = listEditMode.isEditing ? .inactive : .active
+                            }
+                        }
+                    }
                     Menu {
                         Button {
                             showAddProvider = true
@@ -149,31 +163,61 @@ struct ProviderInstancesView: View {
                     } label: {
                         Image(systemName: "plus")
                     }
-                } else if liquidGlassEnabled {
-                    Button {
-                        var primary: [LiquidGlassMenuItem] = [
-                            LiquidGlassMenuItem(title: AppLocalized("Add Provider"), systemImage: "plus") {
-                                showAddProvider = true
-                            },
-                            LiquidGlassMenuItem(title: AppLocalized("Import Provider"), systemImage: "square.and.arrow.down") {
-                                showImportFile = true
-                            },
-                        ]
-                        var sections = [LiquidGlassMenuSection(items: primary)]
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            sections.append(LiquidGlassMenuSection(items: [
-                                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
-                                    Task { await forceSyncProviders() }
+                }
+            } else if liquidGlassEnabled {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !store.instances.isEmpty {
+                        LiquidGlassNavBarCapsuleGroup {
+                            Button {
+                                withAnimation {
+                                    listEditMode = listEditMode.isEditing ? .inactive : .active
                                 }
-                            ]))
+                            } label: {
+                                Text(listEditMode.isEditing ? "Done" : "Edit")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(listEditMode.isEditing ? Color.accentColor : Color(UIColor.label))
+                                    .padding(.leading, 13)
+                                    .padding(.trailing, 10)
+                                    .frame(height: 34)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            Rectangle()
+                                .fill(Color(UIColor.separator).opacity(0.45))
+                                .frame(width: 1.0 / max(1, displayScale), height: 16)
+
+                            Button {
+                                presentLegacyAddMenu()
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(Color(UIColor.label))
+                                    .frame(width: 34, height: 34)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        LiquidGlassPopoverMenu.present(sections: sections)
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                    } else {
+                        Button {
+                            presentLegacyAddMenu()
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 16, weight: .medium))
+                                .modifier(LiquidGlassNavBarIconChrome())
+                        }
+                        .buttonStyle(.plain)
                     }
-                } else {
+                }
+            } else {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !store.instances.isEmpty {
+                        Button(listEditMode.isEditing ? "Done" : "Edit") {
+                            withAnimation {
+                                listEditMode = listEditMode.isEditing ? .inactive : .active
+                            }
+                        }
+                    }
                     Menu {
                         Button {
                             showAddProvider = true
@@ -246,6 +290,7 @@ struct ProviderInstancesView: View {
         // the row tap and so must already tolerate a vanishing instance.
         .swipeEditDestination(item: $editingInstanceId) { id in
             ProviderInstanceDetailView(instanceId: id)
+                .modifier(LiquidGlassNavBackButton())
         }
         // Same wording and same call (`store.removeInstance`) as the Delete
         // button inside ProviderInstanceDetailView — the swipe is a shortcut to
@@ -284,6 +329,26 @@ struct ProviderInstancesView: View {
             }
         }
         .animation(.spring(response: 0.3), value: forceSyncToast)
+    }
+
+    private func presentLegacyAddMenu() {
+        let primary: [LiquidGlassMenuItem] = [
+            LiquidGlassMenuItem(title: AppLocalized("Add Provider"), systemImage: "plus") {
+                showAddProvider = true
+            },
+            LiquidGlassMenuItem(title: AppLocalized("Import Provider"), systemImage: "square.and.arrow.down") {
+                showImportFile = true
+            },
+        ]
+        var sections = [LiquidGlassMenuSection(items: primary)]
+        if #available(iOS 17.0, *), iCloudSyncEnabled {
+            sections.append(LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
+                    Task { await forceSyncProviders() }
+                }
+            ]))
+        }
+        LiquidGlassPopoverMenu.present(sections: sections)
     }
 
     @available(iOS 17.0, *)

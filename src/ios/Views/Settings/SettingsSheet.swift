@@ -61,6 +61,7 @@ struct SettingsSheet: View {
                 ) {
                     NavigationLink {
                         ProviderInstancesView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Manage Providers", systemIcon: "key.fill", palette: .blue)
                     }
@@ -70,6 +71,7 @@ struct SettingsSheet: View {
 
                     NavigationLink {
                         ModelGroupsView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Model Groups", systemIcon: "square.grid.2x2.fill", palette: .violet)
                     }
@@ -79,6 +81,7 @@ struct SettingsSheet: View {
 
                     NavigationLink {
                         UsageStatsView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Token Usage", systemIcon: "chart.line.uptrend.xyaxis", palette: .purple)
                     }
@@ -96,6 +99,7 @@ struct SettingsSheet: View {
                     // [T-tools-granular-switches] First row: per-tool switches.
                     NavigationLink {
                         ToolsSettingsView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel(verbatim: AppLocalized("Agent Tools"), systemIcon: "wrench.and.screwdriver.fill", palette: .violet)
                     }
@@ -108,6 +112,7 @@ struct SettingsSheet: View {
                     // surface (who runs a delegated task), so they read as a pair.
                     NavigationLink {
                         HelperSettingsView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         // [T-agent-icon] Same violet and glyph the agent block
                         // and tool sheet use in chat, so the settings row reads
@@ -120,6 +125,7 @@ struct SettingsSheet: View {
 
                     NavigationLink {
                         SkillsManagementView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Skills", systemIcon: "puzzlepiece.extension.fill", palette: .blue)
                     }
@@ -129,6 +135,7 @@ struct SettingsSheet: View {
 
                     NavigationLink {
                         SoulSettingsView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Soul", systemIcon: "sparkles", palette: .pink)
                     }
@@ -138,6 +145,7 @@ struct SettingsSheet: View {
 
                     NavigationLink {
                         MemoryManagementView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Memory", systemIcon: "brain.head.profile", palette: .purple)
                     }
@@ -147,6 +155,7 @@ struct SettingsSheet: View {
 
                     NavigationLink {
                         MCPIntegrationsView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("MCP Integrations", systemIcon: "square.stack.3d.up.fill", palette: .teal)
                     }
@@ -156,6 +165,7 @@ struct SettingsSheet: View {
 
                     NavigationLink {
                         EnvironmentVariablesView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Environment Variables", systemIcon: "terminal.fill", palette: .green)
                     }
@@ -165,6 +175,7 @@ struct SettingsSheet: View {
                 NagramGlassSection(header: "Storage") {
                     NavigationLink {
                         StorageManagementView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Storage", systemIcon: "archivebox.fill", palette: .blue)
                     }
@@ -174,6 +185,7 @@ struct SettingsSheet: View {
 
                     NavigationLink {
                         SharedFoldersSettingsView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Shared Folders", systemIcon: "folder.fill.badge.person.crop", palette: .green)
                     }
@@ -183,6 +195,7 @@ struct SettingsSheet: View {
 
                     NavigationLink {
                         MountedFoldersSettingsView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Mount External Folders", systemIcon: "externaldrive.badge.plus", palette: .orange)
                     }
@@ -195,6 +208,7 @@ struct SettingsSheet: View {
                             // v2 is the default sync engine; legacy v1
                             // settings page is unreachable from here.
                             CloudSyncSettingsV2View()
+                                .modifier(LiquidGlassNavBackButton())
                         } label: {
                             NagramSettingsRowLabel("iCloud Sync", systemIcon: "icloud.fill", palette: .lightBlue)
                         }
@@ -205,6 +219,7 @@ struct SettingsSheet: View {
 
                     NavigationLink {
                         BackupAndRestoreView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         // Not just "Backup": this screen is both halves of
                         // the feature, and on a new device restore is the
@@ -217,6 +232,7 @@ struct SettingsSheet: View {
                 NagramGlassSection(header: "Permissions") {
                     NavigationLink {
                         OffloadPermissionSettingsView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Permissions", systemIcon: "lock.shield.fill", palette: .red)
                     }
@@ -227,6 +243,7 @@ struct SettingsSheet: View {
 
                         NavigationLink {
                             FaceIDProtectionSettingsView()
+                                .modifier(LiquidGlassNavBackButton())
                         } label: {
                             // Match SF Symbol to the device's actual sensor — Touch ID
                             // devices showed a Face ID glyph here before.
@@ -239,6 +256,7 @@ struct SettingsSheet: View {
                 NagramGlassSection(header: "Logs") {
                     NavigationLink {
                         LogManagementView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("Logs", systemIcon: "doc.text.fill", palette: .gray)
                     }
@@ -248,6 +266,7 @@ struct SettingsSheet: View {
                 NagramGlassSection(header: "About") {
                     NavigationLink {
                         AboutView()
+                            .modifier(LiquidGlassNavBackButton())
                     } label: {
                         NagramSettingsRowLabel("About Minis", systemIcon: "info.circle.fill", palette: .violet)
                     }
@@ -302,28 +321,40 @@ struct SettingsSheet: View {
                 switch dest {
                 case .providers:
                     ProviderInstancesView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .providerDetail(let id):
                     ProviderInstanceDetailView(instanceId: id)
+                        .modifier(LiquidGlassNavBackButton())
                 case .modelGroups:
                     ModelGroupsView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .modelGroupDetail(let id):
                     ModelGroupDetailView(groupId: id)
+                        .modifier(LiquidGlassNavBackButton())
                 case .usage:
                     UsageStatsView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .skills:
                     SkillsManagementView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .soul:
                     SoulSettingsView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .tools:
                     ToolsSettingsView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .memory:
                     MemoryManagementView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .storage:
                     StorageManagementView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .mountedFolders:
                     MountedFoldersSettingsView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .sharedFolders:
                     SharedFoldersSettingsView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .logs:
                     // Pull a one-shot tab hint from the deep link router
                     // (e.g. `?tab=config-audit`). LogManagementView clears
@@ -331,27 +362,39 @@ struct SettingsSheet: View {
                     // here is consumed once and reset to nil.
                     LogManagementView(initialTab: deepLink.pendingLogsTab ?? "logs")
                         .onAppear { deepLink.pendingLogsTab = nil }
+                        .modifier(LiquidGlassNavBackButton())
                 case .appearance:
+                    // Appearance has horizontal sliders & wallpaper strip guarded by
+                    // `InteractivePopGestureDisabler()`, so do not re-enable edge pop here.
                     AppearanceSettingsView()
+                        .modifier(LiquidGlassNavBackButton(restoresInteractivePop: false))
                 case .appearanceAppIcon:
                     AppIconSettingsView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .appearanceLanguage:
                     LanguageSettingsView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .background:
                     EnhancedBackgroundSettingsView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .about:
                     AboutView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .environments:
                     EnvironmentVariablesView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .permissions:
                     OffloadPermissionSettingsView()
+                        .modifier(LiquidGlassNavBackButton())
                 // [T-mcp-oauth-deeplink] Detail = the list view told to open
                 // the server's edit sheet on appear; a deleted/unknown server
                 // just lands on the list (no crash, sensible fallback).
                 case .mcpIntegrations:
                     MCPIntegrationsView()
+                        .modifier(LiquidGlassNavBackButton())
                 case .mcpServerDetail(let serverId):
                     MCPIntegrationsView(initialEditServerId: serverId)
+                        .modifier(LiquidGlassNavBackButton())
                 }
             }
             .onAppear {
