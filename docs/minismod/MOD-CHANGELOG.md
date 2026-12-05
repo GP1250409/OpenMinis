@@ -35,7 +35,7 @@
 | 聊天页顶栏与背景 | `AIChatView.swift`、`NavBarModifiers.swift`、`ChatToolbarHost.swift` | 挂载 `ChatWallpaperBackdropView()`；自定义 44pt 悬浮顶栏 + `ChatLegacyTopEdgeBlurVeil`（`NagramChatEdgeEffect(.top)`）；暴露 `composerAnchorProbe`。 |
 | 聊天页输入栏与发送 | `AIChatView+InputBar.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputPopups.swift`、`AIChatView+Send.swift`、`ComposerSurface.swift`、`MessageListInfrastructure.swift` | Dock 同心圆角输入栏；底部 `NagramChatEdgeEffect(.bottom)`；`+` 菜单绑定 `composerAnchorProbe`；输入弹窗去 `.compositingGroup()` 保持实时玻璃；`SelfSizingCell.prepareForReuse` 清理 `nagramSendTransform`/`nagramSendOpacity`。 |
 | 聊天链接与内置浏览器 | `AIChatView+LinkAndDrop.swift`、`BrowserSheetView.swift`、`BrowserWebView.swift`、`BrowserUseManager.swift`、`BrowserTabPool.swift`、`BrowserHistory.swift` | 聊天链接走主 `BrowserSheetView`；悬浮折叠阅读顶/底栏、同心 iPhone 屏幕圆角、`WKWebView` KVO 监听 `canGoBack`/`canGoForward`、静态顶部吸顶留白 `topViewportOffset`。 |
-| 首页侧边栏与顶栏 | `ContentView+SessionList.swift`、`ContentView+NativeAccordion.swift`、`ContentView+FAB.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`SessionListRows.swift` | 「最近」/「置顶」手风琴分组折叠；`SidebarNavigationChrome` 接入 `NagramEdgeEffectUIView`；`StickySectionLabelBackdrop` 去灰底匹配主题背景；搜索 FAB 与新建对话 FAB 同步渲染。 |
+| 首页侧边栏与顶栏 | `ContentView+SessionList.swift`、`ContentView+NativeAccordion.swift`、`ContentView+FAB.swift`、`FloatingSidebarSurface.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`SessionListRows.swift` | 「最近」/「置顶」手风琴分组折叠；`FloatingSidebarSurface` 延伸列表至顶栏背后（`[.top, .bottom]`）；`NativeAccordionList` 精确解析顶栏底边内边距并防 push/pop 跳动；`SidebarNavigationChrome` 接入 `NagramEdgeEffectUIView`；`StickySectionLabelBackdrop` 液态玻璃下无背景纯透明（保留吸顶）；搜索 FAB 与新建对话 FAB 同步渲染。 |
 | 外观设置与全站玻璃 | `AppearanceSettingsView.swift`、`ChatMessageViews.swift`、`ChatExportRenderer.swift` 及各弹窗/Sheet/Provider/Media 视图 | 外观页新增壁纸选择与 iOS 16 液态玻璃开关；菜单/Sheet 统一接入 `LiquidGlassSurface` / `LiquidGlassPopoverMenu`。 |
 | 工具过程折叠 | `ToolFoldPlanner.swift`、`MessageListV3Coordinator+Snapshot.swift`、`+ToolFolding.swift` | 工具/思考过程折叠规则与展示计数优化。 |
 | CI 与通知 | `.github/workflows/build-ios.yml` | 支持 `macos-latest` runner 选择、增量测试范围与 Bark 构建通知。 |
@@ -49,9 +49,11 @@
    - `blurHeight = min(height, max(80, height - 24))`
    - `maxBlurRadius = 1.0`（90-stop 80pt `NagramEdgeGradientLUT`）
    - 顶栏遮罩透明度：**壁纸 `0.75` / 纯色主题 `0.85`**（底部纯色 `0.94`，减少透明度开启时 `0.96`）
-2. **首页会话列表顶栏与 `置顶` 标题栏**
-   - `SidebarNavigationChrome.topChromeFade` 高度 `band + 24`，使 `blurHeight = band` 正好收尾于导航栏底边，不模糊下方 `置顶 ∨` 文字。
-   - `StickySectionLabelBackdrop` 禁止使用 `.ultraThinMaterial`，仅用 `NagramOpticsThemeBridge.fallbackPageBackground()` 底部平滑羽化。
+2. **首页会话列表顶栏与吸顶分组标签（`置顶` / `最近` / `分组` / `本周`）**
+   - `FloatingSidebarSurface` 在开启液态玻璃（iOS 26+ 或 iOS 16–25 `liquidGlassLegacyEnabled`）时对列表内容启用 `.ignoresSafeArea(.container, edges: [.top, .bottom])`，使滚动会话行真正穿透到顶部透明导航栏和状态栏背后。
+   - `NativeAccordionController` 通过 `resolvedTopInset()` + `lastKnownNavBarBottom` 同步 `collection.contentInset.top`（及 `AccordionMiniBarView` 纵坐标），防止早帧偏移及 push/pop 隐藏顶栏时列表跳动。
+   - `SidebarNavigationChrome.topChromeFade` 高度 `band + 24`，使 `blurHeight = band` 正好收尾于导航栏底边，顶栏呈现与会话页同款的 Nagram 方案 A 羽化通透感，同时不模糊正下方吸顶标签文字。
+   - `StickySectionLabelBackdrop` 禁止使用 `.ultraThinMaterial`；液态玻璃模式下采用无背景纯透明（`Color.clear`）并保留 `AccordionCollectionLayout` 吸顶行为，仅在关闭液态玻璃或开启「降低透明度」时退回 `NagramOpticsThemeBridge.fallbackPageBackground()`。
 3. **内置浏览器吸顶净空（折叠态 & 展开态均不遮挡）**
    - 抬升面板：`BrowserReaderPanelLayout.stickyTopClearance = topGap(16) + controlSize(44) + 8 = 68pt`；原生 Sheet：`BrowserReaderChrome.compactTopClearance = topPadding(8) + controlSize(44) + 8 = 60pt`。
    - 保持 `topViewportOffset` 滚动期静态不变，同时设置 `webView.clipsToBounds = false` 与 `scrollView.clipsToBounds = false` 让普通页面内容自然透出顶栏背后。
@@ -93,6 +95,17 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 ---
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
+
+### `267f5f0` · 2026-12-05 · 首页列表延伸至透明顶栏背后（对齐会话页方案 A）+ 吸顶分组标签去背景
+- **改动目的**：
+  1. 解决首页会话列表在导航栏底边被截断、顶部看不到列表内容透出（与会话页/Nagram 首页不一致）的问题。
+  2. 按真机视觉方案将首页「置顶 / 最近 / 分组 / 本周」等吸顶标签背景彻底去掉（纯透明），同时保持原有吸顶固定行为。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Sidebar/FloatingSidebarSurface.swift`：开启液态玻璃时（iOS 26+ 或 iOS 16–25 `liquidGlassLegacyEnabled`）将滚动列表由 `.ignoresSafeArea(.container, edges: .bottom)` 扩展为 `[.top, .bottom]`，使列表行真实滚入顶部导航栏与 `NagramEdgeEffectUIView` 羽化层后方。
+  - `src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`：新增 `resolvedTopInset()`、`viewSafeAreaInsetsDidChange()` 与 `lastKnownNavBarBottom` 缓存，精准对齐 `collection.contentInset.top` 与折叠悬浮迷你条 `AccordionMiniBarView` 的顶距，避免早帧首行被压和 push/swipe-back 过渡期跳动。
+  - `src/ios/Views/ContentView/ContentView+NativeAccordion.swift`：`StickySectionLabelBackdrop` 在液态玻璃且未开启「降低透明度」时改为 `Color.clear` 无背景（关闭液态玻璃或开启降低透明度时回退主题页底色）；保留 `AccordionCollectionLayout` 吸顶逻辑。
+  - `scripts/nagram_optics_menu_regression.py`、`scripts/accordion-tests/SidebarChromeTests.swift`：补充首页顶栏延展、顶距防跳动、无背景吸顶标签源码合约，以及模拟器 UIKit 顶栏穿透与内边距几何断言。
+- **验证与 CI**：Swift 5/6 parse + 6 项本地回归全部通过（`NAGRAM_WIRING_CONTRACTS_OK checks=31`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1099`、`BROWSER_READER_LOGIC_OK checks=436`、`GLASS_CHROME_POLICIES_OK checks=7`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`）；已推送待 CI 构建验收。
 
 ### `91313b0` · 2026-12-05 · 顶栏方案 A 光学对齐、浏览器展开态吸顶净空、首页置顶栏去灰条
 - **改动目的**：
