@@ -1,0 +1,142 @@
+# MinisMod 项目改造文档与提交变更记录
+
+> **维护约定**：每次向 MinisMod 分支提交代码变更时，同步在本文档「四、逐次提交变更日志」最上方追加一条记录（含提交哈希、日期、改动目的、涉及文件、关键参数及验证/CI 状态）。
+> 当上游 OpenMinis 更新（如 Tailscale、定时任务优化、底层引擎升级等）需要 `merge` / `rebase` 时，按「一、改造模块与上游接入点映射」逐项核对即可快速解决冲突。
+
+- **当前维护分支**：`mod-nagram-clean-20261205`（远端 `GP1250409/OpenMinis`）
+- **历史专项文档**：
+  - [CHANGELOG-20261112.md](./CHANGELOG-20261112.md)（`show_ui` 卡片与工具过程折叠基线）
+  - [HANDOFF-20261126-CHAT-SCROLL-PERF.md](./HANDOFF-20261126-CHAT-SCROLL-PERF.md)（地图 / Markdown 表格 / 图片滚动性能优化）
+  - [CHARTS.md](./CHARTS.md) · [MAPS.md](./MAPS.md) · [../bundleid-com-minismod-migration.md](../bundleid-com-minismod-migration.md)
+
+---
+
+## 一、改造模块与上游接入点映射（上游合并速查）
+
+### 1.1 纯新增独立模块（合并上游通常零冲突）
+
+| 类别 | 文件路径 | 职责说明 |
+| --- | --- | --- |
+| Nagram 光学引擎 | `src/ios/Views/ContentView/Support/NagramOptics.swift` | 零依赖实现：`CABackdropLayer` + `gaussianBlur` + `colorMatrix`(饱和度 2.67) + `variableBlur`（90-stop 80pt LUT）、`NagramGlassUIView`、`NagramEdgeEffectUIView`、非阻塞弹性按压 `NagramHighlightGestureRecognizer`、`NagramOpticsThemeBridge`。 |
+| 液态玻璃公共层 | `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift` | iOS 16–25 液态玻璃统一表面、胶囊/按钮/Sheet/弹窗尺寸度量（`LiquidGlassNavBarMetrics`）与降级策略。 |
+| 纯 UIKit 弹出菜单 | `src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift` | 直接挂载 `UIWindow` 的液态玻璃弹出菜单（不弹 Modal VC、不顶掉键盘）、全局键盘追踪 `NagramKeyboardTracker`、行内子菜单展开、锚点 `CADisplayLink` 实时跟随、溢出自动滚动。 |
+| 聊天壁纸系统 | `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift` + `Assets.xcassets/TGPattern*.imageset`（8 套） | 内置 8 套 Telegram 矢量底纹壁纸、自定义图库照片导入、渐变叠加与顶底边缘无缝克隆渲染。 |
+| 发送飞行动画 | `src/ios/Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift` | Telegram/Nagram 风格消息发送上浮入列动画。 |
+| 聊天顶栏进度与热区 | `src/ios/Views/Chat/AIChatView/Support/ChatCapsuleReadingProgressFill.swift`、`CompactChatCapsuleHitTargets.swift` | 聊天页标题胶囊阅读进度填充与全区域点击热区扩展。 |
+| 冷启动直达会话 | `src/ios/Views/ContentView/ContentView+Launch.swift` | 启动优先路由到目标会话后再加载侧边栏，减少首屏阻塞。 |
+| 自动化回归脚本 | `scripts/nagram_optics_menu_regression.py`、`scripts/browser_reader_chrome_regression.py`、`scripts/browser_tab_ui_regression.py`、`scripts/chat_capsule_reading_progress_regression.py`、`scripts/glass_home_popup_chrome_regression.py`、`scripts/launch_session_regression.py` | Linux/macOS 可执行的 Swift 逻辑与源码接线回归测试。 |
+
+### 1.2 上游文件最小接入点（合并冲突重点核对表）
+
+| 功能域 | 上游修改文件 | MinisMod 接入内容 |
+| --- | --- | --- |
+| App 启动与配置 | `src/ios/MinisApp.swift`、`ConfigRegistry+Builtins.swift`、`AppStorageFields.swift`、`Localizable.xcstrings` | 启动调用 `NagramOpticsBridgeInstaller.installIfNeeded()`；新增壁纸/液态玻璃/最近分组的 `@AppStorage` 键及中英文本地化词条。 |
+| 聊天页顶栏与背景 | `AIChatView.swift`、`NavBarModifiers.swift`、`ChatToolbarHost.swift` | 挂载 `ChatWallpaperBackdropView()`；自定义 44pt 悬浮顶栏 + `ChatLegacyTopEdgeBlurVeil`（`NagramChatEdgeEffect(.top)`）；暴露 `composerAnchorProbe`。 |
+| 聊天页输入栏与发送 | `AIChatView+InputBar.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputPopups.swift`、`AIChatView+Send.swift`、`ComposerSurface.swift`、`MessageListInfrastructure.swift` | Dock 同心圆角输入栏；底部 `NagramChatEdgeEffect(.bottom)`；`+` 菜单绑定 `composerAnchorProbe`；输入弹窗去 `.compositingGroup()` 保持实时玻璃；`SelfSizingCell.prepareForReuse` 清理 `nagramSendTransform`/`nagramSendOpacity`。 |
+| 聊天链接与内置浏览器 | `AIChatView+LinkAndDrop.swift`、`BrowserSheetView.swift`、`BrowserWebView.swift`、`BrowserUseManager.swift`、`BrowserTabPool.swift`、`BrowserHistory.swift` | 聊天链接走主 `BrowserSheetView`；悬浮折叠阅读顶/底栏、同心 iPhone 屏幕圆角、`WKWebView` KVO 监听 `canGoBack`/`canGoForward`、静态顶部吸顶留白 `topViewportOffset`。 |
+| 首页侧边栏与顶栏 | `ContentView+SessionList.swift`、`ContentView+NativeAccordion.swift`、`ContentView+FAB.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`SessionListRows.swift` | 「最近」/「置顶」手风琴分组折叠；`SidebarNavigationChrome` 接入 `NagramEdgeEffectUIView`；`StickySectionLabelBackdrop` 去灰底匹配主题背景；搜索 FAB 与新建对话 FAB 同步渲染。 |
+| 外观设置与全站玻璃 | `AppearanceSettingsView.swift`、`ChatMessageViews.swift`、`ChatExportRenderer.swift` 及各弹窗/Sheet/Provider/Media 视图 | 外观页新增壁纸选择与 iOS 16 液态玻璃开关；菜单/Sheet 统一接入 `LiquidGlassSurface` / `LiquidGlassPopoverMenu`。 |
+| 工具过程折叠 | `ToolFoldPlanner.swift`、`MessageListV3Coordinator+Snapshot.swift`、`+ToolFolding.swift` | 工具/思考过程折叠规则与展示计数优化。 |
+| CI 与通知 | `.github/workflows/build-ios.yml` | 支持 `macos-latest` runner 选择、增量测试范围与 Bark 构建通知。 |
+
+---
+
+## 二、核心视觉与交互参数基线（防回归备忘）
+
+1. **聊天页顶栏渐隐光学（方案 A，完全对齐 Nagram 视觉比例）**
+   - `veilHeight = topSafeArea + 84`（`LiquidGlassNavBarMetrics.chatCapsuleHeight(44) + 40`；非紧凑导航栏 `topSafeArea + 74`）
+   - `blurHeight = min(height, max(80, height - 24))`
+   - `maxBlurRadius = 1.0`（90-stop 80pt `NagramEdgeGradientLUT`）
+   - 顶栏遮罩透明度：**壁纸 `0.75` / 纯色主题 `0.85`**（底部纯色 `0.94`，减少透明度开启时 `0.96`）
+2. **首页会话列表顶栏与 `置顶` 标题栏**
+   - `SidebarNavigationChrome.topChromeFade` 高度 `band + 24`，使 `blurHeight = band` 正好收尾于导航栏底边，不模糊下方 `置顶 ∨` 文字。
+   - `StickySectionLabelBackdrop` 禁止使用 `.ultraThinMaterial`，仅用 `NagramOpticsThemeBridge.fallbackPageBackground()` 底部平滑羽化。
+3. **内置浏览器吸顶净空（折叠态 & 展开态均不遮挡）**
+   - 抬升面板：`BrowserReaderPanelLayout.stickyTopClearance = topGap(16) + controlSize(44) + 8 = 68pt`；原生 Sheet：`BrowserReaderChrome.compactTopClearance = topPadding(8) + controlSize(44) + 8 = 60pt`。
+   - 保持 `topViewportOffset` 滚动期静态不变，同时设置 `webView.clipsToBounds = false` 与 `scrollView.clipsToBounds = false` 让普通页面内容自然透出顶栏背后。
+   - 折叠态顶部轻柔渐隐高度独立为 `foldedVeilHeight`（面板 `49pt` / 原生 Sheet `48pt`）。
+4. **弹出菜单定位与交互规范**
+   - 聊天 `+` 附件菜单：左边对齐工具调用条（`FloatingToolBar`），底边对齐工具预览小窗，通过 `CADisplayLink` 实时追踪键盘收放动画。
+   - 顶栏 `...` 等长菜单：根据 `NagramKeyboardTracker` 在键盘上方自动限高并开启垂直滚动（`showsVerticalScrollIndicator` + `alwaysBounceVertical`）。
+   - 子菜单：采用行内原地展开（`expandedItemID`），左留白槽统一放置 `>` / `v` / `✓`，所有菜单项标题左对齐。
+
+---
+
+## 三、上游合入后的校验清单
+
+每次合入上游 OpenMinis 更新（如 Tailscale、定时任务、核心 Agent 更新）并解决冲突后，建议按顺序执行：
+
+```bash
+# 1. 核心 Mod 文件 Swift 5 / 6 语法校验
+swiftc -parse -swift-version 5 \
+  src/ios/Views/ContentView/Support/NagramOptics.swift \
+  src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift \
+  src/ios/Views/ContentView/Support/LiquidGlassSurface.swift \
+  src/ios/Views/Chat/AIChatView/Toolbar/NavBarModifiers.swift \
+  src/ios/Views/ContentView/Sidebar/SidebarNavigationChrome.swift \
+  src/ios/Views/ContentView/ContentView+NativeAccordion.swift \
+  src/ios/Agent/BrowserUse/BrowserWebView.swift \
+  src/ios/Agent/BrowserUse/BrowserSheetView.swift
+
+# 2. 本地 Linux/macOS 回归脚本
+python3 scripts/nagram_optics_menu_regression.py
+python3 scripts/browser_reader_chrome_regression.py
+python3 scripts/glass_home_popup_chrome_regression.py
+python3 scripts/sidebar_recent_regression.py
+python3 scripts/bundle_identity_check.py
+
+# 3. 触发 GitHub Actions 完整 iOS 编译与 UIKit 回归
+gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runner=macos-latest
+```
+
+---
+
+## 四、逐次提交变更日志（倒序，最新在最前）
+
+### `91313b0` · 2026-12-05 · 顶栏方案 A 光学对齐、浏览器展开态吸顶净空、首页置顶栏去灰条
+- **改动目的**：
+  1. 将聊天页与边缘过渡顶栏完全对齐 Nagram 视觉比例（方案 A）。
+  2. 修复内置浏览器下拉再上滑展开 `X / github.com / ...` 后，网页吸顶栏（如 GitHub `Not planned`）仍轻微压到展开胶囊底边的问题。
+  3. 修复首页会话列表 `置顶 ∨` 出现一条突兀灰色模糊条的问题，并使首页顶部导航区域与聊天页顶栏光学统一。
+- **涉及文件**：
+  - `src/ios/Views/Chat/AIChatView/Toolbar/NavBarModifiers.swift`：`veilHeight` 改为 `topSafeArea + 84`（`chatCapsuleHeight + 40`）。
+  - `src/ios/Views/ContentView/Support/NagramOptics.swift`：`maxBlurRadius = 1.0`、`blurHeight = height - 24.0`、顶栏透明度改为壁纸 `0.75` / 纯色 `0.85`。
+  - `src/ios/Agent/BrowserUse/BrowserWebView.swift`、`BrowserSheetView.swift`：`stickyTopClearance` 升至 `68pt`（原生 Sheet `60pt`），拆分 `foldedVeilHeight`（`49pt` / `48pt`）。
+  - `src/ios/Views/ContentView/ContentView+NativeAccordion.swift`、`SidebarNavigationChrome.swift`：`StickySectionLabelBackdrop` 移除 `.ultraThinMaterial` 改用主题背景渐隐；首页 `topChromeFade` 高度设为 `band + 24`。
+  - `scripts/browser_reader_chrome_regression.py`、`scripts/nagram_optics_menu_regression.py`：补充展开态吸顶、方案 A 参数及置顶栏去灰条断言。
+- **验证与 CI**：Swift 5/6 parse + 5 项本地回归全部通过；CI Run `#47515328028`。
+
+### `cae0b91` · 2026-12-05 · 行内子菜单、`+` 菜单实时追踪、长菜单键盘上方滚动、浏览器初步吸顶留白
+- **改动目的**：
+  1. 弹出子菜单改为行内展开（无翻页跳变），左侧留白槽统一放置 `>` / `v` / `✓`，菜单标题与上下行左对齐。
+  2. 聊天输入栏 `+` 附件菜单左侧对齐工具调用条、底边对齐工具预览小窗，通过 `CADisplayLink` 在键盘弹出/收起期间平滑跟随。
+  3. 新增全局 `NagramKeyboardTracker`，使顶栏 `...` 等长菜单在键盘上方自动限高并可顺畅滚动到末尾选项。
+  4. 为内置浏览器引入静态 `topViewportOffset` + `clipsToBounds = false` 机制，使折叠态网页吸顶栏不再撞击域名胶囊。
+- **涉及文件**：`LiquidGlassPopoverMenu.swift`、`AIChatView.swift`、`AIChatView+InputBar.swift`、`AIChatView+ComposerControls.swift`、`ChatToolbarHost.swift`、`BrowserSheetView.swift`、`BrowserWebView.swift`、`nagram_optics_menu_regression.py`、`browser_reader_chrome_regression.py`。
+- **验证与 CI**：本地回归通过；CI Run `#47502397119` 编译通过。
+
+### `f178f8f` · 2026-12-05 · 修复 `NagramMenuPageView` Swift 初始化顺序编译错误
+- **改动目的**：在 `super.init` 前完成 `NagramMenuPageView.naturalSize` 初始化，修复 iOS Release 构建报错。
+- **涉及文件**：`src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift`。
+
+### `76a1188` · 2026-12-05 · Nagram-iOS 光学体系、边缘羽化、纯 UIKit 菜单与壁纸系统大重构
+- **改动目的**：从 Nagram-iOS 完整移植高保真液态玻璃光学与交互体验：
+  1. 新增 `NagramOptics.swift`（`CABackdropLayer` + 饱和度 `colorMatrix` + `variableBlur` 90-stop LUT + `NagramEdgeEffectUIView` + 非阻塞按压弹性动效）。
+  2. 新增 `ChatWallpaper.swift` 与 8 套 `TGPattern*.imageset` 壁纸及外观设置入口，实现聊天顶底边缘壁纸无缝克隆。
+  3. 重写 `LiquidGlassPopoverMenu.swift` 为纯 UIKit `UIWindow` 承载层，彻底解决弹出菜单导致键盘收起问题。
+  4. 新增 `NagramSendFlightAnimator.swift` 发送飞行动画，并修复 `SelfSizingCell.prepareForReuse` 复用残留。
+  5. 聊天外链统一走主 `BrowserSheetView`，`BrowserUseManager` 通过 KVO 监听 `WKWebView.canGoBack` / `canGoForward`；首页搜索 FAB 与新建对话 FAB 同步渲染并同步自定义主题背景。
+- **涉及文件**：共 56 个文件（核心新增见 1.1 节；同步新增 `scripts/nagram_optics_menu_regression.py`）。
+
+---
+
+### 历史阶段里程碑摘要（2026-11-12 ~ 2026-12-02）
+
+| 日期范围 | 代表提交 | 核心改造内容 |
+| --- | --- | --- |
+| 2026-12-01 ~ 12-02 | `99fcfbd` ~ `8b92f65` | 内置浏览器抬升面板与 iPhone 物理屏幕圆角同心对齐、消除 4pt 顶裁、滚动缩入顶角、半透明底栏与聊天气泡/侧边栏顶部渐隐、冷启动直达会话（`62aaa2e`）。 |
+| 2026-11-28 ~ 12-01 | `55f4fe4` ~ `c67e68f` | iOS 16–25 全站液态玻璃（Liquid Glass）体系落地：44pt 悬浮聊天顶栏与阅读进度条、Dock 12pt 同心圆角输入栏、键盘零抖动 UIKit safe-area 同步、长按悬浮预览卡、浏览器悬浮阅读模式（`4e8c7d2`、`e32b0fd`、`799975f`）。 |
+| 2026-11-27 ~ 11-28 | `f9e9ae2` ~ `76a751a` | 首页侧边栏新增「最近」分组（未读角标、全部已读、1 小时半透明冷却）、支持「置顶」手风琴折叠与 0.25s 统一展开动效、复刻官方 2×2 文件夹图标卡片。 |
+| 2026-11-26 | `6a7635b` / `252237e` | 地图 GPU `Canvas` 零拷贝渲染、无锁包解码、Markdown 表格与图片缓存优化（详见 [HANDOFF-20261126-CHAT-SCROLL-PERF.md](./HANDOFF-20261126-CHAT-SCROLL-PERF.md)）。 |
+| 2026-11-19 ~ 11-24 | `6e1cb88` ~ `3b1b58d` | 工具折叠切换事务、流式恢复防重入、`user_ask` 卡片边框与单次无动画切换、`show_ui` 地图高光标签优化、CI `macos-latest` 与 Bark 通知。 |
+| 2026-11-12 | `a0dc132` ~ `83db623` | `show_ui` 原生交互卡片与工具过程总折叠基线（详见 [CHANGELOG-20261112.md](./CHANGELOG-20261112.md)）。 |
