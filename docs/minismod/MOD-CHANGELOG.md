@@ -21,6 +21,7 @@
 | Nagram 光学引擎 | `src/ios/Views/ContentView/Support/NagramOptics.swift` | 零依赖实现：`CABackdropLayer` + `gaussianBlur` + `colorMatrix`(饱和度 2.67) + `variableBlur`（90-stop 80pt LUT）、`NagramGlassUIView`、`NagramEdgeEffectUIView`、非阻塞弹性按压 `NagramHighlightGestureRecognizer`、`NagramOpticsThemeBridge`。 |
 | 液态玻璃公共层 | `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift` | iOS 16–25 液态玻璃统一表面、胶囊/按钮/Sheet/弹窗尺寸度量（`LiquidGlassNavBarMetrics`）与降级策略。 |
 | 玻璃主题圆角分组列表 | `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift` | iOS 16–25 液态玻璃开启时，统一全局 `.insetGrouped` 分组页面几何参数为 Nagram 规范（26pt 连续圆角、52pt 单行最小行高、16pt 紧凑侧边距、24pt 分组间距），严格豁免已自定义圆角、`.plain` 列表及 iOS 26+。 |
+| 满屏设置顶栏与图标体系 | `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift` | 为标准满屏 `SettingsSheet` 及其全部二级/三级设置页面提供透明羽化导航栏（`NagramEdgeEffectUIView`，方案 A 参数）与系统设置尺寸对齐的 `29×29pt` 连续圆角图标徽章（`NagramSettingsIconBadge` / `NagramSettingsAssetIconBadge`）。 |
 | 纯 UIKit 弹出菜单 | `src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift` | 直接挂载 `UIWindow` 的液态玻璃弹出菜单（不弹 Modal VC、不顶掉键盘）、全局键盘追踪 `NagramKeyboardTracker`、行内子菜单展开、锚点 `CADisplayLink` 实时跟随、溢出自动滚动。 |
 | 聊天壁纸系统 | `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift` + `Assets.xcassets/TGPattern*.imageset`（8 套） | 内置 8 套 Telegram 矢量底纹壁纸、自定义图库照片导入、渐变叠加与顶底边缘无缝克隆渲染。 |
 | 发送飞行动画 | `src/ios/Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift` | Telegram/Nagram 风格消息发送上浮入列动画。 |
@@ -68,6 +69,10 @@
    - 分组卡片圆角：`26.0 pt`（`.continuous` 连续曲率）——单行自动钳位 `min(26, height/2)` 成完美全胶囊，多行首行仅上两角、中间行严格 `0pt` 直角、末行仅下两角。
    - 单行最小行高：`52.0 pt`（`= 2 × 26 pt`）；紧凑宽度左右外边距：`16.0 pt`；分组间距：`24.0 pt`（iOS 17–25 走 SwiftUI `.listSectionSpacing(.custom(24))`，iOS 16 通过 `UICollectionViewCompositionalLayoutConfiguration.interSectionSpacing` 补足）。
    - 非侵入豁免：已自定义的非系统圆角、`cell.contentView` 内子视图、`NativeAccordionList`、`MessageList` 及全部 `.listStyle(.plain)` 列表（`FileBrowserView`、`BrowserSheetView`、`ContentView+SessionList` 显式保留 `44pt` 最小行高）均保持原样不动。
+6. **设置页面满屏呈现、羽化顶栏与 29×29pt 系统级图标**
+   - `ContentView.swift` 通过 `browserAwareSheet(..., isFullScreen: { $0 == .settings })` 经由单一 `.fullScreenCover` 路由全屏展示 `SettingsSheet`（彻底消除 `.sheet` 顶部缩小露出的首页叠层），并移除原 `LiquidGlassSheetChrome()`。
+   - `NagramSettingsChrome` 在 `SettingsSheet` 所属 `UINavigationController` 上安装透明 `UINavigationBarAppearance` + `NagramEdgeEffectUIView`（`band + 24`、`.systemGroupedBackground`），自动覆盖设置主页及全部 push 进入的二级/三级设置菜单，关闭液态玻璃时即时还原。
+   - 图标体系：`NagramSettingsIconBadge` / `NagramSettingsAssetIconBadge` 采用 `29×29pt` 连续圆角矩形（`cornerRadius = 7.5pt`、符号 `15pt` semibold、柔和渐变底），统一替换设置主页全部 21 项及二级设置菜单的旧 `21×21pt` 小圆圈图标。
 
 ---
 
@@ -101,6 +106,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 ---
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
+
+### `bc1e4ec` · 2026-12-05 · 设置页面改标准满屏、全栈透明羽化顶栏与 29×29pt 系统/Nagram 级设置图标（本地分支 `mod-nagram-grouped-list-26pt-20261205`，未推送）
+- **改动目的**：
+  1. 解决设置页面以 `.sheet` 弹出时顶部明显露出底层缩小首页会话列表的问题，改为标准满屏（`.fullScreenCover`）呈现。
+  2. 解决设置主页及二级设置菜单图标（旧 `21×21pt` 小圆圈及前 3 项裸 SF Symbol）偏小且风格不统一的问题，统一升级为对齐 iOS 系统设置（`29×29pt`）与 Nagram（`30×30pt`）的 `29×29pt` 连续圆角渐变徽章。
+  3. 与 `2f1dfc2`（`NagramGroupedListStyle.swift` 的 `26pt` 分组圆角 / `52pt` 行高 / `16pt` 边距 / `24pt` 分组间距）协同，为设置主页及全部二级/三级设置菜单补充顶部透明羽化导航栏（`NagramEdgeEffectUIView`）。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`（新增）：定义 `NagramSettingsIconMetrics`（`29pt` 徽章 / `7.5pt` 连续圆角 / `15pt` 符号）、`NagramSettingsIconBadge`、`NagramSettingsAssetIconBadge`，以及挂载于 `SettingsSheet` 根 `NavigationStack` 的 `NagramSettingsChrome`（透明顶栏 + 方案 A `NagramEdgeEffectUIView`，无重复 cell swizzle）。
+  - `src/ios/Agent/BrowserUse/BrowserSheetView.swift`、`src/ios/Views/ContentView/ContentView.swift`：`browserAwareSheet` 新增可选 `isFullScreen` 路由（复用单一 `.fullScreenCover` 避免 SwiftUI 同级多 fullScreenCover 冲突，并保留 `route(raised:)` 兼容浏览器回归），将 `.settings` 路由为标准满屏。
+  - `src/ios/Views/Settings/SettingsSheet.swift`：替换 `.modifier(LiquidGlassSheetChrome())` 为 `.modifier(NagramSettingsChrome())`，并将全部 21 个设置入口图标统一升级为 `NagramSettingsIconBadge`。
+  - `src/ios/Views/Settings/BackupCategoryIcon.swift`、`SharedFoldersSettingsView.swift`、`StorageManagementView.swift`、`MountDetailView.swift`、`BackupSettingsView.swift`、`CloudSyncSettingsView.swift`、`EnvironmentVariablesView.swift`、`HelperSettingsView.swift`：统一升级二级设置菜单中的旧 `21×21pt` 图标为 `29×29pt` `NagramSettingsIconBadge` / `NagramSettingsAssetIconBadge`。
+  - `scripts/nagram_optics_menu_regression.py`：新增设置满屏路由、单一 `fullScreenCover`、无重复 cell swizzle 及 29pt 一级/二级图标合约断言（总计 40 项合约）。
+- **验证与 CI**：Swift 5/6 parse（全部 13 个相关 Swift 文件）+ 全套本地回归通过（`NAGRAM_WIRING_CONTRACTS_OK checks=40`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`、`BROWSER_READER_LOGIC_OK checks=436`、`GLASS_CHROME_POLICIES_OK checks=7`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`、`AppearanceSecondarySettingsTests` ALL PASSED）；保留在本地分支 `mod-nagram-grouped-list-26pt-20261205` 待用户确认后推送构建。
 
 ### `2f1dfc2` · 2026-12-05 · 玻璃效果主题下全局圆角分组页面对齐 Nagram 26pt 参数（本地分支 `mod-nagram-grouped-list-26pt-20261205`，未推送）
 - **改动目的**：
