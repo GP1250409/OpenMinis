@@ -107,6 +107,22 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `0c790fa` · 2026-12-06 · 对齐 Nagram 44pt 顶栏/返回胶囊、38pt 弹窗顶角、50pt 底部主 CTA、48pt 独立悬浮圆钮及会话 `...` 二级菜单
+- **改动目的（1:1 对齐 Nagram-iOS 源码与实机截图基线）**：
+  1. 将设置页面与所有弹窗内推进子页面的蓝色 `< 设置` / `< AI 服务商` / `< 会话中的技能` 等文字返回键统一替换为 Nagram `44×44pt` 圆形 `<` 液态玻璃胶囊，同时保留边缘右滑返回并支持开关即时还原。
+  2. 按 Nagram `NavigationBarRowLayout.swift` 规范处理多按钮顶栏：左侧仅保留 `<`，其余动作（如「编辑」）移至右侧为独立 `44pt` 胶囊（`[编辑] [+]`），全应用顶栏圆钮与文字胶囊统一从 `34pt` 对齐至 Nagram `44pt`。
+  3. 按 Nagram `SheetComponent.swift` 规范将全应用弹窗（`.sheet`）顶部连续圆角统一为 `38pt`（同心对齐 `16pt` 内缩的 `44pt` 顶角圆钮），底部主确认 CTA 升级为 `50pt` 全宽 `Capsule()`，底部多选/导出动作条升级为无底板 `48×48pt` 独立悬浮圆形玻璃按钮。
+  4. 同步升级会话右上角 `...` 菜单打开的全部二级/三级弹窗界面（分享会话选择与预览、浏览对话文件及预览/目录选择、压缩消息、会话中的记忆详情、会话中的技能/MCP 详情、模型分组弹窗等）。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`：新增 `NagramSettingsBackCapsuleButton`（`44×44pt` `NagramGlassUIView` + `chevron.left` + `NagramTouchAnimator`）、`NagramSettingsPopGestureDelegate`、弱引用注册表 `NagramSettingsNavRegistry`（安全 swizzle `pushViewController`/`setViewControllers`/`viewWillLayoutSubviews` 自动替换全部 `index >= 1` 返回按钮），并新增 `installsTopFeather: Bool`（弹窗内 `false` 仅接管返回胶囊与透明顶栏、不遮挡弹窗磨砂底）与模态边界截断查找。
+  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`：新增 `LiquidGlassSheetMetrics`（`cornerRadius = 38`、`ctaHeight = 50`、`actionCircleDiameter = 48`）；`LiquidGlassNavBarIconChrome` / `LiquidGlassNavBarPillChrome` 默认尺寸对齐 `44pt`；`LiquidGlassSheetChrome` 接入 `.presentationCornerRadius(38)`、`LegacySheetGlassBackdropHelper` 38pt 兜底及 `NagramSettingsChrome(installsTopFeather: false)`；新增 `LiquidGlassProminentPillButtonStyle`、`LiquidGlassSecondaryPillButtonStyle`、`LiquidGlassFloatingActionCircle`。
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`：新增全局 `UISheetPresentationController` 安全 swizzle，为全应用 iOS 16–25 液态玻璃弹窗统一施加 `38pt` 顶角（豁免自定义 `>= 16pt` 圆角，关闭玻璃即时还原，iOS 26+ no-op）。
+  - `src/ios/Views/Providers/ProviderInstancesView.swift` & `UnifiedModelPicker.swift`：移除 `.topBarLeading` `EditButton()`，改为右侧独立 `44pt`「编辑」胶囊 + `+` 圆形胶囊；补齐新建分组弹窗 `LiquidGlassSheetChrome()`。
+  - `src/ios/Views/ContentView/Sheets/DeleteConfirmSheet.swift`、`ContentView+SelectionToolbar.swift`、`ExportPreviewSheet.swift`：删除确认升级 `50pt` 主/次胶囊 CTA；首页多选与导出预览底部动作栏升级为独立悬浮 `48×48pt` 圆形玻璃按钮（无 `.bar` 矩形底板）。
+  - `src/ios/Views/Chat/AIChatView/AIChatView.swift`、`ChatShareSelectionView.swift`、`CompactSummarySheet.swift`、`SessionMemoryView.swift`、`src/ios/Views/Rootfs/FileBrowserView.swift`：全面同步会话 `...` 二级/三级弹窗的 `LiquidGlassSheetChrome()`（`38pt` 圆角 + `44pt` `<` 返回胶囊）、`44pt` 顶栏胶囊/圆钮、`50pt`「分享 (N)」/「撤销压缩」底部 CTA 及分享预览底部悬浮 `26pt` 玻璃控制条。
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`、`scripts/minismod_accordion_regression.py`、`scripts/nagram_optics_menu_regression.py`：新增 `settingsBackCapsuleTest()` 模拟器回归（校验 `44×44pt` `<` 胶囊、点击返回、右滑手势与关闭玻璃还原）及 8 项新增源码接线契约（总计 48 项）。
+- **验证与 CI**：Swift 5/6 parse（14 个修改文件）+ 全套 6 项本地回归全部通过（`NAGRAM_WIRING_CONTRACTS_OK checks=48`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`、`BROWSER_READER_LOGIC_OK checks=436`、`GLASS_CHROME_POLICIES_OK checks=7`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`）；推送并触发 `build-ios.yml` 构建。
+
 ### `41edcf5` · 2026-12-06 · 修复 `NagramGroupedListStyle` 26pt 分组卡片圆角在 `backgroundConfiguration` 模式下未生效的根因并新增模拟器像素回归
 - **根因定位（真机截图像素实测 + iOS 16.5 SDK `UICollectionViewCell.h` 核证）**：
   - 真机截图实测行高已生效为 `52pt`（`156px @3x`），但分组卡片圆角仍为系统默认 `10pt`（`30px`）。
