@@ -107,7 +107,16 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### `bc1e4ec` · 2026-12-05 · 设置页面改标准满屏、全栈透明羽化顶栏与 29×29pt 系统/Nagram 级设置图标（本地分支 `mod-nagram-grouped-list-26pt-20261205`，未推送）
+### `3d0feae` · 2026-12-05 · 修复 `NagramSettingsChrome` 子级 `UINavigationController` 解析并合并推送构建
+- **改动目的**：
+  1. 修复 `NagramSettingsChrome` 挂在 `SettingsSheet` `NavigationStack` 外侧时，`findNavigationController()` 仅沿 responder chain 向上查找可能返回 `nil`、导致顶部透明羽化导航栏在真机上未挂上的隐患；同时继续保持 probe 位于 `NavigationStack` 外侧，确保 push 二级/三级设置页面时不会因根视图离屏（`window == nil`）误拆羽化层。
+  2. 防止 SwiftUI push 二级页面时覆盖 `UINavigationBarAppearance`（新增 `compactScrollEdgeAppearance` 同步与 O(1) 引用校验），并监听 `navigationBar.isHidden` / `alpha` 同步显隐羽化层。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`：`findNavigationController()` 改为向上查找 + 宿主 VC 子树 BFS（`findDescendantNavigationController`）双保险；新增 `layoutSubviews()` 补挂载与最多 3 次短延迟发现重试；新增 `ensureTransparentAppearance`（含 `compactScrollEdgeAppearance`）与 `bar.isHidden` / `bar.alpha` KVO 同步；`observations`/`settingsObserver` 标记 `nonisolated(unsafe)` 对齐 Swift 6 并发规则。
+  - `scripts/nagram_optics_menu_regression.py`：补充 `findDescendantNavigationController` 与 `compactScrollEdgeAppearance` 合约断言（40 项合约 + 1163 项逻辑全过）。
+- **验证与 CI**：Swift 5/6 parse + 6 项本地回归全部通过；连同 `2f1dfc2` 与 `bc1e4ec` fast-forward 合入 `mod-nagram-clean-20261205` 并推送触发 CI 构建。
+
+### `bc1e4ec` · 2026-12-05 · 设置页面改标准满屏、全栈透明羽化顶栏与 29×29pt 系统/Nagram 级设置图标
 - **改动目的**：
   1. 解决设置页面以 `.sheet` 弹出时顶部明显露出底层缩小首页会话列表的问题，改为标准满屏（`.fullScreenCover`）呈现。
   2. 解决设置主页及二级设置菜单图标（旧 `21×21pt` 小圆圈及前 3 项裸 SF Symbol）偏小且风格不统一的问题，统一升级为对齐 iOS 系统设置（`29×29pt`）与 Nagram（`30×30pt`）的 `29×29pt` 连续圆角渐变徽章。
@@ -120,7 +129,7 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
   - `scripts/nagram_optics_menu_regression.py`：新增设置满屏路由、单一 `fullScreenCover`、无重复 cell swizzle 及 29pt 一级/二级图标合约断言（总计 40 项合约）。
 - **验证与 CI**：Swift 5/6 parse（全部 13 个相关 Swift 文件）+ 全套本地回归通过（`NAGRAM_WIRING_CONTRACTS_OK checks=40`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`、`BROWSER_READER_LOGIC_OK checks=436`、`GLASS_CHROME_POLICIES_OK checks=7`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`、`AppearanceSecondarySettingsTests` ALL PASSED）；保留在本地分支 `mod-nagram-grouped-list-26pt-20261205` 待用户确认后推送构建。
 
-### `2f1dfc2` · 2026-12-05 · 玻璃效果主题下全局圆角分组页面对齐 Nagram 26pt 参数（本地分支 `mod-nagram-grouped-list-26pt-20261205`，未推送）
+### `2f1dfc2` · 2026-12-05 · 玻璃效果主题下全局圆角分组页面对齐 Nagram 26pt 参数
 - **改动目的**：
   1. 在 `fa166d6` 基础上，为 iOS 16–25 液态玻璃主题下的全 App 系统圆角分组页面（设置主页、全部设置子页、Providers/ModelGroups/Skills/MCP/Memory/Storage/Backup/Alarms 等 `List` / `Form` `.insetGrouped` 页面）统一对齐 Nagram-iOS 实测与源码参数。
   2. 严格保留所有已经自定义过的圆角（首页手风琴卡片、消息气泡、输入框、弹出菜单、顶栏胶囊、行内图标/缩略图等）以及所有 `.listStyle(.plain)` 列表原貌不变。
@@ -140,7 +149,7 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
   - `src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`：新增 `resolvedTopInset()`、`viewSafeAreaInsetsDidChange()` 与 `lastKnownNavBarBottom` 缓存，精准对齐 `collection.contentInset.top` 与折叠悬浮迷你条 `AccordionMiniBarView` 的顶距，避免早帧首行被压和 push/swipe-back 过渡期跳动。
   - `src/ios/Views/ContentView/ContentView+NativeAccordion.swift`：`StickySectionLabelBackdrop` 在液态玻璃且未开启「降低透明度」时改为 `Color.clear` 无背景（关闭液态玻璃或开启降低透明度时回退主题页底色）；保留 `AccordionCollectionLayout` 吸顶逻辑。
   - `scripts/nagram_optics_menu_regression.py`、`scripts/accordion-tests/SidebarChromeTests.swift`：补充首页顶栏延展、顶距防跳动、无背景吸顶标签源码合约，以及模拟器 UIKit 顶栏穿透与内边距几何断言。
-- **验证与 CI**：Swift 5/6 parse + 6 项本地回归全部通过（`NAGRAM_WIRING_CONTRACTS_OK checks=31`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1099`、`BROWSER_READER_LOGIC_OK checks=436`、`GLASS_CHROME_POLICIES_OK checks=7`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`）；已推送待 CI 构建验收。
+- **验证与 CI**：Swift 5/6 parse + 6 项本地回归全部通过（`NAGRAM_WIRING_CONTRACTS_OK checks=31`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1099`、`BROWSER_READER_LOGIC_OK checks=436`、`GLASS_CHROME_POLICIES_OK checks=7`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`）；CI Run `#47527632704` 构建成功。
 
 ### `91313b0` · 2026-12-05 · 顶栏方案 A 光学对齐、浏览器展开态吸顶净空、首页置顶栏去灰条
 - **改动目的**：
