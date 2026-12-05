@@ -20,6 +20,7 @@
 | --- | --- | --- |
 | Nagram 光学引擎 | `src/ios/Views/ContentView/Support/NagramOptics.swift` | 零依赖实现：`CABackdropLayer` + `gaussianBlur` + `colorMatrix`(饱和度 2.67) + `variableBlur`（90-stop 80pt LUT）、`NagramGlassUIView`、`NagramEdgeEffectUIView`、非阻塞弹性按压 `NagramHighlightGestureRecognizer`、`NagramOpticsThemeBridge`。 |
 | 液态玻璃公共层 | `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift` | iOS 16–25 液态玻璃统一表面、胶囊/按钮/Sheet/弹窗尺寸度量（`LiquidGlassNavBarMetrics`）与降级策略。 |
+| 玻璃主题圆角分组列表 | `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift` | iOS 16–25 液态玻璃开启时，统一全局 `.insetGrouped` 分组页面几何参数为 Nagram 规范（26pt 连续圆角、52pt 单行最小行高、16pt 紧凑侧边距、24pt 分组间距），严格豁免已自定义圆角、`.plain` 列表及 iOS 26+。 |
 | 纯 UIKit 弹出菜单 | `src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift` | 直接挂载 `UIWindow` 的液态玻璃弹出菜单（不弹 Modal VC、不顶掉键盘）、全局键盘追踪 `NagramKeyboardTracker`、行内子菜单展开、锚点 `CADisplayLink` 实时跟随、溢出自动滚动。 |
 | 聊天壁纸系统 | `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift` + `Assets.xcassets/TGPattern*.imageset`（8 套） | 内置 8 套 Telegram 矢量底纹壁纸、自定义图库照片导入、渐变叠加与顶底边缘无缝克隆渲染。 |
 | 发送飞行动画 | `src/ios/Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift` | Telegram/Nagram 风格消息发送上浮入列动画。 |
@@ -31,7 +32,7 @@
 
 | 功能域 | 上游修改文件 | MinisMod 接入内容 |
 | --- | --- | --- |
-| App 启动与配置 | `src/ios/MinisApp.swift`、`ConfigRegistry+Builtins.swift`、`AppStorageFields.swift`、`Localizable.xcstrings` | 启动调用 `NagramOpticsBridgeInstaller.installIfNeeded()`；新增壁纸/液态玻璃/最近分组的 `@AppStorage` 键及中英文本地化词条。 |
+| App 启动与配置 | `src/ios/MinisApp.swift`、`ConfigRegistry+Builtins.swift`、`AppStorageFields.swift`、`Localizable.xcstrings` | 启动调用 `NagramOpticsBridgeInstaller.installIfNeeded()` 与 `NagramGroupedListStyler.installIfNeeded()`；根视图挂载 `NagramGroupedListEnvironmentModifier()`；新增壁纸/液态玻璃/最近分组的 `@AppStorage` 键及中英文本地化词条。 |
 | 聊天页顶栏与背景 | `AIChatView.swift`、`NavBarModifiers.swift`、`ChatToolbarHost.swift` | 挂载 `ChatWallpaperBackdropView()`；自定义 44pt 悬浮顶栏 + `ChatLegacyTopEdgeBlurVeil`（`NagramChatEdgeEffect(.top)`）；暴露 `composerAnchorProbe`。 |
 | 聊天页输入栏与发送 | `AIChatView+InputBar.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputPopups.swift`、`AIChatView+Send.swift`、`ComposerSurface.swift`、`MessageListInfrastructure.swift` | Dock 同心圆角输入栏；底部 `NagramChatEdgeEffect(.bottom)`；`+` 菜单绑定 `composerAnchorProbe`；输入弹窗去 `.compositingGroup()` 保持实时玻璃；`SelfSizingCell.prepareForReuse` 清理 `nagramSendTransform`/`nagramSendOpacity`。 |
 | 聊天链接与内置浏览器 | `AIChatView+LinkAndDrop.swift`、`BrowserSheetView.swift`、`BrowserWebView.swift`、`BrowserUseManager.swift`、`BrowserTabPool.swift`、`BrowserHistory.swift` | 聊天链接走主 `BrowserSheetView`；悬浮折叠阅读顶/底栏、同心 iPhone 屏幕圆角、`WKWebView` KVO 监听 `canGoBack`/`canGoForward`、静态顶部吸顶留白 `topViewportOffset`。 |
@@ -62,6 +63,11 @@
    - 聊天 `+` 附件菜单：左边对齐工具调用条（`FloatingToolBar`），底边对齐工具预览小窗，通过 `CADisplayLink` 实时追踪键盘收放动画。
    - 顶栏 `...` 等长菜单：根据 `NagramKeyboardTracker` 在键盘上方自动限高并开启垂直滚动（`showsVerticalScrollIndicator` + `alwaysBounceVertical`）。
    - 子菜单：采用行内原地展开（`expandedItemID`），左留白槽统一放置 `>` / `v` / `✓`，所有菜单项标题左对齐。
+5. **玻璃主题全局 `.insetGrouped` 圆角分组页面参数（完全对齐 Nagram-iOS 实测与源码基线）**
+   - 仅在 iOS 16–25 且开启 `liquidGlassLegacyEnabled` 时生效；iOS 26+ 严格 no-op，关闭开关立即免重启还原为系统 10pt/44pt 样式。
+   - 分组卡片圆角：`26.0 pt`（`.continuous` 连续曲率）——单行自动钳位 `min(26, height/2)` 成完美全胶囊，多行首行仅上两角、中间行严格 `0pt` 直角、末行仅下两角。
+   - 单行最小行高：`52.0 pt`（`= 2 × 26 pt`）；紧凑宽度左右外边距：`16.0 pt`；分组间距：`24.0 pt`（iOS 17–25 走 SwiftUI `.listSectionSpacing(.custom(24))`，iOS 16 通过 `UICollectionViewCompositionalLayoutConfiguration.interSectionSpacing` 补足）。
+   - 非侵入豁免：已自定义的非系统圆角、`cell.contentView` 内子视图、`NativeAccordionList`、`MessageList` 及全部 `.listStyle(.plain)` 列表（`FileBrowserView`、`BrowserSheetView`、`ContentView+SessionList` 显式保留 `44pt` 最小行高）均保持原样不动。
 
 ---
 
@@ -95,6 +101,17 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 ---
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
+
+### `2f1dfc2` · 2026-12-05 · 玻璃效果主题下全局圆角分组页面对齐 Nagram 26pt 参数（本地分支 `mod-nagram-grouped-list-26pt-20261205`，未推送）
+- **改动目的**：
+  1. 在 `fa166d6` 基础上，为 iOS 16–25 液态玻璃主题下的全 App 系统圆角分组页面（设置主页、全部设置子页、Providers/ModelGroups/Skills/MCP/Memory/Storage/Backup/Alarms 等 `List` / `Form` `.insetGrouped` 页面）统一对齐 Nagram-iOS 实测与源码参数。
+  2. 严格保留所有已经自定义过的圆角（首页手风琴卡片、消息气泡、输入框、弹出菜单、顶栏胶囊、行内图标/缩略图等）以及所有 `.listStyle(.plain)` 列表原貌不变。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`（新增）：定义 `NagramGroupedListMetrics`（`26pt` `.continuous` 圆角、`52pt` 最小行高、`16pt` 紧凑左右边距、`24pt` 分组间距）、根环境修饰器 `NagramGroupedListEnvironmentModifier`（先 `AnyView` 擦除防 WMO 膨胀），以及 `NagramGroupedListStyler`（安全 swizzle `UICollectionViewListCell`、`UICollectionView` 与 `_UISystemBackgroundView`，按实时 `indexPath` 精确区分单行胶囊/首行/中间行直角/末行，禁用隐式动画，并监听 `LiquidGlassLegacySettings.didChangeNotification` 实现开关切换即时还原）。
+  - `src/ios/MinisApp.swift`：启动调用 `NagramGroupedListStyler.installIfNeeded()`，根视图挂载 `.modifier(NagramGroupedListEnvironmentModifier())`。
+  - `src/ios/Views/Rootfs/FileBrowserView.swift`、`src/ios/Agent/BrowserUse/BrowserSheetView.swift`、`src/ios/Views/ContentView/ContentView+SessionList.swift`：全项目 5 处非 Debug `.listStyle(.plain)` 显式保留 `.environment(\.defaultMinListRowHeight, 44)`，与分组圆角页面隔离。
+  - `scripts/nagram_optics_menu_regression.py`：新增 5 项接线合约与 64 项 `NagramGroupedListMetrics` 可执行 Swift 逻辑断言（覆盖单行/多行/矮行/高行/还原 10pt/横竖屏 insetGrouped 识别/自定义圆角豁免）。
+- **验证与 CI**：Swift 5/6 parse 与全套本地回归通过（`NAGRAM_WIRING_CONTRACTS_OK checks=36`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`、`BROWSER_READER_LOGIC_OK checks=436`、`BROWSER_TAB_UI_LOGIC_OK checks=24`、`GLASS_CHROME_POLICIES_OK checks=7`、`launch_session_regression`、`BUNDLE_ID_SOURCE_PASS`）；按用户要求仅保留在本地分支 `mod-nagram-grouped-list-26pt-20261205`，未推送、未触发 CI。
 
 ### `267f5f0` · 2026-12-05 · 首页列表延伸至透明顶栏背后（对齐会话页方案 A）+ 吸顶分组标签去背景
 - **改动目的**：
