@@ -151,8 +151,10 @@ def check_wiring_contracts():
         ('badgeSize: CGFloat = 29.0' in settings_chrome
          and 'badgeCornerRadius: CGFloat = 7.5' in settings_chrome
          and 'NagramEdgeEffectUIView' in settings_chrome
+         and 'findDescendantNavigationController' in settings_chrome
+         and 'compactScrollEdgeAppearance' in settings_chrome
          and 'UICollectionViewListCell' not in settings_chrome,
-         'NagramSettingsChrome defines 29pt icon badges + feathered top nav bar without duplicate cell swizzling'),
+         'NagramSettingsChrome defines 29pt icon badges + descendant-safe feathered top nav bar without duplicate cell swizzling'),
         (all('NagramSettingsIconBadge(' in src for src in (backup_icon, shared_folders, storage_mgmt, mount_detail, backup_settings, cloud_sync, env_vars))
          and 'NagramSettingsAssetIconBadge(' in helper_settings
          and all('frame(width: 21, height: 21)' not in src for src in (backup_icon, shared_folders, storage_mgmt, mount_detail, backup_settings, cloud_sync, env_vars, helper_settings)),

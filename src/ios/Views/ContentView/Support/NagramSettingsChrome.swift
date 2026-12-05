@@ -142,6 +142,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         var styleEnabled: Bool = true
         private weak var attachedNav: UINavigationController?
         private var attachment: NagramSettingsNavBackdropAttachment?
+        private var pendingRetryToken: Int = 0
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -161,14 +162,20 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
             }
         }
 
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if window != nil && attachedNav == nil {
+                syncAttachment()
+            }
+        }
+
         func syncAttachment() {
             guard window != nil else { return }
             guard let nav = findNavigationController() else {
-                DispatchQueue.main.async { [weak self] in
-                    self?.syncAttachmentIfMounted()
-                }
+                scheduleDiscoveryRetries()
                 return
             }
+            pendingRetryToken &+= 1
             if attachedNav !== nav {
                 detach()
                 attachedNav = nav
@@ -178,33 +185,80 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
             }
         }
 
-        private func syncAttachmentIfMounted() {
-            guard window != nil, let nav = findNavigationController() else { return }
-            if attachedNav !== nav {
-                detach()
-                attachedNav = nav
-                attachment = NagramSettingsNavBackdropAttachment(nav: nav, enabled: styleEnabled)
-            } else {
-                attachment?.apply(enabled: styleEnabled)
+        private func scheduleDiscoveryRetries() {
+            pendingRetryToken &+= 1
+            let token = pendingRetryToken
+            let delays: [TimeInterval] = [0.0, 0.05, 0.15]
+            for delay in delays {
+                let work: @Sendable () -> Void = { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.pendingRetryToken == token, self.window != nil else { return }
+                        if let nav = self.findNavigationController() {
+                            self.pendingRetryToken &+= 1
+                            if self.attachedNav !== nav {
+                                self.detach()
+                                self.attachedNav = nav
+                                self.attachment = NagramSettingsNavBackdropAttachment(nav: nav, enabled: self.styleEnabled)
+                            } else {
+                                self.attachment?.apply(enabled: self.styleEnabled)
+                            }
+                        }
+                    }
+                }
+                if delay == 0.0 {
+                    DispatchQueue.main.async(execute: work)
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+                }
             }
         }
 
         func detach() {
+            pendingRetryToken &+= 1
             attachment?.teardown()
             attachment = nil
             attachedNav = nil
         }
 
+        /// Resolves `SettingsSheet`'s `UINavigationController` whether this probe sits
+        /// inside the stack (walk up responder chain) OR on the outer `NavigationStack`
+        /// wrapper (walk down the hosting `UIViewController`'s `children` via BFS so
+        /// the probe stays alive across every secondary/tertiary push & pop).
         private func findNavigationController() -> UINavigationController? {
+            var firstHostVC: UIViewController?
             var responder: UIResponder? = next
             while let current = responder {
                 if let nav = current as? UINavigationController {
                     return nav
                 }
-                if let vc = current as? UIViewController, let nav = vc.navigationController {
-                    return nav
+                if let vc = current as? UIViewController {
+                    if let nav = vc.navigationController {
+                        return nav
+                    }
+                    if firstHostVC == nil {
+                        firstHostVC = vc
+                    }
                 }
                 responder = current.next
+            }
+            if let host = firstHostVC {
+                return Self.findDescendantNavigationController(in: host)
+            }
+            return nil
+        }
+
+        private static func findDescendantNavigationController(in root: UIViewController) -> UINavigationController? {
+            var queue: [UIViewController] = root.children
+            var index = 0
+            while index < queue.count {
+                let vc = queue[index]
+                index += 1
+                if let nav = vc as? UINavigationController {
+                    return nav
+                }
+                if !vc.children.isEmpty {
+                    queue.append(contentsOf: vc.children)
+                }
             }
             return nil
         }
@@ -216,12 +270,14 @@ private final class NagramSettingsNavBackdropAttachment {
     weak var nav: UINavigationController?
     private var enabled: Bool = false
     private var edgeEffectView: NagramEdgeEffectUIView?
+    private var transparentAppearance: UINavigationBarAppearance?
     private var savedStandardAppearance: UINavigationBarAppearance?
     private var savedScrollEdgeAppearance: UINavigationBarAppearance?
     private var savedCompactAppearance: UINavigationBarAppearance?
+    private var savedCompactScrollEdgeAppearance: UINavigationBarAppearance?
     private var hasSavedAppearance = false
-    private var observations: [NSKeyValueObservation] = []
-    private var settingsObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var observations: [NSKeyValueObservation] = []
+    private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
 
     init(nav: UINavigationController, enabled: Bool) {
         self.nav = nav
@@ -247,6 +303,12 @@ private final class NagramSettingsNavBackdropAttachment {
             bar.observe(\.center, options: [.new]) { [weak self] _, _ in
                 Task { @MainActor in self?.layoutBackdrop() }
             },
+            bar.observe(\.isHidden, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.layoutBackdrop() }
+            },
+            bar.observe(\.alpha, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.layoutBackdrop() }
+            },
             nav.view.observe(\.bounds, options: [.new]) { [weak self] _, _ in
                 Task { @MainActor in self?.layoutBackdrop() }
             },
@@ -262,6 +324,29 @@ private final class NagramSettingsNavBackdropAttachment {
         }
     }
 
+    private func ensureTransparentAppearance(on bar: UINavigationBar) {
+        let transparent = transparentAppearance ?? {
+            let appearance = UINavigationBarAppearance()
+            appearance.configureWithTransparentBackground()
+            appearance.shadowColor = .clear
+            appearance.backgroundColor = .clear
+            transparentAppearance = appearance
+            return appearance
+        }()
+        if bar.standardAppearance !== transparent {
+            bar.standardAppearance = transparent
+        }
+        if bar.scrollEdgeAppearance !== transparent {
+            bar.scrollEdgeAppearance = transparent
+        }
+        if bar.compactAppearance !== transparent {
+            bar.compactAppearance = transparent
+        }
+        if bar.compactScrollEdgeAppearance !== transparent {
+            bar.compactScrollEdgeAppearance = transparent
+        }
+    }
+
     func apply(enabled: Bool) {
         self.enabled = enabled
         guard let nav else { return }
@@ -272,15 +357,10 @@ private final class NagramSettingsNavBackdropAttachment {
                 savedStandardAppearance = bar.standardAppearance
                 savedScrollEdgeAppearance = bar.scrollEdgeAppearance
                 savedCompactAppearance = bar.compactAppearance
+                savedCompactScrollEdgeAppearance = bar.compactScrollEdgeAppearance
                 hasSavedAppearance = true
             }
-            let transparent = UINavigationBarAppearance()
-            transparent.configureWithTransparentBackground()
-            transparent.shadowColor = .clear
-            transparent.backgroundColor = .clear
-            bar.standardAppearance = transparent
-            bar.scrollEdgeAppearance = transparent
-            bar.compactAppearance = transparent
+            ensureTransparentAppearance(on: bar)
 
             if edgeEffectView == nil {
                 let v = NagramEdgeEffectUIView()
@@ -292,11 +372,9 @@ private final class NagramSettingsNavBackdropAttachment {
                 edgeEffectView = v
             }
             if let v = edgeEffectView {
-                v.isHidden = false
                 if v.superview !== nav.view {
                     nav.view.insertSubview(v, belowSubview: bar)
                 }
-                v.refresh()
                 layoutBackdrop()
             }
         } else {
@@ -304,6 +382,7 @@ private final class NagramSettingsNavBackdropAttachment {
                 if let std = savedStandardAppearance { bar.standardAppearance = std }
                 bar.scrollEdgeAppearance = savedScrollEdgeAppearance
                 bar.compactAppearance = savedCompactAppearance
+                bar.compactScrollEdgeAppearance = savedCompactScrollEdgeAppearance
             }
             edgeEffectView?.isHidden = true
         }
@@ -324,6 +403,12 @@ private final class NagramSettingsNavBackdropAttachment {
     func layoutBackdrop() {
         guard enabled, let nav, let v = edgeEffectView else { return }
         let bar = nav.navigationBar
+        ensureTransparentAppearance(on: bar)
+        let shouldHide = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
+        if v.isHidden != shouldHide {
+            v.isHidden = shouldHide
+        }
+        guard !shouldHide else { return }
         let width = nav.view.bounds.width
         guard width > 1 else { return }
         let barBottom = bar.frame.maxY > 1 ? bar.frame.maxY : (nav.view.safeAreaInsets.top + 44)
