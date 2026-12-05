@@ -1350,6 +1350,7 @@ struct BrowserDownloadPanelSheet: View {
                         }
                     }
                     .listStyle(.plain)
+                    .environment(\.defaultMinListRowHeight, 44)
                 }
             }
             .navigationTitle(Text("Downloads", comment: "Downloads panel title"))

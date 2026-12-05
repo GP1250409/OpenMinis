@@ -350,6 +350,7 @@ extension ContentView {
 
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 44)
         .scrollContentBackground(.hidden)
         .background(ThemedSidebarPageBackground().ignoresSafeArea())
         .onAppear {
@@ -464,6 +465,7 @@ extension ContentView {
 
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 44)
         .scrollContentBackground(.hidden)
         .background(ThemedSidebarPageBackground().ignoresSafeArea())
         .navigationSplitViewColumnWidth(min: 340, ideal: 380, max: 500)

@@ -1,0 +1,691 @@
+//
+//  NagramGroupedListStyle.swift
+//  Minis-mod — Nagram-aligned 26pt insetGrouped card geometry for iOS 16–25 Liquid Glass
+//
+//  Aligns all system `.insetGrouped` grouped-card pages (Settings, sub-settings,
+//  forms, pickers, sheets) to the measured Nagram-iOS glass list specification
+//  when Liquid Glass legacy mode is enabled on iOS 16–25:
+//    - Corner radius:    26.0 pt (`.continuous`), clamped to `height / 2` on single-row pills
+//    - Min row height:   52.0 pt (single-row cards form exact 26pt-radius pills)
+//    - Horizontal inset: 16.0 pt (matching Nagram 48px @3x -> 358pt card on 390pt screen)
+//    - Section spacing:  24.0 pt (matching Nagram 72px @3x inter-section gap)
+//
+//  Strict non-interference guarantees:
+//    1. No-op on iOS 26+ (native Liquid Glass owns grouped list geometry).
+//    2. Instant restore to native iOS 16–18 geometry when `liquidGlassLegacyEnabled`
+//       is turned OFF (no app restart required).
+//    3. Leaves all already-customized corners untouched:
+//       - Never touches `NativeAccordionList` (`AccordionHostingCell`), `MessageList`
+//         (`SelfSizingCell`), `.plain` lists, or custom `UICollectionViewFlowLayout`.
+//       - Never touches any subview inside `cell.contentView` (icons, thumbnails, badges).
+//       - Preserves any custom non-system corner radius already applied to a cell background.
+//
+
+import ObjectiveC
+import QuartzCore
+import SwiftUI
+import UIKit
+
+// MARK: - Nagram Grouped List Metrics (Pure Value Spec)
+
+// BEGIN NagramGroupedListMetrics
+enum NagramGroupedListMetrics {
+    /// Nagram `PresentationResourcesItemList.cornersImage(..., glass: true)` &
+    /// `ListSectionComponent(.glass)` corner radius.
+    static let cornerRadius: CGFloat = 26.0
+    /// Single-row capsule height (`156px @3x = 52pt = 2 * 26pt`).
+    static let minRowHeight: CGFloat = 52.0
+    /// Horizontal outer card inset (`48px @3x = 16pt`).
+    static let horizontalInset: CGFloat = 16.0
+    /// Inter-section vertical spacing (`72px @3x = 24pt`).
+    static let sectionSpacing: CGFloat = 24.0
+
+    /// Native iOS 16–18 default `.insetGrouped` corner radius.
+    static let legacySystemCornerRadius: CGFloat = 10.0
+    /// Native iOS 16–18 default SwiftUI list row minimum height.
+    static let systemDefaultMinRowHeight: CGFloat = 44.0
+    /// Additional inter-section spacing added on iOS 16 (where SwiftUI lacks
+    /// `.listSectionSpacing`) to bring the ~20pt default gap up to 24pt.
+    static let iOS16InterSectionSpacingDelta: CGFloat = 4.0
+    /// Minimum symmetric horizontal gap (pt) distinguishing `.insetGrouped` from `.plain`.
+    static let minInsetGroupedSideGap: CGFloat = 12.0
+    /// Maximum tolerated left/right asymmetry (pt) for `.insetGrouped` identification.
+    static let maxInsetGroupedAsymmetry: CGFloat = 4.0
+
+    struct RowCornerSpec: Equatable, Sendable {
+        let radius: CGFloat
+        let maskedCorners: CACornerMask
+        let isSingleRow: Bool
+
+        var clipsToBounds: Bool { radius > 0.0 }
+    }
+
+    /// Computes exact per-row corner radius and `CACornerMask` for a grouped section.
+    /// - Single-row section (`rowCount == 1`): all 4 corners, `min(26, height * 0.5)`.
+    /// - Multi-row first row: top 2 corners only, `min(26, height)`.
+    /// - Multi-row last row: bottom 2 corners only, `min(26, height)`.
+    /// - Multi-row middle row: square (`0pt`, empty mask) — prevents UIKit's
+    ///   per-row capsule bug when overriding grouped cell corners.
+    static func cornerSpec(
+        row: Int,
+        rowCount: Int,
+        cellHeight: CGFloat,
+        targetRadius: CGFloat = cornerRadius
+    ) -> RowCornerSpec {
+        guard rowCount > 0, row >= 0, row < rowCount, cellHeight > 0.0, targetRadius > 0.0 else {
+            return RowCornerSpec(radius: 0.0, maskedCorners: [], isSingleRow: false)
+        }
+        let isFirst = (row == 0)
+        let isLast = (row == rowCount - 1)
+        if isFirst && isLast {
+            return RowCornerSpec(
+                radius: min(targetRadius, cellHeight * 0.5),
+                maskedCorners: [
+                    .layerMinXMinYCorner, .layerMaxXMinYCorner,
+                    .layerMinXMaxYCorner, .layerMaxXMaxYCorner
+                ],
+                isSingleRow: true
+            )
+        } else if isFirst {
+            return RowCornerSpec(
+                radius: min(targetRadius, cellHeight),
+                maskedCorners: [.layerMinXMinYCorner, .layerMaxXMinYCorner],
+                isSingleRow: false
+            )
+        } else if isLast {
+            return RowCornerSpec(
+                radius: min(targetRadius, cellHeight),
+                maskedCorners: [.layerMinXMaxYCorner, .layerMaxXMaxYCorner],
+                isSingleRow: false
+            )
+        } else {
+            return RowCornerSpec(radius: 0.0, maskedCorners: [], isSingleRow: false)
+        }
+    }
+
+    /// Distinguishes `.insetGrouped` list cells (symmetric >= 12pt side margins
+    /// inside safe area) from `.plain` full-bleed rows (0pt side margins).
+    static func isInsetGroupedGeometry(
+        cellFrame: CGRect,
+        collectionBounds: CGRect,
+        safeAreaInsets: UIEdgeInsets
+    ) -> Bool {
+        guard cellFrame.width > 0.0, collectionBounds.width > 0.0 else { return false }
+        let safeWidth = collectionBounds.width - safeAreaInsets.left - safeAreaInsets.right
+        guard safeWidth > minInsetGroupedSideGap * 2.0 else { return false }
+        let leftGap = cellFrame.minX - safeAreaInsets.left
+        let rightGap = (collectionBounds.width - safeAreaInsets.right) - cellFrame.maxX
+        guard leftGap >= minInsetGroupedSideGap, rightGap >= minInsetGroupedSideGap else {
+            return false
+        }
+        return abs(leftGap - rightGap) <= maxInsetGroupedAsymmetry
+    }
+
+    /// Returns `true` when an existing layer already has an explicitly customized
+    /// corner radius that is neither square (`0`) nor iOS's native grouped-card
+    /// default (`~10–12pt`), so already-customized corners are never overwritten.
+    static func shouldPreserveCustomCornerRadius(
+        _ existingRadius: CGFloat,
+        wasAppliedByStyler: Bool,
+        targetRadius: CGFloat = cornerRadius
+    ) -> Bool {
+        if wasAppliedByStyler { return false }
+        if existingRadius <= 0.5 { return false }
+        // Native iOS 16–18 insetGrouped default is 10pt (11–12pt on some grouped sheets).
+        if existingRadius >= 8.0 && existingRadius <= 13.0 { return false }
+        if abs(existingRadius - targetRadius) <= 0.5 { return false }
+        return true
+    }
+}
+// END NagramGroupedListMetrics
+
+// MARK: - SwiftUI Root Environment Modifier (Row Height + Section Spacing)
+
+/// Injects Nagram grouped-list row height (`52pt`) and section spacing (`24pt`
+/// on iOS 17–25) from the app root when iOS 16–25 Liquid Glass is enabled.
+/// Erases `content` once before `#available` branching to avoid Release WMO
+/// generic-tree multiplication on `WindowGroup`.
+struct NagramGroupedListEnvironmentModifier: ViewModifier {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+
+    private var isLegacyGlassActive: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return glassEnabled
+    }
+
+    func body(content: Content) -> some View {
+        let erased = AnyView(content)
+        if #available(iOS 26.0, *) {
+            erased
+        } else if #available(iOS 17.0, *) {
+            erased
+                .environment(
+                    \.defaultMinListRowHeight,
+                    isLegacyGlassActive
+                        ? NagramGroupedListMetrics.minRowHeight
+                        : NagramGroupedListMetrics.systemDefaultMinRowHeight
+                )
+                .listSectionSpacing(
+                    isLegacyGlassActive
+                        ? .custom(NagramGroupedListMetrics.sectionSpacing)
+                        : .default
+                )
+        } else {
+            erased
+                .environment(
+                    \.defaultMinListRowHeight,
+                    isLegacyGlassActive
+                        ? NagramGroupedListMetrics.minRowHeight
+                        : NagramGroupedListMetrics.systemDefaultMinRowHeight
+                )
+        }
+    }
+}
+
+// MARK: - UIKit Runtime Styler (iOS 16–25 Only)
+
+@MainActor
+enum NagramGroupedListStyler {
+    private static var didInstall = false
+    private static var toggleObserver: NSObjectProtocol?
+
+    nonisolated(unsafe) private static var layerBackupKey: UInt8 = 0
+    nonisolated(unsafe) private static var collectionBackupKey: UInt8 = 0
+    nonisolated(unsafe) private static var insetGroupedFlagKey: UInt8 = 0
+
+    private final class LayerCornerBackup: NSObject {
+        let cornerRadius: CGFloat
+        let cornerCurve: CALayerCornerCurve
+        let maskedCorners: CACornerMask
+        let masksToBounds: Bool
+
+        init(layer: CALayer) {
+            self.cornerRadius = layer.cornerRadius
+            self.cornerCurve = layer.cornerCurve
+            self.maskedCorners = layer.maskedCorners
+            self.masksToBounds = layer.masksToBounds
+        }
+    }
+
+    private final class CollectionLayoutBackup: NSObject {
+        let directionalLayoutMargins: NSDirectionalEdgeInsets
+        let preservesSuperviewLayoutMargins: Bool
+        let iOS16InterSectionSpacing: CGFloat?
+
+        init(
+            directionalLayoutMargins: NSDirectionalEdgeInsets,
+            preservesSuperviewLayoutMargins: Bool,
+            iOS16InterSectionSpacing: CGFloat?
+        ) {
+            self.directionalLayoutMargins = directionalLayoutMargins
+            self.preservesSuperviewLayoutMargins = preservesSuperviewLayoutMargins
+            self.iOS16InterSectionSpacing = iOS16InterSectionSpacing
+        }
+    }
+
+    static func installIfNeeded() {
+        if #available(iOS 26.0, *) { return }
+        guard !didInstall else { return }
+        didInstall = true
+
+        swizzleInstanceMethod(
+            on: UICollectionViewListCell.self,
+            original: #selector(UICollectionViewListCell.layoutSubviews),
+            swizzled: #selector(UICollectionViewListCell.nagramGrouped_layoutSubviews),
+            from: UICollectionViewListCell.self
+        )
+        swizzleInstanceMethod(
+            on: UICollectionViewListCell.self,
+            original: #selector(UICollectionViewListCell.apply(_:)),
+            swizzled: #selector(UICollectionViewListCell.nagramGrouped_apply(_:)),
+            from: UICollectionViewListCell.self
+        )
+        swizzleInstanceMethod(
+            on: UICollectionView.self,
+            original: #selector(UICollectionView.layoutSubviews),
+            swizzled: #selector(UICollectionView.nagramGrouped_collectionLayoutSubviews),
+            from: UICollectionView.self
+        )
+        let bgClassName = ("_UISystem" as NSString).appendingFormat("BackgroundView") as String
+        if let systemBgClass = NSClassFromString(bgClassName) {
+            swizzleInstanceMethod(
+                on: systemBgClass,
+                original: #selector(UIView.layoutSubviews),
+                swizzled: #selector(UIView.nagramGrouped_systemBgLayoutSubviews),
+                from: UIView.self
+            )
+        }
+
+        toggleObserver = NotificationCenter.default.addObserver(
+            forName: LiquidGlassLegacySettings.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                refreshAllActiveCollectionViews()
+            }
+        }
+    }
+
+    // MARK: Swizzle Helper (never mutates superclass IMP)
+
+    private static func swizzleInstanceMethod(
+        on targetClass: AnyClass,
+        original originalSelector: Selector,
+        swizzled swizzledSelector: Selector,
+        from sourceClass: AnyClass
+    ) {
+        guard let originalMethod = class_getInstanceMethod(targetClass, originalSelector),
+              let swizzledMethod = class_getInstanceMethod(sourceClass, swizzledSelector) else {
+            return
+        }
+        if targetClass !== sourceClass {
+            let added = class_addMethod(
+                targetClass,
+                swizzledSelector,
+                method_getImplementation(swizzledMethod),
+                method_getTypeEncoding(swizzledMethod)
+            )
+            guard added else { return }
+        }
+        guard let targetSwizzled = class_getInstanceMethod(targetClass, swizzledSelector) else {
+            return
+        }
+        let didAddOriginal = class_addMethod(
+            targetClass,
+            originalSelector,
+            method_getImplementation(targetSwizzled),
+            method_getTypeEncoding(targetSwizzled)
+        )
+        if didAddOriginal {
+            class_replaceMethod(
+                targetClass,
+                swizzledSelector,
+                method_getImplementation(originalMethod),
+                method_getTypeEncoding(originalMethod)
+            )
+        } else {
+            method_exchangeImplementations(originalMethod, targetSwizzled)
+        }
+    }
+
+    // MARK: Collection & Cell Styling
+
+    static func styleCollectionViewIfNeeded(_ collectionView: UICollectionView) {
+        if #available(iOS 26.0, *) { return }
+        guard collectionView.collectionViewLayout is UICollectionViewCompositionalLayout else {
+            return
+        }
+        if !LiquidGlassLegacySettings.isEnabledNow {
+            restoreCollectionViewIfNeeded(collectionView)
+            return
+        }
+        guard isInsetGroupedCollectionView(collectionView) else {
+            return
+        }
+
+        let backup: CollectionLayoutBackup
+        if let existing = objc_getAssociatedObject(collectionView, &collectionBackupKey) as? CollectionLayoutBackup {
+            backup = existing
+        } else {
+            let spacingBackup: CGFloat?
+            if #available(iOS 17.0, *) {
+                spacingBackup = nil
+            } else if let compLayout = collectionView.collectionViewLayout as? UICollectionViewCompositionalLayout {
+                spacingBackup = compLayout.configuration.interSectionSpacing
+            } else {
+                spacingBackup = nil
+            }
+            backup = CollectionLayoutBackup(
+                directionalLayoutMargins: collectionView.directionalLayoutMargins,
+                preservesSuperviewLayoutMargins: collectionView.preservesSuperviewLayoutMargins,
+                iOS16InterSectionSpacing: spacingBackup
+            )
+            objc_setAssociatedObject(collectionView, &collectionBackupKey, backup, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+
+        let desiredInset = NagramGroupedListMetrics.horizontalInset
+        if collectionView.traitCollection.horizontalSizeClass == .compact {
+            var margins = collectionView.directionalLayoutMargins
+            if abs(margins.leading - desiredInset) > 0.5 || abs(margins.trailing - desiredInset) > 0.5 {
+                collectionView.preservesSuperviewLayoutMargins = false
+                margins.leading = desiredInset
+                margins.trailing = desiredInset
+                collectionView.directionalLayoutMargins = margins
+            }
+        }
+
+        if #available(iOS 17.0, *) {
+            // iOS 17–25 section spacing is driven natively by `.listSectionSpacing(.custom(24))`.
+        } else if let compLayout = collectionView.collectionViewLayout as? UICollectionViewCompositionalLayout,
+                  let origSpacing = backup.iOS16InterSectionSpacing,
+                  origSpacing == 0.0 {
+            let targetSpacing = NagramGroupedListMetrics.iOS16InterSectionSpacingDelta
+            if abs(compLayout.configuration.interSectionSpacing - targetSpacing) > 0.5 {
+                let updated = compLayout.configuration
+                updated.interSectionSpacing = targetSpacing
+                compLayout.configuration = updated
+            }
+        }
+    }
+
+    static func styleListCellIfNeeded(_ cell: UICollectionViewListCell) {
+        if #available(iOS 26.0, *) { return }
+        if !LiquidGlassLegacySettings.isEnabledNow {
+            restoreCellBackgroundsIfNeeded(cell)
+            return
+        }
+        guard let collectionView = enclosingCollectionView(of: cell),
+              collectionView.collectionViewLayout is UICollectionViewCompositionalLayout else {
+            return
+        }
+        guard isInsetGroupedCell(cell, in: collectionView) else {
+            return
+        }
+        markInsetGrouped(collectionView)
+        styleCollectionViewIfNeeded(collectionView)
+
+        guard let spec = resolveCornerSpec(for: cell, in: collectionView) else {
+            return
+        }
+        if let bg = cell.backgroundView {
+            applyCornerSpec(spec, toBackgroundView: bg, customView: cell.backgroundConfiguration?.customView)
+        }
+        if let selBg = cell.selectedBackgroundView {
+            applyCornerSpec(spec, toBackgroundView: selBg, customView: nil)
+        }
+    }
+
+    static func styleSystemBackgroundViewIfNeeded(_ backgroundView: UIView) {
+        if #available(iOS 26.0, *) { return }
+        guard let cell = backgroundView.superview as? UICollectionViewListCell,
+              (cell.backgroundView === backgroundView || cell.selectedBackgroundView === backgroundView) else {
+            return
+        }
+        if !LiquidGlassLegacySettings.isEnabledNow {
+            restoreCellBackgroundsIfNeeded(cell)
+            return
+        }
+        guard let collectionView = enclosingCollectionView(of: cell),
+              collectionView.collectionViewLayout is UICollectionViewCompositionalLayout,
+              isInsetGroupedCell(cell, in: collectionView) else {
+            return
+        }
+        markInsetGrouped(collectionView)
+        guard let spec = resolveCornerSpec(for: cell, in: collectionView) else {
+            return
+        }
+        let customView = (cell.backgroundView === backgroundView) ? cell.backgroundConfiguration?.customView : nil
+        applyCornerSpec(spec, toBackgroundView: backgroundView, customView: customView)
+    }
+
+    // MARK: Corner Application & Restoration
+
+    private static func resolveCornerSpec(
+        for cell: UICollectionViewListCell,
+        in collectionView: UICollectionView
+    ) -> NagramGroupedListMetrics.RowCornerSpec? {
+        guard let indexPath = collectionView.indexPath(for: cell) else {
+            return nil
+        }
+        let section = indexPath.section
+        guard section >= 0, section < collectionView.numberOfSections else {
+            return nil
+        }
+        let rowCount = collectionView.numberOfItems(inSection: section)
+        let height = cell.bounds.height
+        return NagramGroupedListMetrics.cornerSpec(
+            row: indexPath.item,
+            rowCount: rowCount,
+            cellHeight: height
+        )
+    }
+
+    private static func applyCornerSpec(
+        _ spec: NagramGroupedListMetrics.RowCornerSpec,
+        toBackgroundView backgroundView: UIView,
+        customView: UIView?
+    ) {
+        // Respect any background view that already defines a custom non-system corner radius.
+        let alreadyStyled = objc_getAssociatedObject(backgroundView, &layerBackupKey) != nil
+        if NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(
+            backgroundView.layer.cornerRadius,
+            wasAppliedByStyler: alreadyStyled
+        ) {
+            return
+        }
+        // If SwiftUI supplied a custom view that already sets its own custom radius,
+        // leave that custom view untouched.
+        if let customView,
+           NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(
+               customView.layer.cornerRadius,
+               wasAppliedByStyler: false
+           ) {
+            return
+        }
+
+        applyLayerSpec(spec, to: backgroundView)
+
+        // Update internal UIKit system fill/effect subviews (e.g. `_colorView`,
+        // `UIVisualEffectView`), never descending into SwiftUI hosting or custom views.
+        for subview in backgroundView.subviews {
+            if let customView, subview === customView { continue }
+            let className = NSStringFromClass(type(of: subview))
+            if className.contains("Hosting") { continue }
+            let subStyled = objc_getAssociatedObject(subview, &layerBackupKey) != nil
+            if NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(
+                subview.layer.cornerRadius,
+                wasAppliedByStyler: subStyled
+            ) {
+                continue
+            }
+            applyLayerSpec(spec, to: subview)
+        }
+    }
+
+    private static func applyLayerSpec(
+        _ spec: NagramGroupedListMetrics.RowCornerSpec,
+        to view: UIView
+    ) {
+        if objc_getAssociatedObject(view, &layerBackupKey) == nil {
+            let backup = LayerCornerBackup(layer: view.layer)
+            objc_setAssociatedObject(view, &layerBackupKey, backup, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        let layer = view.layer
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.cornerRadius = spec.radius
+        layer.cornerCurve = .continuous
+        layer.maskedCorners = spec.maskedCorners
+        layer.masksToBounds = spec.clipsToBounds
+        CATransaction.commit()
+    }
+
+    private static func restoreCellBackgroundsIfNeeded(_ cell: UICollectionViewListCell) {
+        let nativeSpec: NagramGroupedListMetrics.RowCornerSpec?
+        if let collectionView = enclosingCollectionView(of: cell),
+           isMarkedInsetGrouped(collectionView),
+           let indexPath = collectionView.indexPath(for: cell),
+           indexPath.section >= 0,
+           indexPath.section < collectionView.numberOfSections {
+            nativeSpec = NagramGroupedListMetrics.cornerSpec(
+                row: indexPath.item,
+                rowCount: collectionView.numberOfItems(inSection: indexPath.section),
+                cellHeight: cell.bounds.height,
+                targetRadius: NagramGroupedListMetrics.legacySystemCornerRadius
+            )
+        } else {
+            nativeSpec = nil
+        }
+
+        if let bg = cell.backgroundView {
+            restoreBackgroundViewIfNeeded(bg, nativeSpec: nativeSpec)
+        }
+        if let selBg = cell.selectedBackgroundView {
+            restoreBackgroundViewIfNeeded(selBg, nativeSpec: nativeSpec)
+        }
+    }
+
+    private static func restoreBackgroundViewIfNeeded(
+        _ backgroundView: UIView,
+        nativeSpec: NagramGroupedListMetrics.RowCornerSpec? = nil
+    ) {
+        restoreLayerIfNeeded(on: backgroundView, nativeSpec: nativeSpec)
+        for subview in backgroundView.subviews {
+            restoreLayerIfNeeded(on: subview, nativeSpec: nativeSpec)
+        }
+    }
+
+    private static func restoreLayerIfNeeded(
+        on view: UIView,
+        nativeSpec: NagramGroupedListMetrics.RowCornerSpec?
+    ) {
+        guard let backup = objc_getAssociatedObject(view, &layerBackupKey) as? LayerCornerBackup else {
+            return
+        }
+        let layer = view.layer
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let nativeSpec {
+            layer.cornerRadius = nativeSpec.radius
+            layer.cornerCurve = .continuous
+            layer.maskedCorners = nativeSpec.maskedCorners
+            layer.masksToBounds = nativeSpec.clipsToBounds
+        } else {
+            layer.cornerRadius = backup.cornerRadius
+            layer.cornerCurve = backup.cornerCurve
+            layer.maskedCorners = backup.maskedCorners
+            layer.masksToBounds = backup.masksToBounds
+        }
+        CATransaction.commit()
+        objc_setAssociatedObject(view, &layerBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func restoreCollectionViewIfNeeded(_ collectionView: UICollectionView) {
+        guard let backup = objc_getAssociatedObject(collectionView, &collectionBackupKey) as? CollectionLayoutBackup else {
+            return
+        }
+        collectionView.preservesSuperviewLayoutMargins = backup.preservesSuperviewLayoutMargins
+        collectionView.directionalLayoutMargins = backup.directionalLayoutMargins
+        if let origSpacing = backup.iOS16InterSectionSpacing,
+           let compLayout = collectionView.collectionViewLayout as? UICollectionViewCompositionalLayout {
+            let updated = compLayout.configuration
+            updated.interSectionSpacing = origSpacing
+            compLayout.configuration = updated
+        }
+        objc_setAssociatedObject(collectionView, &collectionBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    // MARK: Identification & Live Refresh
+
+    private static func enclosingCollectionView(of view: UIView) -> UICollectionView? {
+        var cursor: UIView? = view.superview
+        while let current = cursor {
+            if let cv = current as? UICollectionView { return cv }
+            cursor = current.superview
+        }
+        return nil
+    }
+
+    private static func markInsetGrouped(_ collectionView: UICollectionView) {
+        objc_setAssociatedObject(collectionView, &insetGroupedFlagKey, NSNumber(value: true), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func isMarkedInsetGrouped(_ collectionView: UICollectionView) -> Bool {
+        (objc_getAssociatedObject(collectionView, &insetGroupedFlagKey) as? NSNumber)?.boolValue == true
+    }
+
+    private static func isInsetGroupedCollectionView(_ collectionView: UICollectionView) -> Bool {
+        if isMarkedInsetGrouped(collectionView) { return true }
+        for cell in collectionView.visibleCells {
+            if let listCell = cell as? UICollectionViewListCell,
+               isInsetGroupedCell(listCell, in: collectionView) {
+                markInsetGrouped(collectionView)
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isInsetGroupedCell(
+        _ cell: UICollectionViewListCell,
+        in collectionView: UICollectionView
+    ) -> Bool {
+        if NagramGroupedListMetrics.isInsetGroupedGeometry(
+            cellFrame: cell.frame,
+            collectionBounds: collectionView.bounds,
+            safeAreaInsets: collectionView.safeAreaInsets
+        ) {
+            return true
+        }
+        // During transient swipe-action animations, `cell.frame` may shift slightly;
+        // trust the cached classification once the collection view is known insetGrouped.
+        return isMarkedInsetGrouped(collectionView)
+    }
+
+    static func refreshAllActiveCollectionViews() {
+        if #available(iOS 26.0, *) { return }
+        let enabled = LiquidGlassLegacySettings.isEnabledNow
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                refreshCollectionViews(in: window, enabled: enabled)
+            }
+        }
+    }
+
+    private static func refreshCollectionViews(in root: UIView, enabled: Bool) {
+        if let collectionView = root as? UICollectionView,
+           collectionView.collectionViewLayout is UICollectionViewCompositionalLayout {
+            if enabled {
+                styleCollectionViewIfNeeded(collectionView)
+                for cell in collectionView.visibleCells {
+                    if let listCell = cell as? UICollectionViewListCell {
+                        styleListCellIfNeeded(listCell)
+                    }
+                }
+            } else {
+                restoreCollectionViewIfNeeded(collectionView)
+                for cell in collectionView.visibleCells {
+                    if let listCell = cell as? UICollectionViewListCell {
+                        restoreCellBackgroundsIfNeeded(listCell)
+                        listCell.setNeedsUpdateConfiguration()
+                    }
+                }
+            }
+            collectionView.collectionViewLayout.invalidateLayout()
+            collectionView.setNeedsLayout()
+        }
+        for subview in root.subviews {
+            refreshCollectionViews(in: subview, enabled: enabled)
+        }
+    }
+}
+
+// MARK: - Swizzled UIKit Entry Points
+
+private extension UICollectionViewListCell {
+    @objc func nagramGrouped_layoutSubviews() {
+        self.nagramGrouped_layoutSubviews()
+        NagramGroupedListStyler.styleListCellIfNeeded(self)
+    }
+
+    @objc func nagramGrouped_apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
+        self.nagramGrouped_apply(layoutAttributes)
+        NagramGroupedListStyler.styleListCellIfNeeded(self)
+    }
+}
+
+private extension UICollectionView {
+    @objc func nagramGrouped_collectionLayoutSubviews() {
+        self.nagramGrouped_collectionLayoutSubviews()
+        NagramGroupedListStyler.styleCollectionViewIfNeeded(self)
+    }
+}
+
+private extension UIView {
+    @objc func nagramGrouped_systemBgLayoutSubviews() {
+        self.nagramGrouped_systemBgLayoutSubviews()
+        NagramGroupedListStyler.styleSystemBackgroundViewIfNeeded(self)
+    }
+}

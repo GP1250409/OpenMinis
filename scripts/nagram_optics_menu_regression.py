@@ -46,6 +46,10 @@ def check_wiring_contracts():
     rows = read('Views/ContentView/Sidebar/SessionListRows.swift')
     fab = read('Views/ContentView/ContentView+FAB.swift')
     infra = read('Agent/MessageList/MessageListInfrastructure.swift')
+    grouped_list = read('Views/ContentView/Support/NagramGroupedListStyle.swift')
+    file_browser = read('Views/Rootfs/FileBrowserView.swift')
+    browser_sheet = read('Agent/BrowserUse/BrowserSheetView.swift')
+    session_list = read('Views/ContentView/ContentView+SessionList.swift')
 
     checks = [
         # 1. Nagram Optics runtime & parameters
@@ -108,6 +112,21 @@ def check_wiring_contracts():
         # 7. Send flight cell reuse hygiene
         ('"nagramSendTransform"' in infra and '"nagramSendOpacity"' in infra,
          'SelfSizingCell.prepareForReuse clears send-flight animations'),
+        # 8. Nagram 26pt insetGrouped card geometry for iOS 16–25 Liquid Glass
+        ('cornerRadius: CGFloat = 26.0' in grouped_list and 'minRowHeight: CGFloat = 52.0' in grouped_list
+         and 'horizontalInset: CGFloat = 16.0' in grouped_list and 'sectionSpacing: CGFloat = 24.0' in grouped_list,
+         'NagramGroupedListMetrics defines exact 26pt corner, 52pt min row height, 16pt side inset, 24pt section spacing'),
+        ('if #available(iOS 26.0, *) { return }' in grouped_list and 'LiquidGlassLegacySettings.isEnabledNow' in grouped_list,
+         'NagramGroupedListStyler is strictly iOS 16–25 Liquid Glass gated and no-op on iOS 26+'),
+        ('shouldPreserveCustomCornerRadius' in grouped_list and 'className.contains("Hosting")' in grouped_list,
+         'NagramGroupedListStyler preserves already-customized corners and never mutates SwiftUI hosting subviews'),
+        ('NagramGroupedListStyler.installIfNeeded()' in minis_app
+         and '.modifier(NagramGroupedListEnvironmentModifier())' in minis_app,
+         'MinisApp installs NagramGroupedListStyler on launch and attaches NagramGroupedListEnvironmentModifier at root'),
+        (file_browser.count('.environment(\\.defaultMinListRowHeight, 44)') >= 2
+         and '.environment(\\.defaultMinListRowHeight, 44)' in browser_sheet
+         and session_list.count('.environment(\\.defaultMinListRowHeight, 44)') >= 2,
+         'All non-debug .listStyle(.plain) lists explicitly keep default 44pt min row height'),
     ]
 
     for ok, msg in checks:
@@ -118,6 +137,7 @@ def check_wiring_contracts():
 def run_executable_swift_tests():
     optics = read('Views/ContentView/Support/NagramOptics.swift')
     popover = read('Views/ContentView/Support/LiquidGlassPopoverMenu.swift')
+    grouped_list = read('Views/ContentView/Support/NagramGroupedListStyle.swift')
 
     # Extract rawAlphas & locations verbatim from NagramOptics.swift
     lut_block = slice_between(
@@ -131,6 +151,12 @@ def run_executable_swift_tests():
         '// BEGIN NagramContextMenuPlacement',
         '// END NagramContextMenuPlacement',
         'NagramContextMenuPlacement',
+    )
+    grouped_metrics_block = slice_between(
+        grouped_list,
+        '// BEGIN NagramGroupedListMetrics',
+        '// END NagramGroupedListMetrics',
+        'NagramGroupedListMetrics',
     )
 
     harness = f'''import Foundation
@@ -176,11 +202,41 @@ public struct CGRect: Equatable {{
 public typealias CGFloat = Double
 #endif
 
+#if canImport(QuartzCore)
+import QuartzCore
+#else
+public struct CACornerMask: OptionSet, Equatable, Sendable {{
+    public let rawValue: UInt
+    public init(rawValue: UInt) {{ self.rawValue = rawValue }}
+    public static let layerMinXMinYCorner = CACornerMask(rawValue: 1 << 0)
+    public static let layerMaxXMinYCorner = CACornerMask(rawValue: 1 << 1)
+    public static let layerMinXMaxYCorner = CACornerMask(rawValue: 1 << 2)
+    public static let layerMaxXMaxYCorner = CACornerMask(rawValue: 1 << 3)
+}}
+#endif
+
+#if canImport(UIKit)
+import UIKit
+#else
+public struct UIEdgeInsets: Equatable, Sendable {{
+    public var top: CGFloat
+    public var left: CGFloat
+    public var bottom: CGFloat
+    public var right: CGFloat
+    public static let zero = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+    public init(top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) {{
+        self.top = top; self.left = left; self.bottom = bottom; self.right = right
+    }}
+}}
+#endif
+
 enum NagramEdgeGradientLUT {{
 {lut_block}
 }}
 
 {placement_block}
+
+{grouped_metrics_block}
 
 var passed = 0
 func check(_ cond: Bool, _ name: String) {{
@@ -317,6 +373,94 @@ check(moreWithKbRes.menuRect.maxY <= kbTop - 8 + 0.1, "top-right menu with keybo
 check(abs(moreWithKbRes.menuRect.minY - (59 + 50)) < 0.5, "top-right menu with keyboard stays anchored below nav bar")
 check(moreWithKbRes.menuRect.height < 540, "tall top-right menu clamps height so scrollView enables scrolling to last item")
 check(moreWithKbRes.menuRect.height >= 200, "top-right menu keeps comfortable scrollable viewport above keyboard")
+
+// 5. NagramGroupedListMetrics — 26pt continuous cards, 52pt min row, 16pt side inset, 24pt spacing
+check(NagramGroupedListMetrics.cornerRadius == 26.0, "grouped list corner radius matches Nagram 26pt")
+check(NagramGroupedListMetrics.minRowHeight == 52.0, "grouped list min row height matches Nagram 52pt")
+check(NagramGroupedListMetrics.horizontalInset == 16.0, "grouped list horizontal inset matches Nagram 16pt")
+check(NagramGroupedListMetrics.sectionSpacing == 24.0, "grouped list section spacing matches Nagram 24pt")
+check(NagramGroupedListMetrics.systemDefaultMinRowHeight == 44.0, "system default row height is 44pt")
+check(NagramGroupedListMetrics.legacySystemCornerRadius == 10.0, "legacy iOS grouped corner radius is 10pt")
+
+let allFour: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+let topTwo: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+let bottomTwo: CACornerMask = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+
+// Single-row pill (52pt -> 26pt exact; 44pt -> 22pt clamped; 88pt -> 26pt)
+let single52 = NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: 1, cellHeight: 52.0)
+check(single52.radius == 26.0 && single52.maskedCorners == allFour && single52.isSingleRow && single52.clipsToBounds,
+      "single-row 52pt card forms exact 26pt pill")
+let single44 = NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: 1, cellHeight: 44.0)
+check(single44.radius == 22.0 && single44.maskedCorners == allFour && single44.isSingleRow,
+      "single-row 44pt card clamps cleanly to half height (22pt)")
+let single88 = NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: 1, cellHeight: 88.0)
+check(single88.radius == 26.0 && single88.maskedCorners == allFour && single88.isSingleRow,
+      "tall single-row 88pt card keeps 26pt corners")
+
+// Multi-row sections (2, 3, 5 rows): first top-only, middle square, last bottom-only
+for count in [2, 3, 5, 10] {{
+    let first = NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: count, cellHeight: 52.0)
+    check(first.radius == 26.0 && first.maskedCorners == topTwo && !first.isSingleRow && first.clipsToBounds,
+          "multi-row (\\(count)) first row rounds top corners only at 26pt")
+    for midIdx in 1..<(count - 1) {{
+        let mid = NagramGroupedListMetrics.cornerSpec(row: midIdx, rowCount: count, cellHeight: 52.0)
+        check(mid.radius == 0.0 && mid.maskedCorners.isEmpty && !mid.isSingleRow && !mid.clipsToBounds,
+              "multi-row (\\(count)) middle row \\(midIdx) stays square (prevents per-row capsule bug)")
+    }}
+    let last = NagramGroupedListMetrics.cornerSpec(row: count - 1, rowCount: count, cellHeight: 52.0)
+    check(last.radius == 26.0 && last.maskedCorners == bottomTwo && !last.isSingleRow && last.clipsToBounds,
+          "multi-row (\\(count)) last row rounds bottom corners only at 26pt")
+}}
+
+// Native 10pt restoration spec when glass is toggled OFF
+let restoreSingle = NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: 1, cellHeight: 44.0, targetRadius: 10.0)
+check(restoreSingle.radius == 10.0 && restoreSingle.maskedCorners == allFour, "restore single row to 10pt")
+let restoreMid = NagramGroupedListMetrics.cornerSpec(row: 1, rowCount: 3, cellHeight: 44.0, targetRadius: 10.0)
+check(restoreMid.radius == 0.0 && restoreMid.maskedCorners.isEmpty, "restore middle row to square")
+
+// Invalid / zero inputs stay safe
+check(NagramGroupedListMetrics.cornerSpec(row: -1, rowCount: 2, cellHeight: 52.0).radius == 0.0, "negative row safe")
+check(NagramGroupedListMetrics.cornerSpec(row: 2, rowCount: 2, cellHeight: 52.0).radius == 0.0, "out-of-bounds row safe")
+check(NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: 1, cellHeight: 0.0).radius == 0.0, "zero height safe")
+
+// InsetGrouped vs Plain geometry detection
+check(NagramGroupedListMetrics.isInsetGroupedGeometry(
+    cellFrame: CGRect(x: 16, y: 0, width: 358, height: 52),
+    collectionBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
+    safeAreaInsets: .zero
+), "390pt iPhone with 16pt side margins detected as insetGrouped")
+check(NagramGroupedListMetrics.isInsetGroupedGeometry(
+    cellFrame: CGRect(x: 20, y: 0, width: 390, height: 52),
+    collectionBounds: CGRect(x: 0, y: 0, width: 430, height: 932),
+    safeAreaInsets: .zero
+), "430pt Pro Max with 20pt side margins detected as insetGrouped")
+check(NagramGroupedListMetrics.isInsetGroupedGeometry(
+    cellFrame: CGRect(x: 75, y: 0, width: 694, height: 52),
+    collectionBounds: CGRect(x: 0, y: 0, width: 844, height: 390),
+    safeAreaInsets: UIEdgeInsets(top: 0, left: 59, bottom: 21, right: 59)
+), "landscape insetGrouped with 59pt safe area + 16pt inset detected correctly")
+check(!NagramGroupedListMetrics.isInsetGroupedGeometry(
+    cellFrame: CGRect(x: 0, y: 0, width: 390, height: 44),
+    collectionBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
+    safeAreaInsets: .zero
+), "full-bleed plain list row is NOT classified as insetGrouped")
+check(!NagramGroupedListMetrics.isInsetGroupedGeometry(
+    cellFrame: CGRect(x: 16, y: 0, width: 260, height: 52),
+    collectionBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
+    safeAreaInsets: .zero
+), "asymmetric non-grouped layout is NOT classified as insetGrouped")
+
+// Custom corner preservation (already-customized corners must remain untouched)
+for sysR in [0.0, 10.0, 11.0, 12.0, 26.0] {{
+    check(!NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(sysR, wasAppliedByStyler: false),
+          "system/square/target radius \\(sysR) is eligible for Nagram styling")
+}}
+for customR in [3.0, 5.0, 6.0, 14.0, 16.0, 18.0, 20.0, 22.0, 25.0, 30.0] {{
+    check(NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(customR, wasAppliedByStyler: false),
+          "already-customized corner radius \\(customR)pt is preserved untouched")
+    check(!NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(customR, wasAppliedByStyler: true),
+          "styler-applied radius \\(customR)pt can be dynamically updated on row changes")
+}}
 
 print("NAGRAM_OPTICS_MENU_LOGIC_OK checks=\\(passed)")
 '''

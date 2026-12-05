@@ -137,6 +137,7 @@ struct MinisApp: App {
         CrashBreadcrumbs.start()
         ResourceSampler.shared.start()
         NagramOpticsBridgeInstaller.installIfNeeded()
+        NagramGroupedListStyler.installIfNeeded()
         // [T-auto-grouping-default-on] Auto-grouping ships ON. `bool(forKey:)`
         // returns false for an unregistered key, so the default has to be
         // registered here rather than expressed at the (multiple) read sites —
@@ -312,6 +313,7 @@ struct MinisApp: App {
                     }
                 }
                 .environmentObject(shareCoordinator)
+                .modifier(NagramGroupedListEnvironmentModifier())
                 .preferredColorScheme(
                     appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil
                 )

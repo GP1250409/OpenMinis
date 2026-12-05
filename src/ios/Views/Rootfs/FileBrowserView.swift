@@ -141,6 +141,7 @@ struct FileBrowserView: View {
                         }
                     }
                     .listStyle(.plain)
+                    .environment(\.defaultMinListRowHeight, 44)
                     .onAppear { locateHighlightTarget(proxy: proxy) }
                     .onChange(of: viewModel.items.map(\.name)) { _ in
                         locateHighlightTarget(proxy: proxy)
@@ -1657,6 +1658,7 @@ private struct DirectoryPickerView: View {
                     }
                 }
                 .listStyle(.plain)
+                .environment(\.defaultMinListRowHeight, 44)
             }
         }
         .navigationTitle(title)
