@@ -107,6 +107,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `41edcf5` · 2026-12-06 · 修复 `NagramGroupedListStyle` 26pt 分组卡片圆角在 `backgroundConfiguration` 模式下未生效的根因并新增模拟器像素回归
+- **根因定位（真机截图像素实测 + iOS 16.5 SDK `UICollectionViewCell.h` 核证）**：
+  - 真机截图实测行高已生效为 `52pt`（`156px @3x`），但分组卡片圆角仍为系统默认 `10pt`（`30px`）。
+  - 原因：SwiftUI `List` / `UICollectionViewListCell` 使用 `UIBackgroundConfiguration`，而 `UICollectionViewCell.h` 明确规定「只要 `backgroundConfiguration != nil`，`cell.backgroundView` 与 `cell.selectedBackgroundView` 必然返回 `nil`」，UIKit 实际把 `_UISystemBackgroundView` 直接挂在 `cell.subviews` 里（位于 `cell.contentView` 后方）。导致原 `styleListCellIfNeeded`（读 `cell.backgroundView`）、`styleSystemBackgroundViewIfNeeded`（校验 `cell.backgroundView === backgroundView`）和 `restoreCellBackgroundsIfNeeded` 全部短路跳过。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`：
+    1. 新增 `resolveCellBackgroundViews(of:)` 直接从 `cell.subviews` 发现 `_UISystemBackgroundView`（排除 `cell.contentView`），同时兼容 `cell.backgroundView` / `selectedBackgroundView`；修复 `styleListCellIfNeeded`、`styleSystemBackgroundViewIfNeeded` 与 `restoreCellBackgroundsIfNeeded`。
+    2. 新增运行时类型编码校验的安全 swizzle `-[_UISystemBackgroundView setConfiguration:]`（仅在参数编码为 `@` 时生效），防止点击高亮/复用/切换深浅色时回闪 `10pt` 圆角。
+    3. `apply(_ layoutAttributes:)` 透传 `layoutAttributes.indexPath` 作为 `hintIndexPath` 兜底；仅当 UIKit 自身在 `cell.layer` 上写入了原生 `8–13pt` 圆角时同步更新 `cell.layer`（避免误裁 `.listRowBackground(Color.clear)` 自定义横幅）；`isInsetGroupedCell` 同步支持检查背景视图内缩几何。
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`（新增）+ `scripts/accordion-tests/AccordionTestApp.swift` + `scripts/minismod_accordion_regression.py`：在 macOS CI 真机模拟器中挂载真实 SwiftUI `.insetGrouped` `List` 与 `NagramGroupedListStyler`，同时断言图层圆角（单行 26pt 全胶囊 / 多行首行上两角 / 中间行 0pt / 末行下两角）、实际合成像素 `(4pt, 4pt)` 位于 26pt 弧外为纯底色（而在 10pt 弧内为卡片色），以及关闭玻璃开关后即时还原 10pt。
+  - `scripts/nagram_optics_menu_regression.py`：新增 `resolveCellBackgroundViews`、`SystemBackgroundView`、`nagramGrouped_systemBgSetConfiguration` 合约并禁止 `cell.backgroundView === backgroundView` 回归。
+- **验证与 CI**：Swift 5/6 parse + 全套 6 项本地回归全部通过（`NAGRAM_WIRING_CONTRACTS_OK checks=40`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163` 等）；推送并触发 CI（含新增模拟器真机像素校验）。
+
 ### `3d0feae` · 2026-12-05 · 修复 `NagramSettingsChrome` 子级 `UINavigationController` 解析并合并推送构建
 - **改动目的**：
   1. 修复 `NagramSettingsChrome` 挂在 `SettingsSheet` `NavigationStack` 外侧时，`findNavigationController()` 仅沿 responder chain 向上查找可能返回 `nil`、导致顶部透明羽化导航栏在真机上未挂上的隐患；同时继续保持 probe 位于 `NavigationStack` 外侧，确保 push 二级/三级设置页面时不会因根视图离屏（`window == nil`）误拆羽化层。
