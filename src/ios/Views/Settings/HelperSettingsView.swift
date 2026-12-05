@@ -267,13 +267,7 @@ struct SubAgentEditorView: View {
                         set: { thinkingOverride = $0 ? (thinkingOverride ?? .medium) : nil }
                     )) {
                         HStack {
-                            Image("ThinkingIcon")
-                                .resizable()
-                                .renderingMode(.template)
-                                .foregroundStyle(.white)
-                                .frame(width: 11, height: 11)
-                                .frame(width: 21, height: 21)
-                                .background(.purple, in: Circle())
+                            NagramSettingsAssetIconBadge(assetName: "ThinkingIcon", color: .purple)
                             Text(AppLocalized("Override Reasoning"))
                         }
                     }

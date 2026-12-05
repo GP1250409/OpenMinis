@@ -262,11 +262,7 @@ struct BackupSettingsView: View {
                         Label {
                             Text("Restore from Backup…")
                         } icon: {
-                            Image(systemName: "arrow.down.doc")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
+                            NagramSettingsIconBadge(systemName: "arrow.down.doc.fill", color: .indigo)
                         }
                     }
                 } footer: {

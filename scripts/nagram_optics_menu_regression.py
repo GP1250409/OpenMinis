@@ -47,6 +47,17 @@ def check_wiring_contracts():
     fab = read('Views/ContentView/ContentView+FAB.swift')
     infra = read('Agent/MessageList/MessageListInfrastructure.swift')
     grouped_list = read('Views/ContentView/Support/NagramGroupedListStyle.swift')
+    settings_chrome = read('Views/ContentView/Support/NagramSettingsChrome.swift')
+    content_view = read('Views/ContentView/ContentView.swift')
+    settings_sheet = read('Views/Settings/SettingsSheet.swift')
+    backup_icon = read('Views/Settings/BackupCategoryIcon.swift')
+    shared_folders = read('Views/Settings/SharedFoldersSettingsView.swift')
+    storage_mgmt = read('Views/Settings/StorageManagementView.swift')
+    mount_detail = read('Views/Settings/MountDetailView.swift')
+    backup_settings = read('Views/Settings/BackupSettingsView.swift')
+    cloud_sync = read('Views/Settings/CloudSyncSettingsView.swift')
+    env_vars = read('Views/Settings/EnvironmentVariablesView.swift')
+    helper_settings = read('Views/Settings/HelperSettingsView.swift')
     file_browser = read('Views/Rootfs/FileBrowserView.swift')
     browser_sheet = read('Agent/BrowserUse/BrowserSheetView.swift')
     session_list = read('Views/ContentView/ContentView+SessionList.swift')
@@ -127,6 +138,25 @@ def check_wiring_contracts():
          and '.environment(\\.defaultMinListRowHeight, 44)' in browser_sheet
          and session_list.count('.environment(\\.defaultMinListRowHeight, 44)') >= 2,
          'All non-debug .listStyle(.plain) lists explicitly keep default 44pt min row height'),
+        # 9. Full-screen Nagram Settings chrome & 29×29pt System-scale icons
+        ('isFullScreen: { $0 == .settings }' in content_view
+         and browser_sheet.count('.fullScreenCover(item:') == 1
+         and 'usesFullScreenCover(for:' in browser_sheet,
+         'SettingsSheet presents in standard fullScreenCover sharing single fullScreenCover presenter'),
+        ('.modifier(NagramSettingsChrome())' in settings_sheet
+         and 'LiquidGlassSheetChrome()' not in settings_sheet
+         and 'frame(width: 21, height: 21)' not in settings_sheet
+         and settings_sheet.count('NagramSettingsIconBadge(') >= 20,
+         'SettingsSheet uses NagramSettingsChrome and 29pt NagramSettingsIconBadge for all rows'),
+        ('badgeSize: CGFloat = 29.0' in settings_chrome
+         and 'badgeCornerRadius: CGFloat = 7.5' in settings_chrome
+         and 'NagramEdgeEffectUIView' in settings_chrome
+         and 'UICollectionViewListCell' not in settings_chrome,
+         'NagramSettingsChrome defines 29pt icon badges + feathered top nav bar without duplicate cell swizzling'),
+        (all('NagramSettingsIconBadge(' in src for src in (backup_icon, shared_folders, storage_mgmt, mount_detail, backup_settings, cloud_sync, env_vars))
+         and 'NagramSettingsAssetIconBadge(' in helper_settings
+         and all('frame(width: 21, height: 21)' not in src for src in (backup_icon, shared_folders, storage_mgmt, mount_detail, backup_settings, cloud_sync, env_vars, helper_settings)),
+         'Secondary settings pages upgrade legacy 21pt circles to unified 29pt NagramSettingsIconBadge'),
     ]
 
     for ok, msg in checks:

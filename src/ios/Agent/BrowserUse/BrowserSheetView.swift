@@ -793,10 +793,14 @@ struct BrowserSheetView: View {
 // Keep the native presentation and its existing behavior everywhere else.
 extension View {
     func browserAwareSheet<Item: Identifiable, SheetContent: View>(
-        item: Binding<Item?>, isBrowser: @escaping (Item) -> Bool,
-        onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> SheetContent
+        item: Binding<Item?>,
+        isBrowser: @escaping (Item) -> Bool,
+        isFullScreen: @escaping (Item) -> Bool = { _ in false },
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> SheetContent
     ) -> some View {
         modifier(BrowserReaderPresentation(item: item, isBrowser: isBrowser,
+                                           isFullScreen: isFullScreen,
                                            onDismiss: onDismiss, sheetContent: content))
     }
 
@@ -819,6 +823,7 @@ private struct BrowserReaderPresentationToken: Identifiable {
 private struct BrowserReaderPresentation<Item: Identifiable, SheetContent: View>: ViewModifier {
     @Binding var item: Item?
     let isBrowser: (Item) -> Bool
+    let isFullScreen: (Item) -> Bool
     let onDismiss: (() -> Void)?
     let sheetContent: (Item) -> SheetContent
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var legacyGlassEnabled = true
@@ -828,14 +833,18 @@ private struct BrowserReaderPresentation<Item: Identifiable, SheetContent: View>
         return legacyGlassEnabled && UIDevice.current.userInterfaceIdiom == .phone && isBrowser(item)
     }
 
+    private func usesFullScreenCover(for item: Item) -> Bool {
+        usesRaisedPanel(for: item) || isFullScreen(item)
+    }
+
     private func route(raised: Bool) -> Binding<Item?> {
         Binding(get: {
-            guard let item, usesRaisedPanel(for: item) == raised else { return nil }
+            guard let item, usesFullScreenCover(for: item) == raised else { return nil }
             return item
         }, set: { value in
             if let value {
                 item = value
-            } else if let current = item, usesRaisedPanel(for: current) == raised {
+            } else if let current = item, usesFullScreenCover(for: current) == raised {
                 // A dismissal from the other presenter must not clear a new item.
                 item = nil
             }
@@ -846,8 +855,12 @@ private struct BrowserReaderPresentation<Item: Identifiable, SheetContent: View>
         content
             .sheet(item: route(raised: false), onDismiss: onDismiss, content: sheetContent)
             .fullScreenCover(item: route(raised: true), onDismiss: onDismiss) { item in
-                BrowserReaderRaisedPanel { metrics in
-                    sheetContent(item).environment(\.browserReaderPanelLayout, metrics)
+                if usesRaisedPanel(for: item) {
+                    BrowserReaderRaisedPanel { metrics in
+                        sheetContent(item).environment(\.browserReaderPanelLayout, metrics)
+                    }
+                } else {
+                    sheetContent(item)
                 }
             }
     }

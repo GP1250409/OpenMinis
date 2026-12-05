@@ -356,11 +356,7 @@ private struct EnvVarFormSheet: View {
                             Label {
                                 Text("Delete Variable")
                             } icon: {
-                                Image(systemName: "trash.fill")
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 21, height: 21)
-                                    .background(.red, in: Circle())
+                                NagramSettingsIconBadge(systemName: "trash.fill", color: .red)
                             }
                         }
                     }

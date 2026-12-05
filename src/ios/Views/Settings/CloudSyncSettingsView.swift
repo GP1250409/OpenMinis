@@ -302,11 +302,7 @@ struct CloudSyncSettingsView: View {
     // MARK: - Helpers
 
     private func settingsIcon(_ systemName: String, color: Color) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 9))
-            .foregroundStyle(.white)
-            .frame(width: 21, height: 21)
-            .background(color, in: Circle())
+        NagramSettingsIconBadge(systemName: systemName, color: color)
     }
 
     private func formatSize(_ bytes: Int64) -> String {
@@ -390,11 +386,7 @@ private struct DeviceSyncSection: View {
     }
 
     private func settingsIcon(_ systemName: String, color: Color) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 9))
-            .foregroundStyle(.white)
-            .frame(width: 21, height: 21)
-            .background(color, in: Circle())
+        NagramSettingsIconBadge(systemName: systemName, color: color)
     }
 
     var body: some View {

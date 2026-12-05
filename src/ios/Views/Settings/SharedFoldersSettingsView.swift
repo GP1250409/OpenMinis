@@ -76,11 +76,7 @@ private struct SharedFolderRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: entry.iconName)
-                .font(.system(size: 9))
-                .foregroundStyle(.white)
-                .frame(width: 21, height: 21)
-                .background(entry.iconColor, in: Circle())
+            NagramSettingsIconBadge(systemName: entry.iconName, color: entry.iconColor)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {

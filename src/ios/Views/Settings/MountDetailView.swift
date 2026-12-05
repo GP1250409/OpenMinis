@@ -275,11 +275,7 @@ struct MountDetailView: View {
                 Label {
                     Text("Browse Files")
                 } icon: {
-                    Image(systemName: "folder.fill")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.white)
-                        .frame(width: 21, height: 21)
-                        .background(.blue, in: Circle())
+                    NagramSettingsIconBadge(systemName: "folder.fill", color: .blue)
                 }
             }
         }
@@ -293,11 +289,7 @@ struct MountDetailView: View {
                 Label {
                     Text("Unmount")
                 } icon: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.white)
-                        .frame(width: 21, height: 21)
-                        .background(.red, in: Circle())
+                    NagramSettingsIconBadge(systemName: "xmark.circle.fill", color: .red)
                 }
             }
         }
