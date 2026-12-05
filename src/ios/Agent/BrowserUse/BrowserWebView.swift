@@ -255,8 +255,11 @@ enum BrowserReaderChrome {
     static let bottomPadding: CGFloat = 10
     static let toolbarHeight = controlSize + 4
     /// Top viewport clearance in native-sheet reader mode so webpage
-    /// `position: sticky/fixed; top: 0` bars dock cleanly below the folded domain pill.
-    static let compactTopClearance: CGFloat = topPadding + compactControlHeight + 6
+    /// `position: sticky/fixed; top: 0` bars dock cleanly below both the
+    /// expanded top controls (`topPadding + controlSize`) and the folded pill.
+    static let compactTopClearance: CGFloat = topPadding + controlSize + 8
+    /// Height of the translucent top veil behind the folded domain pill.
+    static let foldedVeilHeight: CGFloat = topPadding + compactControlHeight + 10
 
     static func domainWidth(available: CGFloat, fold: CGFloat, measuredLabel: CGFloat) -> CGFloat {
         let expanded = max(1, available - 2 * (controlSize + 10))
@@ -325,8 +328,16 @@ struct BrowserReaderPanelLayout {
     /// webpage sticky headers (matching Telegram/Nagram).
     let compactTopTuck: CGFloat = 7
     var topRadius: CGFloat { topGap + BrowserReaderChrome.controlSize / 2 }
+    /// Static top viewport clearance on the raised panel so webpage
+    /// `position: sticky/fixed; top: 0` headers stay cleanly below both the
+    /// expanded top controls (`topGap + controlSize`) and the folded pill
+    /// without changing WebKit's viewport height mid-scroll.
     var stickyTopClearance: CGFloat {
-        max(0, topGap - compactTopTuck) + BrowserReaderChrome.compactControlHeight + 7
+        topGap + BrowserReaderChrome.controlSize + 8
+    }
+    /// Height of the subtle top veil behind the folded domain pill.
+    var foldedVeilHeight: CGFloat {
+        max(0, topGap - compactTopTuck) + BrowserReaderChrome.compactControlHeight + 10
     }
 
     init(safeTop: CGFloat, safeBottom: CGFloat, safeLeft: CGFloat, safeRight: CGFloat,

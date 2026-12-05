@@ -165,6 +165,12 @@ for (width, height, top, bottom, left, right, screenCorner) in [
            "sticky viewport offset plus remaining top inset preserves resting top clearance")
     expect(panel.stickyTopClearance > (panel.topGap - panel.compactTopTuck) + BrowserReaderChrome.compactControlHeight,
            "webpage sticky headers dock cleanly below the folded domain capsule")
+    expect(panel.stickyTopClearance >= panel.topGap + chromeSize + 8,
+           "webpage sticky headers also clear the expanded top browser controls")
+    expect(panel.foldedVeilHeight <= panel.stickyTopClearance,
+           "folded veil fades out before reaching webpage sticky headers")
+    expect(BrowserReaderChrome.compactTopClearance >= BrowserReaderChrome.topPadding + chromeSize + 8,
+           "native-sheet sticky headers clear the expanded top browser controls")
 }
 let d = BrowserReaderChrome.destination
 expect(d("  ") == nil, "empty does not navigate")

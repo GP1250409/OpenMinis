@@ -43,7 +43,12 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
         GeometryReader { geo in
             let windowTop = max(0, geo.frame(in: .global).minY)
             let band = max(geo.safeAreaInsets.top, windowTop)
-            let height = band + 26
+            // With `NagramEdgeEffectUIView`'s `blurH = max(80, height - 24)`,
+            // `band + 24` terminates the variable blur flush at `y = band`
+            // (exact bottom of the nav bar) so sticky `"置顶"` / `"最近"` text
+            // stays 100% crisp while the top nav chrome matches the chat bar's
+            // Nagram Option A optics (`maxBlurRadius = 1.0`, `alpha = 0.85`).
+            let height = band + 24
             if height > 1 {
                 SidebarTopEdgeEffectRepresentable(
                     colorScheme: colorScheme,

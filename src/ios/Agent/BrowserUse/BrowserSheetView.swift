@@ -392,7 +392,7 @@ struct BrowserSheetView: View {
         .padding(.bottom, panelLayout?.bottomGap ?? BrowserReaderChrome.bottomPadding)
         .background(alignment: .top) {
             if !isFullscreen && fold > 0.01 {
-                let veilHeight = panelLayout?.stickyTopClearance ?? BrowserReaderChrome.compactTopClearance
+                let veilHeight = panelLayout?.foldedVeilHeight ?? BrowserReaderChrome.foldedVeilHeight
                 let base = Color(uiColor: .systemBackground)
                 LinearGradient(
                     stops: [

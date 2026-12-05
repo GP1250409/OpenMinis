@@ -39,6 +39,7 @@ def check_wiring_contracts():
     minis_app = read('MinisApp.swift')
     browser_mgr = read('Agent/BrowserUse/BrowserUseManager.swift')
     sidebar_chrome = read('Views/ContentView/Sidebar/SidebarNavigationChrome.swift')
+    native_accordion = read('Views/ContentView/ContentView+NativeAccordion.swift')
     accordion = read('Views/ContentView/Sidebar/NativeAccordionList.swift')
     rows = read('Views/ContentView/Sidebar/SessionListRows.swift')
     fab = read('Views/ContentView/ContentView+FAB.swift')
@@ -52,14 +53,20 @@ def check_wiring_contracts():
         ('NagramOpticsThemeBridge' in optics, 'NagramOptics stays zero-dependency via NagramOpticsThemeBridge'),
         ('NagramOpticsBridgeInstaller.installIfNeeded()' in minis_app,
          'MinisApp installs NagramOpticsThemeBridge on launch'),
-        # 2. Seamless wallpaper & edge feathering
+        # 2. Seamless wallpaper & edge feathering (Option A Nagram proportions)
         ('ChatWallpaperBackdropView()' in ai_chat, 'AIChatView mounts ChatWallpaperBackdropView'),
-        ('NagramChatEdgeEffect' in nav_mod and 'edge: .top' in nav_mod,
-         'NavBarModifiers uses NagramChatEdgeEffect(.top)'),
+        ('NagramChatEdgeEffect' in nav_mod and 'edge: .top' in nav_mod and 'chatCapsuleHeight + 40' in nav_mod,
+         'NavBarModifiers uses NagramChatEdgeEffect(.top) with Option A veilHeight (topSafeArea + 84)'),
+        ('b.height - 24.0' in optics and 'maxBlurRadius: CGFloat = 1.0' in optics and 'vb.maxBlurRadius = 1.0' in optics,
+         'NagramEdgeEffectUIView uses Option A blurHeight (height - 24) and maxBlurRadius = 1.0'),
+        ('reduce ? 0.96 : 0.75' in optics and '(edge == .top) ? 0.85 : 0.94' in optics,
+         'NagramEdgeEffectUIView uses Option A top alphas (0.75 wallpaper / 0.85 solid)'),
         ('NagramChatEdgeEffect' in input_bar and 'edge: .bottom' in input_bar,
          'AIChatView+InputBar uses NagramChatEdgeEffect(.bottom)'),
-        ('NagramEdgeEffectUIView' in sidebar_chrome and 'fallbackPageBackground()' in sidebar_chrome,
-         'SidebarNavigationChrome uses NagramEdgeEffectUIView with bridged theme color'),
+        ('NagramEdgeEffectUIView' in sidebar_chrome and 'fallbackPageBackground()' in sidebar_chrome and 'band + 24' in sidebar_chrome,
+         'SidebarNavigationChrome uses NagramEdgeEffectUIView with bridged theme color and band + 24 flush blur'),
+        ('.ultraThinMaterial' not in native_accordion and 'fallbackPageBackground()' in native_accordion,
+         'StickySectionLabelBackdrop avoids gray ultraThinMaterial bar and uses theme page background'),
         # 3. Pure UIKit window-hosted context menu (no modal VC stealing keyboard)
         ('NagramContextMenuOverlayView' in popover and 'sourceWindow' in popover,
          'LiquidGlassPopoverMenu hosts overlay directly in UIWindow'),

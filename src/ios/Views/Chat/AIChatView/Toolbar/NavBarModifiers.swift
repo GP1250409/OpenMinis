@@ -167,12 +167,12 @@ private struct ChatLegacyTopEdgeBlurVeil: View {
     let reduceTransparency: Bool
     @State private var topSafeArea: CGFloat = Self.currentWindowTopInset()
 
-    /// Matches Nagram `ChatControllerNode` (`topExtent = 34pt` below the 44pt
-    /// capsule bar, feathered with the 90-stop 80pt LUT + `variableBlur`).
+    /// Matches Nagram `ChatControllerNode` visual proportion (`veilHeight = topSafeArea + 84`
+    /// with `blurHeight = veilHeight - 24`, `maxBlurRadius = 1.0`, and 90-stop 80pt LUT).
     private var veilHeight: CGFloat {
         let barAndFeather: CGFloat = isCompactCustomBar
-            ? (LiquidGlassNavBarMetrics.chatCapsuleHeight + 34)
-            : 68
+            ? (LiquidGlassNavBarMetrics.chatCapsuleHeight + 40)
+            : 74
         return topSafeArea + barAndFeather
     }
 

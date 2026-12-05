@@ -711,11 +711,11 @@ enum NagramEdgeGradientLUT {
 }
 
 /// Ported from Nagram `EdgeEffect.swift` (`VariableBlurView`):
-/// `CABackdropLayer(scale: 0.5)` + `CAFilter("variableBlur")` (`maxBlurRadius: 1.5`).
+/// `CABackdropLayer(scale: 0.5)` + `CAFilter("variableBlur")` (`maxBlurRadius: 1.0`).
 final class NagramVariableBlurUIView: UIView {
     private var backdropLayer: CALayer?
     private var lastMaskKey: String = ""
-    var maxBlurRadius: CGFloat = 1.5
+    var maxBlurRadius: CGFloat = 1.0
     var featherHeight: CGFloat = 80.0
     var isBottom: Bool = false
 
@@ -839,7 +839,7 @@ final class NagramEdgeEffectUIView: UIView {
         CATransaction.setDisableActions(true)
 
         if let vb = variableBlurView {
-            let blurH = min(b.height, max(featherHeight, b.height - 12.0))
+            let blurH = min(b.height, max(featherHeight, b.height - 24.0))
             let blurY: CGFloat = (edge == .bottom) ? (b.height - blurH) : 0.0
             vb.featherHeight = max(1.0, featherHeight - 4.0)
             vb.isBottom = (edge == .bottom)
@@ -882,7 +882,7 @@ final class NagramEdgeEffectUIView: UIView {
         if shouldBlur {
             if variableBlurView == nil {
                 let vb = NagramVariableBlurUIView()
-                vb.maxBlurRadius = 1.5
+                vb.maxBlurRadius = 1.0
                 insertSubview(vb, at: 0)
                 variableBlurView = vb
             }
@@ -897,19 +897,18 @@ final class NagramEdgeEffectUIView: UIView {
             wallpaperCloneView.image = NagramOpticsThemeBridge.activeWallpaperImage(refSize, isDark)
             wallpaperCloneView.isHidden = false
             solidFillView.isHidden = true
-            // Nagram WallpaperEdgeEffectNodeImpl uses alpha = 1.0 over cloned wallpaper!
-            maskedContainer.alpha = 1.0
+            // Match Nagram `ChatControllerNode` wallpaper edge-effect alpha (0.75).
+            maskedContainer.alpha = reduce ? 0.96 : 0.75
         } else {
             wallpaperCloneView.image = nil
             wallpaperCloneView.isHidden = true
             solidFillView.isHidden = false
             solidFillView.backgroundColor = solidColorProvider().resolvedColor(with: traitCollection)
-            // Nagram EdgeEffectView uses ~0.75–0.82 alpha when blurred at top so
-            // content softly shows through, and ~0.94 at non-blurred bottom.
+            // Match Nagram `ChatControllerNode` solid-color edge-effect alpha (0.85 at top, 0.94 at bottom).
             if reduce {
                 maskedContainer.alpha = 0.96
             } else {
-                maskedContainer.alpha = (edge == .top) ? 0.80 : 0.94
+                maskedContainer.alpha = (edge == .top) ? 0.85 : 0.94
             }
         }
         setNeedsLayout()

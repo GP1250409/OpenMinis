@@ -83,40 +83,31 @@ extension ContentView {
     }
 }
 
-/// Soft translucent backdrop for sticky date/group labels ("置顶", "最近", "本月", "Groups").
-/// Only affects the background behind the label so the foreground label text stays 100% sharp
-/// while rows scrolling underneath fade softly instead of being hard-clipped.
+/// Seamless theme-matched backdrop for sticky date/group labels ("置顶", "最近", "本月", "Groups").
+/// Avoids system ultra-thin material blur (which tints visibly gray on light backgrounds
+/// and creates a discordant horizontal strip right below the top bar). Uses the exact active
+/// page background with a gentle bottom feather so rows scrolling underneath dissolve cleanly
+/// while resting headers blend seamlessly into the page and top chrome.
 private struct StickySectionLabelBackdrop: View {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage("chatThemeId") private var chatThemeId: String = ""
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        let bg = Color(UIColor.systemBackground)
+        let _ = chatThemeId
+        let _ = colorScheme
+        let bg = Color(NagramOpticsThemeBridge.fallbackPageBackground())
         if #unavailable(iOS 26.0), liquidGlassEnabled, !reduceTransparency {
-            ZStack {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .mask {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .black, location: 0.0),
-                                .init(color: .black, location: 0.68),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    }
-                LinearGradient(
-                    stops: [
-                        .init(color: bg.opacity(0.84), location: 0.0),
-                        .init(color: bg.opacity(0.62), location: 0.65),
-                        .init(color: bg.opacity(0.0), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
+            LinearGradient(
+                stops: [
+                    .init(color: bg, location: 0.0),
+                    .init(color: bg, location: 0.78),
+                    .init(color: bg.opacity(0.0), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         } else {
