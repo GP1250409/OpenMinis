@@ -193,6 +193,10 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     /// running; applied by finishMotion.
     private var pendingFoldTarget: [CGFloat]?
     private var observers: [NSObjectProtocol] = []
+    /// Cached window-space bottom of the visible home navigation bar so push /
+    /// interactive swipe-back transitions (where the pushed chat hides the nav
+    /// bar) do not shrink `collection.contentInset.top` mid-transition.
+    private var lastKnownNavBarBottom: CGFloat = 0
     private(set) var configuredCellCount = 0 // simulator performance assertions
 
     init(viewport: AccordionViewportState, bottomInset: CGFloat) { self.viewport = viewport; self.bottomInset = bottomInset; super.init(nibName: nil, bundle: nil) }
@@ -301,19 +305,73 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
         beginMotion(from: accordionLayout.reveal, to: target)
     }
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        view.setNeedsLayout()
+    }
+
+    private func resolvedNavigationController() -> UINavigationController? {
+        if let nav = navigationController { return nav }
+        var cur: UIViewController? = parent
+        while let vc = cur {
+            if let nav = vc as? UINavigationController { return nav }
+            if let nav = vc.navigationController { return nav }
+            cur = vc.parent
+        }
+        return nil
+    }
+
+    /// Computes the exact top scroll inset when `FloatingSidebarSurface` extends
+    /// this controller behind the transparent navigation bar. SwiftUI's
+    /// `.ignoresSafeArea(.container, edges: .top)` can zero out `safeAreaInsets.top`
+    /// on iOS 16–18 representables, so cross-check against the navigation bar's
+    /// actual window-space bottom edge.
+    private func resolvedTopInset() -> CGFloat {
+        var top = max(0, view.safeAreaInsets.top)
+        guard let window = view.window else { return top }
+        let viewTopInWindow = view.convert(CGPoint.zero, to: window).y
+        var expectedTopEdgeInWindow = window.safeAreaInsets.top
+        if let nav = resolvedNavigationController() {
+            if nav.viewControllers.count <= 1,
+               !nav.isNavigationBarHidden,
+               !nav.navigationBar.isHidden,
+               nav.navigationBar.window === window {
+                let barMaxY = nav.navigationBar.convert(nav.navigationBar.bounds, to: window).maxY
+                if barMaxY > window.safeAreaInsets.top + 1 {
+                    lastKnownNavBarBottom = barMaxY
+                }
+            }
+            if lastKnownNavBarBottom > expectedTopEdgeInWindow {
+                expectedTopEdgeInWindow = lastKnownNavBarBottom
+            }
+        }
+        let geometricTop = max(0, expectedTopEdgeInWindow - viewTopInWindow)
+        top = max(top, geometricTop)
+        return top
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         if link != nil, abs(motionWidth - view.bounds.width) > 0.5 { finishMotion() }
         collection.frame = view.bounds
-        // FloatingSidebarSurface gives the collection a full-height viewport.
+        // FloatingSidebarSurface gives the collection a full-height viewport
+        // extending behind both the top navigation bar and bottom controls.
         // Insets provide end-of-scroll clearance, NOT a permanently empty panel:
         // rows still draw through this region at intermediate scroll positions.
-        let top = view.safeAreaInsets.top
+        let oldTop = collection.contentInset.top
+        let wasAtTop = abs(collection.contentOffset.y + oldTop) <= 1.0
+        let top = resolvedTopInset()
         let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
-        if collection.contentInset.top != top || collection.contentInset.bottom != bottom {
+        if abs(collection.contentInset.top - top) > 0.5 || abs(collection.contentInset.bottom - bottom) > 0.5 {
             collection.contentInset.top = top
             collection.contentInset.bottom = bottom
             collection.scrollIndicatorInsets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+            // Keep the initial top-rest position flush below the nav bar when
+            // `safeAreaInsets.top` / nav bar geometry settles across early passes.
+            if restored, wasAtTop, viewport.offset == nil, abs(oldTop - top) > 0.5,
+               !collection.isTracking, !collection.isDragging, !collection.isDecelerating {
+                collection.setContentOffset(CGPoint(x: 0, y: -top), animated: false)
+            }
         }
         if !restored, !sections.isEmpty, collection.bounds.height > 0 {
             restored = true
@@ -355,6 +413,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        view.setNeedsLayout()
         probeNavigationBar("appear")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.probeNavigationBar("appear+0.6") }
     }
@@ -648,7 +707,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
         let barWidth = min(320, max(0, view.bounds.width - 48))
         let barX = (view.bounds.width - barWidth) / 2
-        miniBarHost?.view.frame = CGRect(x: barX, y: view.safeAreaInsets.top + 8, width: barWidth, height: 48)
+        miniBarHost?.view.frame = CGRect(x: barX, y: resolvedTopInset() + 8, width: barWidth, height: 48)
         miniBarHost?.view.isHidden = false
     }
     @objc private func revealHeader() {

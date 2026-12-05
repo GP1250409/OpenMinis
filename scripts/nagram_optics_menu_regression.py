@@ -39,8 +39,10 @@ def check_wiring_contracts():
     minis_app = read('MinisApp.swift')
     browser_mgr = read('Agent/BrowserUse/BrowserUseManager.swift')
     sidebar_chrome = read('Views/ContentView/Sidebar/SidebarNavigationChrome.swift')
+    floating_surface = read('Views/ContentView/Sidebar/FloatingSidebarSurface.swift')
     native_accordion = read('Views/ContentView/ContentView+NativeAccordion.swift')
     accordion = read('Views/ContentView/Sidebar/NativeAccordionList.swift')
+    accordion_layout = read('Views/ContentView/Sidebar/AccordionCollectionLayout.swift')
     rows = read('Views/ContentView/Sidebar/SessionListRows.swift')
     fab = read('Views/ContentView/ContentView+FAB.swift')
     infra = read('Agent/MessageList/MessageListInfrastructure.swift')
@@ -65,8 +67,14 @@ def check_wiring_contracts():
          'AIChatView+InputBar uses NagramChatEdgeEffect(.bottom)'),
         ('NagramEdgeEffectUIView' in sidebar_chrome and 'fallbackPageBackground()' in sidebar_chrome and 'band + 24' in sidebar_chrome,
          'SidebarNavigationChrome uses NagramEdgeEffectUIView with bridged theme color and band + 24 flush blur'),
-        ('.ultraThinMaterial' not in native_accordion and 'fallbackPageBackground()' in native_accordion,
-         'StickySectionLabelBackdrop avoids gray ultraThinMaterial bar and uses theme page background'),
+        ('[.top, .bottom]' in floating_surface and 'LiquidGlassLegacySettings.defaultsKey' in floating_surface,
+         'FloatingSidebarSurface extends native session list behind top navigation chrome when Liquid Glass is active'),
+        ('resolvedTopInset()' in accordion and 'viewSafeAreaInsetsDidChange()' in accordion and 'lastKnownNavBarBottom' in accordion,
+         'NativeAccordionController resolves nav-bar top inset safely without push/pop jump'),
+        ('.ultraThinMaterial' not in native_accordion and 'Color.clear' in native_accordion and 'fallbackPageBackground()' in native_accordion,
+         'StickySectionLabelBackdrop uses transparent Color.clear under Liquid Glass without gray strip'),
+        ('min(max(y, top), ends[indexPath.section] + translation - s.labelHeight)' in accordion_layout,
+         'AccordionCollectionLayout keeps section labels sticky below the navigation bar'),
         # 3. Pure UIKit window-hosted context menu (no modal VC stealing keyboard)
         ('NagramContextMenuOverlayView' in popover and 'sourceWindow' in popover,
          'LiquidGlassPopoverMenu hosts overlay directly in UIWindow'),

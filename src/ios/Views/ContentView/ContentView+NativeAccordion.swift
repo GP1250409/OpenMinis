@@ -83,35 +83,34 @@ extension ContentView {
     }
 }
 
-/// Seamless theme-matched backdrop for sticky date/group labels ("置顶", "最近", "本月", "Groups").
-/// Avoids system ultra-thin material blur (which tints visibly gray on light backgrounds
-/// and creates a discordant horizontal strip right below the top bar). Uses the exact active
-/// page background with a gentle bottom feather so rows scrolling underneath dissolve cleanly
-/// while resting headers blend seamlessly into the page and top chrome.
+/// Transparent backdrop for sticky date/group labels ("置顶", "最近", "本月", "Groups")
+/// under Liquid Glass so scrolling session rows pass visibly beneath and into the
+/// feathered top navigation bar without a gray or opaque divider strip. Falls back
+/// to the active theme page background when Liquid Glass is disabled or Reduce
+/// Transparency is enabled.
 private struct StickySectionLabelBackdrop: View {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage("chatThemeId") private var chatThemeId: String = ""
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    private var usesTransparentStickyLabel: Bool {
+        guard !reduceTransparency else { return false }
+        if #available(iOS 26.0, *) { return true }
+        return liquidGlassEnabled
+    }
+
     var body: some View {
         let _ = chatThemeId
         let _ = colorScheme
-        let bg = Color(NagramOpticsThemeBridge.fallbackPageBackground())
-        if #unavailable(iOS 26.0), liquidGlassEnabled, !reduceTransparency {
-            LinearGradient(
-                stops: [
-                    .init(color: bg, location: 0.0),
-                    .init(color: bg, location: 0.78),
-                    .init(color: bg.opacity(0.0), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        if usesTransparentStickyLabel {
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         } else {
-            bg
+            Color(NagramOpticsThemeBridge.fallbackPageBackground())
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }

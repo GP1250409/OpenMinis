@@ -83,6 +83,14 @@ extension AccordionTestApp {
             let rowHosts = native.children.compactMap { $0 as? AccordionRowHostingController }
             check(!rowHosts.isEmpty, "native rows are hosted by the isolated row controller")
             check(rowHosts.allSatisfy { $0.navigationController == nil }, "row hosts cannot reach the home navigation controller")
+            // Verify home list extends behind the transparent navigation bar just like the chat view,
+            // while contentInset.top keeps the initial rest position flush below the bar.
+            let viewport = native.collection.convert(native.collection.bounds, to: host.view)
+            let navBarFrame = nav.navigationBar.convert(nav.navigationBar.bounds, to: host.view)
+            print("NAV_TOP_CHROME viewport=\(viewport) navBar=\(navBarFrame) topInset=\(native.collection.adjustedContentInset.top)")
+            check(viewport.minY <= 1.0, "home list viewport extends to screen top behind navigation bar")
+            check(abs(native.collection.adjustedContentInset.top - navBarFrame.maxY) <= 2.0,
+                  "home list top contentInset matches navigation bar bottom")
             native.probeNavigationBar("test")
             check(CrashBreadcrumbs.recorded.contains { $0.hasPrefix("navbar test hidden=0") }, "navbar diagnostic breadcrumb records visible state")
             for offset: CGFloat in [680, 1360, 2720, 4080, 1360, 0] {
@@ -90,6 +98,14 @@ extension AccordionTestApp {
                 native.collection.layoutIfNeeded(); pump(0.12)
                 let visible = native.collection.visibleCells
                 check(!visible.isEmpty && visible.count < 35, "production rows remain virtualized after scrolling \(offset)")
+                if offset == 680 {
+                    let behindBarScreenPoint = CGPoint(x: navBarFrame.midX, y: navBarFrame.midY)
+                    let behindBarContentPoint = host.view.convert(behindBarScreenPoint, to: native.collection)
+                    let behindPath = native.collection.indexPathForItem(at: behindBarContentPoint)
+                    let behindCell = behindPath.flatMap { native.collection.cellForItem(at: $0) }
+                    check(behindCell != nil && !(behindCell?.isHidden ?? true),
+                          "scrolled session cell renders behind transparent navigation bar")
+                }
                 let hosts = native.children.compactMap { $0 as? AccordionRowHostingController }
                 check(hosts.allSatisfy { $0.navigationController == nil }, "reused production rows remain isolated from navbar")
             }
