@@ -199,8 +199,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
-        collection.backgroundColor = .systemBackground
+        applyThemeBackground()
         collection.dataSource = self
         collection.delegate = self
         collection.alwaysBounceVertical = true
@@ -256,6 +255,22 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
                                                 collapsed: RecentSectionState.isCollapsedNow)
                 }
             })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyThemeBackground()
+                }
+            })
+    }
+
+    private func applyThemeBackground() {
+        let bg = NagramOpticsThemeBridge.fallbackPageBackground()
+        if view.backgroundColor != bg {
+            view.backgroundColor = bg
+        }
+        if collection.backgroundColor != bg {
+            collection.backgroundColor = bg
+        }
     }
 
     /// One reveal motion for a foldable DATE bucket (Pinned / Recent),

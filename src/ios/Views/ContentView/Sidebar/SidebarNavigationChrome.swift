@@ -5,11 +5,14 @@ import UIKit
 /// to either its native, search or selection renderer. Keep visibility explicit
 /// at this root only; pushed chats and presented tools retain their own policy.
 ///
-/// Kept standalone (literal key + inline top fade) so `minismod_accordion_regression.py`
-/// can compile this file without pulling in `ContentView/Support/LiquidGlassSurface.swift`.
+/// Uses `NagramEdgeEffectUIView` (`NagramOptics.swift`) for a seamless 80pt
+/// feathered top blur + `.systemBackground` fade without shifting toolbar items
+/// or sticky `"置顶"` / `"分组"` headers.
 struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
     let items: Items
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassEnabled: Bool = true
+    @AppStorage("chatThemeId") private var chatThemeId: String = ""
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(@ToolbarContentBuilder items: () -> Items) { self.items = items() }
@@ -20,60 +23,62 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.visible, for: .navigationBar)
                 .toolbar { items }
+                .overlay { topChromeFade }
         } else if liquidGlassEnabled {
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.visible, for: .navigationBar)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .toolbar { items }
-                .overlay {
-                    GeometryReader { geo in
-                        let topInset = geo.safeAreaInsets.top
-                        if topInset > 0 {
-                            let bg = Color(UIColor.systemBackground)
-                            let topOffset = -min(topInset, max(0, geo.frame(in: .global).minY))
-                            // Feathered top blur + subtle tint veil strictly covering
-                            // `0 .. safeAreaInsets.top` (status bar + navbar) so section
-                            // headers like "置顶" directly below are never blurred.
-                            ZStack {
-                                if !reduceTransparency {
-                                    Rectangle()
-                                        .fill(.ultraThinMaterial)
-                                        .mask {
-                                            LinearGradient(
-                                                stops: [
-                                                    .init(color: .black, location: 0.0),
-                                                    .init(color: .black, location: 0.58),
-                                                    .init(color: .black.opacity(0.55), location: 0.80),
-                                                    .init(color: .clear, location: 1.0)
-                                                ],
-                                                startPoint: .top,
-                                                endPoint: .bottom
-                                            )
-                                        }
-                                }
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: bg.opacity(reduceTransparency ? 0.96 : 0.72), location: 0.0),
-                                        .init(color: bg.opacity(reduceTransparency ? 0.78 : 0.32), location: 0.58),
-                                        .init(color: bg.opacity(0.0), location: 1.0)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            }
-                            .frame(width: geo.size.width, height: topInset)
-                            .offset(y: topOffset)
-                        }
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
+                .overlay { topChromeFade }
         } else {
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.visible, for: .navigationBar)
                 .toolbar { items }
         }
+    }
+
+    private var topChromeFade: some View {
+        GeometryReader { geo in
+            let windowTop = max(0, geo.frame(in: .global).minY)
+            let band = max(geo.safeAreaInsets.top, windowTop)
+            let height = band + 26
+            if height > 1 {
+                SidebarTopEdgeEffectRepresentable(
+                    colorScheme: colorScheme,
+                    reduceTransparency: reduceTransparency,
+                    chatThemeId: chatThemeId
+                )
+                .frame(width: geo.size.width, height: height)
+                .offset(y: -windowTop)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SidebarTopEdgeEffectRepresentable: UIViewRepresentable {
+    let colorScheme: ColorScheme
+    let reduceTransparency: Bool
+    let chatThemeId: String
+
+    func makeUIView(context: Context) -> NagramEdgeEffectUIView {
+        let v = NagramEdgeEffectUIView()
+        v.edge = .top
+        v.featherHeight = 80
+        v.blurEnabled = true
+        v.usesChatWallpaper = false
+        v.solidColorProvider = { NagramOpticsThemeBridge.fallbackPageBackground() }
+        v.refresh()
+        return v
+    }
+
+    func updateUIView(_ uiView: NagramEdgeEffectUIView, context: Context) {
+        _ = colorScheme
+        _ = reduceTransparency
+        _ = chatThemeId
+        uiView.refresh()
     }
 }

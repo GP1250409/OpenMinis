@@ -99,41 +99,71 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    private var usesNagramOptics: Bool {
+        style != .bubble && !reduceTransparency && NagramBackdropRuntime.supportsGlassBackdrop
+    }
+
+    private var nagramCornerMode: NagramGlassUIView.CornerMode {
+        if let explicit = shadowCornerRadius {
+            return .fixed(explicit)
+        }
+        switch style {
+        case .floatingButton, .navBarButton, .pill:
+            return .capsule
+        case .composer:
+            return .fixed(25)
+        case .popup, .menu:
+            return .fixed(20)
+        case .bubble:
+            return .fixed(18)
+        }
+    }
+
     func body(content: Content) -> some View {
         content
             .background {
-                ZStack {
-                    if style != .bubble && showsShadow {
-                        LiquidGlassHardwareShadow(
-                            style: style,
-                            colorScheme: colorScheme,
-                            cornerRadiusOverride: shadowCornerRadius
-                        )
+                if usesNagramOptics {
+                    NagramGlassSwiftUIBackdrop(
+                        cornerMode: nagramCornerMode,
+                        tint: tint.map { UIColor($0) },
+                        showsShadow: showsShadow
+                    )
+                } else {
+                    ZStack {
+                        if style != .bubble && showsShadow {
+                            LiquidGlassHardwareShadow(
+                                style: style,
+                                colorScheme: colorScheme,
+                                cornerRadiusOverride: shadowCornerRadius
+                            )
+                        }
+                        if style == .bubble {
+                            // Zero-blur glass-styled fill for scrolling message cells:
+                            // avoids per-cell CABackdropLayer readbacks on iOS 16–18
+                            // while preserving the luminous glass aesthetic and rim.
+                            shape.fill(bubbleStaticFillColor)
+                        } else if reduceTransparency {
+                            shape.fill(opaqueFallbackColor)
+                        } else {
+                            shape.fill(style.material)
+                        }
+                        if let tint {
+                            shape.fill(tint)
+                        }
+                        shape.fill(innerSpecularWash)
                     }
-                    if style == .bubble {
-                        // Zero-blur glass-styled fill for scrolling message cells:
-                        // avoids per-cell CABackdropLayer readbacks on iOS 16–18
-                        // while preserving the luminous glass aesthetic and rim.
-                        shape.fill(bubbleStaticFillColor)
-                    } else if reduceTransparency {
-                        shape.fill(opaqueFallbackColor)
-                    } else {
-                        shape.fill(style.material)
-                    }
-                    if let tint {
-                        shape.fill(tint)
-                    }
-                    shape.fill(innerSpecularWash)
                 }
             }
             .overlay {
-                ZStack {
-                    shape.strokeBorder(specularRimGradient, lineWidth: style.rimWidth)
-                    if colorScheme == .light {
-                        shape.strokeBorder(Color.black.opacity(lightOuterHairlineOpacity), lineWidth: 0.5)
+                if !usesNagramOptics {
+                    ZStack {
+                        shape.strokeBorder(specularRimGradient, lineWidth: 0.8)
+                        if colorScheme == .light {
+                            shape.strokeBorder(Color.black.opacity(lightOuterHairlineOpacity), lineWidth: 0.5)
+                        }
                     }
+                    .allowsHitTesting(false)
                 }
-                .allowsHitTesting(false)
             }
     }
 
@@ -313,15 +343,20 @@ private struct LiquidGlassHardwareShadow: UIViewRepresentable {
 /// dark bottom border seam).
 struct LiquidGlassReaderBarSurface: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private let capsule = Capsule(style: .circular)
 
     var body: some View {
-        ZStack {
-            LiquidGlassHardwareShadow(style: .floatingButton, colorScheme: colorScheme)
-            capsule.fill(.ultraThinMaterial)
-            capsule.fill(luminanceWash)
-            capsule.strokeBorder(fresnelRim, lineWidth: 1.0)
+        if !reduceTransparency && NagramBackdropRuntime.supportsGlassBackdrop {
+            NagramGlassSwiftUIBackdrop(cornerMode: .capsule, showsShadow: true)
+        } else {
+            ZStack {
+                LiquidGlassHardwareShadow(style: .floatingButton, colorScheme: colorScheme)
+                capsule.fill(.ultraThinMaterial)
+                capsule.fill(luminanceWash)
+                capsule.strokeBorder(fresnelRim, lineWidth: 0.8)
+            }
         }
     }
 
@@ -424,6 +459,7 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
                                            showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
                 .contentShape(Circle())
+                .nagramTouchEffect(pressedScale: 1.08)
         } else {
             erased
         }
@@ -447,6 +483,7 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
                 .frame(height: 34)
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
                 .contentShape(Capsule())
+                .nagramTouchEffect(pressedScale: 1.05)
         } else {
             erased
         }
@@ -501,7 +538,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
         } else if glassEnabled {
             MaxWidthHuggingLayout(maxWidth: maxWidth) {
                 erased
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                     .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
             }
             .background {
@@ -512,6 +549,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
                     .accessibilityHidden(true)
             }
             .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
+            .nagramTouchEffect(pressedScale: 1.035)
         } else {
             erased
                 .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : legacyTopPadding)
@@ -526,42 +564,17 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
 /// Modeled on Telegram's `GlassBackgroundView`: `UIVisualEffectView` + inner
 /// specular gradient + masked Fresnel rim `CAGradientLayer` + outer drop shadow.
 final class LiquidGlassUIKitDiscView: UIView {
-    private let blurView: UIVisualEffectView
-    private let washLayer = CAGradientLayer()
-    private let rimLayer = CAGradientLayer()
-    private let rimMaskLayer = CAShapeLayer()
-    private let outerHairlineLayer = CAShapeLayer()
+    private let glassView = NagramGlassUIView()
 
     override init(frame: CGRect) {
-        let blur = UIBlurEffect(style: .systemUltraThinMaterial)
-        blurView = UIVisualEffectView(effect: blur)
         super.init(frame: frame)
         isUserInteractionEnabled = false
         backgroundColor = .clear
         clipsToBounds = false
 
-        blurView.isUserInteractionEnabled = false
-        blurView.clipsToBounds = true
-        addSubview(blurView)
-
-        washLayer.startPoint = CGPoint(x: 0.5, y: 0)
-        washLayer.endPoint = CGPoint(x: 0.5, y: 1)
-        washLayer.locations = [0.0, 0.48, 1.0]
-        blurView.contentView.layer.addSublayer(washLayer)
-
-        rimLayer.startPoint = CGPoint(x: 0, y: 0)
-        rimLayer.endPoint = CGPoint(x: 1, y: 1)
-        rimMaskLayer.fillColor = UIColor.clear.cgColor
-        rimMaskLayer.strokeColor = UIColor.white.cgColor
-        rimMaskLayer.lineWidth = 1.0
-        rimLayer.mask = rimMaskLayer
-        blurView.contentView.layer.addSublayer(rimLayer)
-
-        outerHairlineLayer.fillColor = UIColor.clear.cgColor
-        outerHairlineLayer.lineWidth = 0.5
-        blurView.contentView.layer.addSublayer(outerHairlineLayer)
-
-        applyAppearance()
+        glassView.cornerMode = .capsule
+        glassView.showsShadow = true
+        addSubview(glassView)
     }
 
     @available(*, unavailable)
@@ -569,76 +582,7 @@ final class LiquidGlassUIKitDiscView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let radius = min(bounds.width, bounds.height) / 2
-        blurView.frame = bounds
-        blurView.layer.cornerRadius = radius
-
-        washLayer.frame = blurView.bounds
-        rimLayer.frame = blurView.bounds
-
-        let insetRect = blurView.bounds.insetBy(dx: 0.5, dy: 0.5)
-        let circlePath = UIBezierPath(ovalIn: insetRect).cgPath
-        rimMaskLayer.frame = blurView.bounds
-        rimMaskLayer.path = circlePath
-
-        outerHairlineLayer.frame = blurView.bounds
-        outerHairlineLayer.path = circlePath
-
-        layer.shadowPath = UIBezierPath(ovalIn: bounds).cgPath
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
-            applyAppearance()
-        }
-    }
-
-    private func applyAppearance() {
-        let isDark = traitCollection.userInterfaceStyle == .dark
-        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
-        blurView.isHidden = false
-        blurView.effect = reduceTransparency ? nil : UIBlurEffect(style: .systemUltraThinMaterial)
-        blurView.backgroundColor = reduceTransparency
-            ? (isDark ? .secondarySystemBackground : .systemBackground)
-            : .clear
-
-        if isDark {
-            washLayer.colors = [
-                UIColor(white: 1, alpha: 0.15).cgColor,
-                UIColor(white: 1, alpha: 0.03).cgColor,
-                UIColor(white: 1, alpha: 0.09).cgColor
-            ]
-            rimLayer.locations = [0.0, 0.45, 0.62, 1.0]
-            rimLayer.colors = [
-                UIColor(white: 1, alpha: 0.44).cgColor,
-                UIColor(white: 1, alpha: 0.09).cgColor,
-                UIColor(white: 1, alpha: 0.06).cgColor,
-                UIColor(white: 1, alpha: 0.26).cgColor
-            ]
-            outerHairlineLayer.strokeColor = UIColor.clear.cgColor
-            layer.shadowColor = UIColor.black.cgColor
-            layer.shadowOpacity = 0.36
-            layer.shadowRadius = 6
-            layer.shadowOffset = CGSize(width: 0, height: 2)
-        } else {
-            washLayer.colors = [
-                UIColor(white: 1, alpha: 0.58).cgColor,
-                UIColor(white: 1, alpha: 0.22).cgColor,
-                UIColor(white: 1, alpha: 0.34).cgColor
-            ]
-            rimLayer.locations = [0.0, 0.45, 1.0]
-            rimLayer.colors = [
-                UIColor(white: 1, alpha: 0.94).cgColor,
-                UIColor(white: 1, alpha: 0.18).cgColor,
-                UIColor(white: 1, alpha: 0.70).cgColor
-            ]
-            outerHairlineLayer.strokeColor = UIColor(white: 0, alpha: 0.075).cgColor
-            layer.shadowColor = UIColor.black.cgColor
-            layer.shadowOpacity = 0.10
-            layer.shadowRadius = 6
-            layer.shadowOffset = CGSize(width: 0, height: 2)
-        }
+        glassView.frame = bounds
     }
 }
 
@@ -979,6 +923,7 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
                     shadowCornerRadius: shadowCornerRadius
                 ))
                 .contentShape(shape)
+                .nagramTouchEffect(enabled: interactiveOnModernOS)
         } else {
             erased
                 .background(fallbackMaterial, in: shape)

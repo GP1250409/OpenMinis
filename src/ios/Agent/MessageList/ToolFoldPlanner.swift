@@ -227,7 +227,8 @@ enum ToolFoldPlanner {
     /// expands it again when the reply closes it. Defaults (true/true) are the
     /// live behavior every existing caller and test was written against.
     static func plan(_ blocks: [Input], enabled: Bool, ended: Bool = false,
-                     liveFolding: Bool = true, endFolding: Bool = true) -> [Group] {
+                     liveFolding: Bool = true, endFolding: Bool = true,
+                     liveVisibleCount: Int = 0) -> [Group] {
         // [T-fold-two-switches] One gate for every surface: with both switches
         // off nothing folds, whatever `enabled` says.
         guard enabled, liveFolding || endFolding else { return [] }
@@ -404,6 +405,42 @@ enum ToolFoldPlanner {
         // owning switch off the run stays expanded — the manual close of its
         // row is the only thing that can still fold it (see the coordinator).
         let tailFolds = ended ? endFolding : liveFolding
+        if !ended, liveFolding, liveVisibleCount > 0, let s = start {
+            // [T-fold-two-switches] Keep the newest `liveVisibleCount` tool
+            // calls expanded at the active tail while folding everything before
+            // them with the exact same planner rules (including lead gaps and
+            // thinking-only prefixes). Once the reply ends or closes the run,
+            // normal `endFolding` applies to the whole run.
+            let tailTools = (s..<blocks.count).filter {
+                if case .tool = blocks[$0] { return true }
+                return false
+            }
+            if let cutoff = tailTools.count > liveVisibleCount
+                ? tailTools[tailTools.count - liveVisibleCount]
+                : tailTools.first {
+                if cutoff > s {
+                    let prefixGroups = Self.plan(Array(blocks[s..<cutoff]),
+                                                 enabled: true,
+                                                 ended: false,
+                                                 liveFolding: true,
+                                                 endFolding: true,
+                                                 liveVisibleCount: 0)
+                    for g in prefixGroups {
+                        groups.append(Group(
+                            range: (s + g.range.lowerBound)...(s + g.range.upperBound),
+                            toolCount: g.toolCount,
+                            failedCount: g.failedCount,
+                            cancelledCount: g.cancelledCount,
+                            thinkingCount: g.thinkingCount,
+                            visibleGaps: g.visibleGaps.map { s + $0 },
+                            runningCount: g.runningCount,
+                            isLive: g.runningCount > 0
+                        ))
+                    }
+                }
+                return groups
+            }
+        }
         if let s = start, tailFolds, foldsAtClose() {
             groups.append(Group(range: s...lastBlock(), toolCount: tools,
                                 failedCount: failed, cancelledCount: cancelled,
@@ -696,9 +733,11 @@ extension ToolFoldPlanner {
     ///   agent loop is still writing into. Explicit on purpose: a prefix cut
     ///   at the fold horizon is not the end of the task.
     static func foldedRuns(in blocks: [AssistantBlock], ended: Bool,
-                           liveFolding: Bool = true, endFolding: Bool = true) -> [FoldedRun] {
+                           liveFolding: Bool = true, endFolding: Bool = true,
+                           liveVisibleCount: Int = 0) -> [FoldedRun] {
         plan(inputs(for: blocks), enabled: true, ended: ended,
-             liveFolding: liveFolding, endFolding: endFolding).map { group in
+             liveFolding: liveFolding, endFolding: endFolding,
+             liveVisibleCount: liveVisibleCount).map { group in
             let members = blocks[group.range]
             let firstTool = members.first { $0.toolUseId != nil } ?? members[members.startIndex]
             let durations = members.compactMap(\.toolDuration)
@@ -760,6 +799,12 @@ extension ToolFoldPlanner {
     /// [T-fold-two-switches] Settings key for "fold tools while replying".
     static let liveSettingsKey = "chat.foldToolsWhileReplying"
 
+    /// Settings key for how many newest tool calls remain visible while replying (`0` = fold all).
+    static let liveVisibleCountKey = "chat.liveVisibleToolCount"
+
+    /// Selectable visible tail counts when `foldToolsWhileReplying` is enabled.
+    static let liveVisibleCountChoices: [Int] = [0, 1, 2, 3]
+
     /// "Fold after the reply": a run a reply or a card closed becomes one row.
     static var isEndFoldingEnabled: Bool {
         (UserDefaults.standard.object(forKey: settingsKey) as? Bool) ?? false
@@ -770,10 +815,19 @@ extension ToolFoldPlanner {
         (UserDefaults.standard.object(forKey: liveSettingsKey) as? Bool) ?? false
     }
 
-    /// The two switches as one value every surface passes down.
+    /// Number of newest tool calls kept visible while replying (`0...3`).
+    static var liveVisibleToolCount: Int {
+        guard let stored = UserDefaults.standard.object(forKey: liveVisibleCountKey) as? Int else {
+            return 0
+        }
+        return max(0, min(3, stored))
+    }
+
+    /// The switches and live visible tail count as one value every surface passes down.
     struct FoldSettings: Equatable {
         var live: Bool
         var end: Bool
+        var liveVisibleCount: Int = 0
         /// The live behavior (both on): the shape `4a4f238` shipped.
         static let both = FoldSettings(live: true, end: true)
         /// The pre-live behavior: nothing folds while the model is working.
@@ -783,7 +837,9 @@ extension ToolFoldPlanner {
         /// Nothing folds in any state.
         static let off = FoldSettings(live: false, end: false)
         static var current: FoldSettings {
-            FoldSettings(live: isLiveFoldingEnabled, end: isEndFoldingEnabled)
+            FoldSettings(live: isLiveFoldingEnabled,
+                         end: isEndFoldingEnabled,
+                         liveVisibleCount: ToolFoldPlanner.liveVisibleToolCount)
         }
         /// Gate: false means no fold in any state.
         var any: Bool { live || end }

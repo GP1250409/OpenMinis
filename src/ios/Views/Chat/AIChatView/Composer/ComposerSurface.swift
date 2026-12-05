@@ -70,6 +70,7 @@ struct FloatingCircleButtonSurface: ViewModifier {
             content
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
                 .contentShape(Circle())
+                .nagramTouchEffect(pressedScale: 1.09)
         } else {
             content
                 .background {
@@ -229,7 +230,7 @@ struct ComposerSurface: ViewModifier {
             content
                 .glassEffect(.regular, in: shape)
                 .clipShape(shape)
-        } else if liquidGlassEnabled, ChatThemeStore.current == nil {
+        } else if liquidGlassEnabled {
             content
                 .clipShape(shape)
                 .modifier(LiquidGlassSurface(

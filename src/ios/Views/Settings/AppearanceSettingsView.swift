@@ -9,6 +9,7 @@
 //  Map of the ContentView files: ContentView/ContentView.swift.
 //
 
+import PhotosUI
 import SwiftUI
 
 // MARK: - Appearance Settings
@@ -131,7 +132,10 @@ private struct SteppedSlider: View {
     private let thumbSize: CGFloat = 22
     private let tickSize: CGFloat = 6
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @State private var dragValue: Int?
+    @State private var isDragging = false
 
     private var displayValue: Int { dragValue ?? value }
 
@@ -164,23 +168,36 @@ private struct SteppedSlider: View {
                         .position(x: x, y: midY)
                 }
 
-                // Thumb
+                // Nagram Liquid Lens thumb (lifts smoothly into a translucent loupe while dragging)
                 let thumbX = maxStep > 0 ? totalW * CGFloat(displayValue) / maxStep : 0
-                Circle()
-                    .fill(.white)
-                    .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-                    .frame(width: thumbSize, height: thumbSize)
+                Capsule()
+                    .fill(isDragging
+                          ? (colorScheme == .dark ? Color.white.opacity(0.32) : Color.white.opacity(0.86))
+                          : Color.white)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(isDragging ? 0.85 : 0.45), lineWidth: isDragging ? 1.1 : 0.5)
+                    }
+                    .shadow(color: .black.opacity(isDragging ? 0.22 : 0.15), radius: isDragging ? 5 : 2, y: isDragging ? 2.5 : 1)
+                    .frame(width: isDragging && !reduceMotion ? thumbSize + 6 : thumbSize, height: thumbSize)
+                    .scaleEffect(isDragging && !reduceMotion ? 1.18 : 1.0)
                     .position(x: thumbX, y: midY)
+                    .animation(.spring(response: 0.26, dampingFraction: 0.68), value: isDragging)
             }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
+                        if !isDragging { isDragging = true }
                         let step = stepFromX(drag.location.x, width: totalW)
-                        if step != dragValue { dragValue = step }
+                        if step != dragValue {
+                            dragValue = step
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
                     }
                     .onEnded { drag in
                         let step = stepFromX(drag.location.x, width: totalW)
+                        isDragging = false
                         dragValue = nil
                         onChanged(step)
                     }
@@ -363,6 +380,8 @@ struct AppearanceSettingsView: View {
     /// `ToolFoldPlanner.liveSettingsKey`. Independent: it folds the run that is
     /// still growing, whether or not a finished reply folds anything.
     @AppStorage("chat.foldToolsWhileReplying") private var foldToolsWhileReplying: Bool = false
+    /// Number of newest tool calls kept visible while replying (`0` = fold all, `1...3` = keep tail calls).
+    @AppStorage("chat.liveVisibleToolCount") private var liveVisibleToolCount: Int = 0
     /// [T-sidebar-recent-section] "显示最近分区" + "最近分区条数" (3 / 5 / 10).
     /// Literal keys on purpose: they must match `RecentSectionSettings` in the
     /// sidebar, and this file has to compile standalone in the settings
@@ -374,6 +393,23 @@ struct AppearanceSettingsView: View {
     /// so this file stays standalone-compilable in the settings harness.
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassLegacyEnabled: Bool = true
     @ObservedObject private var fontSettings = FontSettings.shared
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+    @State private var pickedWallpaperItem: PhotosPickerItem?
+
+    private var isZhLocale: Bool {
+        if !appLanguage.isEmpty { return appLanguage.hasPrefix("zh") }
+        return Locale.preferredLanguages.first?.hasPrefix("zh") == true
+    }
+
+    private static func liveVisibleToolCountLabel(_ count: Int) -> String {
+        switch count {
+        case 0: return AppLocalized("Fold All (0)")
+        case 1: return AppLocalized("1 tool")
+        case 2: return AppLocalized("2 tools")
+        case 3: return AppLocalized("3 tools")
+        default: return AppLocalized("Fold All (0)")
+        }
+    }
 
     enum LanguageSummaryDisplay: Equatable {
         case localizedKey(String)
@@ -438,6 +474,147 @@ struct AppearanceSettingsView: View {
                             : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–18. Turn off to restore the original opaque style."
                     )
                 }
+            }
+
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        Button {
+                            wallpaperStore.clearWallpaper()
+                        } label: {
+                            VStack(spacing: 5) {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(ChatColors.background)
+                                    .frame(width: 60, height: 82)
+                                    .overlay {
+                                        Image(systemName: "circle.slash")
+                                            .font(.system(size: 18, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(
+                                                wallpaperStore.selectedId == "none" ? Color.accentColor : Color.primary.opacity(0.14),
+                                                lineWidth: wallpaperStore.selectedId == "none" ? 2.2 : 0.8
+                                            )
+                                    }
+                                Text(isZhLocale ? "默认" : "None")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+
+                        PhotosPicker(selection: $pickedWallpaperItem, matching: .images) {
+                            VStack(spacing: 5) {
+                                ZStack {
+                                    if let custom = wallpaperStore.customImage {
+                                        Image(uiImage: custom)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 60, height: 82)
+                                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(Color(.tertiarySystemFill))
+                                            .frame(width: 60, height: 82)
+                                    }
+                                    Image(systemName: "photo.badge.plus")
+                                        .font(.system(size: 17, weight: .semibold))
+                                        .foregroundStyle(wallpaperStore.customImage != nil ? .white : .primary)
+                                        .padding(6)
+                                        .background(.ultraThinMaterial, in: Circle())
+                                }
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(
+                                            wallpaperStore.selectedId == "custom" ? Color.accentColor : Color.primary.opacity(0.14),
+                                            lineWidth: wallpaperStore.selectedId == "custom" ? 2.2 : 0.8
+                                        )
+                                }
+                                Text(isZhLocale ? "相册" : "Photo")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .onChange(of: pickedWallpaperItem) { item in
+                            guard let item else { return }
+                            Task {
+                                if let data = try? await item.loadTransferable(type: Data.self),
+                                   let uiImg = UIImage(data: data) {
+                                    await MainActor.run {
+                                        wallpaperStore.saveCustomWallpaper(uiImg)
+                                    }
+                                }
+                            }
+                        }
+
+                        ForEach(TelegramWallpaperPreset.presets) { preset in
+                            Button {
+                                wallpaperStore.selectedId = preset.id
+                            } label: {
+                                VStack(spacing: 5) {
+                                    TelegramWallpaperPreviewTile(preset: preset)
+                                        .frame(width: 60, height: 82)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(
+                                                    wallpaperStore.selectedId == preset.id ? Color.accentColor : Color.primary.opacity(0.14),
+                                                    lineWidth: wallpaperStore.selectedId == preset.id ? 2.2 : 0.8
+                                                )
+                                        }
+                                    Text(preset.title)
+                                        .font(.caption2)
+                                        .lineLimit(1)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                if wallpaperStore.hasActiveWallpaper {
+                    Toggle(isZhLocale ? "壁纸柔和虚化" : "Wallpaper Blur", isOn: $wallpaperStore.blurEnabled)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(isZhLocale ? "壁纸压暗程度" : "Wallpaper Dimming")
+                            Spacer()
+                            Text("\(wallpaperStore.dimOpacityPercent)%")
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { Double(wallpaperStore.dimOpacityPercent) },
+                                set: { wallpaperStore.dimOpacityPercent = Int($0.rounded()) }
+                            ),
+                            in: 0...60,
+                            step: 5
+                        )
+                    }
+                    .padding(.vertical, 2)
+
+                    if wallpaperStore.customImage != nil {
+                        Button(role: .destructive) {
+                            wallpaperStore.removeCustomPhoto()
+                        } label: {
+                            Text(isZhLocale ? "移除自定义壁纸" : "Remove Custom Wallpaper")
+                        }
+                    }
+                }
+            } header: {
+                Text(isZhLocale ? "聊天壁纸" : "Chat Wallpaper")
+            } footer: {
+                Text(
+                    isZhLocale
+                        ? "内置 Nagram / Telegram 渐变暗纹壁纸（自动适配深浅色模式）并支持相册照片，上下边缘与胶囊实时折射同源对齐。"
+                        : "Built-in Nagram / Telegram gradient & pattern wallpapers adapt automatically to Light and Dark Mode, with seamless coordinate-synced edge feathering."
+                )
             }
             Section {
                 Picker("Launch Session", selection: $launchScreen) {
@@ -580,12 +757,24 @@ struct AppearanceSettingsView: View {
                         // token.
                         NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)
                     }
+                if foldToolsWhileReplying {
+                    Picker(AppLocalized("Tools Shown While Replying"), selection: $liveVisibleToolCount) {
+                        ForEach([0, 1, 2, 3], id: \.self) { count in
+                            Text(Self.liveVisibleToolCountLabel(count)).tag(count)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of: liveVisibleToolCount) { _ in
+                        NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)
+                    }
+                }
             } header: {
                 Text("Tool Calls")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Fold Consecutive Tool Calls: once a reply has ended, the tool calls before it fold into one summary line. Tap the line to see each call.")
                     Text("Fold Tools While Replying: also fold the tool calls and thinking of a reply that is still being written. With this one on and the first one off, a run folds while the model works and opens again when its reply ends. A line you open or close by hand stays that way until the chat is reloaded.")
+                    Text("Tools Shown While Replying: keep the newest 1–3 tool calls expanded below the folded summary while the model is still working, or choose Fold All (0).")
                 }
             }
 

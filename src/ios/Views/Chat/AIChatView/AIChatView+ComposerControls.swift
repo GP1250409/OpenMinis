@@ -32,10 +32,13 @@ extension AIChatView {
             attachmentNativeMenu
         } else if liquidGlassEnabled {
             LiquidGlassAnchorMenuButton(
+                preferAboveAnchor: true,
+                verticalAnchorOffset: -10,
                 buildSections: { attachmentGlassMenuSections() },
                 label: { attachmentMenuIcon }
             )
             .buttonStyle(.plain)
+            .nagramTouchEffect(pressedScale: 1.09)
         } else if #available(iOS 17, *) {
             attachmentNativeMenu
         } else {

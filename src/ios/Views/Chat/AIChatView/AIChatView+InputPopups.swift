@@ -68,11 +68,9 @@ extension AIChatView {
                 }
             }
         }
-        // Single spring drives both popups' show/hide transitions. Short
-        // snappy curve (~0.22s) — instant on `/` / `@` keypress with a
-        // touch of overshoot to read as iOS 26-native.
-        .animation(.spring(response: 0.18, dampingFraction: 0.82), value: vm.showSlashMenu)
-        .animation(.spring(response: 0.18, dampingFraction: 0.82), value: vm.showMentionMenu)
+        // Nagram `CommandChatInputContextPanelNode` spring curve (~0.26s, ζ ≈ 0.86).
+        .animation(.spring(response: 0.26, dampingFraction: 0.86), value: vm.showSlashMenu)
+        .animation(.spring(response: 0.26, dampingFraction: 0.86), value: vm.showMentionMenu)
     }
 
     /// [T-ipad-inputbar-height-zero] Bounds of the window hosting the chat, in
@@ -112,18 +110,13 @@ extension AIChatView {
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) -> some View {
+        // Do NOT wrap live `CABackdropLayer` (`NagramGlassUIView`) in `.compositingGroup()`:
+        // offscreen group rasterization isolates `CABackdropLayer` from sampling
+        // the chat messages and wallpaper underneath.
         content()
-            // .compositingGroup() flattens the popup card (chrome + ScrollView
-            // + rows) into a single rendering layer BEFORE the transition
-            // applies. Without this, SwiftUI animates each child view
-            // independently — the text rows often appear instantly at their
-            // final position while the chrome background slides up behind
-            // them ("text shows first, card catches up"). Forcing a single
-            // compositing pass makes the whole card move/fade as one unit.
-            .compositingGroup()
             .transition(.asymmetric(
-                insertion: .move(edge: .bottom).combined(with: .opacity),
-                removal: .opacity
+                insertion: .offset(y: 26).combined(with: .scale(scale: 0.96, anchor: .bottom)).combined(with: .opacity),
+                removal: .offset(y: 18).combined(with: .scale(scale: 0.97, anchor: .bottom)).combined(with: .opacity)
             ))
     }
 

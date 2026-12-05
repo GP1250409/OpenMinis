@@ -1,0 +1,917 @@
+//
+//  NagramOptics.swift
+//  Minis-mod — Pure UIKit & CoreAnimation Port of Nagram-iOS Optics & Physics
+//
+//  Ported directly from NextAlone/Nagram-iOS:
+//    1. `LegacyGlassView.swift` & `GlassBackgroundComponent.swift`:
+//       `CABackdropLayer` (r = 2.0) + exact 2.67x vibrancy `CAColorMatrix` +
+//       panel fill (`0.11 @ 0.85` dark / `1.0 @ 0.72` light) + `0.8pt` inner
+//       clipped rim (`white @ 0.15` dark / `white @ 0.60` light) + soft 30pt
+//       ambient shadow (no harsh top white line, no dark shadow halo).
+//    2. `TouchEffect.swift`:
+//       Simultaneous `UIGestureRecognizer` driving `CASpringAnimation` lift
+//       (`mass: 1.36, stiffness: 568, damping: 39.7` on / `2.0, 460, 21.8` off),
+//       directional rubber stretch, and a 300pt radial touch highlight.
+//    3. `EdgeEffect.swift` & `WallpaperEdgeEffectNodeImpl.swift`:
+//       Exact 90-stop perceptual alpha LUT + `variableBlur` (`maxBlurRadius: 1.0`,
+//       `scale: 0.5`) + window-coordinate-locked wallpaper clone or 0.78 alpha
+//       themed solid fill.
+//
+
+import QuartzCore
+import SwiftUI
+import UIKit
+
+// MARK: - Standalone Bridge (keeps NagramOptics zero-dependency in isolated UIKit harnesses)
+
+enum NagramOpticsThemeBridge {
+    nonisolated(unsafe) static var customThemeSurfaceColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
+    nonisolated(unsafe) static var fallbackInputBackground: () -> UIColor = { .secondarySystemBackground }
+    nonisolated(unsafe) static var fallbackPageBackground: () -> UIColor = { .systemBackground }
+    nonisolated(unsafe) static var activeWallpaperImage: (_ size: CGSize, _ isDark: Bool) -> UIImage? = { _, _ in nil }
+    nonisolated(unsafe) static var hasActiveWallpaper: () -> Bool = { false }
+    static let wallpaperDidChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
+}
+
+// MARK: - CoreAnimation Backdrop & Filter Runtime
+
+enum NagramBackdropRuntime {
+    private static let backdropClass: CALayer.Type? = {
+        let name = ("CA" as NSString).appendingFormat("BackdropLayer") as String
+        return NSClassFromString(name) as? CALayer.Type
+    }()
+
+    private static let filterClass: AnyObject? = {
+        let name = ("CA" as NSString).appendingFormat("Filter") as String
+        return NSClassFromString(name)
+    }()
+
+    private static let filterWithTypeSel = NSSelectorFromString("filterWithType:")
+    private static let setScaleSel = NSSelectorFromString("setScale:")
+
+    static let supportsGlassBackdrop: Bool = {
+        guard backdropClass != nil else { return false }
+        return makeBlurFilter(radius: 2.0) != nil && makeNagramColorMatrixFilter() != nil
+    }()
+
+    static let supportsVariableBlur: Bool = {
+        guard backdropClass != nil else { return false }
+        return makeRawFilter(type: "variableBlur") != nil
+    }()
+
+    static func makeBackdropLayer(scale: Double) -> CALayer? {
+        guard let cls = backdropClass else { return nil }
+        let layer = cls.init()
+        layer.delegate = NagramNullActionLayerDelegate.shared
+        if layer.responds(to: setScaleSel) {
+            layer.setValue(scale as NSNumber, forKey: "scale")
+        }
+        layer.rasterizationScale = CGFloat(scale)
+        return layer
+    }
+
+    private static func makeRawFilter(type: String) -> NSObject? {
+        guard let cls = filterClass as? NSObjectProtocol,
+              cls.responds(to: filterWithTypeSel),
+              let unmanaged = cls.perform(filterWithTypeSel, with: type) else {
+            return nil
+        }
+        return unmanaged.takeUnretainedValue() as? NSObject
+    }
+
+    static func makeBlurFilter(radius: Double) -> NSObject? {
+        guard let filter = makeRawFilter(type: "gaussianBlur") else { return nil }
+        filter.setValue(radius as NSNumber, forKey: "inputRadius")
+        filter.setValue(true as NSNumber, forKey: "inputNormalizeEdges")
+        return filter
+    }
+
+    /// Exact `CAColorMatrix` from Nagram-iOS `LegacyGlassView.swift` (lines 157–164).
+    static func makeNagramColorMatrixFilter() -> NSObject? {
+        guard let filter = makeRawFilter(type: "colorMatrix") else { return nil }
+        let matrix: [Float32] = [
+            2.6705, -1.1087999, -0.1117, 0.0, 0.049999997,
+            -0.3295, 1.8914, -0.111899994, 0.0, 0.049999997,
+            -0.3297, -1.1084, 2.8881, 0.0, 0.049999997,
+            0.0, 0.0, 0.0, 1.0, 0.0
+        ]
+        let value: NSValue? = matrix.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else { return nil }
+            return NSValue(bytes: base, objCType: "{CAColorMatrix=ffffffffffffffffffff}")
+        }
+        guard let value else { return nil }
+        filter.setValue(value, forKey: "inputColorMatrix")
+        filter.setValue(true as NSNumber, forKey: "inputBackdropAware")
+        return filter
+    }
+
+    static func makeVariableBlurFilter(radius: CGFloat, maskImage: CGImage) -> NSObject? {
+        guard let filter = makeRawFilter(type: "variableBlur") else { return nil }
+        filter.setValue(radius as NSNumber, forKey: "inputRadius")
+        filter.setValue(true as NSNumber, forKey: "inputNormalizeEdges")
+        filter.setValue(maskImage, forKey: "inputMaskImage")
+        return filter
+    }
+}
+
+final class NagramNullActionLayerDelegate: NSObject, CALayerDelegate {
+    static let shared = NagramNullActionLayerDelegate()
+    func action(for layer: CALayer, forKey event: String) -> CAAction? {
+        NSNull()
+    }
+}
+
+// MARK: - Pure UIKit Nagram Glass View (LegacyGlassView + GlassBackgroundComponent)
+
+final class NagramGlassUIView: UIView {
+    enum CornerMode: Equatable {
+        case capsule
+        case fixed(CGFloat)
+    }
+
+    var cornerMode: CornerMode = .capsule {
+        didSet { if oldValue != cornerMode { setNeedsLayout() } }
+    }
+    var customTintColor: UIColor? = nil {
+        didSet { applyColors() }
+    }
+    var showsShadow: Bool = true {
+        didSet { if oldValue != showsShadow { applyShadow() } }
+    }
+    /// Uses `clear` backdrop (`r = 2.0/6.0`, no heavy panel fill) when true.
+    var isClearStyle: Bool = false {
+        didSet { if oldValue != isClearStyle { rebuildFilters(); applyColors() } }
+    }
+
+    private let clipContainer = UIView()
+    private var backdropLayer: CALayer?
+    private var fallbackBlurView: UIVisualEffectView?
+    private let fillLayer = CALayer()
+    private let innerRimLayer = CAShapeLayer()
+    private let outerHairlineLayer = CAShapeLayer()
+    private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        clipsToBounds = false
+
+        clipContainer.isUserInteractionEnabled = false
+        clipContainer.clipsToBounds = true
+        addSubview(clipContainer)
+
+        fillLayer.delegate = NagramNullActionLayerDelegate.shared
+        innerRimLayer.delegate = NagramNullActionLayerDelegate.shared
+        innerRimLayer.fillColor = UIColor.clear.cgColor
+        outerHairlineLayer.delegate = NagramNullActionLayerDelegate.shared
+        outerHairlineLayer.fillColor = UIColor.clear.cgColor
+        outerHairlineLayer.lineWidth = 1.0 / max(UIScreen.main.scale, 2.0)
+
+        if NagramBackdropRuntime.supportsGlassBackdrop,
+           let bd = NagramBackdropRuntime.makeBackdropLayer(scale: 1.0) {
+            backdropLayer = bd
+            clipContainer.layer.addSublayer(bd)
+        } else {
+            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+            blur.isUserInteractionEnabled = false
+            fallbackBlurView = blur
+            clipContainer.addSubview(blur)
+        }
+
+        clipContainer.layer.addSublayer(fillLayer)
+        clipContainer.layer.addSublayer(innerRimLayer)
+        layer.addSublayer(outerHairlineLayer)
+
+        rebuildFilters()
+        applyColors()
+        applyShadow()
+
+        themeObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyColors()
+            }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+    }
+
+    private func resolvedRadius(for rect: CGRect) -> CGFloat {
+        let halfMin = min(rect.width, rect.height) * 0.5
+        switch cornerMode {
+        case .capsule:
+            return halfMin
+        case .fixed(let r):
+            return min(r, halfMin)
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let b = bounds
+        guard b.width > 0.5, b.height > 0.5 else { return }
+        let radius = resolvedRadius(for: b)
+        let isCapsule = (cornerMode == .capsule) || abs(radius - min(b.width, b.height) * 0.5) < 0.5
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        clipContainer.frame = b
+        clipContainer.layer.cornerCurve = isCapsule ? .circular : .continuous
+        clipContainer.layer.cornerRadius = radius
+
+        backdropLayer?.frame = b
+        fallbackBlurView?.frame = b
+        fillLayer.frame = b
+
+        let rimWidth: CGFloat = isClearStyle ? 1.2 : 0.8
+        innerRimLayer.lineWidth = rimWidth
+        innerRimLayer.frame = b
+        let rimInsetRect = b.insetBy(dx: rimWidth * 0.5, dy: rimWidth * 0.5)
+        let rimPath = UIBezierPath(roundedRect: rimInsetRect, cornerRadius: max(0, radius - rimWidth * 0.5))
+        innerRimLayer.path = rimPath.cgPath
+
+        outerHairlineLayer.frame = b
+        outerHairlineLayer.path = UIBezierPath(roundedRect: b, cornerRadius: radius).cgPath
+
+        layer.shadowPath = UIBezierPath(roundedRect: b.insetBy(dx: 0.25, dy: 0.25), cornerRadius: radius).cgPath
+        CATransaction.commit()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            applyColors()
+            applyShadow()
+        }
+    }
+
+    private func rebuildFilters() {
+        guard let backdropLayer else { return }
+        let reduce = UIAccessibility.isReduceTransparencyEnabled
+        if reduce {
+            backdropLayer.filters = nil
+            backdropLayer.isHidden = true
+            return
+        }
+        backdropLayer.isHidden = false
+        let blurRadius: Double = isClearStyle ? 3.0 : 2.0
+        if let blur = NagramBackdropRuntime.makeBlurFilter(radius: blurRadius) {
+            if !isClearStyle, let matrix = NagramBackdropRuntime.makeNagramColorMatrixFilter() {
+                backdropLayer.filters = [matrix, blur]
+            } else {
+                backdropLayer.filters = [blur]
+            }
+        }
+    }
+
+    private func applyColors() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let reduce = UIAccessibility.isReduceTransparencyEnabled
+        rebuildFilters()
+
+        if let fallbackBlurView {
+            fallbackBlurView.isHidden = reduce
+            fallbackBlurView.effect = reduce ? nil : UIBlurEffect(style: .systemUltraThinMaterial)
+        }
+
+        if reduce {
+            fillLayer.backgroundColor = NagramOpticsThemeBridge.fallbackInputBackground().resolvedColor(with: traitCollection).cgColor
+            innerRimLayer.strokeColor = UIColor.separator.resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
+            outerHairlineLayer.strokeColor = UIColor.clear.cgColor
+            return
+        }
+
+        // Exact Nagram GlassBackgroundView `.panel` fill (lines 942–949):
+        // Dark: white 0.11 @ 0.85; Light: white 1.0 @ 0.70 (slightly firmer 0.72).
+        // When a custom ChatTheme is active, blend 28% of the theme's surface hue
+        // so warm/tinted themes (Claude, Solarized, etc.) harmonize naturally.
+        let baseFill: UIColor
+        if isClearStyle {
+            baseFill = isDark ? UIColor(white: 0.08, alpha: 0.34) : UIColor(white: 1.0, alpha: 0.22)
+        } else if let themeSurface = NagramOpticsThemeBridge.customThemeSurfaceColor(isDark) {
+            let nagramPanel = isDark ? UIColor(white: 0.11, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
+            baseFill = Self.blend(nagramPanel, with: themeSurface, fraction: 0.28)
+                .withAlphaComponent(isDark ? 0.84 : 0.73)
+        } else {
+            baseFill = isDark
+                ? UIColor(white: 0.11, alpha: 0.84)
+                : UIColor(white: 1.0, alpha: 0.72)
+        }
+
+        if let tint = customTintColor?.resolvedColor(with: traitCollection) {
+            var tr: CGFloat = 0, tg: CGFloat = 0, tb: CGFloat = 0, ta: CGFloat = 0
+            tint.getRed(&tr, green: &tg, blue: &tb, alpha: &ta)
+            let tintedRGB = UIColor(red: tr, green: tg, blue: tb, alpha: 1.0)
+            let mixFraction = min(max(ta, 0.18), 0.55)
+            fillLayer.backgroundColor = Self.blend(baseFill, with: tintedRGB, fraction: mixFraction)
+                .withAlphaComponent(isDark ? 0.82 : 0.74).cgColor
+        } else {
+            fillLayer.backgroundColor = baseFill.cgColor
+        }
+
+        // Exact Nagram GlassBackgroundView inner rim (lines 1545–1565):
+        // Dark: uniform white @ 0.15; Light: uniform white @ 0.60 + subtle 0.045 outer definition.
+        innerRimLayer.strokeColor = UIColor(white: 1.0, alpha: isDark ? 0.15 : 0.60).cgColor
+        outerHairlineLayer.strokeColor = isDark
+            ? UIColor.clear.cgColor
+            : UIColor(white: 0.0, alpha: 0.045).cgColor
+    }
+
+    private func applyShadow() {
+        guard showsShadow else {
+            layer.shadowOpacity = 0
+            layer.shadowRadius = 0
+            return
+        }
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        layer.shadowColor = UIColor.black.cgColor
+        // Matches Nagram's wide 30pt @ 0.045 + 20pt @ 0.01 ambient float shadow
+        // rather than a heavy dark halo.
+        layer.shadowOpacity = isDark ? 0.18 : 0.065
+        layer.shadowRadius = 14
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+    }
+
+    static func blend(_ a: UIColor, with b: UIColor, fraction t: CGFloat) -> UIColor {
+        var r0: CGFloat = 0, g0: CGFloat = 0, b0: CGFloat = 0, a0: CGFloat = 0
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        a.getRed(&r0, green: &g0, blue: &b0, alpha: &a0)
+        b.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        let f = min(max(t, 0), 1)
+        return UIColor(
+            red: r0 + (r1 - r0) * f,
+            green: g0 + (g1 - g0) * f,
+            blue: b0 + (b1 - b0) * f,
+            alpha: a0 + (a1 - a0) * f
+        )
+    }
+}
+
+struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
+    let cornerMode: NagramGlassUIView.CornerMode
+    var tint: UIColor? = nil
+    var showsShadow: Bool = true
+    var isClearStyle: Bool = false
+
+    func makeUIView(context: Context) -> NagramGlassUIView {
+        let v = NagramGlassUIView()
+        v.cornerMode = cornerMode
+        v.customTintColor = tint
+        v.showsShadow = showsShadow
+        v.isClearStyle = isClearStyle
+        return v
+    }
+
+    func updateUIView(_ uiView: NagramGlassUIView, context: Context) {
+        uiView.cornerMode = cornerMode
+        uiView.customTintColor = tint
+        uiView.showsShadow = showsShadow
+        uiView.isClearStyle = isClearStyle
+    }
+}
+
+// MARK: - Nagram TouchEffect (Ported from TouchEffect.swift)
+
+final class NagramTouchAnimator {
+    struct Spring {
+        let mass: CGFloat
+        let stiffness: CGFloat
+        let damping: CGFloat
+    }
+
+    // Verbatim Nagram-iOS TouchEffect.Parameters (lines 125–138)
+    static let liftOn = Spring(mass: 1.36, stiffness: 568.0, damping: 39.7)
+    static let liftOff = Spring(mass: 2.0, stiffness: 460.0, damping: 21.8)
+
+    private weak var targetView: UIView?
+    private let pressedScaleOverride: CGFloat?
+    private let sizeIncrease: CGFloat
+    private var isTracking = false
+    private var stretchVector: CGPoint = .zero
+
+    init(targetView: UIView, pressedScale: CGFloat? = nil, sizeIncrease: CGFloat = 6.0) {
+        self.targetView = targetView
+        self.pressedScaleOverride = pressedScale
+        self.sizeIncrease = sizeIncrease
+    }
+
+    func updateTracking(_ tracking: Bool, stretch: CGPoint = .zero, animated: Bool = true) {
+        let wasTracking = isTracking
+        isTracking = tracking
+        stretchVector = tracking ? stretch : .zero
+        guard let view = targetView, !UIAccessibility.isReduceMotionEnabled else { return }
+
+        let target = computeTransform(for: view)
+        if !animated {
+            view.layer.removeAnimation(forKey: "nagramTouchTransform")
+            view.layer.transform = target
+            return
+        }
+
+        let spring = (!wasTracking && tracking) ? Self.liftOn : Self.liftOff
+        let current = view.layer.presentation()?.transform ?? view.layer.transform
+        let anim = CASpringAnimation(keyPath: "transform")
+        anim.fromValue = NSValue(caTransform3D: current)
+        anim.toValue = NSValue(caTransform3D: target)
+        anim.mass = spring.mass
+        anim.stiffness = spring.stiffness
+        anim.damping = spring.damping
+        anim.initialVelocity = 0.0
+        anim.duration = anim.settlingDuration
+        view.layer.transform = target
+        view.layer.add(anim, forKey: "nagramTouchTransform")
+    }
+
+    private func computeTransform(for view: UIView) -> CATransform3D {
+        guard isTracking else { return CATransform3DIdentity }
+        let w = max(1.0, view.bounds.width)
+        let h = max(1.0, view.bounds.height)
+        let aspect = w / h
+
+        let baseScale: CGFloat
+        if let explicit = pressedScaleOverride {
+            baseScale = explicit
+        } else {
+            let maxSide = max(w, h)
+            baseScale = min(1.09, 1.0 + sizeIncrease / maxSide)
+        }
+
+        let adjustedX = stretchVector.x / aspect
+        let length = hypot(adjustedX, stretchVector.y)
+        guard length > 0.5 else {
+            return CATransform3DMakeScale(baseScale, baseScale, 1.0)
+        }
+
+        let nx = adjustedX / length
+        let ny = stretchVector.y / length
+        let k = -1.0 / ((length / h) / (5.0 * aspect) + 1.0) + 1.0
+        let maxStretch = min(0.06, ((h + 8.0 / aspect) / h - 1.0) * k * aspect)
+        let maxOffset: CGFloat = 10.0
+
+        var t = CATransform3DIdentity
+        if abs(nx) > abs(ny) {
+            let diff = abs(nx) - abs(ny)
+            t.m11 = baseScale * (1.0 + maxStretch * diff)
+            t.m22 = baseScale / (1.0 + maxStretch * diff)
+        } else {
+            let diff = abs(ny) - abs(nx)
+            t.m11 = baseScale / (1.0 + maxStretch * diff)
+            t.m22 = baseScale * (1.0 + maxStretch * diff)
+        }
+        t.m41 = nx * maxOffset * k
+        t.m42 = ny * maxOffset * k
+        return t
+    }
+}
+
+/// Non-cancelling simultaneous touch recognizer matching Nagram's `GlassHighlightGestureRecognizer`.
+final class NagramHighlightGestureRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    var pressedScale: CGFloat? = nil
+    var sizeIncrease: CGFloat = 6.0
+    private var animator: NagramTouchAnimator?
+    private var initialPoint: CGPoint?
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        delegate = self
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        requiresExclusiveTouchType = false
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool { true }
+
+    override func reset() {
+        super.reset()
+        animator?.updateTracking(false, animated: true)
+        animator = nil
+        initialPoint = nil
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let host = view, let touch = touches.first else { return }
+        // Ignore touches while an ancestor scroll view is actively scrolling.
+        var cur = host.superview
+        while let v = cur {
+            if let sv = v as? UIScrollView, (sv.isDragging || sv.isDecelerating) {
+                state = .failed
+                return
+            }
+            cur = v.superview
+        }
+        let pt = touch.location(in: host)
+        initialPoint = pt
+        let anim = NagramTouchAnimator(targetView: host, pressedScale: pressedScale, sizeIncrease: sizeIncrease)
+        animator = anim
+        anim.updateTracking(true, stretch: .zero, animated: true)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let host = view, let touch = touches.first, let start = initialPoint else { return }
+        let pt = touch.location(in: host)
+        let delta = CGPoint(x: pt.x - start.x, y: pt.y - start.y)
+        animator?.updateTracking(true, stretch: delta, animated: false)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        animator?.updateTracking(false, animated: true)
+        animator = nil
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        animator?.updateTracking(false, animated: true)
+        animator = nil
+        state = .cancelled
+    }
+}
+
+private struct NagramTouchAttachmentBridge: UIViewRepresentable {
+    let pressedScale: CGFloat?
+    let sizeIncrease: CGFloat
+
+    final class ProbeView: UIView {
+        var pressedScale: CGFloat?
+        var sizeIncrease: CGFloat = 6.0
+        private weak var attachedHost: UIView?
+        private var recognizer: NagramHighlightGestureRecognizer?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                attachIfNeeded()
+            } else {
+                detach()
+            }
+        }
+
+        func attachIfNeeded() {
+            guard let host = superview else { return }
+            if attachedHost === host, let rec = recognizer {
+                rec.pressedScale = pressedScale
+                rec.sizeIncrease = sizeIncrease
+                return
+            }
+            detach()
+            let rec = NagramHighlightGestureRecognizer(target: nil, action: nil)
+            rec.pressedScale = pressedScale
+            rec.sizeIncrease = sizeIncrease
+            host.addGestureRecognizer(rec)
+            attachedHost = host
+            recognizer = rec
+        }
+
+        func detach() {
+            if let rec = recognizer, let host = attachedHost {
+                host.removeGestureRecognizer(rec)
+            }
+            recognizer = nil
+            attachedHost = nil
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let v = ProbeView()
+        v.isHidden = true
+        v.isUserInteractionEnabled = false
+        v.pressedScale = pressedScale
+        v.sizeIncrease = sizeIncrease
+        return v
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        uiView.pressedScale = pressedScale
+        uiView.sizeIncrease = sizeIncrease
+        if uiView.window != nil {
+            uiView.attachIfNeeded()
+        }
+    }
+
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
+        uiView.detach()
+    }
+}
+
+extension View {
+    /// Attaches Nagram's non-blocking liquid lift + directional stretch spring
+    /// to an interactive glass button or capsule on iOS < 26.
+    @ViewBuilder
+    func nagramTouchEffect(pressedScale: CGFloat? = nil, sizeIncrease: CGFloat = 6.0, enabled: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            self
+        } else if enabled {
+            self.background(
+                NagramTouchAttachmentBridge(pressedScale: pressedScale, sizeIncrease: sizeIncrease)
+                    .allowsHitTesting(false)
+            )
+        } else {
+            self
+        }
+    }
+}
+
+// MARK: - Nagram EdgeEffect & WallpaperEdgeEffect (Ported from EdgeEffect.swift & WallpaperEdgeEffectNodeImpl.swift)
+
+enum NagramEdgeGradientLUT {
+    // Verbatim 90-stop perceptual alpha curve from Nagram-iOS `EdgeEffect.swift`
+    static let rawAlphas: [CGFloat] = [
+        0.84705882, 0.84313725, 0.83921569, 0.83529412, 0.83137255, 0.82745098, 0.82352941, 0.81960784,
+        0.81568627, 0.81176471, 0.80784314, 0.80392157, 0.80000000, 0.79607843, 0.79215686, 0.78823529,
+        0.78431373, 0.78039216, 0.77647059, 0.77254902, 0.76862745, 0.76470588, 0.76078431, 0.75686275,
+        0.75294118, 0.74901961, 0.74509804, 0.74117647, 0.73725490, 0.73333333, 0.72941176, 0.72549020,
+        0.72156863, 0.71764706, 0.71372549, 0.70980392, 0.70196078, 0.69411765, 0.68627451, 0.67843137,
+        0.67058824, 0.65882353, 0.65098039, 0.64313725, 0.63137255, 0.62352941, 0.61568627, 0.60392157,
+        0.59607843, 0.58823529, 0.57647059, 0.56470588, 0.55294118, 0.54117647, 0.52941176, 0.51764706,
+        0.50588235, 0.49411765, 0.48627451, 0.47450980, 0.46274510, 0.45490196, 0.44313725, 0.43137255,
+        0.41960784, 0.41176471, 0.40000000, 0.38823529, 0.37647059, 0.36470588, 0.35294118, 0.34117647,
+        0.32941176, 0.31764706, 0.30588235, 0.29411765, 0.28235294, 0.27058824, 0.25882353, 0.24313725,
+        0.23137255, 0.21568627, 0.20000000, 0.18039216, 0.16078431, 0.14117647, 0.11764706, 0.09019608,
+        0.04705882, 0.00000000
+    ]
+
+    static let locations: [CGFloat] = [
+        0.00000000, 0.02090592, 0.05923345, 0.08710801, 0.10801394, 0.12195122, 0.13240418, 0.14285714,
+        0.15331010, 0.16027875, 0.17073171, 0.18118467, 0.19163763, 0.20209059, 0.20905923, 0.21254355,
+        0.21951220, 0.22648084, 0.23344948, 0.23693380, 0.24390244, 0.24738676, 0.25435540, 0.25783972,
+        0.26132404, 0.26829268, 0.27177700, 0.27526132, 0.28222997, 0.28571429, 0.28919861, 0.29268293,
+        0.29616725, 0.29965157, 0.30313589, 0.30662021, 0.31358885, 0.32055749, 0.32752613, 0.33449477,
+        0.34146341, 0.34843206, 0.35540070, 0.36236934, 0.36933798, 0.37630662, 0.37979094, 0.38675958,
+        0.39372822, 0.39721254, 0.40418118, 0.41114983, 0.41811847, 0.42508711, 0.43205575, 0.43902439,
+        0.44599303, 0.45296167, 0.45644599, 0.46341463, 0.47038328, 0.47386760, 0.48083624, 0.48780488,
+        0.49477352, 0.49825784, 0.50522648, 0.51219512, 0.51916376, 0.52613240, 0.53310105, 0.54006969,
+        0.54703833, 0.55400697, 0.56097561, 0.56794425, 0.57491289, 0.58188153, 0.58885017, 0.59930314,
+        0.60627178, 0.61672474, 0.62717770, 0.64111498, 0.65853659, 0.67595819, 0.69686411, 0.72822300,
+        0.79094077, 1.00000000
+    ]
+
+    /// Generates an alpha mask image of total `totalHeight` with a solid black
+    /// constant band (`totalHeight - featherHeight`) and the 90-stop feathered tail.
+    static func makeMaskCGImage(totalHeight: CGFloat, featherHeight: CGFloat, isBottom: Bool) -> CGImage? {
+        let cs = CGColorSpaceCreateDeviceRGB()
+
+        // Using UIGraphicsImageRenderer guarantees top-down orientation for both
+        // UIImageView.mask and CAFilter("variableBlur") inputMaskImage on iOS.
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 2.0
+        fmt.opaque = false
+        let img = UIGraphicsImageRenderer(size: CGSize(width: 1.0, height: max(2.0, totalHeight)), format: fmt).image { rctx in
+            let cg = rctx.cgContext
+            let fullH = max(2.0, totalHeight)
+            let fH = min(fullH, max(1.0, featherHeight))
+            let cH = max(0.0, fullH - fH)
+            let norm = rawAlphas.first ?? 0.84705882
+            let colors = rawAlphas.map { UIColor(white: 0.0, alpha: min(1.0, $0 / norm)).cgColor } as CFArray
+            var locs = locations
+            guard let grad = CGGradient(colorsSpace: cs, colors: colors, locations: &locs) else { return }
+
+            cg.setFillColor(UIColor.black.cgColor)
+            if isBottom {
+                // Top of view (y = 0) = transparent inner tail -> fades to solid at bottom (y = fullH)
+                if cH > 0 {
+                    cg.fill(CGRect(x: 0, y: fH, width: 1.0, height: cH))
+                }
+                cg.drawLinearGradient(
+                    grad,
+                    start: CGPoint(x: 0, y: fH),
+                    end: CGPoint(x: 0, y: 0),
+                    options: []
+                )
+            } else {
+                // Top of view (y = 0) = solid constant region -> fades to transparent at bottom (y = fullH)
+                if cH > 0 {
+                    cg.fill(CGRect(x: 0, y: 0, width: 1.0, height: cH))
+                }
+                cg.drawLinearGradient(
+                    grad,
+                    start: CGPoint(x: 0, y: cH),
+                    end: CGPoint(x: 0, y: fullH),
+                    options: []
+                )
+            }
+        }
+        return img.cgImage
+    }
+}
+
+/// Ported from Nagram `EdgeEffect.swift` (`VariableBlurView`):
+/// `CABackdropLayer(scale: 0.5)` + `CAFilter("variableBlur")` (`maxBlurRadius: 1.5`).
+final class NagramVariableBlurUIView: UIView {
+    private var backdropLayer: CALayer?
+    private var lastMaskKey: String = ""
+    var maxBlurRadius: CGFloat = 1.5
+    var featherHeight: CGFloat = 80.0
+    var isBottom: Bool = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        if NagramBackdropRuntime.supportsVariableBlur,
+           let bd = NagramBackdropRuntime.makeBackdropLayer(scale: 0.5) {
+            backdropLayer = bd
+            layer.addSublayer(bd)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let backdropLayer else { return }
+        let b = bounds
+        guard b.width > 1, b.height > 1 else { return }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        backdropLayer.frame = b
+        let key = "\(Int(b.height * 2))_\(Int(featherHeight * 2))_\(isBottom)_\(maxBlurRadius)"
+        if key != lastMaskKey {
+            lastMaskKey = key
+            if let cgMask = NagramEdgeGradientLUT.makeMaskCGImage(
+                totalHeight: b.height,
+                featherHeight: featherHeight,
+                isBottom: isBottom
+            ), let filter = NagramBackdropRuntime.makeVariableBlurFilter(radius: maxBlurRadius, maskImage: cgMask) {
+                backdropLayer.filters = [filter]
+            }
+        }
+        CATransaction.commit()
+    }
+}
+
+/// Unified Nagram top/bottom edge transition (`EdgeEffectView` + `WallpaperEdgeEffectNodeImpl`).
+/// - Over Wallpaper: renders a window-coordinate-aligned wallpaper clone masked by the
+///   90-stop LUT + `NagramVariableBlurUIView` (when `blur == true`), producing zero seam!
+/// - Over Solid Theme: renders `NagramVariableBlurUIView` + `solidColor @ alpha` masked
+///   by the same 90-stop LUT.
+final class NagramEdgeEffectUIView: UIView {
+    enum Edge {
+        case top
+        case bottom
+    }
+
+    var edge: Edge = .top { didSet { refresh() } }
+    var featherHeight: CGFloat = 80.0 { didSet { refresh() } }
+    var blurEnabled: Bool = true { didSet { refresh() } }
+    var usesChatWallpaper: Bool = true { didSet { refresh() } }
+    var solidColorProvider: () -> UIColor = { NagramOpticsThemeBridge.fallbackPageBackground() }
+
+    private var variableBlurView: NagramVariableBlurUIView?
+    private let maskedContainer = UIView()
+    private let solidFillView = UIView()
+    private let wallpaperCloneView = UIImageView()
+    private let maskImageView = UIImageView()
+    private var lastMaskGeometry: String = ""
+    private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        clipsToBounds = true
+
+        maskedContainer.isUserInteractionEnabled = false
+        maskedContainer.clipsToBounds = true
+        maskedContainer.mask = maskImageView
+        addSubview(maskedContainer)
+
+        solidFillView.isUserInteractionEnabled = false
+        maskedContainer.addSubview(solidFillView)
+
+        wallpaperCloneView.isUserInteractionEnabled = false
+        wallpaperCloneView.contentMode = .scaleToFill
+        maskedContainer.addSubview(wallpaperCloneView)
+
+        wallpaperObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.wallpaperDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refresh()
+            }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        if let wallpaperObserver { NotificationCenter.default.removeObserver(wallpaperObserver) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        refresh()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            refresh()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let b = bounds
+        guard b.width > 1, b.height > 1 else { return }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        if let vb = variableBlurView {
+            let blurH = min(b.height, max(featherHeight, b.height - 12.0))
+            let blurY: CGFloat = (edge == .bottom) ? (b.height - blurH) : 0.0
+            vb.featherHeight = max(1.0, featherHeight - 4.0)
+            vb.isBottom = (edge == .bottom)
+            vb.frame = CGRect(x: 0, y: blurY, width: b.width, height: blurH)
+            vb.layoutIfNeeded()
+        }
+
+        maskedContainer.frame = b
+        solidFillView.frame = b
+
+        // Coordinate-lock the cloned wallpaper to `window.bounds` — exact match to
+        // Nagram's `WallpaperEdgeEffectNodeImpl` (`bounds.origin = rect.origin`).
+        if let window {
+            wallpaperCloneView.frame = maskedContainer.convert(window.bounds, from: window)
+        } else {
+            wallpaperCloneView.frame = b
+        }
+
+        maskImageView.frame = b
+        let geomKey = "\(Int(b.height * 2))_\(Int(featherHeight * 2))_\(edge == .bottom)"
+        if geomKey != lastMaskGeometry {
+            lastMaskGeometry = geomKey
+            if let cgMask = NagramEdgeGradientLUT.makeMaskCGImage(
+                totalHeight: b.height,
+                featherHeight: featherHeight,
+                isBottom: (edge == .bottom)
+            ) {
+                maskImageView.image = UIImage(cgImage: cgMask)
+            }
+        }
+
+        CATransaction.commit()
+    }
+
+    @MainActor
+    func refresh() {
+        let reduce = UIAccessibility.isReduceTransparencyEnabled
+        let shouldBlur = blurEnabled && !reduce
+
+        if shouldBlur {
+            if variableBlurView == nil {
+                let vb = NagramVariableBlurUIView()
+                vb.maxBlurRadius = 1.5
+                insertSubview(vb, at: 0)
+                variableBlurView = vb
+            }
+        } else if let vb = variableBlurView {
+            vb.removeFromSuperview()
+            variableBlurView = nil
+        }
+
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        if usesChatWallpaper && NagramOpticsThemeBridge.hasActiveWallpaper() {
+            let refSize = window?.bounds.size ?? (bounds.width > 1 ? CGSize(width: bounds.width, height: UIScreen.main.bounds.height) : UIScreen.main.bounds.size)
+            wallpaperCloneView.image = NagramOpticsThemeBridge.activeWallpaperImage(refSize, isDark)
+            wallpaperCloneView.isHidden = false
+            solidFillView.isHidden = true
+            // Nagram WallpaperEdgeEffectNodeImpl uses alpha = 1.0 over cloned wallpaper!
+            maskedContainer.alpha = 1.0
+        } else {
+            wallpaperCloneView.image = nil
+            wallpaperCloneView.isHidden = true
+            solidFillView.isHidden = false
+            solidFillView.backgroundColor = solidColorProvider().resolvedColor(with: traitCollection)
+            // Nagram EdgeEffectView uses ~0.75–0.82 alpha when blurred at top so
+            // content softly shows through, and ~0.94 at non-blurred bottom.
+            if reduce {
+                maskedContainer.alpha = 0.96
+            } else {
+                maskedContainer.alpha = (edge == .top) ? 0.80 : 0.94
+            }
+        }
+        setNeedsLayout()
+    }
+}

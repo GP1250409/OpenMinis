@@ -506,26 +506,17 @@ extension AIChatView {
             )
         }
         .background {
-            // Telegram-style smooth background fade behind the floating
-            // composer: starts ~20pt above `inputBar` so scrolling messages
-            // melt softly into `ChatColors.background` before reaching the
-            // glass capsule, without adding full-width bottom blur.
+            // Nagram `ChatControllerNode` bottom edge transition (`edge: .bottom`,
+            // `size: 60.0`, `blur: false`): extends 20pt above `inputBar` and
+            // covers the bottom safe-area band, cloning the active wallpaper in
+            // window coordinates (or fading into `ChatColors.background`).
             let extraTop: CGFloat = 20
+            let extraBottom: CGFloat = 44
             GeometryReader { geo in
-                let totalH = max(1, geo.size.height + extraTop)
-                LinearGradient(
-                    stops: [
-                        .init(color: ChatColors.background.opacity(0.0), location: 0.0),
-                        .init(color: ChatColors.background.opacity(0.16), location: min(0.30, 18 / totalH)),
-                        .init(color: ChatColors.background.opacity(0.52), location: min(0.60, 36 / totalH)),
-                        .init(color: ChatColors.background.opacity(0.84), location: min(0.85, 54 / totalH)),
-                        .init(color: ChatColors.background, location: min(1.0, 68 / totalH))
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: totalH)
-                .offset(y: -extraTop)
+                let totalH = max(1, geo.size.height + extraTop + extraBottom)
+                NagramChatEdgeEffect(edge: .bottom, featherHeight: 60, blur: false)
+                    .frame(width: geo.size.width, height: totalH)
+                    .offset(y: -extraTop)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)

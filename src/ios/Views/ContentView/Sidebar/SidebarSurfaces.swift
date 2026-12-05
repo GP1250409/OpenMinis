@@ -413,6 +413,10 @@ final class StablePinnedTitle: ObservableObject {
         surface.addSubview(label); surface.addSubview(chevron)
     }
 
+    func setSurfaceBackgroundColor(_ color: UIColor) {
+        surface.backgroundColor = color
+    }
+
     func configure(ids: [String], enabled: Bool) {
         if self.ids != ids {
             self.ids = ids; firstY = nil; lastY = nil

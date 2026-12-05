@@ -179,7 +179,9 @@ extension EnvironmentValues {
 private struct UserBubbleSurface: ViewModifier {
     let isQueued: Bool
     @Environment(\.chatSnapshotRendering) private var snapshotRendering
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(ChatWallpaperStore.selectionDefaultsKey) private var wallpaperId: String = "none"
 
     /// Matches `.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18))`
     /// on the row exactly — including the default (non-`.continuous`) corner
@@ -203,6 +205,21 @@ private struct UserBubbleSurface: ViewModifier {
             content.glassEffect(.regular, in: shape)
         } else if liquidGlassEnabled, !snapshotRendering, ChatThemeStore.current == nil {
             content.modifier(LiquidGlassSurface(shape: shape, style: .bubble))
+        } else if !wallpaperId.isEmpty && wallpaperId != "none" && !snapshotRendering {
+            // Classic mode over wallpaper: frosted backing so text stays crisp over patterns/photos.
+            content
+                .background {
+                    ZStack {
+                        shape.fill(.regularMaterial)
+                        shape.fill(ChatColors.userBubble)
+                    }
+                }
+                .overlay(
+                    shape.strokeBorder(
+                        colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08),
+                        lineWidth: 0.6
+                    )
+                )
         } else {
             content.background(shape.fill(ChatColors.userBubble))
         }

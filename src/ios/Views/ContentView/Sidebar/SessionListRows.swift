@@ -76,7 +76,7 @@ struct SessionStackRow: View {
         .overlay {
             if isRegeneratingTitle {
                 ZStack {
-                    Color(.systemBackground).opacity(0.7)
+                    Color(NagramOpticsThemeBridge.fallbackPageBackground()).opacity(0.7)
                     ProgressView()
                 }
             }
@@ -207,7 +207,7 @@ struct SessionSplitRow: View {
         .overlay {
             if isRegeneratingTitle {
                 ZStack {
-                    Color(.systemBackground).opacity(0.7)
+                    Color(NagramOpticsThemeBridge.fallbackPageBackground()).opacity(0.7)
                     ProgressView()
                 }
             }
@@ -334,8 +334,21 @@ struct SessionRowPressStyle: ButtonStyle {
             configuration.label
                 .contentShape(Rectangle())
                 .overlay(Color(.systemFill).opacity(configuration.isPressed ? 1 : 0).allowsHitTesting(false))
-                .background(Color(.systemBackground))
+                .background(ThemedSidebarPageBackground())
         }
+    }
+}
+
+/// Theme-aware page background for sidebar lists and non-folder rows.
+/// Uses `NagramOpticsThemeBridge` so sidebar views stay decoupled from
+/// `ChatColors` in isolated regression harnesses while matching the selected
+/// `ChatTheme` (ChatGPT / Claude / DeepSeek / Default) uniformly in production.
+struct ThemedSidebarPageBackground: View {
+    @AppStorage("chatThemeId") private var chatThemeId: String = ""
+
+    var body: some View {
+        let _ = chatThemeId
+        Color(NagramOpticsThemeBridge.fallbackPageBackground())
     }
 }
 

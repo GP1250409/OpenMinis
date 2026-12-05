@@ -150,9 +150,18 @@ extension AIChatView {
         return img
     }
 
+    func openChatLinkInPrimaryBrowser(_ url: URL) {
+        let pool = vm.browserTabPool
+        if pool.newTab(url: url.absoluteString).tabId != nil {
+            withAnimation { showBrowserSheet = true }
+            return
+        }
+        showChatLinkTabLimit = true
+    }
+
     func handleMinisURLTap(_ url: URL) -> OpenURLAction.Result {
         if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
-            withAnimation { safariURL = url }
+            openChatLinkInPrimaryBrowser(url)
             return .handled
         }
         guard url.scheme == "minis" else { return .systemAction }

@@ -548,6 +548,7 @@ struct AIChatView: View {
     @State var safariURL: URL?
     @State var fullBrowserURL: URL?
     @State private var fullBrowserIsLocal = false
+    @State var showChatLinkTabLimit = false
     /// Filename to show in the "file missing" alert. Set by `handleMinisURLTap`
     /// when `resolveMinisFileURL` returns nil for a tapped `minis://` link
     /// (file was deleted, the session was pruned, or iCloud hasn't synced yet).
@@ -778,7 +779,7 @@ struct AIChatView: View {
             kernelBootOverlay
         })
         .ignoresSafeArea(.container, edges: ComposerGeometry.usesDockConcentricGeometry ? .bottom : [])
-        .background(ChatColors.background)
+        .background { ChatWallpaperBackdropView() }
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
             handleDropProviders(providers)
             return true
@@ -1884,6 +1885,12 @@ struct AIChatView: View {
                     }
                 }
             }
+        }
+        .alert(AppLocalized("Tabs"), isPresented: $showChatLinkTabLimit) {
+            Button(AppLocalized("Open Browser")) { showBrowserSheet = true }
+            Button(AppLocalized("Cancel"), role: .cancel) {}
+        } message: {
+            Text(AppLocalized("Close a browser tab before opening another link."))
         }
         // [T-ios-retry-hide-when-processing] Inject the view model so deep
         // descendants (e.g. ToolCapsuleView's long-press menu) can react to

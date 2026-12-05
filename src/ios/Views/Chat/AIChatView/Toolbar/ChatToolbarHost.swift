@@ -308,7 +308,7 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                 title()
             }
             .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.vertical, 2)
         }
     }
@@ -702,6 +702,9 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             let disc = LiquidGlassUIKitDiscView(frame: CGRect(x: 0, y: 0, width: Self.glassDiameter, height: Self.glassDiameter))
             insertSubview(disc, at: 0)
             glassDisc = disc
+            let touchRec = NagramHighlightGestureRecognizer(target: nil, action: nil)
+            touchRec.pressedScale = 1.08
+            addGestureRecognizer(touchRec)
             addTarget(self, action: #selector(handleLegacyGlassTap), for: .touchUpInside)
             updateGlassVisibility()
             glassObserver = NotificationCenter.default.addObserver(

@@ -219,6 +219,8 @@ final class ViewModelCache {
         UI / 'MinisUIMapPack.swift',
         UI / 'MinisUIMapView.swift',
         UI.parent / 'Support/ChatColors.swift',
+        IOS / 'Views/ContentView/Support/NagramOptics.swift',
+        UI.parent / 'Support/ChatWallpaper.swift',
         IOS / 'Shared/FontSettings.swift',
         IOS / 'Shared/AppLocalization.swift',
         IOS / 'Views/Settings/AppearanceSettingsView.swift',

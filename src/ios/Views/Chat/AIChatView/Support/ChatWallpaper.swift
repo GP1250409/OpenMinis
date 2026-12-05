@@ -1,0 +1,543 @@
+//
+//  ChatWallpaper.swift
+//  Minis-mod — Nagram/Telegram Chat Wallpaper Engine & Coordinate-Synced Renderer
+//
+//  Keeps `ChatColors.swift` 100% standalone for isolated card/chart/map test
+//  targets while providing a unified UIImage-backed wallpaper cache shared by:
+//    1. `ChatWallpaperBackdropView` (full-screen background behind MessageListV3)
+//    2. `NagramEdgeEffectUIView` (top 80pt & bottom 60pt coordinate-aligned
+//       clones reproducing Nagram's `WallpaperEdgeEffectNodeImpl` with zero seam).
+//
+
+import Combine
+import CoreImage
+import SwiftUI
+import UIKit
+
+struct TelegramWallpaperPreset: Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let patternAsset: String
+    let lightColors: [UInt32]
+    let darkColors: [UInt32]
+
+    static let presets: [TelegramWallpaperPreset] = [
+        .init(
+            id: "cats_astronaut",
+            title: "Cats & Space",
+            patternAsset: "TGPatternAstronautCats",
+            lightColors: [0xDBDDBB, 0x6BA587, 0xD5D88D, 0x88B884],
+            darkColors: [0x0F1C24, 0x1A333A, 0x152734, 0x203D3B]
+        ),
+        .init(
+            id: "space",
+            title: "Cosmos",
+            patternAsset: "TGPatternSpace",
+            lightColors: [0xDCE7FF, 0x9BB8F8, 0xC9D6FF, 0x8CA6DB],
+            darkColors: [0x0D1326, 0x1B264F, 0x141B38, 0x243062]
+        ),
+        .init(
+            id: "magic",
+            title: "Aurora",
+            patternAsset: "TGPatternMagic",
+            lightColors: [0xF6E6FF, 0xB8C6FF, 0xFFE3EC, 0xC2E9FB],
+            darkColors: [0x1A132B, 0x2B1E4A, 0x152238, 0x243B55]
+        ),
+        .init(
+            id: "snowflakes",
+            title: "Nordic Frost",
+            patternAsset: "TGPatternSnowflakes",
+            lightColors: [0xE6F0FA, 0xBBD7F0, 0xDDF3F5, 0xA6C8E8],
+            darkColors: [0x0E1A26, 0x182C3F, 0x122334, 0x1F3B52]
+        ),
+        .init(
+            id: "paris",
+            title: "Warm Sand",
+            patternAsset: "TGPatternParis",
+            lightColors: [0xFAF0E4, 0xE8D3B9, 0xF5E1CA, 0xDFC3A3],
+            darkColors: [0x1F1A17, 0x332922, 0x29211C, 0x3A2E26]
+        ),
+        .init(
+            id: "animals",
+            title: "Meadow",
+            patternAsset: "TGPatternAnimals",
+            lightColors: [0xE4F5E8, 0xA8DBA8, 0xD6F0C8, 0x8AC99A],
+            darkColors: [0x0F1F18, 0x1B3629, 0x142920, 0x224434]
+        ),
+        .init(
+            id: "beach",
+            title: "Lagoon",
+            patternAsset: "TGPatternBeach",
+            lightColors: [0xE0F7FA, 0x80DEEA, 0xFFF3E0, 0x81D4FA],
+            darkColors: [0x0C1E26, 0x153542, 0x102833, 0x1D4654]
+        ),
+        .init(
+            id: "underwater",
+            title: "Deep Sea",
+            patternAsset: "TGPatternUnderwater",
+            lightColors: [0xDFF2FF, 0x90CAF9, 0xB2EBF2, 0x80CBC4],
+            darkColors: [0x0A1622, 0x12293D, 0x0E2030, 0x17374F]
+        )
+    ]
+}
+
+@MainActor
+final class ChatWallpaperStore: ObservableObject {
+    static let shared = ChatWallpaperStore()
+
+    nonisolated static let selectionDefaultsKey = "nagramChatWallpaperId"
+    nonisolated static let blurDefaultsKey = "nagramChatWallpaperBlur"
+    nonisolated static let dimDefaultsKey = "nagramChatWallpaperDimPercent"
+    static let didChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
+
+    @Published var selectedId: String {
+        didSet {
+            guard selectedId != oldValue else { return }
+            UserDefaults.standard.set(selectedId, forKey: Self.selectionDefaultsKey)
+            invalidateRenderedCache()
+            notifyChange()
+        }
+    }
+
+    @Published var blurEnabled: Bool {
+        didSet {
+            guard blurEnabled != oldValue else { return }
+            UserDefaults.standard.set(blurEnabled, forKey: Self.blurDefaultsKey)
+            invalidateRenderedCache()
+            notifyChange()
+        }
+    }
+
+    @Published var dimOpacityPercent: Int {
+        didSet {
+            let clamped = min(max(dimOpacityPercent, 0), 60)
+            if clamped != dimOpacityPercent {
+                dimOpacityPercent = clamped
+                return
+            }
+            guard dimOpacityPercent != oldValue else { return }
+            UserDefaults.standard.set(dimOpacityPercent, forKey: Self.dimDefaultsKey)
+            invalidateRenderedCache()
+            notifyChange()
+        }
+    }
+
+    @Published private(set) var customImage: UIImage?
+    @Published private(set) var cacheRevision: Int = 0
+
+    private struct CacheKey: Equatable {
+        let selectedId: String
+        let isDark: Bool
+        let blurEnabled: Bool
+        let dimPercent: Int
+        let widthPx: Int
+        let heightPx: Int
+        let revision: Int
+    }
+
+    private var cachedLight: (key: CacheKey, image: UIImage)?
+    private var cachedDark: (key: CacheKey, image: UIImage)?
+    private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+
+    private init() {
+        let d = UserDefaults.standard
+        self.selectedId = d.string(forKey: Self.selectionDefaultsKey) ?? "none"
+        self.blurEnabled = d.bool(forKey: Self.blurDefaultsKey)
+        self.dimOpacityPercent = min(max(d.integer(forKey: Self.dimDefaultsKey), 0), 60)
+        if let data = try? Data(contentsOf: Self.customWallpaperFileURL),
+           let img = UIImage(data: data) {
+            self.customImage = img
+        }
+    }
+
+    nonisolated static var hasActiveWallpaperNow: Bool {
+        let id = UserDefaults.standard.string(forKey: selectionDefaultsKey) ?? "none"
+        return !id.isEmpty && id != "none"
+    }
+
+    var hasActiveWallpaper: Bool {
+        activePreset != nil || (selectedId == "custom" && customImage != nil)
+    }
+
+    var activePreset: TelegramWallpaperPreset? {
+        TelegramWallpaperPreset.presets.first(where: { $0.id == selectedId })
+    }
+
+    var isCustomActive: Bool {
+        selectedId == "custom" && customImage != nil
+    }
+
+    private static var customWallpaperFileURL: URL {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return dir.appendingPathComponent("nagram-chat-wallpaper.jpg")
+    }
+
+    func saveCustomWallpaper(_ image: UIImage) {
+        let maxSide: CGFloat = 2048
+        let srcSize = image.size
+        let ratio = min(1.0, maxSide / max(srcSize.width, srcSize.height, 1))
+        let targetSize = CGSize(width: floor(srcSize.width * ratio), height: floor(srcSize.height * ratio))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+        let scaled = UIGraphicsImageRenderer(size: targetSize, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+        if let jpg = scaled.jpegData(compressionQuality: 0.86) {
+            try? jpg.write(to: Self.customWallpaperFileURL, options: .atomic)
+        }
+        customImage = scaled
+        selectedId = "custom"
+        invalidateRenderedCache()
+        notifyChange()
+    }
+
+    func clearWallpaper() {
+        selectedId = "none"
+    }
+
+    func removeCustomPhoto() {
+        try? FileManager.default.removeItem(at: Self.customWallpaperFileURL)
+        customImage = nil
+        if selectedId == "custom" {
+            selectedId = "none"
+        } else {
+            invalidateRenderedCache()
+            notifyChange()
+        }
+    }
+
+    private func invalidateRenderedCache() {
+        cachedLight = nil
+        cachedDark = nil
+        cacheRevision &+= 1
+    }
+
+    private func notifyChange() {
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
+        NotificationCenter.default.post(name: Notification.Name("messageListNeedsResnapshot"), object: nil)
+    }
+
+    /// Produces a single screen-sized UIImage for the active wallpaper so both
+    /// the full-screen chat backdrop and the top/bottom `NagramEdgeEffectUIView`
+    /// clones display the exact same bitmap in window coordinates with zero
+    /// per-frame SwiftUI radial-gradient recomposition.
+    func renderedWallpaperImage(size: CGSize, isDark: Bool, scale: CGFloat = UIScreen.main.scale) -> UIImage? {
+        guard hasActiveWallpaper else { return nil }
+        let safeW = max(64, ceil(size.width))
+        let safeH = max(64, ceil(size.height))
+        let key = CacheKey(
+            selectedId: selectedId,
+            isDark: isDark,
+            blurEnabled: blurEnabled,
+            dimPercent: dimOpacityPercent,
+            widthPx: Int(safeW * min(scale, 2.0)),
+            heightPx: Int(safeH * min(scale, 2.0)),
+            revision: cacheRevision
+        )
+        if isDark, let hit = cachedDark, hit.key == key { return hit.image }
+        if !isDark, let hit = cachedLight, hit.key == key { return hit.image }
+
+        let renderSize = CGSize(width: safeW, height: safeH)
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = min(scale, 2.0)
+        fmt.opaque = true
+
+        var baseImage = UIGraphicsImageRenderer(size: renderSize, format: fmt).image { ctx in
+            let cg = ctx.cgContext
+            let rect = CGRect(origin: .zero, size: renderSize)
+
+            if let preset = activePreset {
+                Self.drawPresetMeshAndPattern(preset: preset, in: rect, isDark: isDark, cg: cg)
+            } else if isCustomActive, let photo = customImage {
+                let imgSize = photo.size
+                let aspect = max(rect.width / max(imgSize.width, 1), rect.height / max(imgSize.height, 1))
+                let drawW = imgSize.width * aspect
+                let drawH = imgSize.height * aspect
+                let drawRect = CGRect(
+                    x: (rect.width - drawW) * 0.5,
+                    y: (rect.height - drawH) * 0.5,
+                    width: drawW,
+                    height: drawH
+                )
+                photo.draw(in: drawRect)
+            }
+
+            if dimOpacityPercent > 0 {
+                let dimColor = (isDark ? UIColor.black : UIColor.white)
+                    .withAlphaComponent(CGFloat(dimOpacityPercent) / 100.0)
+                cg.setFillColor(dimColor.cgColor)
+                cg.fill(rect)
+            }
+        }
+
+        if blurEnabled, let ciInput = CIImage(image: baseImage) {
+            let clamped = ciInput.clampedToExtent()
+            if let filter = CIFilter(name: "CIGaussianBlur") {
+                filter.setValue(clamped, forKey: kCIInputImageKey)
+                filter.setValue(14.0 as NSNumber, forKey: kCIInputRadiusKey)
+                if let out = filter.outputImage?.cropped(to: ciInput.extent),
+                   let cgOut = Self.ciContext.createCGImage(out, from: ciInput.extent) {
+                    baseImage = UIImage(cgImage: cgOut, scale: baseImage.scale, orientation: .up)
+                }
+            }
+        }
+
+        if isDark {
+            cachedDark = (key, baseImage)
+        } else {
+            cachedLight = (key, baseImage)
+        }
+        return baseImage
+    }
+
+    static func drawPresetMeshAndPattern(
+        preset: TelegramWallpaperPreset,
+        in rect: CGRect,
+        isDark: Bool,
+        cg: CGContext,
+        patternAlphaMultiplier: CGFloat = 1.0
+    ) {
+        let hexes = isDark ? preset.darkColors : preset.lightColors
+        let c = hexes.map { v -> UIColor in
+            UIColor(
+                red: CGFloat((v >> 16) & 0xFF) / 255.0,
+                green: CGFloat((v >> 8) & 0xFF) / 255.0,
+                blue: CGFloat(v & 0xFF) / 255.0,
+                alpha: 1.0
+            )
+        }
+        guard c.count >= 4 else { return }
+        let cs = CGColorSpaceCreateDeviceRGB()
+
+        if let baseGrad = CGGradient(
+            colorsSpace: cs,
+            colors: [c[0].cgColor, c[3].cgColor] as CFArray,
+            locations: [0.0, 1.0]
+        ) {
+            cg.drawLinearGradient(
+                baseGrad,
+                start: CGPoint(x: rect.minX, y: rect.minY),
+                end: CGPoint(x: rect.maxX, y: rect.maxY),
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+            )
+        }
+
+        let maxDim = max(rect.width, rect.height) * 0.88
+        let blobs: [(UIColor, CGFloat, CGPoint, CGFloat)] = [
+            (c[1], 0.90, CGPoint(x: rect.width * 0.84, y: rect.height * 0.15), maxDim),
+            (c[2], 0.86, CGPoint(x: rect.width * 0.16, y: rect.height * 0.84), maxDim),
+            (c[0], 0.62, CGPoint(x: rect.width * 0.78, y: rect.height * 0.76), maxDim * 0.78)
+        ]
+        for (color, peakAlpha, center, radius) in blobs {
+            let colors = [color.withAlphaComponent(peakAlpha).cgColor, color.withAlphaComponent(0.0).cgColor] as CFArray
+            if let rad = CGGradient(colorsSpace: cs, colors: colors, locations: [0.0, 1.0]) {
+                cg.drawRadialGradient(rad, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius, options: [])
+            }
+        }
+
+        if let rawPattern = UIImage(named: preset.patternAsset)?.withRenderingMode(.alwaysTemplate) {
+            let pSize = rawPattern.size
+            let aspect = max(rect.width / max(pSize.width, 1), rect.height / max(pSize.height, 1))
+            let drawW = pSize.width * aspect
+            let drawH = pSize.height * aspect
+            let drawRect = CGRect(
+                x: rect.minX + (rect.width - drawW) * 0.5,
+                y: rect.minY + (rect.height - drawH) * 0.5,
+                width: drawW,
+                height: drawH
+            )
+            let tint = isDark
+                ? UIColor(white: 1.0, alpha: 0.13 * patternAlphaMultiplier)
+                : UIColor(white: 0.0, alpha: 0.11 * patternAlphaMultiplier)
+            UIGraphicsPushContext(cg)
+            tint.set()
+            rawPattern.draw(in: drawRect, blendMode: isDark ? .plusLighter : .multiply, alpha: 1.0)
+            UIGraphicsPopContext()
+        }
+    }
+}
+
+/// Pure UIKit full-bleed wallpaper view aligned to window coordinates.
+final class NagramWallpaperHostUIView: UIView {
+    private let imageView = UIImageView()
+    private nonisolated(unsafe) var observer: NSObjectProtocol?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        clipsToBounds = true
+        imageView.contentMode = .scaleToFill
+        imageView.isUserInteractionEnabled = false
+        addSubview(imageView)
+
+        observer = NotificationCenter.default.addObserver(
+            forName: ChatWallpaperStore.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshWallpaper()
+            }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        refreshWallpaper()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let window {
+            imageView.frame = convert(window.bounds, from: window)
+        } else {
+            imageView.frame = bounds
+        }
+        if imageView.image == nil && ChatWallpaperStore.shared.hasActiveWallpaper {
+            refreshWallpaper()
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            refreshWallpaper()
+        }
+    }
+
+    @MainActor
+    func refreshWallpaper() {
+        let store = ChatWallpaperStore.shared
+        let refSize = window?.bounds.size ?? (bounds.size.width > 1 ? bounds.size : UIScreen.main.bounds.size)
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        if let rendered = store.renderedWallpaperImage(size: refSize, isDark: isDark) {
+            imageView.image = rendered
+            imageView.isHidden = false
+            backgroundColor = .clear
+        } else {
+            imageView.image = nil
+            imageView.isHidden = true
+            backgroundColor = ChatColors.backgroundUIColor
+        }
+        setNeedsLayout()
+    }
+}
+
+struct ChatWallpaperBackdropView: UIViewRepresentable {
+    @ObservedObject private var store = ChatWallpaperStore.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    func makeUIView(context: Context) -> NagramWallpaperHostUIView {
+        let v = NagramWallpaperHostUIView()
+        v.refreshWallpaper()
+        return v
+    }
+
+    func updateUIView(_ uiView: NagramWallpaperHostUIView, context: Context) {
+        _ = store.selectedId
+        _ = store.blurEnabled
+        _ = store.dimOpacityPercent
+        _ = store.cacheRevision
+        _ = colorScheme
+        uiView.refreshWallpaper()
+    }
+}
+
+/// Compact tile preview for Appearance Settings wallpaper picker.
+struct TelegramWallpaperPreviewTile: View {
+    let preset: TelegramWallpaperPreset
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = CGSize(width: max(40, geo.size.width), height: max(40, geo.size.height))
+            let img = UIGraphicsImageRenderer(size: size).image { ctx in
+                ChatWallpaperStore.drawPresetMeshAndPattern(
+                    preset: preset,
+                    in: CGRect(origin: .zero, size: size),
+                    isDark: colorScheme == .dark,
+                    cg: ctx.cgContext,
+                    patternAlphaMultiplier: 1.5
+                )
+            }
+            Image(uiImage: img)
+                .resizable()
+                .scaledToFill()
+        }
+    }
+}
+
+// MARK: - Bridge Installation & Chat Edge Effect Wrapper
+
+enum NagramOpticsBridgeInstaller {
+    private nonisolated(unsafe) static var didInstall = false
+
+    @MainActor
+    static func installIfNeeded() {
+        guard !didInstall else { return }
+        didInstall = true
+        NagramOpticsThemeBridge.customThemeSurfaceColor = { isDark in
+            guard let theme = ChatThemeStore.current else { return nil }
+            return isDark ? theme.inputBg.dark : theme.inputBg.light
+        }
+        NagramOpticsThemeBridge.fallbackInputBackground = {
+            ChatThemeStore.current?.inputBg.uiColor ?? .secondarySystemBackground
+        }
+        NagramOpticsThemeBridge.fallbackPageBackground = {
+            ChatColors.backgroundUIColor
+        }
+        NagramOpticsThemeBridge.hasActiveWallpaper = {
+            MainActor.assumeIsolated { ChatWallpaperStore.shared.hasActiveWallpaper }
+        }
+        NagramOpticsThemeBridge.activeWallpaperImage = { size, isDark in
+            MainActor.assumeIsolated { ChatWallpaperStore.shared.renderedWallpaperImage(size: size, isDark: isDark) }
+        }
+    }
+}
+
+struct NagramChatEdgeEffect: UIViewRepresentable {
+    let edge: NagramEdgeEffectUIView.Edge
+    let featherHeight: CGFloat
+    let blur: Bool
+    var usesChatWallpaper: Bool = true
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func makeUIView(context: Context) -> NagramEdgeEffectUIView {
+        NagramOpticsBridgeInstaller.installIfNeeded()
+        let v = NagramEdgeEffectUIView()
+        v.edge = edge
+        v.featherHeight = featherHeight
+        v.blurEnabled = blur
+        v.usesChatWallpaper = usesChatWallpaper
+        v.solidColorProvider = { ChatColors.backgroundUIColor }
+        v.refresh()
+        return v
+    }
+
+    func updateUIView(_ uiView: NagramEdgeEffectUIView, context: Context) {
+        NagramOpticsBridgeInstaller.installIfNeeded()
+        _ = wallpaperStore.selectedId
+        _ = wallpaperStore.blurEnabled
+        _ = wallpaperStore.dimOpacityPercent
+        _ = wallpaperStore.cacheRevision
+        _ = colorScheme
+        _ = reduceTransparency
+        uiView.edge = edge
+        uiView.featherHeight = featherHeight
+        uiView.blurEnabled = blur
+        uiView.usesChatWallpaper = usesChatWallpaper
+        uiView.solidColorProvider = { ChatColors.backgroundUIColor }
+        uiView.refresh()
+    }
+}

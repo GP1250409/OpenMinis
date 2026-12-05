@@ -167,51 +167,29 @@ private struct ChatLegacyTopEdgeBlurVeil: View {
     let reduceTransparency: Bool
     @State private var topSafeArea: CGFloat = Self.currentWindowTopInset()
 
+    /// Matches Nagram `ChatControllerNode` (`topExtent = 34pt` below the 44pt
+    /// capsule bar, feathered with the 90-stop 80pt LUT + `variableBlur`).
     private var veilHeight: CGFloat {
         let barAndFeather: CGFloat = isCompactCustomBar
-            ? (LiquidGlassNavBarMetrics.chatCapsuleHeight + 12)
-            : 54
+            ? (LiquidGlassNavBarMetrics.chatCapsuleHeight + 34)
+            : 68
         return topSafeArea + barAndFeather
     }
 
     var body: some View {
-        ZStack {
-            if !reduceTransparency {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .mask {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .black, location: 0.0),
-                                .init(color: .black, location: 0.58),
-                                .init(color: .black.opacity(0.55), location: 0.80),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+        let _ = backgroundColor
+        let _ = reduceTransparency
+        NagramChatEdgeEffect(edge: .top, featherHeight: 80, blur: true)
+            .frame(height: veilHeight)
+            .background {
+                WindowTopInsetProbe { next in
+                    if abs(next - topSafeArea) > 0.5 {
+                        topSafeArea = next
                     }
-            }
-            LinearGradient(
-                stops: [
-                    .init(color: backgroundColor.opacity(reduceTransparency ? 0.96 : 0.72), location: 0.0),
-                    .init(color: backgroundColor.opacity(reduceTransparency ? 0.78 : 0.32), location: 0.58),
-                    .init(color: backgroundColor.opacity(0.0), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .frame(height: veilHeight)
-        .background {
-            WindowTopInsetProbe { next in
-                if abs(next - topSafeArea) > 0.5 {
-                    topSafeArea = next
                 }
             }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private static func currentWindowTopInset() -> CGFloat {

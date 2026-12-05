@@ -123,6 +123,32 @@ final class BrowserUseManager: NSObject, ObservableObject {
     /// Current effective viewport. Defaults track the UA profile; the pool
     /// rebuilds the webView via `setViewport(...)` when a custom size is set.
     private(set) var currentViewport: (width: Int, height: Int) = (390, 844)
+    private var webViewNavObservations: [NSKeyValueObservation] = []
+
+    /// Observe `WKWebView.canGoBack` / `canGoForward` via KVO so the browser
+    /// toolbar back/forward buttons update immediately on commits, SPA
+    /// `history.pushState` / `popstate`, and cancelled loads rather than
+    /// waiting solely for `didFinish`.
+    private func observeWebViewNavigationState(_ wv: WKWebView) {
+        webViewNavObservations = [
+            wv.observe(\.canGoBack, options: [.initial, .new]) { [weak self] _, change in
+                guard let value = change.newValue else { return }
+                Task { @MainActor [weak self] in
+                    if self?.canGoBack != value {
+                        self?.canGoBack = value
+                    }
+                }
+            },
+            wv.observe(\.canGoForward, options: [.initial, .new]) { [weak self] _, change in
+                guard let value = change.newValue else { return }
+                Task { @MainActor [weak self] in
+                    if self?.canGoForward != value {
+                        self?.canGoForward = value
+                    }
+                }
+            }
+        ]
+    }
 
     init(profile: UserAgentProfile = .mobileSafari, customString: String? = nil,
          viewportWidth: Int? = nil, viewportHeight: Int? = nil) {
@@ -135,6 +161,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         registerPrintHandler(on: webView)
+        observeWebViewNavigationState(webView)
     }
 
     /// The user-agent string this tab's page requests are sent with. Lets the
@@ -155,6 +182,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         registerPrintHandler(on: webView)
+        observeWebViewNavigationState(webView)
     }
 
     private static func resolveViewport(profile: UserAgentProfile,
@@ -1882,6 +1910,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
         let oldURL = webView.url
 
         webView = newView
+        observeWebViewNavigationState(webView)
 
         if let url = oldURL {
             webView.load(URLRequest(url: url))
@@ -1906,6 +1935,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
 
         let oldURL = webView.url
         webView = newView
+        observeWebViewNavigationState(webView)
         if let url = oldURL {
             webView.load(URLRequest(url: url))
         }

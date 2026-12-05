@@ -350,7 +350,10 @@ extension ContentView {
 
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(ThemedSidebarPageBackground().ignoresSafeArea())
         .onAppear {
+            stablePinnedTitle.setSurfaceBackgroundColor(NagramOpticsThemeBridge.fallbackPageBackground())
             stablePinnedTitle.configure(
                 ids: groupedSessionIDs(filteredSessions).first(where: { $0.label == "Pinned" && $0.folderId == nil })?.ids ?? [],
                 enabled: !isSelecting && !isSearching)
@@ -461,6 +464,8 @@ extension ContentView {
 
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(ThemedSidebarPageBackground().ignoresSafeArea())
         .navigationSplitViewColumnWidth(min: 340, ideal: 380, max: 500)
         // [T-macos27-liquid-glass-navbar] See MacOS27GlassWorkaround. Applied to
         // the Mac sidebar List only; the iPhone compact list (the other branch

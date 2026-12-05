@@ -136,6 +136,7 @@ struct MinisApp: App {
         // this run's ring + 15 s resource sampling, before anything else runs.
         CrashBreadcrumbs.start()
         ResourceSampler.shared.start()
+        NagramOpticsBridgeInstaller.installIfNeeded()
         // [T-auto-grouping-default-on] Auto-grouping ships ON. `bool(forKey:)`
         // returns false for an unregistered key, so the default has to be
         // registered here rather than expressed at the (multiple) read sites —
