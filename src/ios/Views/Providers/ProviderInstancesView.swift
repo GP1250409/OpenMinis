@@ -10,6 +10,7 @@ struct ProviderInstancesView: View {
     @State private var importMessage: String?
     @State private var showImportResult = false
     @State private var forceSyncToast: String?
+    @State private var editMode: EditMode = .inactive
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     /// [T-provider-group-swipe-actions] Swipe-to-edit target. Value-driven so
@@ -116,12 +117,28 @@ struct ProviderInstancesView: View {
                 }
             }
         }
+        .environment(\.editMode, $editMode)
+        .onChange(of: store.instances.isEmpty) { isEmpty in
+            if isEmpty && editMode.isEditing {
+                editMode = .inactive
+            }
+        }
         .navigationTitle("Providers")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // Follow Nagram / iOS 26 navigation bar rule: keep ONLY the `<` back
+            // capsule on the leading edge and place Edit as an independent glass
+            // text pill beside the trailing `+` circle.
             if !store.instances.isEmpty {
-                ToolbarItem(placement: .topBarLeading) {
-                    EditButton()
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        withAnimation {
+                            editMode = editMode.isEditing ? .inactive : .active
+                        }
+                    } label: {
+                        Text(editMode.isEditing ? "Done" : "Edit")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {

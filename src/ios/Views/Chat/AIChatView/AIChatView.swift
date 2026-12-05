@@ -1141,6 +1141,7 @@ struct AIChatView: View {
                 let base = RootfsManager.shared.dataPath
                 FileBrowserView(rootPath: base, initialPath: base.appendingPathComponent("var/minis"), rootLabel: "/")
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .browserReaderSheet(isPresented: $showBrowserSheet, onDismiss: {
             vm.resumeFromBrowserTakeover()

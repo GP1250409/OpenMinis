@@ -17,6 +17,12 @@ struct DeleteConfirmSheet: View {
     let isLoading: Bool
     let onDelete: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesNagramPillButtons: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
 
     var body: some View {
         NavigationStack {
@@ -70,30 +76,49 @@ struct DeleteConfirmSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    Divider()
+                    if !usesNagramPillButtons {
+                        Divider()
+                    }
 
                     // Buttons
                     VStack(spacing: 10) {
-                        Button(role: .destructive) {
-                            onDelete()
-                            dismiss()
-                        } label: {
-                            Text("Delete (\(info.formattedSize))")
-                                .font(.body.bold())
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
+                        if usesNagramPillButtons {
+                            Button(role: .destructive) {
+                                onDelete()
+                                dismiss()
+                            } label: {
+                                Text("Delete (\(info.formattedSize))")
+                            }
+                            .buttonStyle(LiquidGlassProminentPillButtonStyle(tint: .red))
 
-                        Button {
-                            dismiss()
-                        } label: {
-                            Text("Cancel")
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
+                            Button {
+                                dismiss()
+                            } label: {
+                                Text("Cancel")
+                            }
+                            .buttonStyle(LiquidGlassSecondaryPillButtonStyle())
+                        } else {
+                            Button(role: .destructive) {
+                                onDelete()
+                                dismiss()
+                            } label: {
+                                Text("Delete (\(info.formattedSize))")
+                                    .font(.body.bold())
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.red)
+
+                            Button {
+                                dismiss()
+                            } label: {
+                                Text("Cancel")
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                            }
+                            .buttonStyle(.bordered)
                         }
-                        .buttonStyle(.bordered)
                     }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 12)

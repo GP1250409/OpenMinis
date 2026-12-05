@@ -58,7 +58,15 @@ def check_wiring_contracts():
     cloud_sync = read('Views/Settings/CloudSyncSettingsView.swift')
     env_vars = read('Views/Settings/EnvironmentVariablesView.swift')
     helper_settings = read('Views/Settings/HelperSettingsView.swift')
+    provider_instances = read('Views/Providers/ProviderInstancesView.swift')
+    delete_sheet = read('Views/ContentView/Sheets/DeleteConfirmSheet.swift')
+    export_sheet = read('Views/ContentView/Sheets/ExportPreviewSheet.swift')
+    selection_toolbar = read('Views/ContentView/ContentView+SelectionToolbar.swift')
     file_browser = read('Views/Rootfs/FileBrowserView.swift')
+    chat_share = read('Views/Chat/ChatShareSelectionView.swift')
+    compact_sheet = read('Views/Chat/AIChatView/Sheets/CompactSummarySheet.swift')
+    session_memory = read('Views/Chat/SessionMemoryView.swift')
+    unified_model_picker = read('Views/Providers/UnifiedModelPicker.swift')
     browser_sheet = read('Agent/BrowserUse/BrowserSheetView.swift')
     session_list = read('Views/ContentView/ContentView+SessionList.swift')
 
@@ -154,11 +162,58 @@ def check_wiring_contracts():
          'SettingsSheet uses NagramSettingsChrome and 29pt NagramSettingsIconBadge for all rows'),
         ('badgeSize: CGFloat = 29.0' in settings_chrome
          and 'badgeCornerRadius: CGFloat = 7.5' in settings_chrome
+         and 'backCapsuleDiameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter' in settings_chrome
+         and 'NagramSettingsBackCapsuleButton' in settings_chrome
+         and 'NagramSettingsPopGestureDelegate' in settings_chrome
          and 'NagramEdgeEffectUIView' in settings_chrome
          and 'findDescendantNavigationController' in settings_chrome
          and 'compactScrollEdgeAppearance' in settings_chrome
          and 'UICollectionViewListCell' not in settings_chrome,
-         'NagramSettingsChrome defines 29pt icon badges + descendant-safe feathered top nav bar without duplicate cell swizzling'),
+         'NagramSettingsChrome defines 29pt icon badges, unified 44pt < glass back capsule, swipe-back preservation, and descendant-safe feathered top nav bar'),
+        ('ToolbarItem(placement: .topBarLeading)' not in provider_instances
+         and 'EditButton()' not in provider_instances
+         and '.environment(\\.editMode, $editMode)' in provider_instances
+         and 'LiquidGlassNavBarPillChrome()' in provider_instances
+         and 'LiquidGlassNavBarIconChrome()' in provider_instances,
+         'ProviderInstancesView keeps leading edge exclusively for < back capsule and places Edit pill beside trailing + circle'),
+        # 10. Nagram 1:1 capsule sizing (44pt), modal sheet 38pt corner radius, 50pt CTA pills & 48pt floating action circles
+        ('var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter' in surface
+         and '.frame(height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter)' in surface
+         and 'enum LiquidGlassSheetMetrics' in surface
+         and 'static let cornerRadius: CGFloat = 38.0' in surface
+         and 'static let ctaHeight: CGFloat = 50.0' in surface
+         and 'static let actionCircleDiameter: CGFloat = 48.0' in surface,
+         'LiquidGlassSurface aligns nav bar icon/text capsules to 44pt and defines Nagram 38pt sheet corner, 50pt CTA pill, and 48pt action circle metrics'),
+        ('.presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)' in surface
+         and 'sheet.preferredCornerRadius = LiquidGlassSheetMetrics.cornerRadius' in surface
+         and 'styleSheetPresentationIfNeeded' in grouped_list
+         and 'nagramGrouped_presentationTransitionWillBegin' in grouped_list,
+         'LiquidGlassSheetChrome and NagramGroupedListStyler enforce Nagram 38pt concentric corner radius across modal sheets'),
+        ('LiquidGlassProminentPillButtonStyle(tint: .red)' in delete_sheet
+         and 'LiquidGlassSecondaryPillButtonStyle()' in delete_sheet
+         and 'LiquidGlassFloatingActionCircle(' in selection_toolbar
+         and 'LiquidGlassFloatingActionCircle(' in export_sheet,
+         'DeleteConfirmSheet uses 50pt Nagram CTA pills and selection/export toolbars use independent 48pt floating glass circles'),
+        # 11. Chat "..." secondary modal sheets: unified 38pt sheet corners, 44pt < back capsule & toolbar buttons, 50pt CTAs
+        ('.modifier(NagramSettingsChrome(installsTopFeather: false))' in surface
+         and 'var installsTopFeather: Bool = true' in settings_chrome
+         and 'if vc.presentingViewController != nil' in settings_chrome,
+         'LiquidGlassSheetChrome installs featherless NagramSettingsChrome for unified 44pt < back capsules across all modal sheet stacks'),
+        (re.search(r'\.sheet\(isPresented:\s*\$showFileBrowser\)[\s\S]{0,400}\.modifier\(LiquidGlassSheetChrome\(\)\)', ai_chat) is not None
+         and file_browser.count('LiquidGlassNavBarPillChrome()') >= 4
+         and file_browser.count('LiquidGlassNavBarIconChrome()') >= 2
+         and file_browser.count('LiquidGlassSheetChrome()') >= 2,
+         'FileBrowserView and its preview/directory sub-sheets use LiquidGlassSheetChrome and 44pt Nagram toolbar capsules'),
+        (chat_share.count('LiquidGlassSheetChrome()') >= 2
+         and chat_share.count('LiquidGlassNavBarPillChrome()') >= 3
+         and 'LiquidGlassProminentPillButtonStyle(tint: ChatColors.tint)' in chat_share
+         and 'RoundedRectangle(cornerRadius: 26, style: .continuous)' in chat_share,
+         'ChatShareSelectionView and ChatSharePreviewSheet use 38pt glass sheets, 44pt toolbar pills, 50pt Share CTA, and floating 26pt control strip'),
+        ('LiquidGlassProminentPillButtonStyle(tint: ChatColors.danger)' in compact_sheet
+         and session_memory.count('LiquidGlassNavBarPillChrome()') >= 3
+         and session_memory.count('LiquidGlassNavBarIconChrome()') >= 3
+         and unified_model_picker.count('LiquidGlassSheetChrome()') >= 3,
+         'CompactSummarySheet, SessionMemoryView subpages, and UnifiedModelPicker sheets align to Nagram capsules and sheet chrome'),
         (all('NagramSettingsIconBadge(' in src for src in (backup_icon, shared_folders, storage_mgmt, mount_detail, backup_settings, cloud_sync, env_vars))
          and 'NagramSettingsAssetIconBadge(' in helper_settings
          and all('frame(width: 21, height: 21)' not in src for src in (backup_icon, shared_folders, storage_mgmt, mount_detail, backup_settings, cloud_sync, env_vars, helper_settings)),

@@ -426,6 +426,19 @@ enum LiquidGlassPopupMetrics {
     static let cornerRadius: CGFloat = 20
 }
 
+/// Shared geometry for Nagram-aligned modal sheets & floating action controls
+/// on iOS 16–25 Liquid Glass:
+/// - `cornerRadius = 38pt`: matches Nagram `SheetComponent.swift` (`topCornerRadius = 38.0`),
+///   strictly concentric with `44pt` top-corner circular buttons (`16pt inset + 22pt radius`).
+/// - `ctaHeight = 50pt`: full-width primary pill button at the bottom of sheets.
+/// - `actionCircleDiameter = 48pt`: independent floating circular action buttons
+///   (multi-select / export toolbars) with no rectangular backing bar.
+enum LiquidGlassSheetMetrics {
+    static let cornerRadius: CGFloat = 38.0
+    static let ctaHeight: CGFloat = 50.0
+    static let actionCircleDiameter: CGFloat = 48.0
+}
+
 /// Local opt-out for the home icons; every other navigation surface retains
 /// its original shadow, and the home icons retain their dark-mode depth.
 enum LiquidGlassNavBarShadowPolicy {
@@ -442,8 +455,10 @@ enum LiquidGlassNavBarShadowPolicy {
 
 /// Wraps a top navigation bar icon button in a Liquid Glass circle on
 /// iOS < 26 when `liquidGlassLegacyEnabled` is ON. No-op on iOS 26+ or when OFF.
+/// Defaults to `44pt` (`LiquidGlassNavBarMetrics.toolbarCapsuleDiameter`) so every
+/// nav bar circular capsule matches Nagram-iOS and the home/chat/browser bars 1:1.
 struct LiquidGlassNavBarIconChrome: ViewModifier {
-    var diameter: CGFloat = 34
+    var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
     var shadowPolicy: LiquidGlassNavBarShadowPolicy = .standard
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
@@ -466,8 +481,9 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
     }
 }
 
-/// Wraps a top navigation bar text button (e.g. Cancel, Select All) in a Liquid
-/// Glass capsule on iOS < 26 when `liquidGlassLegacyEnabled` is ON.
+/// Wraps a top navigation bar text button (e.g. Cancel, Done, Edit, Select All)
+/// in a `44pt`-tall Liquid Glass capsule on iOS < 26 when `liquidGlassLegacyEnabled`
+/// is ON, matching Nagram-iOS `GlassBarButtonComponent` height 1:1.
 struct LiquidGlassNavBarPillChrome: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
 
@@ -477,10 +493,10 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
             erased
         } else if glassEnabled {
             erased
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color(UIColor.label))
-                .padding(.horizontal, 12)
-                .frame(height: 34)
+                .padding(.horizontal, 14)
+                .frame(height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter)
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
                 .contentShape(Capsule())
                 .nagramTouchEffect(pressedScale: 1.05)
@@ -709,17 +725,22 @@ struct LiquidGlassSheetChrome: ViewModifier {
         } else if glassEnabled {
             if #available(iOS 17.0, *) {
                 erased
+                    .modifier(NagramSettingsChrome(installsTopFeather: false))
                     .presentationBackground { sheetGlassBackdrop }
+                    .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
             } else if #available(iOS 16.4, *) {
                 // On iOS 16.4–16.7, a `NavigationStack` inside a `.sheet` paints
                 // an opaque `systemBackground` on its inner hosting controller,
                 // hiding `.presentationBackground`. Clear the inner navigation
                 // stack host backgrounds so the frosted glass shines through.
                 erased
+                    .modifier(NagramSettingsChrome(installsTopFeather: false))
                     .presentationBackground { sheetGlassBackdrop }
+                    .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
                     .background(LegacySheetGlassBackdropHelper(installsBlurView: false))
             } else {
                 erased
+                    .modifier(NagramSettingsChrome(installsTopFeather: false))
                     .background(LegacySheetGlassBackdropHelper(installsBlurView: true, reduceTransparency: reduceTransparency))
             }
         } else {
@@ -763,6 +784,9 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         }
 
         private weak var backdropRoot: UIView?
+        private weak var styledSheetPresentation: UISheetPresentationController?
+        private var savedSheetCornerRadius: CGFloat?
+        private var hasSavedSheetCornerRadius = false
         private var backdrop: UIVisualEffectView?
         private var savedBackgrounds: [ObjectIdentifier: SavedBackground] = [:]
         private var refreshPending = false
@@ -813,6 +837,16 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
                 restoreBackdrop()
                 backdropRoot = root
             }
+            if let sheet = controller.sheetPresentationController {
+                if styledSheetPresentation !== sheet {
+                    styledSheetPresentation = sheet
+                    savedSheetCornerRadius = sheet.preferredCornerRadius
+                    hasSavedSheetCornerRadius = true
+                }
+                if sheet.preferredCornerRadius != LiquidGlassSheetMetrics.cornerRadius {
+                    sheet.preferredCornerRadius = LiquidGlassSheetMetrics.cornerRadius
+                }
+            }
             clearBackgrounds(in: controller, within: root)
             guard installsBlurView else {
                 backdrop?.removeFromSuperview()
@@ -855,6 +889,12 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         private func restoreBackdrop() {
             backdrop?.removeFromSuperview()
             backdrop = nil
+            if hasSavedSheetCornerRadius, let sheet = styledSheetPresentation {
+                sheet.preferredCornerRadius = savedSheetCornerRadius
+            }
+            styledSheetPresentation = nil
+            savedSheetCornerRadius = nil
+            hasSavedSheetCornerRadius = false
             for snapshot in savedBackgrounds.values {
                 guard let view = snapshot.view, view.backgroundColor == .clear else { continue }
                 view.backgroundColor = snapshot.color
@@ -929,5 +969,82 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
                 .background(fallbackMaterial, in: shape)
                 .contentShape(shape)
         }
+    }
+}
+
+// MARK: - Nagram Sheet CTA Pills (50pt) & Floating Action Circles (48pt)
+
+/// Full-width Nagram-style primary pill CTA button (`50pt` height, full `Capsule()`)
+/// matching Nagram's bottom prominent sheet action button ("Copy Link" / "Delete").
+struct LiquidGlassProminentPillButtonStyle: ButtonStyle {
+    var tint: Color = .accentColor
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: LiquidGlassSheetMetrics.ctaHeight)
+            .background {
+                Capsule()
+                    .fill(tint.gradient)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8)
+                    }
+                    .shadow(color: tint.opacity(0.28), radius: 12, y: 4)
+            }
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1.0) : 0.45)
+            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+/// Full-width Nagram-style secondary glass pill button (`50pt` height, full `Capsule()`)
+/// paired beneath a prominent sheet CTA button.
+struct LiquidGlassSecondaryPillButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(Color(UIColor.label))
+            .frame(maxWidth: .infinity)
+            .frame(height: LiquidGlassSheetMetrics.ctaHeight)
+            .modifier(LiquidGlassFloatingSurface(
+                shape: Capsule(),
+                style: .navBarButton,
+                fallbackMaterial: .regularMaterial,
+                interactiveOnModernOS: false
+            ))
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1.0) : 0.45)
+            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+/// Independent floating circular Liquid Glass action button (`48×48pt`),
+/// matching Nagram's bottom selection & share action bar circles floating
+/// directly over page content with no rectangular backing panel.
+struct LiquidGlassFloatingActionCircle: View {
+    let systemName: String
+    var foregroundColor: Color = Color(UIColor.label)
+    var isDisabled: Bool = false
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(isDisabled ? Color(UIColor.tertiaryLabel) : foregroundColor)
+            .frame(
+                width: LiquidGlassSheetMetrics.actionCircleDiameter,
+                height: LiquidGlassSheetMetrics.actionCircleDiameter
+            )
+            .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
+            .contentShape(Circle())
+            .nagramTouchEffect(pressedScale: 1.08, enabled: !isDisabled)
+            .opacity(isDisabled ? 0.5 : 1.0)
     }
 }

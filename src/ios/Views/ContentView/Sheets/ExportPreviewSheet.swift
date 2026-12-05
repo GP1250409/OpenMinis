@@ -106,7 +106,7 @@ struct ExportPreviewSheet: View {
                     // actually read instead, so Copy is offered exactly when there
                     // is something readable to copy.
                     if summary == nil, textSourceURL?.pathExtension.lowercased() != "zip" {
-                        actionButton(icon: "doc.on.doc", label: copied ? AppLocalized("Copied") : AppLocalized("Copy")) {
+                        actionButton(icon: copied ? "checkmark" : "doc.on.doc", label: copied ? AppLocalized("Copied") : AppLocalized("Copy")) {
                             if let url = textSourceURL, let content = try? String(contentsOf: url, encoding: .utf8) {
                                 UIPasteboard.general.string = content
                             }
@@ -270,14 +270,21 @@ struct ExportPreviewSheet: View {
 
     private func actionButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 20))
-                Text(label)
-                    .font(.caption2)
+            if usesLegacyGlass {
+                LiquidGlassFloatingActionCircle(systemName: icon)
+            } else {
+                VStack(spacing: 4) {
+                    Image(systemName: icon)
+                        .font(.system(size: 20))
+                    Text(label)
+                        .font(.caption2)
+                }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(label)
     }
 }
 
@@ -286,10 +293,8 @@ private struct ExportActionBarSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         if usesLegacyGlass {
-            let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+            // Nagram-style independent floating glass circles with no bar backdrop.
             content
-                .clipShape(shape)
-                .modifier(LiquidGlassSurface(shape: shape, style: .composer, shadowCornerRadius: 22))
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
         } else {

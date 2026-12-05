@@ -15,6 +15,7 @@
 //       settings page without per-page boilerplate or duplicate cell swizzles.
 //
 
+import ObjectiveC
 import SwiftUI
 import UIKit
 
@@ -30,6 +31,9 @@ enum NagramSettingsIconMetrics {
     static let symbolPointSize: CGFloat = 15.0
     /// Default asset glyph size inside the 29×29pt icon badge.
     static let assetGlyphSize: CGFloat = 16.0
+    /// Diameter of the unified `<` circular glass back capsule in settings nav bars,
+    /// matching Nagram-iOS and `LiquidGlassNavBarMetrics.toolbarCapsuleDiameter` (44pt).
+    static let backCapsuleDiameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
 }
 // END NagramSettingsIconMetrics
 
@@ -99,6 +103,7 @@ struct NagramSettingsAssetIconBadge: View {
 /// 52pt min row height, 16pt inset, 24pt section spacing) is owned centrally
 /// by `NagramGroupedListStyle.swift`.
 struct NagramSettingsChrome: ViewModifier {
+    var installsTopFeather: Bool = true
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -113,7 +118,10 @@ struct NagramSettingsChrome: ViewModifier {
         let _ = reduceTransparency
         content
             .background(
-                NagramSettingsNavBackdropInstaller(enabled: usesLegacyGlassNavFeather)
+                NagramSettingsNavBackdropInstaller(
+                    enabled: usesLegacyGlassNavFeather,
+                    installsTopFeather: installsTopFeather
+                )
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             )
@@ -122,15 +130,18 @@ struct NagramSettingsChrome: ViewModifier {
 
 private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
     let enabled: Bool
+    let installsTopFeather: Bool
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.styleEnabled = enabled
+        view.installsTopFeather = installsTopFeather
         return view
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
         uiView.styleEnabled = enabled
+        uiView.installsTopFeather = installsTopFeather
         uiView.syncAttachment()
     }
 
@@ -140,6 +151,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
 
     final class ProbeView: UIView {
         var styleEnabled: Bool = true
+        var installsTopFeather: Bool = true
         private weak var attachedNav: UINavigationController?
         private var attachment: NagramSettingsNavBackdropAttachment?
         private var pendingRetryToken: Int = 0
@@ -179,7 +191,11 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
             if attachedNav !== nav {
                 detach()
                 attachedNav = nav
-                attachment = NagramSettingsNavBackdropAttachment(nav: nav, enabled: styleEnabled)
+                attachment = NagramSettingsNavBackdropAttachment(
+                    nav: nav,
+                    enabled: styleEnabled,
+                    installsTopFeather: installsTopFeather
+                )
             } else {
                 attachment?.apply(enabled: styleEnabled)
             }
@@ -198,7 +214,11 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                             if self.attachedNav !== nav {
                                 self.detach()
                                 self.attachedNav = nav
-                                self.attachment = NagramSettingsNavBackdropAttachment(nav: nav, enabled: self.styleEnabled)
+                                self.attachment = NagramSettingsNavBackdropAttachment(
+                                    nav: nav,
+                                    enabled: self.styleEnabled,
+                                    installsTopFeather: self.installsTopFeather
+                                )
                             } else {
                                 self.attachment?.apply(enabled: self.styleEnabled)
                             }
@@ -220,10 +240,11 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
             attachedNav = nil
         }
 
-        /// Resolves `SettingsSheet`'s `UINavigationController` whether this probe sits
-        /// inside the stack (walk up responder chain) OR on the outer `NavigationStack`
-        /// wrapper (walk down the hosting `UIViewController`'s `children` via BFS so
-        /// the probe stays alive across every secondary/tertiary push & pop).
+        /// Resolves `SettingsSheet` or modal sheet's `UINavigationController`
+        /// whether this probe sits inside the stack (walk up responder chain,
+        /// stopping at any modal presentation boundary) OR on the outer
+        /// `NavigationStack` wrapper (walk down the hosting `UIViewController`'s
+        /// `children` via BFS so the probe stays alive across every push & pop).
         private func findNavigationController() -> UINavigationController? {
             var firstHostVC: UIViewController?
             var responder: UIResponder? = next
@@ -237,6 +258,9 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                     }
                     if firstHostVC == nil {
                         firstHostVC = vc
+                    }
+                    if vc.presentingViewController != nil {
+                        break
                     }
                 }
                 responder = current.next
@@ -265,9 +289,227 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
     }
 }
 
+// MARK: - Unified Circular Glass Back Button (All Pushed Settings Pages)
+
+/// Pure-UIKit 44×44pt circular Liquid Glass `<` back button for all pushed
+/// secondary/tertiary screens inside `SettingsSheet`'s `NavigationStack` on
+/// iOS 16–25. Replaces the legacy `< Settings` / `< Providers` blue text back
+/// button with a clean Nagram-style `<` glass circle matching home/chat/Nagram
+/// 44pt capsules with spring lift feedback.
+final class NagramSettingsBackCapsuleButton: UIControl {
+    private let glassView = NagramGlassUIView()
+    private let chevronView = UIImageView()
+    private var touchAnimator: NagramTouchAnimator?
+    private let onTap: () -> Void
+
+    init(onTap: @escaping () -> Void) {
+        self.onTap = onTap
+        let d = NagramSettingsIconMetrics.backCapsuleDiameter
+        super.init(frame: CGRect(x: 0, y: 0, width: d, height: d))
+
+        backgroundColor = .clear
+        clipsToBounds = false
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: d),
+            heightAnchor.constraint(equalToConstant: d),
+        ])
+
+        glassView.cornerMode = .capsule
+        glassView.showsShadow = true
+        glassView.isUserInteractionEnabled = false
+        addSubview(glassView)
+
+        let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        chevronView.image = UIImage(systemName: "chevron.left", withConfiguration: cfg)
+        chevronView.tintColor = .label
+        chevronView.contentMode = .center
+        chevronView.isUserInteractionEnabled = false
+        addSubview(chevronView)
+
+        isAccessibilityElement = true
+        accessibilityTraits = [.button]
+        accessibilityLabel = AppLocalized("Back")
+
+        touchAnimator = NagramTouchAnimator(targetView: self, pressedScale: 1.08)
+        addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: CGSize {
+        let d = NagramSettingsIconMetrics.backCapsuleDiameter
+        return CGSize(width: d, height: d)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        glassView.frame = bounds
+        // Optical -0.5pt shift centers `<` inside the circular glass silhouette.
+        chevronView.frame = CGRect(
+            x: -0.5,
+            y: 0,
+            width: bounds.width,
+            height: bounds.height
+        )
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        // Expand interactive hit slop to 44×44pt around the 34×34pt visual circle.
+        let pad = max(0, (44.0 - min(bounds.width, bounds.height)) * 0.5)
+        return bounds.insetBy(dx: -pad, dy: -pad).contains(point)
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            guard oldValue != isHighlighted else { return }
+            touchAnimator?.updateTracking(isHighlighted, animated: true)
+            let targetAlpha: CGFloat = isHighlighted ? 0.6 : 1.0
+            UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.chevronView.alpha = targetAlpha
+            }
+        }
+    }
+
+    @objc private func handleTap() {
+        onTap()
+    }
+}
+
+/// Keeps `UINavigationController.interactivePopGestureRecognizer` working when
+/// pushed settings controllers hide the system back button in favor of
+/// `NagramSettingsBackCapsuleButton`, while respecting explicit pop-gesture
+/// locks (such as `AppearanceSettingsView`'s slider/preview lock).
+@MainActor
+private final class NagramSettingsPopGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+    weak var nav: UINavigationController?
+    weak var previousDelegate: UIGestureRecognizerDelegate?
+
+    init(nav: UINavigationController, previousDelegate: UIGestureRecognizerDelegate?) {
+        self.nav = nav
+        self.previousDelegate = previousDelegate
+        super.init()
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let nav else { return false }
+        guard gestureRecognizer.isEnabled else { return false }
+        guard nav.viewControllers.count > 1 else { return false }
+        guard nav.transitionCoordinator == nil else { return false }
+        return true
+    }
+}
+
+/// Scoped O(1) registry associating only `SettingsSheet`'s `UINavigationController`
+/// with its `NagramSettingsNavBackdropAttachment`, so non-settings navigation
+/// controllers incur a single pointer lookup and zero side effects.
+@MainActor
+private enum NagramSettingsNavRegistry {
+    private final class WeakAttachmentBox: NSObject {
+        weak var attachment: NagramSettingsNavBackdropAttachment?
+        init(_ attachment: NagramSettingsNavBackdropAttachment) {
+            self.attachment = attachment
+        }
+    }
+
+    private static var didSwizzle = false
+    nonisolated(unsafe) private static var attachmentKey: UInt8 = 0
+
+    static func register(_ attachment: NagramSettingsNavBackdropAttachment, for nav: UINavigationController) {
+        installHooksIfNeeded()
+        objc_setAssociatedObject(nav, &attachmentKey, WeakAttachmentBox(attachment), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func unregister(for nav: UINavigationController) {
+        objc_setAssociatedObject(nav, &attachmentKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func syncIfManaged(_ nav: UINavigationController) {
+        if #available(iOS 26.0, *) { return }
+        guard let box = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
+              let attachment = box.attachment else {
+            return
+        }
+        attachment.syncBackButtons()
+        attachment.layoutBackdrop()
+    }
+
+    private static func installHooksIfNeeded() {
+        if #available(iOS 26.0, *) { return }
+        guard !didSwizzle else { return }
+        didSwizzle = true
+
+        swizzle(
+            original: #selector(UINavigationController.pushViewController(_:animated:)),
+            replacement: #selector(UINavigationController.nagramSettings_pushViewController(_:animated:))
+        )
+        swizzle(
+            original: #selector(UINavigationController.setViewControllers(_:animated:)),
+            replacement: #selector(UINavigationController.nagramSettings_setViewControllers(_:animated:))
+        )
+        swizzle(
+            original: #selector(UINavigationController.viewWillLayoutSubviews),
+            replacement: #selector(UINavigationController.nagramSettings_viewWillLayoutSubviews)
+        )
+    }
+
+    private static func swizzle(original: Selector, replacement: Selector) {
+        guard let origMethod = class_getInstanceMethod(UINavigationController.self, original),
+              let replMethod = class_getInstanceMethod(UINavigationController.self, replacement) else {
+            return
+        }
+        let added = class_addMethod(
+            UINavigationController.self,
+            original,
+            method_getImplementation(replMethod),
+            method_getTypeEncoding(replMethod)
+        )
+        if added {
+            class_replaceMethod(
+                UINavigationController.self,
+                replacement,
+                method_getImplementation(origMethod),
+                method_getTypeEncoding(origMethod)
+            )
+        } else {
+            method_exchangeImplementations(origMethod, replMethod)
+        }
+    }
+}
+
+private extension UINavigationController {
+    @objc func nagramSettings_pushViewController(_ viewController: UIViewController, animated: Bool) {
+        self.nagramSettings_pushViewController(viewController, animated: animated)
+        NagramSettingsNavRegistry.syncIfManaged(self)
+    }
+
+    @objc func nagramSettings_setViewControllers(_ viewControllers: [UIViewController], animated: Bool) {
+        self.nagramSettings_setViewControllers(viewControllers, animated: animated)
+        NagramSettingsNavRegistry.syncIfManaged(self)
+    }
+
+    @objc func nagramSettings_viewWillLayoutSubviews() {
+        self.nagramSettings_viewWillLayoutSubviews()
+        NagramSettingsNavRegistry.syncIfManaged(self)
+    }
+}
+
 @MainActor
 private final class NagramSettingsNavBackdropAttachment {
+    private final class TrackedController {
+        weak var vc: UIViewController?
+        let savedHidesBackButton: Bool
+        var leftItemsObservation: NSKeyValueObservation?
+
+        init(vc: UIViewController, savedHidesBackButton: Bool) {
+            self.vc = vc
+            self.savedHidesBackButton = savedHidesBackButton
+        }
+    }
+
     weak var nav: UINavigationController?
+    private let installsTopFeather: Bool
     private var enabled: Bool = false
     private var edgeEffectView: NagramEdgeEffectUIView?
     private var transparentAppearance: UINavigationBarAppearance?
@@ -276,12 +518,17 @@ private final class NagramSettingsNavBackdropAttachment {
     private var savedCompactAppearance: UINavigationBarAppearance?
     private var savedCompactScrollEdgeAppearance: UINavigationBarAppearance?
     private var hasSavedAppearance = false
+    private var popGestureDelegate: NagramSettingsPopGestureDelegate?
+    private var trackedControllers: [ObjectIdentifier: TrackedController] = [:]
+    private var isMutatingNavItems = false
     private nonisolated(unsafe) var observations: [NSKeyValueObservation] = []
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
 
-    init(nav: UINavigationController, enabled: Bool) {
+    init(nav: UINavigationController, enabled: Bool, installsTopFeather: Bool = true) {
         self.nav = nav
         self.enabled = enabled
+        self.installsTopFeather = installsTopFeather
+        NagramSettingsNavRegistry.register(self, for: nav)
         installObservers(on: nav)
         apply(enabled: enabled)
     }
@@ -362,21 +609,27 @@ private final class NagramSettingsNavBackdropAttachment {
             }
             ensureTransparentAppearance(on: bar)
 
-            if edgeEffectView == nil {
-                let v = NagramEdgeEffectUIView()
-                v.edge = .top
-                v.featherHeight = 80
-                v.blurEnabled = true
-                v.usesChatWallpaper = false
-                v.solidColorProvider = { .systemGroupedBackground }
-                edgeEffectView = v
-            }
-            if let v = edgeEffectView {
-                if v.superview !== nav.view {
-                    nav.view.insertSubview(v, belowSubview: bar)
+            if installsTopFeather {
+                if edgeEffectView == nil {
+                    let v = NagramEdgeEffectUIView()
+                    v.edge = .top
+                    v.featherHeight = 80
+                    v.blurEnabled = true
+                    v.usesChatWallpaper = false
+                    v.solidColorProvider = { .systemGroupedBackground }
+                    edgeEffectView = v
                 }
-                layoutBackdrop()
+                if let v = edgeEffectView {
+                    if v.superview !== nav.view {
+                        nav.view.insertSubview(v, belowSubview: bar)
+                    }
+                    layoutBackdrop()
+                }
+            } else {
+                edgeEffectView?.isHidden = true
             }
+            installPopGestureDelegateIfNeeded(on: nav)
+            syncBackButtons()
         } else {
             if hasSavedAppearance {
                 if let std = savedStandardAppearance { bar.standardAppearance = std }
@@ -385,10 +638,15 @@ private final class NagramSettingsNavBackdropAttachment {
                 bar.compactScrollEdgeAppearance = savedCompactScrollEdgeAppearance
             }
             edgeEffectView?.isHidden = true
+            restoreAllBackButtons()
+            restorePopGestureDelegate(on: nav)
         }
     }
 
     func teardown() {
+        if let nav {
+            NagramSettingsNavRegistry.unregister(for: nav)
+        }
         apply(enabled: false)
         edgeEffectView?.removeFromSuperview()
         edgeEffectView = nil
@@ -398,6 +656,151 @@ private final class NagramSettingsNavBackdropAttachment {
             NotificationCenter.default.removeObserver(settingsObserver)
             self.settingsObserver = nil
         }
+    }
+
+    private func installPopGestureDelegateIfNeeded(on nav: UINavigationController) {
+        guard let pop = nav.interactivePopGestureRecognizer else { return }
+        if let existing = popGestureDelegate {
+            if pop.delegate !== existing {
+                existing.previousDelegate = pop.delegate
+                pop.delegate = existing
+            }
+            return
+        }
+        let bridge = NagramSettingsPopGestureDelegate(nav: nav, previousDelegate: pop.delegate)
+        popGestureDelegate = bridge
+        pop.delegate = bridge
+    }
+
+    private func restorePopGestureDelegate(on nav: UINavigationController) {
+        guard let bridge = popGestureDelegate else { return }
+        if let pop = nav.interactivePopGestureRecognizer, pop.delegate === bridge {
+            pop.delegate = bridge.previousDelegate
+        }
+        popGestureDelegate = nil
+    }
+
+    func syncBackButtons() {
+        guard let nav else { return }
+        guard enabled else {
+            restoreAllBackButtons()
+            return
+        }
+        installPopGestureDelegateIfNeeded(on: nav)
+
+        let stack = nav.viewControllers
+        let activeIDs = Set(stack.map { ObjectIdentifier($0) })
+        // Prune popped or deallocated controllers.
+        for (id, entry) in trackedControllers where !activeIDs.contains(id) || entry.vc == nil {
+            entry.leftItemsObservation?.invalidate()
+            trackedControllers.removeValue(forKey: id)
+        }
+
+        for (index, vc) in stack.enumerated() {
+            if index == 0 {
+                // Root Settings screen never displays a back capsule.
+                removeBackCapsule(from: vc)
+            } else {
+                ensureBackCapsule(on: vc, in: nav)
+            }
+        }
+    }
+
+    private func ensureBackCapsule(on vc: UIViewController, in nav: UINavigationController) {
+        guard !isMutatingNavItems else { return }
+        let id = ObjectIdentifier(vc)
+        let entry: TrackedController
+        if let existing = trackedControllers[id] {
+            entry = existing
+        } else {
+            entry = TrackedController(vc: vc, savedHidesBackButton: vc.navigationItem.hidesBackButton)
+            trackedControllers[id] = entry
+        }
+
+        let navItem = vc.navigationItem
+        if entry.leftItemsObservation == nil {
+            entry.leftItemsObservation = navItem.observe(\.leftBarButtonItems, options: [.new]) { [weak self, weak vc] _, _ in
+                Task { @MainActor [weak self, weak vc] in
+                    guard let self, self.enabled, !self.isMutatingNavItems,
+                          let nav = self.nav, let vc,
+                          let idx = nav.viewControllers.firstIndex(of: vc), idx > 0 else {
+                        return
+                    }
+                    self.ensureBackCapsule(on: vc, in: nav)
+                }
+            }
+        }
+
+        let currentItems = navItem.leftBarButtonItems ?? []
+        let hasValidLeadingBack = (currentItems.first?.customView is NagramSettingsBackCapsuleButton)
+            && currentItems.dropFirst().allSatisfy { !($0.customView is NagramSettingsBackCapsuleButton) }
+
+        if hasValidLeadingBack && navItem.hidesBackButton {
+            return
+        }
+
+        isMutatingNavItems = true
+        defer { isMutatingNavItems = false }
+
+        if !navItem.hidesBackButton {
+            navItem.hidesBackButton = true
+        }
+        let nonBackItems = currentItems.filter { !($0.customView is NagramSettingsBackCapsuleButton) }
+        let existingBackItem = currentItems.first(where: { $0.customView is NagramSettingsBackCapsuleButton })
+        let backItem = existingBackItem ?? makeBackBarButtonItem(for: vc, in: nav)
+        navItem.leftBarButtonItems = [backItem] + nonBackItems
+    }
+
+    private func removeBackCapsule(from vc: UIViewController) {
+        let id = ObjectIdentifier(vc)
+        let entry = trackedControllers.removeValue(forKey: id)
+        entry?.leftItemsObservation?.invalidate()
+
+        let navItem = vc.navigationItem
+        let currentItems = navItem.leftBarButtonItems ?? []
+        let hadCustomBack = currentItems.contains { $0.customView is NagramSettingsBackCapsuleButton }
+        guard hadCustomBack || entry != nil else { return }
+
+        isMutatingNavItems = true
+        defer { isMutatingNavItems = false }
+
+        if hadCustomBack {
+            let remaining = currentItems.filter { !($0.customView is NagramSettingsBackCapsuleButton) }
+            navItem.leftBarButtonItems = remaining.isEmpty ? nil : remaining
+        }
+        if let entry {
+            navItem.hidesBackButton = entry.savedHidesBackButton
+        }
+    }
+
+    private func restoreAllBackButtons() {
+        let entries = trackedControllers
+        trackedControllers.removeAll()
+        for (_, entry) in entries {
+            entry.leftItemsObservation?.invalidate()
+            guard let vc = entry.vc else { continue }
+            let navItem = vc.navigationItem
+            let currentItems = navItem.leftBarButtonItems ?? []
+            let remaining = currentItems.filter { !($0.customView is NagramSettingsBackCapsuleButton) }
+            isMutatingNavItems = true
+            navItem.leftBarButtonItems = remaining.isEmpty ? nil : remaining
+            navItem.hidesBackButton = entry.savedHidesBackButton
+            isMutatingNavItems = false
+        }
+    }
+
+    private func makeBackBarButtonItem(for vc: UIViewController, in nav: UINavigationController) -> UIBarButtonItem {
+        let button = NagramSettingsBackCapsuleButton { [weak nav, weak vc] in
+            guard let nav, nav.viewControllers.count > 1 else { return }
+            if let vc, nav.topViewController === vc {
+                nav.popViewController(animated: true)
+            } else if let vc, let idx = nav.viewControllers.firstIndex(of: vc), idx > 0 {
+                nav.popToViewController(nav.viewControllers[idx - 1], animated: true)
+            } else {
+                nav.popViewController(animated: true)
+            }
+        }
+        return UIBarButtonItem(customView: button)
     }
 
     func layoutBackdrop() {

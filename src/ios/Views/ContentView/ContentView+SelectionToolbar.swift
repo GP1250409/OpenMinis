@@ -14,26 +14,42 @@ extension ContentView {
     // MARK: - Selection Toolbar
 
     var selectionToolbar: some View {
+        let usesNagramFloatingCircles: Bool = {
+            if #available(iOS 26.0, *) { return false }
+            return LiquidGlassLegacySettings.isEnabledNow
+        }()
         HStack(spacing: 0) {
             SelectionExportMenuButton(
                 isDisabled: selectedIds.isEmpty,
+                usesFloatingCircle: usesNagramFloatingCircles,
                 onExportJSON: { exportSessions(ids: selectedIds, format: .json) },
                 onExportPlainText: { exportSessions(ids: selectedIds, format: .plainText) }
             )
+            .frame(maxWidth: .infinity)
 
             Button {
                 let anyFiled = sessions.contains { selectedIds.contains($0.id) && $0.isFiled }
                 folderPickerRequest = FolderPickerRequest(
                     sessionIds: selectedIds, fromMultiSelect: true, anyFiled: anyFiled)
             } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 20))
-                    Text("Move")
-                        .font(.caption2)
+                if usesNagramFloatingCircles {
+                    LiquidGlassFloatingActionCircle(
+                        systemName: "folder",
+                        isDisabled: selectedIds.isEmpty
+                    )
+                } else {
+                    VStack(spacing: 4) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 20))
+                        Text("Move")
+                            .font(.caption2)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel(AppLocalized("Move"))
             .disabled(selectedIds.isEmpty)
 
             // Force Sync is gated to iOS 17+ — CloudKit features (queryable
@@ -46,14 +62,25 @@ extension ContentView {
                 Button {
                     runForceSyncOnSelection()
                 } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: forceSyncInFlight ? "arrow.triangle.2.circlepath" : "icloud.and.arrow.up")
-                            .font(.system(size: 20))
-                        Text("Force Sync")
-                            .font(.caption2)
+                    let syncIcon = forceSyncInFlight ? "arrow.triangle.2.circlepath" : "icloud.and.arrow.up"
+                    if usesNagramFloatingCircles {
+                        LiquidGlassFloatingActionCircle(
+                            systemName: syncIcon,
+                            isDisabled: selectedIds.isEmpty || forceSyncInFlight
+                        )
+                    } else {
+                        VStack(spacing: 4) {
+                            Image(systemName: syncIcon)
+                                .font(.system(size: 20))
+                            Text("Force Sync")
+                                .font(.caption2)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel(AppLocalized("Force Sync"))
                 .disabled(selectedIds.isEmpty || forceSyncInFlight)
             }
 
@@ -68,35 +95,55 @@ extension ContentView {
                     isComputingDelete = false
                 }
             } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 20))
-                    Text("Delete")
-                        .font(.caption2)
+                if usesNagramFloatingCircles {
+                    LiquidGlassFloatingActionCircle(
+                        systemName: "trash",
+                        foregroundColor: .red,
+                        isDisabled: selectedIds.isEmpty
+                    )
+                } else {
+                    VStack(spacing: 4) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 20))
+                        Text("Delete")
+                            .font(.caption2)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(selectedIds.isEmpty ? Color.gray : Color.red)
                 }
-                .frame(maxWidth: .infinity)
-                .foregroundStyle(selectedIds.isEmpty ? Color.gray : Color.red)
             }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel(AppLocalized("Delete"))
             .disabled(selectedIds.isEmpty)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, usesNagramFloatingCircles ? 6 : 10)
         .modifier(SelectionToolbarSurface())
     }
 
     private struct SelectionExportMenuButton: View {
         let isDisabled: Bool
+        let usesFloatingCircle: Bool
         let onExportJSON: () -> Void
         let onExportPlainText: () -> Void
         @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
+        @ViewBuilder
         private var buttonLabel: some View {
-            VStack(spacing: 4) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 20))
-                Text("Export")
-                    .font(.caption2)
+            if usesFloatingCircle {
+                LiquidGlassFloatingActionCircle(
+                    systemName: "square.and.arrow.up",
+                    isDisabled: isDisabled
+                )
+            } else {
+                VStack(spacing: 4) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 20))
+                    Text("Export")
+                        .font(.caption2)
+                }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
         }
 
         var body: some View {
@@ -107,6 +154,7 @@ extension ContentView {
                     buildSections: { exportGlassSections() },
                     label: { buttonLabel }
                 )
+                .accessibilityLabel(AppLocalized("Export"))
                 .disabled(isDisabled)
             } else {
                 nativeMenu
@@ -149,11 +197,9 @@ extension ContentView {
             if #available(iOS 26.0, *) {
                 content.background(.ultraThinMaterial)
             } else if liquidGlassEnabled {
-                let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+                // Nagram-style independent floating glass circles: no rectangular
+                // backing bar so the underlying list stays visible between buttons.
                 content
-                    .padding(.horizontal, 6)
-                    .clipShape(shape)
-                    .modifier(LiquidGlassSurface(shape: shape, style: .composer))
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
             } else {

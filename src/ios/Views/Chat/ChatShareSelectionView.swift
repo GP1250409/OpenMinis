@@ -56,6 +56,7 @@ private struct ChatShareRowFrameKey: PreferenceKey {
 struct ChatShareSelectionView: View {
     let request: ChatShareRequest
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @State private var selection: Set<String> = []
     @State private var showOptions = false
     @State private var frames = ChatShareRowFrames()
@@ -152,28 +153,52 @@ struct ChatShareSelectionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(AppLocalized("Cancel")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     let all = !cells.isEmpty && selection.isSuperset(of: cells.map(\.id))
-                    Button(all ? AppLocalized("Deselect All") : AppLocalized("Select All")) {
+                    Button {
                         selection = all ? [] : Set(cells.map(\.id))
+                    } label: {
+                        Text(all ? AppLocalized("Deselect All") : AppLocalized("Select All"))
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button {
-                    showOptions = true
-                } label: {
-                    Label(String(format: AppLocalized("Share (%lld)"), selection.count), systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                let usesLegacyGlass: Bool = {
+                    if #available(iOS 26.0, *) { return false }
+                    return liquidGlassEnabled
+                }()
+                if usesLegacyGlass {
+                    Button {
+                        showOptions = true
+                    } label: {
+                        Label(String(format: AppLocalized("Share (%lld)"), selection.count), systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(LiquidGlassProminentPillButtonStyle(tint: ChatColors.tint))
+                    .disabled(selection.isEmpty)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                } else {
+                    Button {
+                        showOptions = true
+                    } label: {
+                        Label(String(format: AppLocalized("Share (%lld)"), selection.count), systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(selection.isEmpty)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.bar)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(selection.isEmpty)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.bar)
             }
             .sheet(isPresented: $showOptions) {
                 ChatSharePreviewSheet(
@@ -184,6 +209,7 @@ struct ChatShareSelectionView: View {
                     vm: request.vm)
             }
         }
+        .modifier(LiquidGlassSheetChrome())
     }
 
     private func row(_ cell: ChatShareCell, index: Int, message: ChatMessage) -> some View {
@@ -413,6 +439,7 @@ private struct ChatSharePreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var appScheme
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage("chatShare.format") private var formatRaw = ChatExportOptions.Format.image.rawValue
     /// [T-share-title-toggle] Render without the title header. It is an option of the
     /// rendered result, so it lives in this control strip beside width / tables /
@@ -491,54 +518,74 @@ private struct ChatSharePreviewSheet: View {
                   hideHeader: hideHeader)
     }
 
+    private var usesLegacyGlass: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
+
     /// A photo-editor style control strip at the bottom — width, tables, appearance, title —
     /// one icon toggle per option,
     /// showing its current state (icon + short label), accent-coloured when it is on
     /// its non-default side. A tap flips it, re-renders, and a toast says what it
     /// switched to.
+    @ViewBuilder
     private var controlBar: some View {
-        VStack(spacing: 4) {
-            // Each label is "dimension: current value", so a glance says what the
-            // toggle controls, not just a bare "iPad" or "Adaptive".
-            HStack(spacing: 0) {
-                let widthLabel = String(format: AppLocalized("Width: %@"),
-                                        wideLayout ? AppLocalized("iPad") : AppLocalized("iPhone"))
-                controlItem(icon: wideLayout ? "ipad" : "iphone", label: widthLabel, active: wideLayout) {
-                    wideLayout.toggle()
-                    switched(to: String(format: AppLocalized("Width: %@"),
-                                        wideLayout ? AppLocalized("iPad") : AppLocalized("iPhone")))
-                }
-                let tableLabel = String(format: AppLocalized("Table: %@"),
-                                        adaptiveTables ? AppLocalized("Adaptive Width") : AppLocalized("Default Width"))
-                controlItem(icon: adaptiveTables ? "arrow.left.and.right.square" : "tablecells",
-                            label: tableLabel, active: adaptiveTables) {
-                    adaptiveTables.toggle()
-                    switched(to: String(format: AppLocalized("Table: %@"),
-                                        adaptiveTables ? AppLocalized("Adaptive Width") : AppLocalized("Default Width")))
-                }
-                let appearanceLabel = String(format: AppLocalized("Appearance: %@"),
-                                             dark ? AppLocalized("Dark") : AppLocalized("Light"))
-                controlItem(icon: dark ? "moon.fill" : "sun.max", label: appearanceLabel, active: dark) {
-                    darkChoice = !dark
-                    switched(to: String(format: AppLocalized("Appearance: %@"),
-                                        dark ? AppLocalized("Dark") : AppLocalized("Light")))
-                }
-                // [T-share-title-toggle] Accent-coloured on its non-default side (hidden),
-                // like the others; the icon's header band disappears when it is off.
-                let titleLabel = String(format: AppLocalized("Title: %@"),
-                                        hideHeader ? AppLocalized("Hidden") : AppLocalized("Shown"))
-                controlItem(icon: hideHeader ? "rectangle" : "rectangle.topthird.inset.filled",
-                            label: titleLabel, active: hideHeader) {
-                    hideHeader.toggle()
-                    switched(to: String(format: AppLocalized("Title: %@"),
-                                        hideHeader ? AppLocalized("Hidden") : AppLocalized("Shown")))
-                }
+        let strip = HStack(spacing: 0) {
+            let widthLabel = String(format: AppLocalized("Width: %@"),
+                                    wideLayout ? AppLocalized("iPad") : AppLocalized("iPhone"))
+            controlItem(icon: wideLayout ? "ipad" : "iphone", label: widthLabel, active: wideLayout) {
+                wideLayout.toggle()
+                switched(to: String(format: AppLocalized("Width: %@"),
+                                    wideLayout ? AppLocalized("iPad") : AppLocalized("iPhone")))
             }
-            .padding(.horizontal, 8)
+            let tableLabel = String(format: AppLocalized("Table: %@"),
+                                    adaptiveTables ? AppLocalized("Adaptive Width") : AppLocalized("Default Width"))
+            controlItem(icon: adaptiveTables ? "arrow.left.and.right.square" : "tablecells",
+                        label: tableLabel, active: adaptiveTables) {
+                adaptiveTables.toggle()
+                switched(to: String(format: AppLocalized("Table: %@"),
+                                    adaptiveTables ? AppLocalized("Adaptive Width") : AppLocalized("Default Width")))
+            }
+            let appearanceLabel = String(format: AppLocalized("Appearance: %@"),
+                                         dark ? AppLocalized("Dark") : AppLocalized("Light"))
+            controlItem(icon: dark ? "moon.fill" : "sun.max", label: appearanceLabel, active: dark) {
+                darkChoice = !dark
+                switched(to: String(format: AppLocalized("Appearance: %@"),
+                                    dark ? AppLocalized("Dark") : AppLocalized("Light")))
+            }
+            // [T-share-title-toggle] Accent-coloured on its non-default side (hidden),
+            // like the others; the icon's header band disappears when it is off.
+            let titleLabel = String(format: AppLocalized("Title: %@"),
+                                    hideHeader ? AppLocalized("Hidden") : AppLocalized("Shown"))
+            controlItem(icon: hideHeader ? "rectangle" : "rectangle.topthird.inset.filled",
+                        label: titleLabel, active: hideHeader) {
+                hideHeader.toggle()
+                switched(to: String(format: AppLocalized("Title: %@"),
+                                    hideHeader ? AppLocalized("Hidden") : AppLocalized("Shown")))
+            }
         }
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-        .background(.bar)
+        .padding(.horizontal, 8)
+
+        if usesLegacyGlass {
+            strip
+                .padding(.vertical, 6)
+                .modifier(LiquidGlassFloatingSurface(
+                    shape: RoundedRectangle(cornerRadius: 26, style: .continuous),
+                    style: .floatingButton,
+                    shadowCornerRadius: 26,
+                    interactiveOnModernOS: false
+                ))
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+        } else {
+            VStack(spacing: 4) {
+                strip
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            .background(.bar)
+        }
     }
 
     private func controlItem(icon: String, label: String, active: Bool, disabled: Bool = false,
@@ -603,7 +650,9 @@ private struct ChatSharePreviewSheet: View {
                         })
                     .padding(.top, 10)
                 }
-                Divider()
+                if !usesLegacyGlass {
+                    Divider()
+                }
                 controlBar
             }
             .navigationTitle(String(format: AppLocalized("Share (%lld)"), count))

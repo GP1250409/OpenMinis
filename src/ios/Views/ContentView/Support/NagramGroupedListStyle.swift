@@ -192,6 +192,14 @@ enum NagramGroupedListStyler {
     nonisolated(unsafe) private static var layerBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var collectionBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var insetGroupedFlagKey: UInt8 = 0
+    nonisolated(unsafe) private static var sheetCornerBackupKey: UInt8 = 0
+
+    private final class SheetCornerBackup: NSObject {
+        let originalRadius: CGFloat?
+        init(originalRadius: CGFloat?) {
+            self.originalRadius = originalRadius
+        }
+    }
 
     private final class LayerCornerBackup: NSObject {
         let cornerRadius: CGFloat
@@ -272,6 +280,18 @@ enum NagramGroupedListStyler {
                 }
             }
         }
+        swizzleInstanceMethod(
+            on: UISheetPresentationController.self,
+            original: #selector(UIPresentationController.presentationTransitionWillBegin),
+            swizzled: #selector(UISheetPresentationController.nagramGrouped_presentationTransitionWillBegin),
+            from: UISheetPresentationController.self
+        )
+        swizzleInstanceMethod(
+            on: UISheetPresentationController.self,
+            original: #selector(UIPresentationController.containerViewWillLayoutSubviews),
+            swizzled: #selector(UISheetPresentationController.nagramGrouped_containerViewWillLayoutSubviews),
+            from: UISheetPresentationController.self
+        )
 
         toggleObserver = NotificationCenter.default.addObserver(
             forName: LiquidGlassLegacySettings.didChangeNotification,
@@ -697,6 +717,58 @@ enum NagramGroupedListStyler {
         return isMarkedInsetGrouped(collectionView)
     }
 
+    // MARK: Global Sheet Corner Radius (Nagram SheetComponent 38pt)
+
+    /// Aligns all `UISheetPresentationController` sheets across the app to
+    /// Nagram `SheetComponent.swift` (`topCornerRadius = 38.0`, concentric with
+    /// `44pt` top-corner circular buttons) on iOS 16–25 when Liquid Glass is
+    /// enabled. Preserves any sheet that explicitly set a custom radius `>= 16pt`,
+    /// and restores the original radius immediately when Liquid Glass is turned OFF.
+    static func styleSheetPresentationIfNeeded(_ sheet: UISheetPresentationController) {
+        if #available(iOS 26.0, *) { return }
+        if !LiquidGlassLegacySettings.isEnabledNow {
+            restoreSheetPresentationIfNeeded(sheet)
+            return
+        }
+        let target = LiquidGlassSheetMetrics.cornerRadius
+        let alreadyStyled = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) != nil
+        if !alreadyStyled {
+            if let existing = sheet.preferredCornerRadius,
+               existing >= 16.0,
+               abs(existing - target) > 0.5 {
+                // Respect explicitly customized sheet radii.
+                return
+            }
+            let backup = SheetCornerBackup(originalRadius: sheet.preferredCornerRadius)
+            objc_setAssociatedObject(sheet, &sheetCornerBackupKey, backup, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        if sheet.preferredCornerRadius != target {
+            sheet.preferredCornerRadius = target
+        }
+    }
+
+    private static func restoreSheetPresentationIfNeeded(_ sheet: UISheetPresentationController) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else {
+            return
+        }
+        sheet.preferredCornerRadius = backup.originalRadius
+        objc_setAssociatedObject(sheet, &sheetCornerBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func refreshPresentedSheets(from rootVC: UIViewController?, enabled: Bool) {
+        var current = rootVC
+        while let vc = current {
+            if let sheet = vc.sheetPresentationController {
+                if enabled {
+                    styleSheetPresentationIfNeeded(sheet)
+                } else {
+                    restoreSheetPresentationIfNeeded(sheet)
+                }
+            }
+            current = vc.presentedViewController
+        }
+    }
+
     static func refreshAllActiveCollectionViews() {
         if #available(iOS 26.0, *) { return }
         let enabled = LiquidGlassLegacySettings.isEnabledNow
@@ -704,6 +776,7 @@ enum NagramGroupedListStyler {
             guard let windowScene = scene as? UIWindowScene else { continue }
             for window in windowScene.windows {
                 refreshCollectionViews(in: window, enabled: enabled)
+                refreshPresentedSheets(from: window.rootViewController, enabled: enabled)
             }
         }
     }
@@ -766,5 +839,17 @@ private extension UIView {
     @objc func nagramGrouped_systemBgSetConfiguration(_ configuration: AnyObject?) {
         self.nagramGrouped_systemBgSetConfiguration(configuration)
         NagramGroupedListStyler.styleSystemBackgroundViewIfNeeded(self)
+    }
+}
+
+private extension UISheetPresentationController {
+    @objc func nagramGrouped_presentationTransitionWillBegin() {
+        NagramGroupedListStyler.styleSheetPresentationIfNeeded(self)
+        self.nagramGrouped_presentationTransitionWillBegin()
+    }
+
+    @objc func nagramGrouped_containerViewWillLayoutSubviews() {
+        NagramGroupedListStyler.styleSheetPresentationIfNeeded(self)
+        self.nagramGrouped_containerViewWillLayoutSubviews()
     }
 }

@@ -167,5 +167,97 @@ extension AccordionTestApp {
         UserDefaults.standard.set(true, forKey: LiquidGlassLegacySettings.defaultsKey)
         NotificationCenter.default.post(name: LiquidGlassLegacySettings.didChangeNotification, object: nil)
         print("GROUPED_LIST_CORNER_UIKIT_PASS radius=26"); fflush(stdout)
+        settingsBackCapsuleTest()
+    }
+
+    private func settingsBackCapsuleTest() {
+        if #available(iOS 26.0, *) {
+            print("SETTINGS_BACK_CAPSULE_SKIP_IOS26"); fflush(stdout)
+            return
+        }
+
+        final class StackModel: ObservableObject {
+            @Published var path: [String] = []
+        }
+
+        struct SettingsNavFixture: View {
+            @ObservedObject var model: StackModel
+            var body: some View {
+                NavigationStack(path: $model.path) {
+                    List {
+                        Text("Providers")
+                    }
+                    .navigationTitle("Settings")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .navigationDestination(for: String.self) { dest in
+                        List { Text(dest) }
+                            .navigationTitle(dest)
+                            .navigationBarTitleDisplayMode(.inline)
+                    }
+                }
+                .modifier(NagramSettingsChrome())
+            }
+        }
+
+        UserDefaults.standard.set(true, forKey: LiquidGlassLegacySettings.defaultsKey)
+        let model = StackModel()
+        let host = UIHostingController(rootView: SettingsNavFixture(model: model))
+        window!.rootViewController = host
+        host.view.layoutIfNeeded()
+        pump(0.45)
+
+        guard let nav = findNavigation(host) else {
+            check(false, "SettingsNavFixture hosts a real UINavigationController")
+            return
+        }
+
+        // Root screen (depth 1): no custom back capsule.
+        let rootVC = nav.viewControllers.first
+        let rootHasBack = rootVC?.navigationItem.leftBarButtonItems?.contains(where: { $0.customView is NagramSettingsBackCapsuleButton }) ?? false
+        check(!rootHasBack, "root Settings screen does not show a back capsule")
+
+        // Push 2 levels: Settings -> Providers -> Detail.
+        model.path = ["Providers", "Provider Detail"]
+        host.view.layoutIfNeeded()
+        pump(0.5)
+        check(nav.viewControllers.count >= 2, "pushing settings path creates child view controllers")
+
+        for idx in 1..<nav.viewControllers.count {
+            let vc = nav.viewControllers[idx]
+            let firstCustom = vc.navigationItem.leftBarButtonItems?.first?.customView
+            check(vc.navigationItem.hidesBackButton, "pushed settings VC[\(idx)] hides legacy text back button")
+            check(firstCustom is NagramSettingsBackCapsuleButton, "pushed settings VC[\(idx)] installs circular < glass back capsule")
+            if let btn = firstCustom as? NagramSettingsBackCapsuleButton {
+                check(abs(btn.intrinsicContentSize.width - 44.0) < 0.5 && abs(btn.intrinsicContentSize.height - 44.0) < 0.5,
+                      "back capsule matches Nagram 44x44pt nav chrome diameter")
+            }
+        }
+
+        if let pop = nav.interactivePopGestureRecognizer, let delegate = pop.delegate {
+            let allowsPop = delegate.gestureRecognizerShouldBegin?(pop) ?? true
+            check(allowsPop, "interactive edge swipe-back remains enabled on pushed settings screen")
+        }
+
+        // Tapping the `<` glass capsule pops the top settings screen.
+        let countBeforeTap = nav.viewControllers.count
+        if let topBtn = nav.topViewController?.navigationItem.leftBarButtonItems?.first?.customView as? NagramSettingsBackCapsuleButton {
+            topBtn.sendActions(for: .touchUpInside)
+            pump(0.5)
+            check(nav.viewControllers.count == countBeforeTap - 1, "tapping < glass capsule pops top settings controller")
+        }
+
+        // Toggling Liquid Glass OFF immediately restores native back button.
+        UserDefaults.standard.set(false, forKey: LiquidGlassLegacySettings.defaultsKey)
+        NotificationCenter.default.post(name: LiquidGlassLegacySettings.didChangeNotification, object: nil)
+        pump(0.35)
+        if let pushedVC = nav.topViewController, nav.viewControllers.count > 1 {
+            let hasCustomAfterOff = pushedVC.navigationItem.leftBarButtonItems?.contains(where: { $0.customView is NagramSettingsBackCapsuleButton }) ?? false
+            check(!hasCustomAfterOff && !pushedVC.navigationItem.hidesBackButton,
+                  "toggling glass OFF restores native settings back button immediately")
+        }
+
+        UserDefaults.standard.set(true, forKey: LiquidGlassLegacySettings.defaultsKey)
+        NotificationCenter.default.post(name: LiquidGlassLegacySettings.didChangeNotification, object: nil)
+        print("SETTINGS_BACK_CAPSULE_UIKIT_PASS diameter=44"); fflush(stdout)
     }
 }
