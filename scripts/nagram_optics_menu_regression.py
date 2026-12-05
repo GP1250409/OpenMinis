@@ -129,8 +129,12 @@ def check_wiring_contracts():
          'NagramGroupedListMetrics defines exact 26pt corner, 52pt min row height, 16pt side inset, 24pt section spacing'),
         ('if #available(iOS 26.0, *) { return }' in grouped_list and 'LiquidGlassLegacySettings.isEnabledNow' in grouped_list,
          'NagramGroupedListStyler is strictly iOS 16–25 Liquid Glass gated and no-op on iOS 26+'),
-        ('shouldPreserveCustomCornerRadius' in grouped_list and 'className.contains("Hosting")' in grouped_list,
-         'NagramGroupedListStyler preserves already-customized corners and never mutates SwiftUI hosting subviews'),
+        ('shouldPreserveCustomCornerRadius' in grouped_list and 'className.contains("Hosting")' in grouped_list
+         and 'resolveCellBackgroundViews' in grouped_list
+         and 'SystemBackgroundView' in grouped_list
+         and 'nagramGrouped_systemBgSetConfiguration' in grouped_list
+         and 'cell.backgroundView === backgroundView' not in grouped_list,
+         'NagramGroupedListStyler discovers _UISystemBackgroundView from cell.subviews (since cell.backgroundView is nil under backgroundConfiguration), hooks setConfiguration:, and preserves custom corners'),
         ('NagramGroupedListStyler.installIfNeeded()' in minis_app
          and '.modifier(NagramGroupedListEnvironmentModifier())' in minis_app,
          'MinisApp installs NagramGroupedListStyler on launch and attaches NagramGroupedListEnvironmentModifier at root'),

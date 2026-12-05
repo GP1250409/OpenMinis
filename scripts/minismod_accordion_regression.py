@@ -102,10 +102,12 @@ subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5',
  '-target',arch+'-apple-ios16.0-simulator',str(ios/'AccordionCollectionLayout.swift'),str(ios/'NativeAccordionList.swift'),
  str(ios/'FloatingSidebarSurface.swift'), str(ios/'SidebarNavigationChrome.swift'),
  str(ios.parent/'Support/NagramOptics.swift'), str(ios.parent/'Support/LiquidGlassSurface.swift'), str(ios.parent/'Support/LiquidGlassPopoverMenu.swift'),
+ str(ios.parent/'Support/NagramGroupedListStyle.swift'),
  str(paint_source), str(row_source), str(header_source), str(wrapped_source),
  str(root/'scripts/accordion-tests/WrappedRowGeometryTests.swift'),
  str(root/'scripts/accordion-tests/RowClippingTests.swift'), str(root/'scripts/accordion-tests/SidebarChromeTests.swift'),
  str(root/'scripts/accordion-tests/FolderAppearanceTests.swift'), str(root/'scripts/accordion-tests/FloatingBarTests.swift'),
+ str(root/'scripts/accordion-tests/GroupedListCornerTests.swift'),
  str(v3/'UsageStampRow.swift'), str(usage_source), str(root/'scripts/accordion-tests/UsageStampTests.swift'),
  str(root/'scripts/accordion-tests/AccordionTestApp.swift'),'-o',str(app/'AccordionRegression')],check=True)
 info={'CFBundleIdentifier':'com.gonepaul.accordion.regression','CFBundleExecutable':'AccordionRegression',
@@ -133,7 +135,7 @@ print('THINKING_KEY_SOURCE_OK')
 import shutil
 try:
  container=pathlib.Path(subprocess.check_output(['xcrun','simctl','get_app_container',uid,info['CFBundleIdentifier'],'data'],text=True).strip())
- for pattern in ('stamp-*.png','fab-*.png','folder-*.png','nav-*.png','row-*.png'):
+ for pattern in ('stamp-*.png','fab-*.png','folder-*.png','nav-*.png','row-*.png','grouped-*.png'):
   for p in (container/'tmp').glob(pattern): shutil.copy2(p,out/p.name)
 except Exception as e: print('Screenshot collection unavailable:',type(e).__name__)
 if 'ACCORDION_UIKIT_PASS ' not in r.stdout:

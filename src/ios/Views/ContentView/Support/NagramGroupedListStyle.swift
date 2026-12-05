@@ -254,6 +254,23 @@ enum NagramGroupedListStyler {
                 swizzled: #selector(UIView.nagramGrouped_systemBgLayoutSubviews),
                 from: UIView.self
             )
+            // Hook `-[_UISystemBackgroundView setConfiguration:]` (verified at runtime
+            // as taking a single ObjC object argument) so cell highlight/selection/reuse
+            // configuration updates never flash back to 10pt corners before layout.
+            let setConfigSel = NSSelectorFromString("setConfiguration:")
+            if let method = class_getInstanceMethod(systemBgClass, setConfigSel),
+               method_getNumberOfArguments(method) == 3 {
+                var argType = [CChar](repeating: 0, count: 16)
+                method_getArgumentType(method, 2, &argType, argType.count)
+                if argType[0] == CChar(UnicodeScalar("@").value) {
+                    swizzleInstanceMethod(
+                        on: systemBgClass,
+                        original: setConfigSel,
+                        swizzled: #selector(UIView.nagramGrouped_systemBgSetConfiguration(_:)),
+                        from: UIView.self
+                    )
+                }
+            }
         }
 
         toggleObserver = NotificationCenter.default.addObserver(
@@ -369,7 +386,35 @@ enum NagramGroupedListStyler {
         }
     }
 
-    static func styleListCellIfNeeded(_ cell: UICollectionViewListCell) {
+    /// Returns all active background views attached directly to `cell`.
+    /// Important: `UICollectionViewCell.h` guarantees `cell.backgroundView` and
+    /// `cell.selectedBackgroundView` return `nil` whenever `cell.backgroundConfiguration`
+    /// is non-nil (the default for `UICollectionViewListCell` and SwiftUI `List`).
+    /// In that mode UIKit mounts `_UISystemBackgroundView` directly in `cell.subviews`
+    /// behind `cell.contentView`, so we must discover it from `cell.subviews`.
+    private static func resolveCellBackgroundViews(of cell: UICollectionViewListCell) -> [UIView] {
+        var views: [UIView] = []
+        if let bg = cell.backgroundView {
+            views.append(bg)
+        }
+        if let selBg = cell.selectedBackgroundView, !views.contains(where: { $0 === selBg }) {
+            views.append(selBg)
+        }
+        for subview in cell.subviews {
+            guard subview !== cell.contentView else { continue }
+            if views.contains(where: { $0 === subview }) { continue }
+            let className = NSStringFromClass(type(of: subview))
+            if className.contains("SystemBackgroundView") || className.contains("ListCellBackground") {
+                views.append(subview)
+            }
+        }
+        return views
+    }
+
+    static func styleListCellIfNeeded(
+        _ cell: UICollectionViewListCell,
+        hintIndexPath: IndexPath? = nil
+    ) {
         if #available(iOS 26.0, *) { return }
         if !LiquidGlassLegacySettings.isEnabledNow {
             restoreCellBackgroundsIfNeeded(cell)
@@ -385,21 +430,22 @@ enum NagramGroupedListStyler {
         markInsetGrouped(collectionView)
         styleCollectionViewIfNeeded(collectionView)
 
-        guard let spec = resolveCornerSpec(for: cell, in: collectionView) else {
+        guard let spec = resolveCornerSpec(for: cell, in: collectionView, hintIndexPath: hintIndexPath) else {
             return
         }
-        if let bg = cell.backgroundView {
-            applyCornerSpec(spec, toBackgroundView: bg, customView: cell.backgroundConfiguration?.customView)
+        let customView = cell.backgroundConfiguration?.customView
+        for bg in resolveCellBackgroundViews(of: cell) {
+            applyCornerSpec(spec, toBackgroundView: bg, customView: customView)
         }
-        if let selBg = cell.selectedBackgroundView {
-            applyCornerSpec(spec, toBackgroundView: selBg, customView: nil)
-        }
+        applyCellLayerIfNativeGrouped(spec, to: cell)
     }
 
     static func styleSystemBackgroundViewIfNeeded(_ backgroundView: UIView) {
         if #available(iOS 26.0, *) { return }
+        // `cell.backgroundView` is nil when `backgroundConfiguration != nil`, so identify
+        // configuration-driven `_UISystemBackgroundView` by direct superview ownership.
         guard let cell = backgroundView.superview as? UICollectionViewListCell,
-              (cell.backgroundView === backgroundView || cell.selectedBackgroundView === backgroundView) else {
+              backgroundView !== cell.contentView else {
             return
         }
         if !LiquidGlassLegacySettings.isEnabledNow {
@@ -412,20 +458,38 @@ enum NagramGroupedListStyler {
             return
         }
         markInsetGrouped(collectionView)
+        styleCollectionViewIfNeeded(collectionView)
         guard let spec = resolveCornerSpec(for: cell, in: collectionView) else {
             return
         }
-        let customView = (cell.backgroundView === backgroundView) ? cell.backgroundConfiguration?.customView : nil
+        let customView = cell.backgroundConfiguration?.customView
         applyCornerSpec(spec, toBackgroundView: backgroundView, customView: customView)
+        applyCellLayerIfNativeGrouped(spec, to: cell)
+    }
+
+    /// Synchronizes `cell.layer` only when UIKit itself already applied native
+    /// grouped corners (~10pt) to `cell.layer` (or we styled it earlier). Leaves
+    /// cells with unrounded `cell.layer` (such as `.listRowBackground(Color.clear)`
+    /// custom banners) unclipped.
+    private static func applyCellLayerIfNativeGrouped(
+        _ spec: NagramGroupedListMetrics.RowCornerSpec,
+        to cell: UICollectionViewListCell
+    ) {
+        let alreadyStyled = objc_getAssociatedObject(cell, &layerBackupKey) != nil
+        let existingRadius = cell.layer.cornerRadius
+        if alreadyStyled || (existingRadius >= 8.0 && existingRadius <= 13.0) {
+            applyLayerSpec(spec, to: cell)
+        }
     }
 
     // MARK: Corner Application & Restoration
 
     private static func resolveCornerSpec(
         for cell: UICollectionViewListCell,
-        in collectionView: UICollectionView
+        in collectionView: UICollectionView,
+        hintIndexPath: IndexPath? = nil
     ) -> NagramGroupedListMetrics.RowCornerSpec? {
-        guard let indexPath = collectionView.indexPath(for: cell) else {
+        guard let indexPath = collectionView.indexPath(for: cell) ?? hintIndexPath else {
             return nil
         }
         let section = indexPath.section
@@ -518,12 +582,10 @@ enum NagramGroupedListStyler {
             nativeSpec = nil
         }
 
-        if let bg = cell.backgroundView {
+        for bg in resolveCellBackgroundViews(of: cell) {
             restoreBackgroundViewIfNeeded(bg, nativeSpec: nativeSpec)
         }
-        if let selBg = cell.selectedBackgroundView {
-            restoreBackgroundViewIfNeeded(selBg, nativeSpec: nativeSpec)
-        }
+        restoreLayerIfNeeded(on: cell, nativeSpec: nativeSpec)
     }
 
     private static func restoreBackgroundViewIfNeeded(
@@ -618,6 +680,18 @@ enum NagramGroupedListStyler {
         ) {
             return true
         }
+        // Fallback for layouts where `cell.frame` is full-width while `_UISystemBackgroundView`
+        // itself carries the symmetric 16pt insetGrouped card margins.
+        for bg in resolveCellBackgroundViews(of: cell) {
+            let bgFrameInCV = cell.convert(bg.frame, to: collectionView)
+            if NagramGroupedListMetrics.isInsetGroupedGeometry(
+                cellFrame: bgFrameInCV,
+                collectionBounds: collectionView.bounds,
+                safeAreaInsets: collectionView.safeAreaInsets
+            ) {
+                return true
+            }
+        }
         // During transient swipe-action animations, `cell.frame` may shift slightly;
         // trust the cached classification once the collection view is known insetGrouped.
         return isMarkedInsetGrouped(collectionView)
@@ -672,7 +746,7 @@ private extension UICollectionViewListCell {
 
     @objc func nagramGrouped_apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
         self.nagramGrouped_apply(layoutAttributes)
-        NagramGroupedListStyler.styleListCellIfNeeded(self)
+        NagramGroupedListStyler.styleListCellIfNeeded(self, hintIndexPath: layoutAttributes.indexPath)
     }
 }
 
@@ -686,6 +760,11 @@ private extension UICollectionView {
 private extension UIView {
     @objc func nagramGrouped_systemBgLayoutSubviews() {
         self.nagramGrouped_systemBgLayoutSubviews()
+        NagramGroupedListStyler.styleSystemBackgroundViewIfNeeded(self)
+    }
+
+    @objc func nagramGrouped_systemBgSetConfiguration(_ configuration: AnyObject?) {
+        self.nagramGrouped_systemBgSetConfiguration(configuration)
         NagramGroupedListStyler.styleSystemBackgroundViewIfNeeded(self)
     }
 }

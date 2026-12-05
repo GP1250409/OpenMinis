@@ -1,0 +1,171 @@
+import QuartzCore
+import SwiftUI
+import UIKit
+
+private struct GroupedListCornerFixtureView: View {
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("AI Providers") {
+                    Text("Manage Providers")
+                    Text("Model Groups")
+                    Text("Token Usage")
+                }
+                Section("Appearance") {
+                    Text("Appearance")
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .modifier(NagramGroupedListEnvironmentModifier())
+    }
+}
+
+extension AccordionTestApp {
+    private func findGroupedCollectionView(in root: UIView) -> UICollectionView? {
+        if let cv = root as? UICollectionView,
+           cv.collectionViewLayout is UICollectionViewCompositionalLayout {
+            return cv
+        }
+        for sub in root.subviews {
+            if let found = findGroupedCollectionView(in: sub) { return found }
+        }
+        return nil
+    }
+
+    private func findSystemBgView(in cell: UICollectionViewListCell) -> UIView? {
+        for sub in cell.subviews where sub !== cell.contentView {
+            let name = NSStringFromClass(type(of: sub))
+            if name.contains("SystemBackgroundView") || name.contains("ListCellBackground") {
+                return sub
+            }
+        }
+        return cell.backgroundView
+    }
+
+    private func samplePixel(_ image: UIImage, at point: CGPoint) -> (Int, Int, Int) {
+        guard let cg = image.cgImage else { return (0, 0, 0) }
+        let scale = image.scale
+        let x = min(cg.width - 1, max(0, Int((point.x * scale).rounded())))
+        let y = min(cg.height - 1, max(0, Int((point.y * scale).rounded())))
+        let pixel = UnsafeMutablePointer<UInt8>.allocate(capacity: 4)
+        pixel.initialize(repeating: 0, count: 4)
+        defer { pixel.deinitialize(count: 4); pixel.deallocate() }
+        let ctx = CGContext(
+            data: pixel,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        if let cropped = cg.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) {
+            ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return (Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
+    }
+
+    func groupedListCornerTest() {
+        if #available(iOS 26.0, *) {
+            print("GROUPED_LIST_CORNER_SKIP_IOS26"); fflush(stdout)
+            return
+        }
+
+        UserDefaults.standard.set(true, forKey: LiquidGlassLegacySettings.defaultsKey)
+        NagramGroupedListStyler.installIfNeeded()
+
+        let host = UIHostingController(rootView: GroupedListCornerFixtureView())
+        host.overrideUserInterfaceStyle = .dark
+        window!.rootViewController = host
+        host.view.layoutIfNeeded()
+        pump(0.5)
+
+        guard let cv = findGroupedCollectionView(in: host.view) else {
+            check(false, "grouped List hosts a real UICollectionViewCompositionalLayout")
+            return
+        }
+        cv.layoutIfNeeded()
+        pump(0.2)
+
+        guard let s0r0 = cv.cellForItem(at: IndexPath(item: 0, section: 0)) as? UICollectionViewListCell,
+              let s0r1 = cv.cellForItem(at: IndexPath(item: 1, section: 0)) as? UICollectionViewListCell,
+              let s0r2 = cv.cellForItem(at: IndexPath(item: 2, section: 0)) as? UICollectionViewListCell,
+              let s1r0 = cv.cellForItem(at: IndexPath(item: 0, section: 1)) as? UICollectionViewListCell else {
+            check(false, "all 4 grouped settings cells are visible UICollectionViewListCells")
+            return
+        }
+
+        guard let bg00 = findSystemBgView(in: s0r0),
+              let bg01 = findSystemBgView(in: s0r1),
+              let bg02 = findSystemBgView(in: s0r2),
+              let bg10 = findSystemBgView(in: s1r0) else {
+            check(false, "each grouped cell exposes _UISystemBackgroundView in subviews")
+            return
+        }
+
+        let topTwo: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        let bottomTwo: CACornerMask = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        let allFour: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+
+        print("GROUPED_CELL_ON s0r0=(h=\(s0r0.bounds.height),r=\(bg00.layer.cornerRadius),m=\(bg00.layer.maskedCorners.rawValue)) s0r1=(r=\(bg01.layer.cornerRadius),m=\(bg01.layer.maskedCorners.rawValue)) s0r2=(r=\(bg02.layer.cornerRadius),m=\(bg02.layer.maskedCorners.rawValue)) s1r0=(h=\(s1r0.bounds.height),r=\(bg10.layer.cornerRadius),m=\(bg10.layer.maskedCorners.rawValue))")
+        fflush(stdout)
+
+        check(s1r0.bounds.height >= 51.5, "single-row settings cell has 52pt min height")
+        check(abs(bg00.layer.cornerRadius - 26.0) < 0.5 && bg00.layer.maskedCorners == topTwo && bg00.layer.masksToBounds,
+              "multi-row first cell gets 26pt top-only corners")
+        check(bg01.layer.cornerRadius < 0.5 && bg01.layer.maskedCorners.isEmpty,
+              "multi-row middle cell stays square (0pt)")
+        check(abs(bg02.layer.cornerRadius - 26.0) < 0.5 && bg02.layer.maskedCorners == bottomTwo && bg02.layer.masksToBounds,
+              "multi-row last cell gets 26pt bottom-only corners")
+        check(abs(bg10.layer.cornerRadius - 26.0) < 0.5 && bg10.layer.maskedCorners == allFour && bg10.layer.masksToBounds,
+              "single-row cell gets 26pt full-pill corners")
+
+        // Pixel-level proof on the single-row card:
+        // At (4pt, 4pt) from top-left, hypot(26-4, 26-4) = 31.11 > 26 (outside 26pt corner -> black grouped bg),
+        // whereas hypot(10-4, 10-4) = 8.49 < 10 (inside 10pt corner -> dark-gray card fill).
+        let onImage = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        try? onImage.pngData()?.write(to: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("grouped-26pt-on.png"))
+        let cardFrameOn = s1r0.convert(s1r0.bounds, to: host.view)
+        let cornerPxOn = samplePixel(onImage, at: CGPoint(x: cardFrameOn.minX + 4, y: cardFrameOn.minY + 4))
+        let fillPxOn = samplePixel(onImage, at: CGPoint(x: cardFrameOn.minX + 26, y: cardFrameOn.midY))
+        print("GROUPED_PIXEL_ON card=\(cardFrameOn) corner4x4=\(cornerPxOn) fill=\(fillPxOn)")
+        fflush(stdout)
+        check(cornerPxOn.0 < 10 && cornerPxOn.1 < 10 && cornerPxOn.2 < 10,
+              "composited (4,4) corner pixel is outside 26pt pill (pure grouped background)")
+        check(fillPxOn.0 >= 18 && fillPxOn.1 >= 18 && fillPxOn.2 >= 18,
+              "composited interior pixel shows dark card fill")
+
+        // Live toggle OFF restores native 10pt corners immediately without restart.
+        UserDefaults.standard.set(false, forKey: LiquidGlassLegacySettings.defaultsKey)
+        NotificationCenter.default.post(name: LiquidGlassLegacySettings.didChangeNotification, object: nil)
+        host.view.layoutIfNeeded()
+        cv.layoutIfNeeded()
+        pump(0.4)
+
+        if let restoredBg10 = findSystemBgView(in: s1r0) {
+            print("GROUPED_CELL_OFF s1r0=(h=\(s1r0.bounds.height),r=\(restoredBg10.layer.cornerRadius))")
+            fflush(stdout)
+            check(abs(restoredBg10.layer.cornerRadius - 10.0) < 1.5,
+                  "toggling glass OFF restores native 10pt grouped corners")
+        }
+        let offImage = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        try? offImage.pngData()?.write(to: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("grouped-26pt-off.png"))
+        let cardFrameOff = s1r0.convert(s1r0.bounds, to: host.view)
+        let cornerPxOff = samplePixel(offImage, at: CGPoint(x: cardFrameOff.minX + 4, y: cardFrameOff.minY + 4))
+        print("GROUPED_PIXEL_OFF card=\(cardFrameOff) corner4x4=\(cornerPxOff)")
+        fflush(stdout)
+        check(cornerPxOff.0 >= 18 && cornerPxOff.1 >= 18 && cornerPxOff.2 >= 18,
+              "composited (4,4) corner pixel flips back to card fill under native 10pt corner")
+
+        UserDefaults.standard.set(true, forKey: LiquidGlassLegacySettings.defaultsKey)
+        NotificationCenter.default.post(name: LiquidGlassLegacySettings.didChangeNotification, object: nil)
+        print("GROUPED_LIST_CORNER_UIKIT_PASS radius=26"); fflush(stdout)
+    }
+}
