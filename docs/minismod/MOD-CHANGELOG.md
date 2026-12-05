@@ -4,7 +4,8 @@
 > 当上游 OpenMinis 更新（如 Tailscale、定时任务优化、底层引擎升级等）需要 `merge` / `rebase` 时，按「一、改造模块与上游接入点映射」逐项核对即可快速解决冲突。
 
 - **当前维护分支**：`mod-nagram-clean-20261205`（远端 `GP1250409/OpenMinis`）
-- **历史专项文档**：
+- **历史与阶段交接文档**：
+  - [HANDOFF-20261205-HOME-SETTINGS.md](./HANDOFF-20261205-HOME-SETTINGS.md)（2026-12-05 验收基线 & 首页会话列表 / 设置页面改造交接）
   - [CHANGELOG-20261112.md](./CHANGELOG-20261112.md)（`show_ui` 卡片与工具过程折叠基线）
   - [HANDOFF-20261126-CHAT-SCROLL-PERF.md](./HANDOFF-20261126-CHAT-SCROLL-PERF.md)（地图 / Markdown 表格 / 图片滚动性能优化）
   - [CHARTS.md](./CHARTS.md) · [MAPS.md](./MAPS.md) · [../bundleid-com-minismod-migration.md](../bundleid-com-minismod-migration.md)
@@ -104,7 +105,7 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
   - `src/ios/Agent/BrowserUse/BrowserWebView.swift`、`BrowserSheetView.swift`：`stickyTopClearance` 升至 `68pt`（原生 Sheet `60pt`），拆分 `foldedVeilHeight`（`49pt` / `48pt`）。
   - `src/ios/Views/ContentView/ContentView+NativeAccordion.swift`、`SidebarNavigationChrome.swift`：`StickySectionLabelBackdrop` 移除 `.ultraThinMaterial` 改用主题背景渐隐；首页 `topChromeFade` 高度设为 `band + 24`。
   - `scripts/browser_reader_chrome_regression.py`、`scripts/nagram_optics_menu_regression.py`：补充展开态吸顶、方案 A 参数及置顶栏去灰条断言。
-- **验证与 CI**：Swift 5/6 parse + 5 项本地回归全部通过；CI Run `#47515328028`。
+- **验证与 CI**：Swift 5/6 parse + 5 项本地回归全部通过；CI Run `#47515328028` 构建成功；**2026-12-05 真机实测验收通过（暂未发现问题）**。
 
 ### `cae0b91` · 2026-12-05 · 行内子菜单、`+` 菜单实时追踪、长菜单键盘上方滚动、浏览器初步吸顶留白
 - **改动目的**：
