@@ -445,7 +445,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
         let onTrigger: () -> Void
     }
 
-    let naturalSize: CGSize
+    private(set) var naturalSize: CGSize = .zero
 
     private let scrollView = UIScrollView()
     private let contentHost = UIView()
