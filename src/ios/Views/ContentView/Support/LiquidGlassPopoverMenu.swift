@@ -38,6 +38,107 @@ struct LiquidGlassMenuSection: Identifiable {
     let items: [LiquidGlassMenuItem]
 }
 
+// MARK: - Persistent Keyboard Geometry Tracker
+
+/// Tracks software keyboard visibility and top edge reliably across iOS 16–26
+/// (including 3rd-party Chinese/custom keyboards whose host windows are wrapped
+/// inside `UITextEffectsWindow` / `UIRemoteKeyboardWindow` / `UIInputSetHostView`).
+@MainActor
+final class NagramKeyboardTracker {
+    static let shared = NagramKeyboardTracker()
+
+    private var started = false
+    private(set) var currentScreenFrame: CGRect?
+
+    private init() {}
+
+    func start() {
+        guard !started else { return }
+        started = true
+        let nc = NotificationCenter.default
+        let updateNames: [NSNotification.Name] = [
+            UIResponder.keyboardWillShowNotification,
+            UIResponder.keyboardDidShowNotification,
+            UIResponder.keyboardWillChangeFrameNotification,
+            UIResponder.keyboardDidChangeFrameNotification,
+        ]
+        for name in updateNames {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                MainActor.assumeIsolated {
+                    self?.handleFrameNotification(note)
+                }
+            }
+        }
+        let hideNames: [NSNotification.Name] = [
+            UIResponder.keyboardWillHideNotification,
+            UIResponder.keyboardDidHideNotification,
+        ]
+        for name in hideNames {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.currentScreenFrame = nil
+                }
+            }
+        }
+    }
+
+    private func handleFrameNotification(_ note: Notification) {
+        guard let endFrame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+            return
+        }
+        let screenHeight = UIScreen.main.bounds.height
+        if endFrame.height > 40 && endFrame.minY < screenHeight - 20 {
+            currentScreenFrame = endFrame
+        } else {
+            currentScreenFrame = nil
+        }
+    }
+
+    /// Returns the keyboard's top Y in `window` coordinates when visible, or `nil` when hidden.
+    func keyboardTop(in window: UIWindow) -> CGFloat? {
+        if let screenFrame = currentScreenFrame {
+            let winFrame = window.convert(screenFrame, from: nil)
+            if winFrame.height > 40 && winFrame.minY < window.bounds.height - 20 && winFrame.minY > 80 {
+                return winFrame.minY
+            }
+        }
+        return Self.fallbackDetectKeyboardTop(in: window)
+    }
+
+    /// Fallback window-tree inspection if the keyboard was already open before `start()` ran.
+    private static func fallbackDetectKeyboardTop(in targetWindow: UIWindow) -> CGFloat? {
+        let windows = targetWindow.windowScene?.windows ?? []
+        var bestMinY: CGFloat?
+        for win in windows where !win.isHidden && win.alpha > 0.01 {
+            let cls = String(describing: type(of: win))
+            guard cls.contains("Keyboard") || cls.contains("TextEffects") else { continue }
+            scanForKeyboardHost(in: win, targetWindow: targetWindow, bestMinY: &bestMinY, depth: 0)
+        }
+        return bestMinY
+    }
+
+    private static func scanForKeyboardHost(
+        in view: UIView,
+        targetWindow: UIWindow,
+        bestMinY: inout CGFloat?,
+        depth: Int
+    ) {
+        guard depth <= 5, !view.isHidden, view.alpha > 0.01 else { return }
+        let cls = String(describing: type(of: view))
+        if cls.contains("UIInputSetHostView") || cls.contains("Keyboard") {
+            let r = view.convert(view.bounds, to: targetWindow)
+            if r.height > 60 && r.height < targetWindow.bounds.height - 80
+                && r.minY > 80 && r.minY < targetWindow.bounds.height - 20 {
+                bestMinY = min(bestMinY ?? r.minY, r.minY)
+                return
+            }
+        }
+        for sub in view.subviews {
+            scanForKeyboardHost(in: sub, targetWindow: targetWindow, bestMinY: &bestMinY, depth: depth + 1)
+        }
+    }
+}
+
 // MARK: - Presenter
 
 @MainActor
@@ -53,6 +154,9 @@ enum LiquidGlassPopoverMenu {
         sections: [LiquidGlassMenuSection],
         alignment: Alignment = .topTrailing,
         anchorRect: CGRect? = nil,
+        anchorView: UIView? = nil,
+        verticalAnchorOffset: CGFloat = 0,
+        horizontalAnchor: NagramContextMenuPlacement.HorizontalAnchor = .auto,
         preferAboveAnchor: Bool = false,
         sourceWindow: UIWindow? = nil,
         previewSnapshot: UIImage? = nil,
@@ -60,19 +164,22 @@ enum LiquidGlassPopoverMenu {
         hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .light
     ) {
         guard !sections.isEmpty else { return }
+        NagramKeyboardTracker.shared.start()
         dismiss(animated: false)
 
-        guard let window = sourceWindow ?? resolveActiveWindow() else { return }
+        guard let window = sourceWindow ?? anchorView?.window ?? resolveActiveWindow() else { return }
         lastPresentedAt = CACurrentMediaTime()
         let haptic = UIImpactFeedbackGenerator(style: hapticStyle)
         haptic.impactOccurred()
 
         let overlay = NagramContextMenuOverlayView(
-            windowBounds: window.bounds,
-            safeInsets: window.safeAreaInsets,
+            hostWindow: window,
             sections: sections,
             alignment: alignment,
             anchorRect: anchorRect,
+            anchorView: anchorView,
+            verticalAnchorOffset: verticalAnchorOffset,
+            horizontalAnchor: horizontalAnchor,
             preferAboveAnchor: preferAboveAnchor,
             previewSnapshot: previewSnapshot,
             previewCornerRadius: previewCornerRadius
@@ -110,21 +217,29 @@ enum LiquidGlassPopoverMenu {
 // MARK: - Pure UIKit Context Menu Overlay
 
 @MainActor
-private final class NagramContextMenuOverlayView: UIView, UIGestureRecognizerDelegate {
-    private struct MenuPage {
-        let backTitle: String?
-        let sections: [LiquidGlassMenuSection]
+private final class NagramContextMenuOverlayView: UIView {
+    private final class DisplayLinkProxy: NSObject {
+        weak var target: NagramContextMenuOverlayView?
+        init(target: NagramContextMenuOverlayView) { self.target = target }
+        @objc func tick() {
+            MainActor.assumeIsolated {
+                target?.handleAnchorTrackingTick()
+            }
+        }
     }
 
     var onRemoved: (() -> Void)?
 
     private let alignment: Alignment
-    private let anchorRect: CGRect?
+    private let initialAnchorRect: CGRect?
+    private var currentAnchorRect: CGRect?
+    private weak var liveAnchorView: UIView?
+    private let verticalAnchorOffset: CGFloat
+    private let horizontalAnchor: NagramContextMenuPlacement.HorizontalAnchor
     private let preferAboveAnchor: Bool
     private let previewSnapshot: UIImage?
     private let previewCornerRadius: CGFloat
 
-    private var pageStack: [MenuPage]
     private var blurScrimView: UIVisualEffectView?
     private let dimScrimView = UIView()
     private var previewContainer: UIView?
@@ -133,37 +248,47 @@ private final class NagramContextMenuOverlayView: UIView, UIGestureRecognizerDel
     private let menuShadowHost = UIView()
     private let glassView = NagramGlassUIView()
     private let pageClipView = UIView()
-    private var currentPageView: NagramMenuPageView?
+    private var pageView: NagramMenuPageView?
 
     private let selectionHaptic = UISelectionFeedbackGenerator()
     private var isDismissing = false
     private var opensAbove = false
     private var alignsTrailing = true
     private var settledPreviewFrame: CGRect = .zero
+    private var settledMenuFrame: CGRect = .zero
     private var visibleKeyboardTop: CGFloat?
 
+    private var anchorDisplayLink: CADisplayLink?
+    private var keyboardObservers: [NSObjectProtocol] = []
+    private var lastLayoutBoundsSize: CGSize = .zero
+
     init(
-        windowBounds: CGRect,
-        safeInsets: UIEdgeInsets,
+        hostWindow: UIWindow,
         sections: [LiquidGlassMenuSection],
         alignment: Alignment,
         anchorRect: CGRect?,
+        anchorView: UIView?,
+        verticalAnchorOffset: CGFloat,
+        horizontalAnchor: NagramContextMenuPlacement.HorizontalAnchor,
         preferAboveAnchor: Bool,
         previewSnapshot: UIImage?,
         previewCornerRadius: CGFloat
     ) {
         self.alignment = alignment
-        self.anchorRect = anchorRect
+        self.initialAnchorRect = anchorRect
+        self.currentAnchorRect = anchorRect
+        self.liveAnchorView = anchorView
+        self.verticalAnchorOffset = verticalAnchorOffset
+        self.horizontalAnchor = horizontalAnchor
         self.preferAboveAnchor = preferAboveAnchor
         self.previewSnapshot = previewSnapshot
         self.previewCornerRadius = previewCornerRadius
-        self.pageStack = [MenuPage(backTitle: nil, sections: sections)]
 
-        super.init(frame: windowBounds)
+        super.init(frame: hostWindow.bounds)
         backgroundColor = .clear
+        lastLayoutBoundsSize = hostWindow.bounds.size
 
-        // Detect currently visible keyboard window if any so `+` menu stays clear of keyboard.
-        self.visibleKeyboardTop = Self.detectVisibleKeyboardMinY(in: windowBounds)
+        self.visibleKeyboardTop = NagramKeyboardTracker.shared.keyboardTop(in: hostWindow)
 
         // 1. Scrim (frosted blur for long-press context menus; light dim for tap popovers)
         if previewSnapshot != nil {
@@ -223,53 +348,170 @@ private final class NagramContextMenuOverlayView: UIView, UIGestureRecognizerDel
         menuShadowHost.addSubview(pageClipView)
         addSubview(menuShadowHost)
 
-        let backSwipe = UIPanGestureRecognizer(target: self, action: #selector(handleBackPan(_:)))
-        backSwipe.delegate = self
-        pageClipView.addGestureRecognizer(backSwipe)
-
         selectionHaptic.prepare()
-        installPage(pageStack[0], direction: .none, safeInsets: safeInsets)
+        installRootPage(sections: sections, safeInsets: hostWindow.safeAreaInsets)
+        installLiveTracking()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    private static func detectVisibleKeyboardMinY(in windowBounds: CGRect) -> CGFloat? {
-        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            for win in scene.windows where String(describing: type(of: win)).contains("Keyboard") && !win.isHidden && win.alpha > 0.01 {
-                for sub in win.subviews {
-                    let r = sub.convert(sub.bounds, to: nil)
-                    if r.height > 60 && r.minY < windowBounds.height - 20 && r.minY > 80 {
-                        return r.minY
-                    }
-                }
+    override func willMove(toSuperview newSuperview: UIView?) {
+        super.willMove(toSuperview: newSuperview)
+        if newSuperview == nil {
+            stopLiveTracking()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !isDismissing, bounds.size != lastLayoutBoundsSize, let page = pageView else { return }
+        lastLayoutBoundsSize = bounds.size
+        if let window, let anchor = liveAnchorView, anchor.window === window {
+            let liveRect = Self.liveWindowFrame(of: anchor, in: window)
+                .offsetBy(dx: 0, dy: verticalAnchorOffset)
+            if !liveRect.isEmpty {
+                currentAnchorRect = liveRect
             }
         }
-        return nil
-    }
-
-    private enum TransitionDirection {
-        case none
-        case push
-        case pop
-    }
-
-    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.view === pageClipView else {
-            return true
+        let safeInsets = window?.safeAreaInsets ?? .zero
+        let (previewTarget, menuTarget) = computePlacement(for: page.naturalSize, safeInsets: safeInsets)
+        settledPreviewFrame = previewTarget
+        settledMenuFrame = menuTarget
+        applyMenuFrame(menuTarget, page: page)
+        if let pc = previewContainer {
+            pc.frame = previewTarget
         }
-        guard pageStack.count > 1 else { return false }
-        let v = pan.velocity(in: pageClipView)
-        return v.x > 60 && abs(v.x) > abs(v.y) * 1.2
     }
 
-    @objc private func handleBackPan(_ gr: UIPanGestureRecognizer) {
-        guard gr.state == .ended, pageStack.count > 1 else { return }
-        let tx = gr.translation(in: pageClipView).x
-        let vx = gr.velocity(in: pageClipView).x
-        if tx > 45 || vx > 350 {
-            popSubmenu()
+    private func installLiveTracking() {
+        let nc = NotificationCenter.default
+        let kbChange = nc.addObserver(
+            forName: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                self?.handleKeyboardNotification(note, hiding: false)
+            }
         }
+        let kbHide = nc.addObserver(
+            forName: UIResponder.keyboardWillHideNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                self?.handleKeyboardNotification(note, hiding: true)
+            }
+        }
+        keyboardObservers = [kbChange, kbHide]
+
+        if liveAnchorView != nil && previewSnapshot == nil {
+            let proxy = DisplayLinkProxy(target: self)
+            let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick))
+            link.add(to: .main, forMode: .common)
+            anchorDisplayLink = link
+        }
+    }
+
+    private func stopLiveTracking() {
+        anchorDisplayLink?.invalidate()
+        anchorDisplayLink = nil
+        for obs in keyboardObservers {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        keyboardObservers.removeAll()
+    }
+
+    private func handleKeyboardNotification(_ note: Notification, hiding: Bool) {
+        guard !isDismissing, let window = self.window, let page = pageView else { return }
+        let newKbTop: CGFloat?
+        if hiding {
+            newKbTop = nil
+        } else if let endFrame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+            let winFrame = window.convert(endFrame, from: nil)
+            if winFrame.height > 40 && winFrame.minY < window.bounds.height - 20 && winFrame.minY > 80 {
+                newKbTop = winFrame.minY
+            } else {
+                newKbTop = nil
+            }
+        } else {
+            newKbTop = NagramKeyboardTracker.shared.keyboardTop(in: window)
+        }
+
+        visibleKeyboardTop = newKbTop
+
+        // Anchored menus with a live view (`+` composer menu) track frame-by-frame via CADisplayLink.
+        guard liveAnchorView == nil else { return }
+
+        let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        let rawCurve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
+        let options = UIView.AnimationOptions(rawValue: (rawCurve << 16) | UIView.AnimationOptions.beginFromCurrentState.rawValue)
+
+        let (previewTarget, menuTarget) = computePlacement(for: page.naturalSize, safeInsets: window.safeAreaInsets)
+        settledPreviewFrame = previewTarget
+        settledMenuFrame = menuTarget
+
+        UIView.animate(withDuration: max(0.18, duration), delay: 0, options: options) {
+            self.applyMenuFrame(menuTarget, page: page)
+        }
+    }
+
+    private func handleAnchorTrackingTick() {
+        guard !isDismissing,
+              let anchor = liveAnchorView,
+              let window = self.window,
+              anchor.window === window,
+              let page = pageView else {
+            return
+        }
+        let rawRect = Self.liveWindowFrame(of: anchor, in: window)
+        guard !rawRect.isEmpty else { return }
+        let liveRect = rawRect.offsetBy(dx: 0, dy: verticalAnchorOffset)
+        if let prev = currentAnchorRect,
+           abs(prev.origin.x - liveRect.origin.x) < 0.4,
+           abs(prev.origin.y - liveRect.origin.y) < 0.4,
+           abs(prev.size.width - liveRect.size.width) < 0.4,
+           abs(prev.size.height - liveRect.size.height) < 0.4 {
+            return
+        }
+        currentAnchorRect = liveRect
+        let (_, menuTarget) = computePlacement(for: page.naturalSize, safeInsets: window.safeAreaInsets)
+        settledMenuFrame = menuTarget
+        applyMenuFrame(menuTarget, page: page)
+    }
+
+    /// Reads `view`'s current frame in `window`, following Core Animation presentation
+    /// layers on ancestors so SwiftUI keyboard transitions track smoothly at display refresh.
+    private static func liveWindowFrame(of view: UIView, in window: UIWindow) -> CGRect {
+        var rect = (view.layer.presentation() ?? view.layer).bounds
+        var current: CALayer? = view.layer
+        let winLayer = window.layer
+        var hasPresentation = false
+        var reachedWindow = false
+
+        while let layer = current {
+            if layer === winLayer {
+                reachedWindow = true
+                break
+            }
+            let pres = layer.presentation()
+            if pres != nil { hasPresentation = true }
+            let active = pres ?? layer
+            if !CATransform3DIsIdentity(active.transform) {
+                return view.convert(view.bounds, to: window)
+            }
+            rect.origin.x += active.frame.origin.x - active.bounds.origin.x
+            rect.origin.y += active.frame.origin.y - active.bounds.origin.y
+            current = layer.superlayer
+        }
+
+        if reachedWindow && hasPresentation && !rect.isEmpty
+            && rect.origin.x.isFinite && rect.origin.y.isFinite
+            && rect.size.width.isFinite && rect.size.height.isFinite {
+            return rect
+        }
+        return view.convert(view.bounds, to: window)
     }
 
     @objc private func handleScrimTap() {
@@ -282,102 +524,74 @@ private final class NagramContextMenuOverlayView: UIView, UIGestureRecognizerDel
             safeTop: safeInsets.top,
             safeBottom: safeInsets.bottom,
             naturalMenuSize: naturalMenuSize,
-            anchorRect: anchorRect,
+            anchorRect: currentAnchorRect,
             hasPreview: previewSnapshot != nil,
             preferAboveAnchor: preferAboveAnchor,
             cornerLeadsLeading: alignment == .topLeading,
-            visibleKeyboardTop: visibleKeyboardTop
+            visibleKeyboardTop: visibleKeyboardTop,
+            horizontalAnchor: horizontalAnchor
         )
         alignsTrailing = solved.alignsTrailing
         opensAbove = solved.opensAbove
         return (solved.previewRect, solved.menuRect)
     }
 
-    private func installPage(_ page: MenuPage, direction: TransitionDirection, safeInsets: UIEdgeInsets) {
+    /// Updates `menuShadowHost` bounds & center safely even when `layer.anchorPoint != (0.5, 0.5)`
+    /// or `transform != .identity` during `animateIn()`.
+    private func applyMenuFrame(_ target: CGRect, page: NagramMenuPageView) {
+        let ap = menuShadowHost.layer.anchorPoint
+        menuShadowHost.bounds = CGRect(origin: .zero, size: target.size)
+        menuShadowHost.center = CGPoint(
+            x: target.minX + target.width * ap.x,
+            y: target.minY + target.height * ap.y
+        )
+        glassView.frame = CGRect(origin: .zero, size: target.size)
+        pageClipView.frame = CGRect(origin: .zero, size: target.size)
+        page.frame = CGRect(origin: .zero, size: target.size)
+        page.layoutForFrame(size: target.size)
+    }
+
+    private func installRootPage(sections: [LiquidGlassMenuSection], safeInsets: UIEdgeInsets) {
         let maxW = min(268, bounds.width - 24)
-        let nextView = NagramMenuPageView(
-            backTitle: page.backTitle,
-            sections: page.sections,
+        let page = NagramMenuPageView(
+            sections: sections,
             maxWidth: maxW,
             selectionHaptic: selectionHaptic,
-            onBack: { [weak self] in self?.popSubmenu() },
-            onSelectItem: { [weak self] item in self?.handleItemChosen(item) }
+            onSelectItem: { [weak self] item in self?.handleItemChosen(item) },
+            onNaturalSizeChanged: { [weak self] newSize, revealRect in
+                self?.handleInlineSizeChange(newSize, revealRect: revealRect)
+            }
         )
-        let naturalSize = nextView.naturalSize
-        let (previewTarget, menuTarget) = computePlacement(for: naturalSize, safeInsets: safeInsets)
+        let (previewTarget, menuTarget) = computePlacement(for: page.naturalSize, safeInsets: safeInsets)
         settledPreviewFrame = previewTarget
+        settledMenuFrame = menuTarget
 
-        if direction == .none {
-            menuShadowHost.frame = menuTarget
-            glassView.frame = CGRect(origin: .zero, size: menuTarget.size)
-            pageClipView.frame = CGRect(origin: .zero, size: menuTarget.size)
-            nextView.frame = CGRect(origin: .zero, size: menuTarget.size)
-            nextView.layoutForFrame(size: menuTarget.size)
-            pageClipView.addSubview(nextView)
-            currentPageView = nextView
-            return
+        pageClipView.addSubview(page)
+        pageView = page
+        applyMenuFrame(menuTarget, page: page)
+    }
+
+    private func handleInlineSizeChange(_ newNaturalSize: CGSize, revealRect: CGRect?) {
+        guard !isDismissing, let page = pageView else { return }
+        let safeInsets = window?.safeAreaInsets ?? .zero
+        let (previewTarget, menuTarget) = computePlacement(for: newNaturalSize, safeInsets: safeInsets)
+        settledPreviewFrame = previewTarget
+        settledMenuFrame = menuTarget
+
+        applyMenuFrame(menuTarget, page: page)
+        if let pc = previewContainer {
+            pc.frame = previewTarget
         }
-
-        let oldView = currentPageView
-        currentPageView = nextView
-        let oldSize = pageClipView.bounds.size
-        let slideOffset: CGFloat = (direction == .push) ? menuTarget.width : -menuTarget.width
-
-        nextView.frame = CGRect(x: slideOffset, y: 0, width: menuTarget.width, height: menuTarget.height)
-        nextView.layoutForFrame(size: menuTarget.size)
-        nextView.alpha = 0.0
-        pageClipView.addSubview(nextView)
-
-        let impact = UIImpactFeedbackGenerator(style: .light)
-        impact.impactOccurred()
-
-        let animator = UIViewPropertyAnimator(duration: 0.28, dampingRatio: 0.88) {
-            self.menuShadowHost.frame = menuTarget
-            self.glassView.frame = CGRect(origin: .zero, size: menuTarget.size)
-            self.pageClipView.frame = CGRect(origin: .zero, size: menuTarget.size)
-            if self.previewContainer != nil {
-                self.previewContainer?.frame = previewTarget
-            }
-            nextView.frame = CGRect(origin: .zero, size: menuTarget.size)
-            nextView.alpha = 1.0
-            if let oldView {
-                oldView.frame = CGRect(
-                    x: (direction == .push) ? -oldSize.width * 0.32 : oldSize.width,
-                    y: 0,
-                    width: oldSize.width,
-                    height: oldSize.height
-                )
-                oldView.alpha = 0.0
-            }
+        if let revealRect {
+            page.scrollToReveal(revealRect, animated: false)
         }
-        animator.addCompletion { _ in
-            oldView?.removeFromSuperview()
-        }
-        animator.startAnimation()
     }
 
     private func handleItemChosen(_ item: LiquidGlassMenuItem) {
         guard !item.isDisabled else { return }
-        if let children = item.children, !children.isEmpty {
-            let subPage = MenuPage(
-                backTitle: item.title,
-                sections: [LiquidGlassMenuSection(items: children)]
-            )
-            pageStack.append(subPage)
-            installPage(subPage, direction: .push, safeInsets: window?.safeAreaInsets ?? .zero)
-            return
-        }
         let action = item.action
         animateOut {
             action?()
-        }
-    }
-
-    private func popSubmenu() {
-        guard pageStack.count > 1 else { return }
-        pageStack.removeLast()
-        if let top = pageStack.last {
-            installPage(top, direction: .pop, safeInsets: window?.safeAreaInsets ?? .zero)
         }
     }
 
@@ -399,6 +613,9 @@ private final class NagramContextMenuOverlayView: UIView, UIGestureRecognizerDel
                 pc.transform = CGAffineTransform(scaleX: 1.015, y: 1.015)
             }
         }
+        animator.addCompletion { [weak self] _ in
+            self?.pageView?.flashScrollIndicatorIfScrollable()
+        }
         animator.startAnimation()
     }
 
@@ -406,13 +623,14 @@ private final class NagramContextMenuOverlayView: UIView, UIGestureRecognizerDel
         guard !isDismissing else { return }
         isDismissing = true
         isUserInteractionEnabled = false
+        stopLiveTracking()
 
         let animator = UIViewPropertyAnimator(duration: 0.18, curve: .easeOut) {
             self.dimScrimView.alpha = 0.0
             self.blurScrimView?.effect = nil
             self.menuShadowHost.alpha = 0.0
             self.menuShadowHost.transform = CGAffineTransform(scaleX: 0.84, y: 0.84)
-            if let pc = self.previewContainer, let orig = self.anchorRect {
+            if let pc = self.previewContainer, let orig = self.initialAnchorRect {
                 pc.transform = .identity
                 pc.frame = orig
                 pc.alpha = 0.0
@@ -435,13 +653,45 @@ private final class NagramContextMenuOverlayView: UIView, UIGestureRecognizerDel
     }
 }
 
-// MARK: - Pure UIKit Menu Page (Nagram ContextActionsContainerNode style)
+// MARK: - Pure UIKit Menu Page (Nagram ContextActionsContainerNode + iOS Inline Submenu style)
 
 @MainActor
 private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
-    private struct RowTarget {
+    private struct BuiltRow {
         let view: UIView
+        let titleLabel: UILabel
+        let leadingIndicator: UIImageView?
+    }
+
+    private struct ChildRowEntry {
+        let item: LiquidGlassMenuItem
+        let view: UIView
+        let height: CGFloat
+        let dividerAbove: UIView?
+    }
+
+    private struct TopRowEntry {
+        let item: LiquidGlassMenuItem
+        let view: UIView
+        let titleLabel: UILabel
+        let leadingIndicator: UIImageView?
+        let height: CGFloat
+        let dividerBelow: UIView?
+        let childrenContainer: UIView?
+        let childEntries: [ChildRowEntry]
+        let childrenTotalHeight: CGFloat
+    }
+
+    private struct SectionEntry {
+        let headerLabel: UILabel?
+        let rows: [TopRowEntry]
+        let trailingBand: UIView?
+    }
+
+    private struct HitTarget {
+        let frameInContent: CGRect
         let isEnabled: Bool
+        let isDimmedSibling: Bool
         let onTrigger: () -> Void
     }
 
@@ -450,28 +700,52 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
     private let scrollView = UIScrollView()
     private let contentHost = UIView()
     private let highlightPill = UIView()
-    private var rowTargets: [RowTarget] = []
+    private var sectionEntries: [SectionEntry] = []
+    private var hitTargets: [HitTarget] = []
+    private var expandedItemID: UUID?
     private var highlightedIndex: Int?
     private var touchStartPoint: CGPoint?
+    private var touchStartContentOffset: CGPoint = .zero
     private var didScrollDuringTouch = false
     private let selectionHaptic: UISelectionFeedbackGenerator
+    private let onSelectItem: (LiquidGlassMenuItem) -> Void
+    private let onNaturalSizeChanged: (CGSize, CGRect?) -> Void
+    private let pixel: CGFloat
+    private let panelWidth: CGFloat
 
     init(
-        backTitle: String?,
         sections: [LiquidGlassMenuSection],
         maxWidth: CGFloat,
         selectionHaptic: UISelectionFeedbackGenerator,
-        onBack: @escaping () -> Void,
-        onSelectItem: @escaping (LiquidGlassMenuItem) -> Void
+        onSelectItem: @escaping (LiquidGlassMenuItem) -> Void,
+        onNaturalSizeChanged: @escaping (CGSize, CGRect?) -> Void
     ) {
         self.selectionHaptic = selectionHaptic
+        self.onSelectItem = onSelectItem
+        self.onNaturalSizeChanged = onNaturalSizeChanged
+        let px = 1.0 / max(UIScreen.main.scale, 2.0)
+        self.pixel = px
+
         let minWidth: CGFloat = 232
         var measuredWidth = minWidth
-        var y: CGFloat = 6
+
+        // Match stock iOS UIMenu typography: whenever ANY row has a leading
+        // checkmark or submenu disclosure chevron, reserve the leading indicator
+        // gutter across the ENTIRE menu so every row's title text left-aligns on
+        // the exact same vertical column.
+        let hasLeadingGutter = sections.contains { sec in
+            sec.items.contains { item in
+                item.isSelected
+                    || !(item.children?.isEmpty ?? true)
+                    || (item.children?.contains(where: \.isSelected) ?? false)
+            }
+        }
 
         scrollView.showsVerticalScrollIndicator = false
+        scrollView.showsHorizontalScrollIndicator = false
         scrollView.delaysContentTouches = false
         scrollView.canCancelContentTouches = true
+        scrollView.bounces = true
         scrollView.contentInsetAdjustmentBehavior = .never
 
         highlightPill.layer.cornerCurve = .continuous
@@ -480,8 +754,124 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
         highlightPill.isUserInteractionEnabled = false
         contentHost.addSubview(highlightPill)
 
-        let hasAnySelection = sections.contains { sec in sec.items.contains(where: \.isSelected) }
-        let pixel = 1.0 / max(UIScreen.main.scale, 2.0)
+        var builtSections: [SectionEntry] = []
+        let nonEmptySections = sections.filter { !$0.items.isEmpty }
+        let leadX: CGFloat = hasLeadingGutter ? 38 : 16
+
+        for (secIdx, section) in nonEmptySections.enumerated() {
+            var headerLabel: UILabel? = nil
+            if let header = section.headerTitle, !header.isEmpty {
+                let lbl = UILabel()
+                lbl.text = header
+                lbl.font = .systemFont(ofSize: 12, weight: .medium)
+                lbl.textColor = .secondaryLabel
+                lbl.frame = CGRect(x: leadX, y: 0, width: maxWidth - leadX - 16, height: 18)
+                lbl.autoresizingMask = [.flexibleWidth]
+                contentHost.addSubview(lbl)
+                headerLabel = lbl
+            }
+
+            var topRows: [TopRowEntry] = []
+            for (itemIdx, item) in section.items.enumerated() {
+                let hasSub = (item.subtitle != nil && !(item.subtitle?.isEmpty ?? true))
+                let rowH: CGFloat = hasSub ? 50 : 42
+                let built = Self.makeItemRow(
+                    item: item,
+                    reserveLeadingGutter: hasLeadingGutter,
+                    maxWidth: maxWidth,
+                    height: rowH,
+                    widthOut: &measuredWidth
+                )
+                contentHost.addSubview(built.view)
+
+                var childrenContainer: UIView? = nil
+                var childEntries: [ChildRowEntry] = []
+                var childrenTotalH: CGFloat = 0
+
+                if let children = item.children, !children.isEmpty {
+                    let container = UIView()
+                    container.clipsToBounds = true
+                    container.alpha = 0
+                    container.isUserInteractionEnabled = false
+                    container.backgroundColor = UIColor { trait in
+                        trait.userInterfaceStyle == .dark
+                            ? UIColor(white: 1.0, alpha: 0.045)
+                            : UIColor(white: 0.0, alpha: 0.028)
+                    }
+
+                    var cy: CGFloat = 0
+                    for (childIdx, child) in children.enumerated() {
+                        let sep = Self.makeHairline(
+                            x: childIdx == 0 ? 0 : leadX,
+                            width: childIdx == 0 ? maxWidth : (maxWidth - leadX),
+                            height: px
+                        )
+                        sep.frame.origin.y = cy
+                        container.addSubview(sep)
+                        cy += px
+
+                        let childHasSub = (child.subtitle != nil && !(child.subtitle?.isEmpty ?? true))
+                        let childH: CGFloat = childHasSub ? 50 : 42
+                        let childBuilt = Self.makeItemRow(
+                            item: child,
+                            reserveLeadingGutter: hasLeadingGutter,
+                            maxWidth: maxWidth,
+                            height: childH,
+                            widthOut: &measuredWidth
+                        )
+                        childBuilt.view.frame = CGRect(x: 0, y: cy, width: maxWidth, height: childH)
+                        container.addSubview(childBuilt.view)
+                        childEntries.append(ChildRowEntry(
+                            item: child,
+                            view: childBuilt.view,
+                            height: childH,
+                            dividerAbove: sep
+                        ))
+                        cy += childH
+                    }
+
+                    childrenTotalH = cy
+                    contentHost.addSubview(container)
+                    childrenContainer = container
+                }
+
+                var dividerBelow: UIView? = nil
+                if itemIdx < section.items.count - 1 {
+                    let line = Self.makeHairline(x: 16, width: maxWidth - 32, height: px)
+                    contentHost.addSubview(line)
+                    dividerBelow = line
+                }
+
+                topRows.append(TopRowEntry(
+                    item: item,
+                    view: built.view,
+                    titleLabel: built.titleLabel,
+                    leadingIndicator: built.leadingIndicator,
+                    height: rowH,
+                    dividerBelow: dividerBelow,
+                    childrenContainer: childrenContainer,
+                    childEntries: childEntries,
+                    childrenTotalHeight: childrenTotalH
+                ))
+            }
+
+            var trailingBand: UIView? = nil
+            if secIdx < nonEmptySections.count - 1 {
+                let band = Self.makeSectionBand(y: 0)
+                contentHost.addSubview(band)
+                trailingBand = band
+            }
+
+            builtSections.append(SectionEntry(
+                headerLabel: headerLabel,
+                rows: topRows,
+                trailingBand: trailingBand
+            ))
+        }
+
+        let finalW = min(maxWidth, max(minWidth, ceil(measuredWidth)))
+        self.panelWidth = finalW
+        self.sectionEntries = builtSections
 
         super.init(frame: .zero)
         backgroundColor = .clear
@@ -492,84 +882,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
                 : UIColor(white: 0.0, alpha: 0.065)
         }
 
-        // Optional Submenu Back Header
-        if let backTitle {
-            let rowH: CGFloat = 42
-            let backRow = Self.makeBackRow(title: backTitle, width: maxWidth, height: rowH, widthOut: &measuredWidth)
-            backRow.frame = CGRect(x: 0, y: y, width: maxWidth, height: rowH)
-            contentHost.addSubview(backRow)
-            rowTargets.append(RowTarget(view: backRow, isEnabled: true, onTrigger: onBack))
-            y += rowH
-
-            let sep = Self.makeSectionBand(y: y)
-            contentHost.addSubview(sep)
-            y += 7
-        }
-
-        let nonEmptySections = sections.filter { !$0.items.isEmpty }
-        for (secIdx, section) in nonEmptySections.enumerated() {
-            if let header = section.headerTitle, !header.isEmpty {
-                let lbl = UILabel()
-                lbl.text = header
-                lbl.font = .systemFont(ofSize: 12, weight: .medium)
-                lbl.textColor = .secondaryLabel
-                lbl.frame = CGRect(x: 18, y: y + 4, width: maxWidth - 36, height: 18)
-                lbl.autoresizingMask = [.flexibleWidth]
-                contentHost.addSubview(lbl)
-                y += 24
-            }
-
-            for (itemIdx, item) in section.items.enumerated() {
-                let hasSub = (item.subtitle != nil && !(item.subtitle?.isEmpty ?? true))
-                let rowH: CGFloat = hasSub ? 50 : 42
-                let rowView = Self.makeItemRow(
-                    item: item,
-                    reserveLeadingCheckGutter: hasAnySelection,
-                    maxWidth: maxWidth,
-                    height: rowH,
-                    widthOut: &measuredWidth
-                )
-                rowView.frame = CGRect(x: 0, y: y, width: maxWidth, height: rowH)
-                contentHost.addSubview(rowView)
-                rowTargets.append(RowTarget(
-                    view: rowView,
-                    isEnabled: !item.isDisabled,
-                    onTrigger: { onSelectItem(item) }
-                ))
-                y += rowH
-
-                if itemIdx < section.items.count - 1 {
-                    let line = UIView(frame: CGRect(x: 16, y: y, width: maxWidth - 32, height: pixel))
-                    line.backgroundColor = UIColor { trait in
-                        trait.userInterfaceStyle == .dark
-                            ? UIColor(white: 1.0, alpha: 0.08)
-                            : UIColor(white: 0.0, alpha: 0.07)
-                    }
-                    line.autoresizingMask = [.flexibleWidth]
-                    line.isUserInteractionEnabled = false
-                    contentHost.addSubview(line)
-                    y += pixel
-                }
-            }
-
-            if secIdx < nonEmptySections.count - 1 {
-                let band = Self.makeSectionBand(y: y)
-                contentHost.addSubview(band)
-                y += 7
-            }
-        }
-
-        y += 6
-        let finalW = min(maxWidth, max(minWidth, ceil(measuredWidth)))
-        self.naturalSize = CGSize(width: finalW, height: ceil(y))
-
-        contentHost.frame = CGRect(origin: .zero, size: self.naturalSize)
-        for sub in contentHost.subviews where sub !== highlightPill {
-            sub.frame.size.width = finalW
-            if sub.frame.origin.x == 16 {
-                sub.frame.size.width = finalW - 32
-            }
-        }
+        applyLayout(width: finalW)
 
         scrollView.addSubview(contentHost)
         addSubview(scrollView)
@@ -585,11 +898,172 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    @discardableResult
+    private func applyLayout(width: CGFloat) -> CGRect? {
+        var y: CGFloat = 6
+        var targets: [HitTarget] = []
+        var expandedGroupRect: CGRect? = nil
+        let hasExpanded = (expandedItemID != nil)
+
+        for section in sectionEntries {
+            if let header = section.headerLabel {
+                header.frame = CGRect(x: header.frame.origin.x, y: y + 4, width: width - header.frame.origin.x - 16, height: 18)
+                header.alpha = hasExpanded ? 0.34 : 1.0
+                y += 24
+            }
+
+            for entry in section.rows {
+                let isExpanded = (expandedItemID == entry.item.id) && !entry.childEntries.isEmpty
+                let isDimmed = hasExpanded && !isExpanded
+
+                entry.view.frame = CGRect(x: 0, y: y, width: width, height: entry.height)
+                if entry.item.isDisabled {
+                    entry.view.alpha = isDimmed ? 0.22 : 0.42
+                } else {
+                    entry.view.alpha = isDimmed ? 0.34 : 1.0
+                }
+                entry.titleLabel.font = .systemFont(ofSize: 16, weight: isExpanded ? .semibold : .regular)
+                if !entry.childEntries.isEmpty {
+                    entry.leadingIndicator?.transform = isExpanded
+                        ? CGAffineTransform(rotationAngle: .pi / 2)
+                        : .identity
+                }
+
+                let rowRect = entry.view.frame
+                let rowItem = entry.item
+                let hasChildren = !entry.childEntries.isEmpty
+                targets.append(HitTarget(
+                    frameInContent: rowRect,
+                    isEnabled: !rowItem.isDisabled,
+                    isDimmedSibling: isDimmed,
+                    onTrigger: { [weak self] in
+                        guard let self else { return }
+                        if isDimmed {
+                            self.toggleSubmenu(for: nil)
+                        } else if hasChildren {
+                            self.toggleSubmenu(for: isExpanded ? nil : rowItem.id)
+                        } else {
+                            self.onSelectItem(rowItem)
+                        }
+                    }
+                ))
+                y += entry.height
+
+                if let container = entry.childrenContainer {
+                    let ch = isExpanded ? entry.childrenTotalHeight : 0
+                    container.frame = CGRect(x: 0, y: y, width: width, height: ch)
+                    container.alpha = isExpanded ? 1.0 : 0.0
+
+                    var cy: CGFloat = 0
+                    for child in entry.childEntries {
+                        if let sep = child.dividerAbove {
+                            let sx = sep.frame.origin.x
+                            sep.frame = CGRect(x: sx, y: cy, width: width - sx, height: pixel)
+                            cy += pixel
+                        }
+                        child.view.frame = CGRect(x: 0, y: cy, width: width, height: child.height)
+                        if isExpanded {
+                            let childItem = child.item
+                            let rectInContent = CGRect(x: 0, y: y + cy, width: width, height: child.height)
+                            targets.append(HitTarget(
+                                frameInContent: rectInContent,
+                                isEnabled: !childItem.isDisabled,
+                                isDimmedSibling: false,
+                                onTrigger: { [weak self] in
+                                    self?.onSelectItem(childItem)
+                                }
+                            ))
+                        }
+                        cy += child.height
+                    }
+
+                    if isExpanded {
+                        expandedGroupRect = CGRect(
+                            x: 0,
+                            y: rowRect.minY,
+                            width: width,
+                            height: entry.height + ch
+                        )
+                    }
+                    y += ch
+                }
+
+                if let line = entry.dividerBelow {
+                    line.frame = CGRect(x: 16, y: y, width: width - 32, height: pixel)
+                    line.alpha = isDimmed ? 0.5 : 1.0
+                    y += pixel
+                }
+            }
+
+            if let band = section.trailingBand {
+                band.frame = CGRect(x: 0, y: y, width: width, height: 7)
+                band.alpha = hasExpanded ? 0.55 : 1.0
+                y += 7
+            }
+        }
+
+        y += 6
+        self.hitTargets = targets
+        self.naturalSize = CGSize(width: width, height: ceil(y))
+        contentHost.frame = CGRect(origin: .zero, size: self.naturalSize)
+        return expandedGroupRect
+    }
+
+    private func toggleSubmenu(for itemID: UUID?) {
+        guard expandedItemID != itemID else { return }
+        expandedItemID = itemID
+        clearHighlight(animated: false)
+
+        let impact = UIImpactFeedbackGenerator(style: .light)
+        impact.impactOccurred()
+
+        let animator = UIViewPropertyAnimator(duration: 0.30, dampingRatio: 0.86) {
+            let revealRect = self.applyLayout(width: self.panelWidth)
+            self.onNaturalSizeChanged(self.naturalSize, revealRect)
+        }
+        animator.startAnimation()
+    }
+
     func layoutForFrame(size: CGSize) {
         scrollView.frame = CGRect(origin: .zero, size: size)
         contentHost.frame = CGRect(x: 0, y: 0, width: size.width, height: naturalSize.height)
         scrollView.contentSize = CGSize(width: size.width, height: naturalSize.height)
-        scrollView.isScrollEnabled = naturalSize.height > size.height + 1
+        let scrollable = naturalSize.height > size.height + 1
+        scrollView.isScrollEnabled = scrollable
+        scrollView.alwaysBounceVertical = scrollable
+        scrollView.showsVerticalScrollIndicator = scrollable
+        if !scrollable && scrollView.contentOffset != .zero {
+            scrollView.contentOffset = .zero
+        } else if scrollable {
+            let maxY = max(0, naturalSize.height - size.height)
+            if scrollView.contentOffset.y > maxY {
+                scrollView.contentOffset.y = maxY
+            }
+        }
+    }
+
+    func scrollToReveal(_ rect: CGRect, animated: Bool) {
+        let visibleHeight = scrollView.bounds.height
+        guard visibleHeight > 0, naturalSize.height > visibleHeight + 1 else { return }
+        let currentTop = scrollView.contentOffset.y
+        let currentBottom = currentTop + visibleHeight
+        var targetY = currentTop
+        if rect.maxY + 8 > currentBottom {
+            targetY = rect.maxY + 8 - visibleHeight
+        } else if rect.minY - 8 < currentTop {
+            targetY = rect.minY - 8
+        }
+        let maxOffset = max(0, naturalSize.height - visibleHeight)
+        targetY = min(max(0, targetY), maxOffset)
+        if abs(targetY - currentTop) > 1 {
+            scrollView.setContentOffset(CGPoint(x: 0, y: targetY), animated: animated)
+        }
+    }
+
+    func flashScrollIndicatorIfScrollable() {
+        if scrollView.isScrollEnabled {
+            scrollView.flashScrollIndicators()
+        }
     }
 
     func gestureRecognizer(
@@ -606,6 +1080,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
         switch gr.state {
         case .began:
             touchStartPoint = ptInScroll
+            touchStartContentOffset = scrollView.contentOffset
             didScrollDuringTouch = false
             updateHighlight(at: pt, moved: false)
         case .changed:
@@ -614,20 +1089,34 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
                 clearHighlight(animated: true)
                 return
             }
-            if let start = touchStartPoint, scrollView.isScrollEnabled, abs(ptInScroll.y - start.y) > 14 {
-                didScrollDuringTouch = true
-                clearHighlight(animated: true)
-                return
+            if let start = touchStartPoint, scrollView.isScrollEnabled {
+                let dragDelta = abs(ptInScroll.y - start.y)
+                let offsetDelta = abs(scrollView.contentOffset.y - touchStartContentOffset.y)
+                if dragDelta > 8 || offsetDelta > 2 {
+                    didScrollDuringTouch = true
+                    clearHighlight(animated: true)
+                    return
+                }
             }
             if !didScrollDuringTouch {
                 updateHighlight(at: pt, moved: true)
             }
         case .ended:
-            if !didScrollDuringTouch, let idx = highlightedIndex, idx < rowTargets.count {
-                let target = rowTargets[idx]
-                clearHighlight(animated: true)
-                if target.isEnabled && bounds.contains(gr.location(in: self)) {
-                    target.onTrigger()
+            if !didScrollDuringTouch, !scrollView.isDragging, !scrollView.isDecelerating,
+               bounds.contains(gr.location(in: self)) {
+                if let idx = highlightedIndex, idx < hitTargets.count {
+                    let target = hitTargets[idx]
+                    clearHighlight(animated: true)
+                    if target.isEnabled {
+                        target.onTrigger()
+                    }
+                } else if let idx = hitTargets.firstIndex(where: { $0.frameInContent.contains(pt) }),
+                          hitTargets[idx].isDimmedSibling {
+                    // Tapping a dimmed sibling row while a submenu is expanded collapses the submenu.
+                    clearHighlight(animated: true)
+                    hitTargets[idx].onTrigger()
+                } else {
+                    clearHighlight(animated: true)
                 }
             } else {
                 clearHighlight(animated: true)
@@ -642,7 +1131,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
             clearHighlight(animated: true)
             return
         }
-        let hit = rowTargets.firstIndex { $0.isEnabled && $0.view.frame.contains(point) }
+        let hit = hitTargets.firstIndex { $0.isEnabled && !$0.isDimmedSibling && $0.frameInContent.contains(point) }
         guard hit != highlightedIndex else { return }
         highlightedIndex = hit
 
@@ -653,7 +1142,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
         if moved {
             selectionHaptic.selectionChanged()
         }
-        let r = rowTargets[idx].view.frame.insetBy(dx: 6, dy: 2)
+        let r = hitTargets[idx].frameInContent.insetBy(dx: 6, dy: 2)
         if highlightPill.alpha < 0.01 {
             highlightPill.frame = r
             UIView.animate(withDuration: 0.10) {
@@ -678,6 +1167,17 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    private static func makeHairline(x: CGFloat, width: CGFloat, height: CGFloat) -> UIView {
+        let line = UIView(frame: CGRect(x: x, y: 0, width: width, height: height))
+        line.backgroundColor = UIColor { trait in
+            trait.userInterfaceStyle == .dark
+                ? UIColor(white: 1.0, alpha: 0.08)
+                : UIColor(white: 0.0, alpha: 0.07)
+        }
+        line.isUserInteractionEnabled = false
+        return line
+    }
+
     private static func makeSectionBand(y: CGFloat) -> UIView {
         let band = UIView(frame: CGRect(x: 0, y: y, width: 240, height: 7))
         band.backgroundColor = UIColor { trait in
@@ -685,61 +1185,49 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
                 ? UIColor(white: 0.0, alpha: 0.22)
                 : UIColor(white: 0.0, alpha: 0.045)
         }
-        band.autoresizingMask = [.flexibleWidth]
         band.isUserInteractionEnabled = false
         return band
     }
 
-    private static func makeBackRow(title: String, width: CGFloat, height: CGFloat, widthOut: inout CGFloat) -> UIView {
-        let row = UIView(frame: CGRect(x: 0, y: 0, width: width, height: height))
-        row.isUserInteractionEnabled = false
-
-        let cfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-        let chev = UIImageView(image: UIImage(systemName: "chevron.left", withConfiguration: cfg))
-        chev.tintColor = .secondaryLabel
-        chev.contentMode = .scaleAspectFit
-        chev.frame = CGRect(x: 14, y: (height - 16) * 0.5, width: 14, height: 16)
-        row.addSubview(chev)
-
-        let lbl = UILabel()
-        lbl.text = title
-        lbl.font = .systemFont(ofSize: 15, weight: .semibold)
-        lbl.textColor = .label
-        let ideal = lbl.sizeThatFits(CGSize(width: width - 48, height: height))
-        lbl.frame = CGRect(x: 34, y: 0, width: width - 48, height: height)
-        lbl.autoresizingMask = [.flexibleWidth]
-        row.addSubview(lbl)
-
-        widthOut = max(widthOut, 34 + ideal.width + 24)
-        return row
-    }
-
     private static func makeItemRow(
         item: LiquidGlassMenuItem,
-        reserveLeadingCheckGutter: Bool,
+        reserveLeadingGutter: Bool,
         maxWidth: CGFloat,
         height: CGFloat,
         widthOut: inout CGFloat
-    ) -> UIView {
+    ) -> BuiltRow {
         let row = UIView(frame: CGRect(x: 0, y: 0, width: maxWidth, height: height))
         row.isUserInteractionEnabled = false
         row.alpha = item.isDisabled ? 0.42 : 1.0
 
         let primaryColor: UIColor = item.isDestructive ? .systemRed : .label
-        let leadX: CGFloat = reserveLeadingCheckGutter ? 38 : 16
+        let leadX: CGFloat = reserveLeadingGutter ? 38 : 16
+        let hasChildren = (item.children != nil && !(item.children?.isEmpty ?? true))
 
-        if item.isSelected {
+        var leadingIndicator: UIImageView? = nil
+        if hasChildren {
+            // Leading disclosure chevron in the left gutter (rotates 90° to `v`
+            // when expanded inline), leaving the title text strictly left-aligned
+            // with sibling rows above and below — matching stock iOS UIMenu.
+            let chevCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+            let chev = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: chevCfg))
+            chev.tintColor = primaryColor
+            chev.contentMode = .scaleAspectFit
+            chev.frame = CGRect(x: 14, y: (height - 16) * 0.5, width: 16, height: 16)
+            row.addSubview(chev)
+            leadingIndicator = chev
+        } else if item.isSelected {
             let checkCfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
             let check = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: checkCfg))
             check.tintColor = primaryColor
             check.contentMode = .scaleAspectFit
             check.frame = CGRect(x: 14, y: (height - 16) * 0.5, width: 16, height: 16)
             row.addSubview(check)
+            leadingIndicator = check
         }
 
-        let hasChildren = (item.children != nil && !(item.children?.isEmpty ?? true))
-        let hasIcon = (item.systemImage != nil) || hasChildren
-        let trailReserved: CGFloat = (hasChildren && item.systemImage != nil) ? 58 : (hasIcon ? 42 : 16)
+        let hasIcon = (item.systemImage != nil)
+        let trailReserved: CGFloat = hasIcon ? 42 : 16
 
         let titleLabel = UILabel()
         titleLabel.text = item.title
@@ -768,28 +1256,17 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
             widthOut = max(widthOut, leadX + titleIdeal.width + trailReserved + 8)
         }
 
-        if hasChildren {
-            let chevCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-            let chev = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: chevCfg))
-            chev.tintColor = .tertiaryLabel
-            chev.contentMode = .scaleAspectFit
-            chev.frame = CGRect(x: maxWidth - 26, y: (height - 14) * 0.5, width: 12, height: 14)
-            chev.autoresizingMask = [.flexibleLeftMargin]
-            row.addSubview(chev)
-        }
-
         if let sym = item.systemImage {
             let iconCfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .regular)
             let iv = UIImageView(image: UIImage(systemName: sym, withConfiguration: iconCfg))
             iv.tintColor = primaryColor
             iv.contentMode = .scaleAspectFit
-            let rightX: CGFloat = hasChildren ? (maxWidth - 50) : (maxWidth - 36)
-            iv.frame = CGRect(x: rightX, y: (height - 20) * 0.5, width: 20, height: 20)
+            iv.frame = CGRect(x: maxWidth - 36, y: (height - 20) * 0.5, width: 20, height: 20)
             iv.autoresizingMask = [.flexibleLeftMargin]
             row.addSubview(iv)
         }
 
-        return row
+        return BuiltRow(view: row, titleLabel: titleLabel, leadingIndicator: leadingIndicator)
     }
 }
 
@@ -803,6 +1280,7 @@ final class LiquidGlassNavBarAppearanceManager {
     private init() {}
 
     func install() {
+        NagramKeyboardTracker.shared.start()
         if #available(iOS 26.0, *) { return }
         guard !installed else { return }
         installed = true
@@ -1069,58 +1547,71 @@ struct LiquidGlassLongPressMenuModifier: ViewModifier {
 
 // MARK: - Tap-Triggered Anchored Liquid Glass Menu Button
 
-private struct LiquidGlassFrameProbe: UIViewRepresentable {
-    final class Box {
-        weak var view: UIView?
-        @MainActor
-        func windowInfo() -> (rect: CGRect?, window: UIWindow?) {
-            guard let v = view, let window = v.window else { return (nil, nil) }
-            let r = v.convert(v.bounds, to: window)
-            return (r.isEmpty ? nil : r, window)
-        }
-    }
+/// Lightweight reference box capturing a SwiftUI view's backing `UIView` so
+/// `LiquidGlassPopoverMenu` can align to a container (e.g. the composer card)
+/// and track it live across keyboard animations without re-rendering SwiftUI.
+final class LiquidGlassAnchorProbe {
+    weak var view: UIView?
 
-    let box: Box
+    @MainActor
+    func windowInfo() -> (rect: CGRect?, view: UIView?, window: UIWindow?) {
+        guard let v = view, let window = v.window else { return (nil, nil, nil) }
+        let r = v.convert(v.bounds, to: window)
+        return (r.isEmpty ? nil : r, v, window)
+    }
+}
+
+struct LiquidGlassAnchorProbeView: UIViewRepresentable {
+    let probe: LiquidGlassAnchorProbe
 
     func makeUIView(context: Context) -> UIView {
         let v = UIView()
         v.backgroundColor = .clear
         v.isUserInteractionEnabled = false
-        box.view = v
+        probe.view = v
         return v
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        box.view = uiView
+        probe.view = uiView
     }
 }
 
 struct LiquidGlassAnchorMenuButton<Label: View>: View {
     var preferAboveAnchor: Bool = false
     var verticalAnchorOffset: CGFloat = 0
+    var horizontalAnchor: NagramContextMenuPlacement.HorizontalAnchor = .auto
+    var anchorProbe: LiquidGlassAnchorProbe? = nil
     let buildSections: () -> [LiquidGlassMenuSection]
     @ViewBuilder let label: () -> Label
-    @State private var probeBox = LiquidGlassFrameProbe.Box()
+    @State private var selfProbe = LiquidGlassAnchorProbe()
 
     var body: some View {
         Button {
             let sections = buildSections()
             guard !sections.isEmpty else { return }
-            let info = probeBox.windowInfo()
-            let adjusted = info.rect.map { r in
+            let external = anchorProbe?.windowInfo()
+            let fallback = selfProbe.windowInfo()
+            let baseRect = external?.rect ?? fallback.rect
+            let liveView = external?.view ?? fallback.view
+            let targetWindow = external?.window ?? fallback.window
+            let adjusted = baseRect.map { r in
                 r.offsetBy(dx: 0, dy: verticalAnchorOffset)
             }
             LiquidGlassPopoverMenu.present(
                 sections: sections,
                 anchorRect: adjusted,
+                anchorView: liveView,
+                verticalAnchorOffset: verticalAnchorOffset,
+                horizontalAnchor: horizontalAnchor,
                 preferAboveAnchor: preferAboveAnchor,
-                sourceWindow: info.window,
+                sourceWindow: targetWindow,
                 hapticStyle: .light
             )
         } label: {
             label()
                 .background(
-                    LiquidGlassFrameProbe(box: probeBox)
+                    LiquidGlassAnchorProbeView(probe: selfProbe)
                         .allowsHitTesting(false)
                 )
         }
@@ -1131,6 +1622,12 @@ struct LiquidGlassAnchorMenuButton<Label: View>: View {
 
 // BEGIN NagramContextMenuPlacement
 enum NagramContextMenuPlacement {
+    enum HorizontalAnchor: Equatable {
+        case auto
+        case leading
+        case trailing
+    }
+
     struct Result: Equatable {
         let previewRect: CGRect
         let menuRect: CGRect
@@ -1147,7 +1644,8 @@ enum NagramContextMenuPlacement {
         hasPreview: Bool,
         preferAboveAnchor: Bool,
         cornerLeadsLeading: Bool,
-        visibleKeyboardTop: CGFloat?
+        visibleKeyboardTop: CGFloat?,
+        horizontalAnchor: HorizontalAnchor = .auto
     ) -> Result {
         let minTop = max(safeTop + 8, 52)
         let rawBottom = containerSize.height - max(safeBottom + 8, 16)
@@ -1157,17 +1655,30 @@ enum NagramContextMenuPlacement {
         } else {
             maxBottom = rawBottom
         }
-        let availableBand = max(160, maxBottom - minTop)
+        let availableBand = max(140, maxBottom - minTop)
         let sideMargin: CGFloat = 12
         let gap: CGFloat = 8
 
         let panelW = min(naturalMenuSize.width, max(120, containerSize.width - sideMargin * 2))
 
         guard let anchor = anchorRect else {
-            let alignsTrailing = !cornerLeadsLeading
-            let h = min(naturalMenuSize.height, availableBand)
+            let alignsTrailing: Bool
+            switch horizontalAnchor {
+            case .leading: alignsTrailing = false
+            case .trailing: alignsTrailing = true
+            case .auto: alignsTrailing = !cornerLeadsLeading
+            }
             let x = alignsTrailing ? (containerSize.width - sideMargin - panelW) : sideMargin
-            let y = min(max(safeTop + 50, minTop), max(minTop, maxBottom - h))
+            let preferredTop = max(safeTop + 50, minTop)
+            let y: CGFloat
+            let h: CGFloat
+            if maxBottom - preferredTop >= 180 {
+                y = preferredTop
+                h = min(naturalMenuSize.height, maxBottom - y)
+            } else {
+                h = min(naturalMenuSize.height, availableBand)
+                y = max(minTop, maxBottom - h)
+            }
             return Result(
                 previewRect: .zero,
                 menuRect: CGRect(x: x, y: y, width: panelW, height: h),
@@ -1176,7 +1687,12 @@ enum NagramContextMenuPlacement {
             )
         }
 
-        let alignsTrailing = anchor.midX > containerSize.width * 0.5
+        let alignsTrailing: Bool
+        switch horizontalAnchor {
+        case .leading: alignsTrailing = false
+        case .trailing: alignsTrailing = true
+        case .auto: alignsTrailing = anchor.midX > containerSize.width * 0.5
+        }
         let rawX = alignsTrailing ? (anchor.maxX - panelW) : anchor.minX
         let clampedX = min(max(sideMargin, rawX), max(sideMargin, containerSize.width - sideMargin - panelW))
 
@@ -1222,25 +1738,39 @@ enum NagramContextMenuPlacement {
             }
         } else {
             // Tap-triggered anchored popover (`+` composer menu, browser reader menu, etc.)
-            let h = min(naturalMenuSize.height, max(160, availableBand - 12))
             let spaceBelow = maxBottom - (anchor.maxY + gap)
             let spaceAbove = (anchor.minY - gap) - minTop
             let opensAbove: Bool
-            if preferAboveAnchor && spaceAbove >= min(h, 150) {
+            if preferAboveAnchor && spaceAbove >= min(naturalMenuSize.height, 120) {
                 opensAbove = true
-            } else if !preferAboveAnchor && spaceBelow >= h {
+            } else if !preferAboveAnchor && spaceBelow >= min(naturalMenuSize.height, 140) {
                 opensAbove = false
             } else {
-                opensAbove = spaceAbove > spaceBelow
+                opensAbove = spaceAbove >= spaceBelow
             }
-            let rawY = opensAbove ? (anchor.minY - gap - h) : (anchor.maxY + gap)
-            let clampedY = min(max(minTop, rawY), max(minTop, maxBottom - h))
-            return Result(
-                previewRect: .zero,
-                menuRect: CGRect(x: clampedX, y: clampedY, width: panelW, height: h),
-                alignsTrailing: alignsTrailing,
-                opensAbove: opensAbove
-            )
+
+            if opensAbove {
+                let maxH = max(120, spaceAbove)
+                let h = min(naturalMenuSize.height, maxH)
+                let y = max(minTop, anchor.minY - gap - h)
+                return Result(
+                    previewRect: .zero,
+                    menuRect: CGRect(x: clampedX, y: y, width: panelW, height: h),
+                    alignsTrailing: alignsTrailing,
+                    opensAbove: true
+                )
+            } else {
+                let maxH = max(120, min(availableBand, spaceBelow > 120 ? spaceBelow : availableBand))
+                let h = min(naturalMenuSize.height, maxH)
+                let rawY = anchor.maxY + gap
+                let clampedY = min(max(minTop, rawY), max(minTop, maxBottom - h))
+                return Result(
+                    previewRect: .zero,
+                    menuRect: CGRect(x: clampedX, y: clampedY, width: panelW, height: h),
+                    alignsTrailing: alignsTrailing,
+                    opensAbove: false
+                )
+            }
         }
     }
 }

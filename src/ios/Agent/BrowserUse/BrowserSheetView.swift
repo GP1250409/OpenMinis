@@ -318,6 +318,9 @@ struct BrowserSheetView: View {
 
     private var readerPage: some View {
         let extendsUnderBottom = usesFloatingChrome && !readerBusy
+        let topViewportOffset: CGFloat = (extendsUnderBottom && !isFullscreen)
+            ? (panelLayout?.stickyTopClearance ?? BrowserReaderChrome.compactTopClearance)
+            : 0
         return GeometryReader { safeViewport in
             GeometryReader { pageViewport in
                 if let manager {
@@ -325,8 +328,10 @@ struct BrowserSheetView: View {
                                    readerBottomOverflow: max(0, pageViewport.size.height - safeViewport.size.height),
                                    readerScrollEpoch: readerScrollEpoch,
                                    raisedPanelLayout: panelLayout,
+                                   topViewportOffset: topViewportOffset,
                                    onReaderScroll: observesReaderScroll ? receiveReaderScroll : nil)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.top, topViewportOffset)
                         .id(ObjectIdentifier(manager.webView))
                         .overlay { BrowserReaderEmptyBackdrop(manager: manager) }
                 } else {
@@ -338,6 +343,7 @@ struct BrowserSheetView: View {
             // is zero if the download banner already owns the bottom edge.
             .ignoresSafeArea(.container, edges: extendsUnderBottom ? .bottom : [])
         }
+        .clipped()
     }
 
     private var readerControls: some View {
@@ -384,6 +390,24 @@ struct BrowserSheetView: View {
         .padding(.horizontal, BrowserReaderChrome.horizontalPadding)
         .padding(.top, panelLayout?.topGap ?? BrowserReaderChrome.topPadding)
         .padding(.bottom, panelLayout?.bottomGap ?? BrowserReaderChrome.bottomPadding)
+        .background(alignment: .top) {
+            if !isFullscreen && fold > 0.01 {
+                let veilHeight = panelLayout?.stickyTopClearance ?? BrowserReaderChrome.compactTopClearance
+                let base = Color(uiColor: .systemBackground)
+                LinearGradient(
+                    stops: [
+                        .init(color: base.opacity(0.84 * fold), location: 0.0),
+                        .init(color: base.opacity(0.55 * fold), location: 0.72),
+                        .init(color: base.opacity(0.0), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: veilHeight)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
     }
 
     private func readerHeader(url: String?, fold: CGFloat, progress: CGFloat) -> some View {
@@ -436,7 +460,8 @@ struct BrowserSheetView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.horizontal, 12)
-                .frame(width: width, height: BrowserReaderChrome.controlSize - 12 * fold)
+                .frame(width: width,
+                       height: BrowserReaderChrome.controlSize - (BrowserReaderChrome.controlSize - BrowserReaderChrome.compactControlHeight) * fold)
                 .background {
                     GeometryReader { proxy in
                         Rectangle().fill(Color.primary.opacity(0.07))
@@ -448,6 +473,7 @@ struct BrowserSheetView: View {
                 }
                 .modifier(LiquidGlassFloatingSurface(shape: Capsule(), fallbackMaterial: .regularMaterial))
                 .frame(height: BrowserReaderChrome.controlSize, alignment: .top)
+                .offset(y: -(panelLayout?.compactTopTuck ?? 0) * fold)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

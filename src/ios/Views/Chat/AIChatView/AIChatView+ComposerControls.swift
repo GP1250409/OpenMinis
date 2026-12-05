@@ -33,7 +33,8 @@ extension AIChatView {
         } else if liquidGlassEnabled {
             LiquidGlassAnchorMenuButton(
                 preferAboveAnchor: true,
-                verticalAnchorOffset: -10,
+                horizontalAnchor: .leading,
+                anchorProbe: composerAnchorProbe,
                 buildSections: { attachmentGlassMenuSections() },
                 label: { attachmentMenuIcon }
             )

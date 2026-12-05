@@ -67,6 +67,18 @@ def check_wiring_contracts():
          'LiquidGlassPopoverMenu never presents a modal VC that drops the keyboard'),
         ('NagramGlassUIView' in popover, 'LiquidGlassPopoverMenu uses real NagramGlassUIView'),
         ('NagramGlassSwiftUIBackdrop' in surface, 'LiquidGlassSurface routes to NagramGlassSwiftUIBackdrop'),
+        ('NagramKeyboardTracker.shared.start()' in popover and 'UIResponder.keyboardWillChangeFrameNotification' in popover,
+         'NagramKeyboardTracker observes keyboard frame notifications globally'),
+        ('expandedItemID' in popover and 'toggleSubmenu' in popover and 'pageStack' not in popover,
+         'NagramMenuPageView uses inline submenu expansion without page-push jump'),
+        ('maxWidth - 26' not in popover and 'reserveLeadingGutter' in popover,
+         'Leading disclosure chevron sits in left gutter aligned with sibling titles'),
+        ('showsVerticalScrollIndicator = scrollable' in popover and 'alwaysBounceVertical = scrollable' in popover,
+         'Overflowing menus enable vertical bounce and scroll indicators'),
+        ('composerAnchorProbe' in ai_chat and 'LiquidGlassAnchorProbeView(probe: composerAnchorProbe)' in input_bar,
+         'Composer card exposes live LiquidGlassAnchorProbe for + attachment menu'),
+        ('CADisplayLink' in popover and 'liveWindowFrame' in popover,
+         'Anchored popovers track live anchor view frames smoothly across keyboard animations'),
         # 4. Input popups live backdrop (no compositingGroup flattening)
         (re.search(r'^\s*\.compositingGroup\(\)', input_popups, re.M) is None,
          'AIChatView+InputPopups does not flatten CABackdropLayer'),
@@ -217,31 +229,53 @@ for (screen, safeTop, safeBottom) in screens {{
     }}
 }}
 
-// 3. Composer `+` button with visible software keyboard stays ABOVE keyboard & opens above anchor
-let kbTop: CGFloat = 510
-let plusAnchor = CGRect(x: 16, y: 454, width: 38, height: 38)
-let plusRes = NagramContextMenuPlacement.solve(
+// 3. Composer `+` menu anchored to full-width composer card aligns with FloatingToolBar
+//    leading edge (x=12) and ToolPreviewThumbnail bottom edge (composer.minY - 8),
+//    both with keyboard open AND after keyboard dismisses.
+let kbTop: CGFloat = 485
+let composerCardUp = CGRect(x: 12, y: 382, width: 369, height: 95)
+let plusUpRes = NagramContextMenuPlacement.solve(
     containerSize: CGSize(width: 393, height: 852),
     safeTop: 59,
     safeBottom: 34,
-    naturalMenuSize: CGSize(width: 248, height: 220),
-    anchorRect: plusAnchor,
+    naturalMenuSize: CGSize(width: 248, height: 140),
+    anchorRect: composerCardUp,
     hasPreview: false,
     preferAboveAnchor: true,
     cornerLeadsLeading: false,
-    visibleKeyboardTop: kbTop
+    visibleKeyboardTop: kbTop,
+    horizontalAnchor: .leading
 )
-check(plusRes.opensAbove, "composer + opens above anchor")
-check(plusRes.menuRect.maxY <= plusAnchor.minY + 0.1, "composer + sits above + button")
-check(plusRes.menuRect.maxY <= kbTop - 8 + 0.1, "composer + clears software keyboard")
-check(!plusRes.alignsTrailing, "composer + aligns leading")
+check(plusUpRes.opensAbove, "composer + opens above composer card when keyboard is up")
+check(abs(plusUpRes.menuRect.minX - 12) < 0.1, "composer + left edge aligns with FloatingToolBar (12pt)")
+check(abs(plusUpRes.menuRect.maxY - (composerCardUp.minY - 8)) < 0.1,
+      "composer + bottom edge aligns with ToolPreviewThumbnail bottom (composer.minY - 8)")
+check(!plusUpRes.alignsTrailing, "composer + aligns leading even for full-width composer card")
 
-// 4. Top-right `...` corner dropdown
+let composerCardDown = CGRect(x: 12, y: 745, width: 369, height: 95)
+let plusDownRes = NagramContextMenuPlacement.solve(
+    containerSize: CGSize(width: 393, height: 852),
+    safeTop: 59,
+    safeBottom: 34,
+    naturalMenuSize: CGSize(width: 248, height: 140),
+    anchorRect: composerCardDown,
+    hasPreview: false,
+    preferAboveAnchor: true,
+    cornerLeadsLeading: false,
+    visibleKeyboardTop: nil,
+    horizontalAnchor: .leading
+)
+check(plusDownRes.opensAbove, "composer + stays above composer after keyboard dismisses")
+check(abs(plusDownRes.menuRect.minX - 12) < 0.1, "composer + keeps leading alignment after keyboard dismisses")
+check(abs(plusDownRes.menuRect.maxY - (composerCardDown.minY - 8)) < 0.1,
+      "composer + follows composer smoothly down to bottom")
+
+// 4. Top-right `...` corner dropdown (both with keyboard hidden and keyboard open)
 let moreRes = NagramContextMenuPlacement.solve(
     containerSize: CGSize(width: 393, height: 852),
     safeTop: 59,
     safeBottom: 34,
-    naturalMenuSize: CGSize(width: 252, height: 320),
+    naturalMenuSize: CGSize(width: 252, height: 540),
     anchorRect: nil,
     hasPreview: false,
     preferAboveAnchor: false,
@@ -251,6 +285,23 @@ let moreRes = NagramContextMenuPlacement.solve(
 check(moreRes.alignsTrailing, "top-right dropdown aligns trailing")
 check(!moreRes.opensAbove, "top-right dropdown opens downward")
 check(abs(moreRes.menuRect.maxX - (393 - 12)) < 0.5, "top-right dropdown respects 12pt side margin")
+check(abs(moreRes.menuRect.minY - (59 + 50)) < 0.5, "top-right dropdown starts below nav bar button")
+
+let moreWithKbRes = NagramContextMenuPlacement.solve(
+    containerSize: CGSize(width: 393, height: 852),
+    safeTop: 59,
+    safeBottom: 34,
+    naturalMenuSize: CGSize(width: 252, height: 540),
+    anchorRect: nil,
+    hasPreview: false,
+    preferAboveAnchor: false,
+    cornerLeadsLeading: false,
+    visibleKeyboardTop: kbTop
+)
+check(moreWithKbRes.menuRect.maxY <= kbTop - 8 + 0.1, "top-right menu with keyboard stays strictly above keyboard")
+check(abs(moreWithKbRes.menuRect.minY - (59 + 50)) < 0.5, "top-right menu with keyboard stays anchored below nav bar")
+check(moreWithKbRes.menuRect.height < 540, "tall top-right menu clamps height so scrollView enables scrolling to last item")
+check(moreWithKbRes.menuRect.height >= 200, "top-right menu keeps comfortable scrollable viewport above keyboard")
 
 print("NAGRAM_OPTICS_MENU_LOGIC_OK checks=\\(passed)")
 '''

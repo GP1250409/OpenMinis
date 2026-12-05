@@ -177,6 +177,10 @@ extension AIChatView {
                 ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal)
             }
             .frame(maxWidth: maxContentWidth)
+            .background(
+                LiquidGlassAnchorProbeView(probe: composerAnchorProbe)
+                    .allowsHitTesting(false)
+            )
             .padding(.horizontal, ComposerGeometry.horizontalInset)
             .padding(.top, ComposerGeometry.topOuterInset)
             .padding(.bottom, ComposerGeometry.usesDockConcentricGeometry ? ComposerGeometry.dockBottomInset : ComposerGeometry.standardBottomInset)

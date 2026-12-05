@@ -768,9 +768,9 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         button.accessibilityLabel = AppLocalized("More options")
         button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)
         let coordinator = context.coordinator
-        button.onLegacyGlassTap = {
+        button.onLegacyGlassTap = { [weak button] in
             let sections = Self.buildLiquidGlassSections(coordinator: coordinator)
-            LiquidGlassPopoverMenu.present(sections: sections)
+            LiquidGlassPopoverMenu.present(sections: sections, sourceWindow: button?.window)
         }
         button.setupLegacyGlassIfNeeded()
         context.coordinator.lastKey = key

@@ -9,6 +9,7 @@ struct BrowserWebView: UIViewRepresentable {
     var readerBottomOverflow: CGFloat = 0
     var readerScrollEpoch = 0
     var raisedPanelLayout: BrowserReaderPanelLayout? = nil
+    var topViewportOffset: CGFloat = 0
     var onReaderScroll: ((BrowserReaderScrollUpdate) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -19,10 +20,18 @@ struct BrowserWebView: UIViewRepresentable {
         let scrollView = webView.scrollView
         let coordinator = context.coordinator
         if onReaderScroll == nil { coordinator.scrollProbe.stop() }
+        // Keep WKWebView's layout viewport below the folded domain capsule so
+        // webpage `position: sticky/fixed; top: 0` headers (e.g. GitHub's issue
+        // sticky bar) dock cleanly underneath instead of colliding with it,
+        // while unclipping the scroll view so normal page content still flows
+        // behind the translucent top chrome (matching Telegram/Nagram).
+        let allowsTopBleed = usesReaderPadding && topViewportOffset > 0
+        if webView.clipsToBounds == allowsTopBleed { webView.clipsToBounds = !allowsTopBleed }
+        if scrollView.clipsToBounds == allowsTopBleed { scrollView.clipsToBounds = !allowsTopBleed }
         // Folding, fullscreen and address editing only change overlays, not
         // the scroll range, content offset, or WebKit's viewport.
         coordinator.updatePadding(on: scrollView, enabled: usesReaderPadding, bottomOverflow: readerBottomOverflow,
-                                  raisedPanelLayout: raisedPanelLayout)
+                                  raisedPanelLayout: raisedPanelLayout, topViewportOffset: topViewportOffset)
         if let onReaderScroll {
             coordinator.scrollProbe.attach(to: scrollView, epoch: readerScrollEpoch, report: onReaderScroll)
         }
@@ -30,6 +39,8 @@ struct BrowserWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.scrollProbe.stop()
+        webView.clipsToBounds = true
+        webView.scrollView.clipsToBounds = true
         coordinator.updatePadding(on: webView.scrollView, enabled: false)
     }
 
@@ -39,7 +50,8 @@ struct BrowserWebView: UIViewRepresentable {
         private var original: (content: UIEdgeInsets, indicators: UIEdgeInsets)?
 
         func updatePadding(on scrollView: UIScrollView, enabled: Bool, bottomOverflow: CGFloat = 0,
-                           raisedPanelLayout: BrowserReaderPanelLayout? = nil) {
+                           raisedPanelLayout: BrowserReaderPanelLayout? = nil,
+                           topViewportOffset: CGFloat = 0) {
             if enabled {
                 if original == nil { original = (scrollView.contentInset, scrollView.verticalScrollIndicatorInsets) }
                 guard let original else { return }
@@ -51,11 +63,15 @@ struct BrowserWebView: UIViewRepresentable {
                 if let raisedPanelLayout {
                     let automaticTop = scrollView.adjustedContentInset.top - scrollView.contentInset.top
                     apply(on: scrollView, content: raisedPanelLayout.padded(original.content,
-                          automaticTop: automaticTop, automaticBottom: automaticBottom),
-                          indicators: raisedPanelLayout.padded(original.indicators))
+                          automaticTop: automaticTop, automaticBottom: automaticBottom,
+                          topViewportOffset: topViewportOffset),
+                          indicators: raisedPanelLayout.padded(original.indicators,
+                          topViewportOffset: topViewportOffset))
                 } else {
-                    apply(on: scrollView, content: BrowserReaderChrome.padded(original.content, extraBottom: extraBottom),
-                          indicators: BrowserReaderChrome.padded(original.indicators, extraBottom: extraBottom))
+                    apply(on: scrollView, content: BrowserReaderChrome.padded(original.content, extraBottom: extraBottom,
+                          topViewportOffset: topViewportOffset),
+                          indicators: BrowserReaderChrome.padded(original.indicators, extraBottom: extraBottom,
+                          topViewportOffset: topViewportOffset))
                 }
             } else if let original {
                 self.original = nil
@@ -233,10 +249,14 @@ struct BrowserReaderScrollFold {
 /// `.safeAreaInset` or change the layout of the managed WKWebView.
 enum BrowserReaderChrome {
     static let controlSize: CGFloat = 44
+    static let compactControlHeight: CGFloat = 30
     static let horizontalPadding: CGFloat = 16
     static let topPadding: CGFloat = 8
     static let bottomPadding: CGFloat = 10
     static let toolbarHeight = controlSize + 4
+    /// Top viewport clearance in native-sheet reader mode so webpage
+    /// `position: sticky/fixed; top: 0` bars dock cleanly below the folded domain pill.
+    static let compactTopClearance: CGFloat = topPadding + compactControlHeight + 6
 
     static func domainWidth(available: CGFloat, fold: CGFloat, measuredLabel: CGFloat) -> CGFloat {
         let expanded = max(1, available - 2 * (controlSize + 10))
@@ -284,8 +304,9 @@ enum BrowserReaderChrome {
         return search.url
     }
 
-    static func padded(_ original: UIEdgeInsets, extraBottom: CGFloat = 0) -> UIEdgeInsets {
-        UIEdgeInsets(top: original.top + topPadding + controlSize + 8,
+    static func padded(_ original: UIEdgeInsets, extraBottom: CGFloat = 0,
+                       topViewportOffset: CGFloat = 0) -> UIEdgeInsets {
+        UIEdgeInsets(top: original.top + max(0, topPadding + controlSize + 8 - max(0, topViewportOffset)),
                      left: original.left,
                      bottom: original.bottom + bottomPadding + toolbarHeight + 8 + max(0, extraBottom),
                      right: original.right)
@@ -299,7 +320,14 @@ struct BrowserReaderPanelLayout {
     let bottomGap: CGFloat
     let bottomRadius: CGFloat
     let topGap = BrowserReaderChrome.horizontalPadding
+    /// Upward tuck applied to the folded domain capsule on the raised panel so
+    /// it sits compactly near the top bezel while leaving clean separation above
+    /// webpage sticky headers (matching Telegram/Nagram).
+    let compactTopTuck: CGFloat = 7
     var topRadius: CGFloat { topGap + BrowserReaderChrome.controlSize / 2 }
+    var stickyTopClearance: CGFloat {
+        max(0, topGap - compactTopTuck) + BrowserReaderChrome.compactControlHeight + 7
+    }
 
     init(safeTop: CGFloat, safeBottom: CGFloat, safeLeft: CGFloat, safeRight: CGFloat,
          displayCornerRadius: CGFloat = 0) {
@@ -332,8 +360,9 @@ struct BrowserReaderPanelLayout {
         }
     }
 
-    func padded(_ original: UIEdgeInsets, automaticTop: CGFloat = 0, automaticBottom: CGFloat = 0) -> UIEdgeInsets {
-        UIEdgeInsets(top: original.top + max(0, topGap + BrowserReaderChrome.controlSize + 8 - max(0, automaticTop)),
+    func padded(_ original: UIEdgeInsets, automaticTop: CGFloat = 0, automaticBottom: CGFloat = 0,
+                topViewportOffset: CGFloat = 0) -> UIEdgeInsets {
+        UIEdgeInsets(top: original.top + max(0, topGap + BrowserReaderChrome.controlSize + 8 - max(0, topViewportOffset) - max(0, automaticTop)),
                      left: original.left,
                      bottom: original.bottom + max(0, bottomGap + BrowserReaderChrome.toolbarHeight + 8 - max(0, automaticBottom)),
                      right: original.right)

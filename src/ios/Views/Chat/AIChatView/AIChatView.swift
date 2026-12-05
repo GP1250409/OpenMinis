@@ -275,6 +275,11 @@ struct AIChatView: View {
     /// message list the moment it is made (a reference box: writing it does not
     /// re-evaluate this body). See `ComposerShrinkAbsorption`.
     @State var composerLiveHeight = ComposerLiveHeight()
+    /// Live UIView probe for the composer card so the `+` attachment popover
+    /// aligns its left edge with `FloatingToolBar`, sits cleanly above the
+    /// composer (aligned with the bottom of the tool preview thumbnail), and
+    /// follows the composer smoothly when the keyboard animates.
+    @State var composerAnchorProbe = LiquidGlassAnchorProbe()
     var inputBarGeometryTick: Int {
         get { inputBarGeometry.tick }
         nonmutating set { inputBarGeometry.tick = newValue }
