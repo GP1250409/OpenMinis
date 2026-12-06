@@ -618,7 +618,7 @@ struct InlineVoiceInputView: View {
             if !viewModel.transcript.isEmpty {
                 Text("… \(viewModel.transcript.count) chars …", comment: "Compact voice buffered char count")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
                     .lineLimit(1)
             }
             micButtonWithSwitch
@@ -641,7 +641,7 @@ struct InlineVoiceInputView: View {
             HStack(spacing: 8) {
                 statusLineText
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
                     .lineLimit(1)
                 if viewModel.isEditingTranscript {
                     Button {
@@ -649,10 +649,10 @@ struct InlineVoiceInputView: View {
                     } label: {
                         Text("Exit", comment: "Exit transcript editing")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ChatColors.secondaryText)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                            .background(Capsule().fill(ChatColors.secondaryText.opacity(0.15)))
                     }
                     .buttonStyle(.plain)
                 }
@@ -706,7 +706,7 @@ struct InlineVoiceInputView: View {
                         .foregroundStyle(ChatColors.warning)
                     Text(error)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ChatColors.secondaryText)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                 }
@@ -920,20 +920,20 @@ struct InlineVoiceInputView: View {
                 if let g = activeGroupName {
                     Text(g)
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Text("·").font(.caption2).foregroundStyle(.quaternary)
+                        .foregroundStyle(ChatColors.secondaryText)
+                    Text("·").font(.caption2).foregroundStyle(ChatColors.tertiaryText)
                 }
                 Text(activeModelLabel)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ChatColors.tertiaryText)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.secondary.opacity(0.1)))
+            .background(Capsule().fill(ChatColors.secondaryText.opacity(0.1)))
         }
     }
 

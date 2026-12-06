@@ -300,6 +300,7 @@ final class NagramSettingsBackCapsuleButton: UIControl {
     private let glassView = NagramGlassUIView()
     private let chevronView = UIImageView()
     private var touchAnimator: NagramTouchAnimator?
+    private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
     private let onTap: () -> Void
 
     init(onTap: @escaping () -> Void) {
@@ -322,10 +323,20 @@ final class NagramSettingsBackCapsuleButton: UIControl {
 
         let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
         chevronView.image = UIImage(systemName: "chevron.left", withConfiguration: cfg)
-        chevronView.tintColor = .label
+        chevronView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
         chevronView.contentMode = .center
         chevronView.isUserInteractionEnabled = false
         addSubview(chevronView)
+
+        themeObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.chevronView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+            }
+        }
 
         isAccessibilityElement = true
         accessibilityTraits = [.button]
@@ -337,6 +348,10 @@ final class NagramSettingsBackCapsuleButton: UIControl {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+    }
 
     override var intrinsicContentSize: CGSize {
         let d = NagramSettingsIconMetrics.backCapsuleDiameter

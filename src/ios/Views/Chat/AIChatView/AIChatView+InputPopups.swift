@@ -387,7 +387,7 @@ extension AIChatView {
                         Capsule().fill(
                             isSelected
                             ? ChatColors.onTint.opacity(0.2)
-                            : Color.primary.opacity(0.07)
+                            : ChatColors.primaryText.opacity(0.07)
                         )
                     )
             }
@@ -452,7 +452,7 @@ extension AIChatView {
 
         private var fill: Color {
             if isSelected { return ChatColors.tint }
-            if isPressed { return Color.primary.opacity(0.08) }
+            if isPressed { return ChatColors.primaryText.opacity(0.08) }
             return Color.clear
         }
     }
@@ -594,7 +594,7 @@ extension AIChatView {
             .padding(2)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? ChatColors.onTint.opacity(0.18) : Color.primary.opacity(0.07))
+                    .fill(isSelected ? ChatColors.onTint.opacity(0.18) : ChatColors.primaryText.opacity(0.07))
             )
         }
     }

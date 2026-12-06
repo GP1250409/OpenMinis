@@ -190,9 +190,25 @@ enum ChatThemeStore {
 }
 
 enum ChatColors {
+    private static let defaultInputBgUIColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.12, alpha: 1) : .white }
+    private static let defaultToolCardBg = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.10, alpha: 1) : UIColor(white: 0.94, alpha: 1) })
+    private static let defaultToolCardHeaderBg = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.92, alpha: 1) })
+    private static let defaultToolCardSubtleBg = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor(white: 0.95, alpha: 1) })
+    private static let defaultToolCardBorder = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) })
+
     // Native tokens for surfaces: never round-trip a dynamic UIColor through Color.
     static var backgroundUIColor: UIColor { ChatThemeStore.current?.background.uiColor ?? .systemBackground }
     static var secondaryBgUIColor: UIColor { ChatThemeStore.current?.secondaryBg.uiColor ?? .secondarySystemBackground }
+    static var inputBgUIColor: UIColor { ChatThemeStore.current?.inputBg.uiColor ?? defaultInputBgUIColor }
+    static var primaryTextUIColor: UIColor { ChatThemeStore.current?.primaryText.uiColor ?? .label }
+    static var secondaryTextUIColor: UIColor { ChatThemeStore.current?.secondaryText.uiColor ?? .secondaryLabel }
+    static var tertiaryTextUIColor: UIColor { ChatThemeStore.current?.tertiaryText.uiColor ?? .tertiaryLabel }
+    static var placeholderTextUIColor: UIColor { ChatThemeStore.current?.tertiaryText.uiColor ?? .placeholderText }
+    static var dividerUIColor: UIColor { ChatThemeStore.current?.toolBorder.uiColor ?? .separator }
+    static var sheetBgUIColor: UIColor { ChatThemeStore.current?.sheetBg.uiColor ?? .systemBackground }
+    static var userBubbleUIColor: UIColor { ChatThemeStore.current?.userBubble.uiColor ?? .tertiarySystemFill }
+    static var toolBgUIColor: UIColor { ChatThemeStore.current?.toolBg.uiColor ?? .tertiarySystemGroupedBackground }
+    static var toolBorderUIColor: UIColor { ChatThemeStore.current?.toolBorder.uiColor ?? .separator }
     /// The tint as a UIKit colour, for maths that must agree with the pixels the
     /// renderer paints. `Color.accentColor` bridged back to UIKit came back in
     /// Display P3, so a component read from the SwiftUI value disagreed with the
@@ -239,9 +255,20 @@ enum ChatColors {
     static var sheetBg: Color { pick({ $0.sheetBg }, Color(UIColor.systemBackground)) }
     static var groupedSheetBg: Color { pick({ $0.sheetBg }, Color(UIColor.systemGroupedBackground)) }
     static func fieldBg(_ fallback: UIColor = .tertiarySystemFill) -> Color { pick({ $0.fieldBg }, Color(fallback)) }
+    /// [MOD theme-sync] Surface/chrome tokens whose Default Theme fallbacks match
+    /// the original system/neutral colours pixel-for-pixel while following custom
+    /// ChatThemes (ChatGPT / Claude / DeepSeek) across tool pills, detail cards,
+    /// helper blocks, dividers, and media badges.
+    static var toolPillBg: Color { pick({ $0.toolBg }, Color(UIColor.systemGray6)) }
+    static var toolCardBg: Color { pick({ $0.toolBg }, defaultToolCardBg) }
+    static var toolCardHeaderBg: Color { pick({ $0.fieldBg }, defaultToolCardHeaderBg) }
+    static var toolCardSubtleBg: Color { pick({ $0.secondaryBg }, defaultToolCardSubtleBg) }
+    static var toolCardBorder: Color { pick({ $0.toolBorder }, defaultToolCardBorder) }
+    static var divider: Color { pick({ $0.toolBorder }, Color(UIColor.separator)) }
     /// UIKit status colours (nil-theme = the given system colour).
     static func uiWarning(_ fallback: UIColor = .systemOrange) -> UIColor { ChatThemeStore.current?.warning.uiColor ?? fallback }
     static func uiDanger(_ fallback: UIColor = .systemRed) -> UIColor { ChatThemeStore.current?.danger.uiColor ?? fallback }
+    static func uiSuccess(_ fallback: UIColor = .systemGreen) -> UIColor { ChatThemeStore.current?.success.uiColor ?? fallback }
 }
 
 /// UIKit-side colours for the Markdown renderer. `nil` = keep the renderer's

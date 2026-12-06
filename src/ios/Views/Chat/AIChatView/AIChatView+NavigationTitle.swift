@@ -586,7 +586,7 @@ extension AIChatView {
         .foregroundStyle(ChatColors.secondaryText)
         .padding(.horizontal, compactGlass ? 5 : 4)
         .padding(.vertical, compactGlass ? 1.5 : 1)
-        .background(Capsule().fill(Color.secondary.opacity(compactGlass ? 0.16 : 0.10)))
+        .background(Capsule().fill(ChatColors.secondaryText.opacity(compactGlass ? 0.16 : 0.10)))
 
         if compactGlass {
             // Keep the visual spacing; the capsule overlay owns the real button.

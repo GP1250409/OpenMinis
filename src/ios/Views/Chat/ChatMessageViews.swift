@@ -216,7 +216,7 @@ private struct UserBubbleSurface: ViewModifier {
                 }
                 .overlay(
                     shape.strokeBorder(
-                        colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08),
+                        ChatColors.primaryText.opacity(colorScheme == .dark ? 0.12 : 0.08),
                         lineWidth: 0.6
                     )
                 )
@@ -894,10 +894,10 @@ struct ChatMessageRow: View {
             if autoRetryAttempt > 0 {
                 Text("Retry in \(autoRetryCountdown)s (\(autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.12))
+                    .background(ChatColors.secondaryText.opacity(0.12))
                     .clipShape(Capsule())
             } else if let onRetry {
                 Button(action: onRetry) {
@@ -929,7 +929,7 @@ struct ChatMessageRow: View {
                     .foregroundStyle(ChatColors.warning)
                 Text("Interrupted — tap Resume to continue")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
             }
 
             Spacer()

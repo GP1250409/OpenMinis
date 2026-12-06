@@ -830,7 +830,7 @@ struct HelperDetailCard: View {
                                 .foregroundStyle(HelperAccent.color)
                             }
                             if !activity.isEmpty {
-                                Text(activity).font(.system(size: 13)).foregroundStyle(Color(UIColor.label))
+                                Text(activity).font(.system(size: 13)).foregroundStyle(ChatColors.primaryText)
                                     .textSelection(.enabled)
                             }
                         }
@@ -847,7 +847,7 @@ struct HelperDetailCard: View {
                             .resizable()
                             .scaledToFit()
                             .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(ChatColors.toolBorder, lineWidth: 0.5))
                     }
                 }
 
@@ -860,7 +860,7 @@ struct HelperDetailCard: View {
                                     icon: "exclamationmark.octagon") {
                         Text(detail)
                             .font(.system(size: 13, design: .monospaced))
-                            .foregroundStyle(Color(UIColor.label))
+                            .foregroundStyle(ChatColors.primaryText)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -902,7 +902,7 @@ struct HelperDetailCard: View {
                         } else {
                             Text(AppLocalized("No deliverable was returned"))
                                 .font(.system(size: 13))
-                                .foregroundStyle(Color(UIColor.secondaryLabel))
+                                .foregroundStyle(ChatColors.secondaryText)
                         }
                     }
                 }
@@ -971,11 +971,11 @@ struct HelperDetailCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                         HStack(alignment: .top, spacing: 8) {
-                            Text(r.0).font(.system(size: 12)).foregroundStyle(Color(UIColor.secondaryLabel))
+                            Text(r.0).font(.system(size: 12)).foregroundStyle(ChatColors.secondaryText)
                                 .lineLimit(1).minimumScaleFactor(0.8)
                                 .frame(width: 84, alignment: .leading)
                             Text(r.1).font(.system(size: 12, design: r.mono ? .monospaced : .default))
-                                .foregroundStyle(Color(UIColor.label))
+                                .foregroundStyle(ChatColors.primaryText)
                                 .textSelection(.enabled)
                             // [T-subagent-thinking-badge] Same pill the main
                             // conversation's nav bar puts beside its model, so
@@ -995,7 +995,7 @@ struct HelperDetailCard: View {
                                 .foregroundStyle(ChatColors.secondaryText)
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 1)
-                                .background(Capsule().fill(Color.secondary.opacity(0.10)))
+                                .background(Capsule().fill(ChatColors.secondaryText.opacity(0.10)))
                             }
                         }
                     }
@@ -1015,7 +1015,7 @@ struct HelperDetailCard: View {
                 ReattachingSpinner(size: 11, lineWidth: 1.6, color: HelperAccent.color)
                 Text(AppLocalized("running")).font(.system(size: 11, weight: .semibold)).foregroundStyle(HelperAccent.color)
                 if !clock.isEmpty {
-                    Text(clock).font(.system(size: 11, design: .monospaced)).foregroundStyle(Color(UIColor.tertiaryLabel))
+                    Text(clock).font(.system(size: 11, design: .monospaced)).foregroundStyle(ChatColors.tertiaryText)
                 }
             case .finished(let status, let tier, _, let elapsed, _, _, _, _):
                 Text(info.statusText)
@@ -1031,7 +1031,7 @@ struct HelperDetailCard: View {
                 }
                 if let elapsed {
                     Text(HelperBlockInfo.elapsedLabel(elapsed))
-                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(Color(UIColor.tertiaryLabel))
+                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(ChatColors.tertiaryText)
                 }
             }
         }
@@ -1242,12 +1242,13 @@ struct HelperDetailCard: View {
 struct AgentDetailCard<Trailing: View, Content: View>: View {
     let title: String
     let icon: String
-    var iconTint: Color = Color(UIColor.secondaryLabel)
+    var iconTint: Color? = nil
     var trailing: () -> Trailing
     var bodyPadding: CGFloat = 12
     @ViewBuilder var content: () -> Content
+    @AppStorage(ChatThemeStore.key) private var chatThemeId: String = ""
 
-    init(title: String, icon: String, iconTint: Color = Color(UIColor.secondaryLabel),
+    init(title: String, icon: String, iconTint: Color? = nil,
          @ViewBuilder trailing: @escaping () -> Trailing,
          bodyPadding: CGFloat = 12,
          @ViewBuilder content: @escaping () -> Content) {
@@ -1255,26 +1256,23 @@ struct AgentDetailCard<Trailing: View, Content: View>: View {
         self.trailing = trailing; self.bodyPadding = bodyPadding; self.content = content
     }
 
-    private static var barBg: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.92, alpha: 1) }) }
-    private static var cardBg: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.10, alpha: 1) : UIColor(white: 0.94, alpha: 1) }) }
-    private static var stroke: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }) }
-
     var body: some View {
+        let _ = chatThemeId
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 12))
-                    .foregroundStyle(iconTint)
+                    .foregroundStyle(iconTint ?? ChatColors.secondaryText)
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color(UIColor.label))
+                    .foregroundStyle(ChatColors.primaryText)
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 trailing()
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Self.barBg)
+            .background(ChatColors.toolCardHeaderBg)
 
             if bodyPadding > 0 {
                 Divider()
@@ -1283,14 +1281,14 @@ struct AgentDetailCard<Trailing: View, Content: View>: View {
                     .padding(bodyPadding)
             }
         }
-        .background(Self.cardBg)
+        .background(ChatColors.toolCardBg)
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Self.stroke, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
     }
 }
 
 extension AgentDetailCard where Trailing == EmptyView {
-    init(title: String, icon: String, iconTint: Color = Color(UIColor.secondaryLabel),
+    init(title: String, icon: String, iconTint: Color? = nil,
          bodyPadding: CGFloat = 12,
          @ViewBuilder content: @escaping () -> Content) {
         self.init(title: title, icon: icon, iconTint: iconTint, trailing: { EmptyView() },

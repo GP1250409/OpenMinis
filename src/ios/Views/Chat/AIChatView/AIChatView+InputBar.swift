@@ -84,7 +84,7 @@ extension AIChatView {
                         .tint(ChatColors.caution)
                     Text("Waiting for other tasks to complete...")
                         .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ChatColors.secondaryText)
                 }
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)

@@ -687,12 +687,29 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         static let minimumTouchSize: CGFloat = 44
         static let glassDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
         private var glassDisc: LiquidGlassUIKitDiscView?
-        private var glassObserver: NSObjectProtocol?
+        private nonisolated(unsafe) var glassObserver: NSObjectProtocol?
+        private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
         var onLegacyGlassTap: (() -> Void)?
 
         deinit {
             if let glassObserver {
                 NotificationCenter.default.removeObserver(glassObserver)
+            }
+            if let themeObserver {
+                NotificationCenter.default.removeObserver(themeObserver)
+            }
+        }
+
+        func setupThemeObserverIfNeeded() {
+            guard themeObserver == nil else { return }
+            themeObserver = NotificationCenter.default.addObserver(
+                forName: .chatThemeChanged,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.tintColor = ChatColors.primaryTextUIColor
+                }
             }
         }
 
@@ -763,7 +780,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         let button = HitPaddedButton(type: .system)
         let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
         button.setImage(UIImage(systemName: "ellipsis", withConfiguration: cfg), for: .normal)
-        button.tintColor = UIColor(ChatColors.primaryText)
+        button.tintColor = ChatColors.primaryTextUIColor
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = AppLocalized("More options")
         button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)
@@ -773,6 +790,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             LiquidGlassPopoverMenu.present(sections: sections, sourceWindow: button?.window)
         }
         button.setupLegacyGlassIfNeeded()
+        button.setupThemeObserverIfNeeded()
         context.coordinator.lastKey = key
         return button
     }
@@ -790,6 +808,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         // always see the latest values (excluded from the rebuild decision,
         // exactly like ChatTrailingMenu's ==).
         context.coordinator.parent = self
+        button.tintColor = ChatColors.primaryTextUIColor
         guard context.coordinator.lastKey != key else { return }
         context.coordinator.lastKey = key
         button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)
@@ -1121,6 +1140,7 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
         let item: UIBarButtonItem
         weak var navItem: UINavigationItem?
         var observation: NSKeyValueObservation?
+        private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
         var reinstalls = 0
 
         init(menu: ChatTrailingMenuButton) {
@@ -1129,10 +1149,23 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
             item = UIBarButtonItem(image: UIImage(systemName: "ellipsis", withConfiguration: cfg), menu: nil)
             // Same colour as ChatTrailingMenuButton. A bar item otherwise takes
             // the app tint; iOS 26's glass hides that, iOS 16-18 would show it.
-            item.tintColor = UIColor(ChatColors.primaryText)
+            item.tintColor = ChatColors.primaryTextUIColor
             item.accessibilityLabel = AppLocalized("More options")
             item.menu = ChatTrailingMenuButton.buildMenu(key: menu.key, coordinator: inner)
             inner.lastKey = menu.key
+            themeObserver = NotificationCenter.default.addObserver(
+                forName: .chatThemeChanged,
+                object: nil,
+                queue: .main
+            ) { [weak item] _ in
+                MainActor.assumeIsolated {
+                    item?.tintColor = ChatColors.primaryTextUIColor
+                }
+            }
+        }
+
+        deinit {
+            if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
         }
 
         /// The controller whose navigationItem the bar shows for this page:
@@ -1211,6 +1244,7 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
         let coordinator = context.coordinator
         // Closures capture view state: refresh every pass (as ChatTrailingMenuButton).
         coordinator.inner.parent = menu
+        coordinator.item.tintColor = ChatColors.primaryTextUIColor
         if coordinator.inner.lastKey != menu.key {
             coordinator.inner.lastKey = menu.key
             coordinator.item.menu = ChatTrailingMenuButton.buildMenu(key: menu.key, coordinator: coordinator.inner)

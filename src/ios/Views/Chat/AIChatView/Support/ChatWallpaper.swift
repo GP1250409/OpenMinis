@@ -489,11 +489,33 @@ enum NagramOpticsBridgeInstaller {
             guard let theme = ChatThemeStore.current else { return nil }
             return isDark ? theme.inputBg.dark : theme.inputBg.light
         }
+        NagramOpticsThemeBridge.customThemeBubbleSurfaceColor = { isDark in
+            guard let theme = ChatThemeStore.current else { return nil }
+            return isDark ? theme.userBubble.dark : theme.userBubble.light
+        }
         NagramOpticsThemeBridge.fallbackInputBackground = {
             ChatThemeStore.current?.inputBg.uiColor ?? .secondarySystemBackground
         }
         NagramOpticsThemeBridge.fallbackPageBackground = {
             ChatColors.backgroundUIColor
+        }
+        NagramOpticsThemeBridge.primaryTextColor = {
+            ChatColors.primaryTextUIColor
+        }
+        NagramOpticsThemeBridge.secondaryTextColor = {
+            ChatColors.secondaryTextUIColor
+        }
+        NagramOpticsThemeBridge.tertiaryTextColor = {
+            ChatColors.tertiaryTextUIColor
+        }
+        NagramOpticsThemeBridge.dangerColor = {
+            ChatColors.uiDanger()
+        }
+        NagramOpticsThemeBridge.tintColor = {
+            ChatColors.tintUIColor
+        }
+        NagramOpticsThemeBridge.borderColor = {
+            ChatColors.dividerUIColor
         }
         NagramOpticsThemeBridge.hasActiveWallpaper = {
             MainActor.assumeIsolated { ChatWallpaperStore.shared.hasActiveWallpaper }
@@ -510,6 +532,7 @@ struct NagramChatEdgeEffect: UIViewRepresentable {
     let blur: Bool
     var usesChatWallpaper: Bool = true
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+    @AppStorage(ChatThemeStore.key) private var chatThemeId: String = ""
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -531,6 +554,7 @@ struct NagramChatEdgeEffect: UIViewRepresentable {
         _ = wallpaperStore.blurEnabled
         _ = wallpaperStore.dimOpacityPercent
         _ = wallpaperStore.cacheRevision
+        _ = chatThemeId
         _ = colorScheme
         _ = reduceTransparency
         uiView.edge = edge

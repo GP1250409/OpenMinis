@@ -181,7 +181,7 @@ struct ChatShareSelectionView: View {
                     } label: {
                         Label(String(format: AppLocalized("Share (%lld)"), selection.count), systemImage: "square.and.arrow.up")
                     }
-                    .buttonStyle(LiquidGlassProminentPillButtonStyle(tint: ChatColors.tint))
+                    .buttonStyle(LiquidGlassProminentPillButtonStyle(tint: ChatColors.tint, foreground: ChatColors.onTint))
                     .disabled(selection.isEmpty)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
@@ -377,7 +377,7 @@ struct ChatShareSelectionView: View {
                 }
                 .foregroundStyle(ChatColors.tint)
             Text(title)
-                .foregroundStyle(.primary)
+                .foregroundStyle(ChatColors.primaryText)
         }
         .font(.caption.weight(.medium))
         .lineLimit(1)
@@ -600,7 +600,7 @@ private struct ChatSharePreviewSheet: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(active ? ChatColors.tint : Color.primary)
+            .foregroundStyle(active ? ChatColors.tint : ChatColors.primaryText)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
             .contentShape(Rectangle())
@@ -629,7 +629,7 @@ private struct ChatSharePreviewSheet: View {
                             ProgressView()
                             Text("\(AppLocalized("Creating…")) \(progress.done)/\(progress.total)")
                                 .font(.footnote.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ChatColors.secondaryText)
                         }
                         .padding(20)
                         .modifier(ShareProgressCardSurface())
@@ -638,7 +638,7 @@ private struct ChatSharePreviewSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(uiColor: .secondarySystemBackground))
+                .background(ChatColors.secondaryBg)
                 .overlay(alignment: .top) {
                     ChatShareFormatSwitch(
                         format: format,
@@ -918,7 +918,7 @@ private struct ChatShareFloatingButtonSurface: ViewModifier {
             content
                 .buttonStyle(.plain)
                 .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                .overlay(Capsule().strokeBorder(ChatColors.primaryText.opacity(0.08), lineWidth: 0.5))
                 .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.10), radius: 6, y: 2)
         }
     }
@@ -964,7 +964,7 @@ private struct ChatShareFormatSwitch: View {
         } label: {
             Label(title, systemImage: icon)
                 .font(.footnote.weight(isOn ? .semibold : .medium))
-                .foregroundStyle(isOn ? ChatColors.tint : Color.primary)
+                .foregroundStyle(isOn ? ChatColors.tint : ChatColors.primaryText)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 14)
@@ -972,7 +972,7 @@ private struct ChatShareFormatSwitch: View {
                 .background {
                     if isOn {
                         Capsule()
-                            .fill(Color(uiColor: .systemBackground).opacity(0.9))
+                            .fill(ChatColors.background.opacity(0.9))
                             .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
                             .matchedGeometryEffect(id: "pill", in: pill)
                     }

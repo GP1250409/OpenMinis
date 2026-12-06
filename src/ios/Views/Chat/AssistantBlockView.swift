@@ -463,7 +463,7 @@ struct ToolCapsuleView: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .background(Color(UIColor.systemGray6))
+            .background(ChatColors.toolPillBg)
             .clipShape(Capsule())
             .overlay(
                 Group {
@@ -1149,7 +1149,7 @@ struct ThinkingBlockView: View {
                             if isTruncated {
                                 Text("Showing last \(displayContent.count / 1000)K of \(total / 1000)K characters", comment: "Thinking window truncation hint")
                                     .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(ChatColors.secondaryText)
                                     .padding(.horizontal, 12)
                                     .padding(.bottom, 4)
                             }
@@ -1474,7 +1474,11 @@ struct ThinkingLevelSheetView: View {
     }
 
     private var glassRowFill: Color {
-        colorScheme == .dark
+        if let themed = ChatThemeStore.current {
+            return (colorScheme == .dark ? Color(themed.secondaryBg.dark) : Color(themed.inputBg.light))
+                .opacity(colorScheme == .dark ? 0.55 : 0.72)
+        }
+        return colorScheme == .dark
             ? Color.white.opacity(0.08)
             : Color.white.opacity(0.55)
     }
@@ -1509,7 +1513,7 @@ struct ThinkingLevelSheetView: View {
                     .frame(width: 16, height: 16)
                     .opacity(level == .off ? 0.4 : 1.0)
                 Text(level.displayName)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(ChatColors.primaryText)
                 Spacer()
                 if isSelected {
                     Image(systemName: "checkmark")

@@ -74,11 +74,11 @@ struct FloatingCircleButtonSurface: ViewModifier {
         } else {
             content
                 .background {
-                    Color(.systemBackground)
+                    ChatColors.background
                         .opacity(colorScheme == .dark ? 0.8 : legacyLightOpacity)
                         .clipShape(Circle())
                 }
-                .overlay(Circle().stroke(Color.gray.opacity(legacyStrokeOpacity), lineWidth: 0.5))
+                .overlay(Circle().stroke(ChatColors.inputBorder.opacity(legacyStrokeOpacity), lineWidth: 0.5))
                 .shadow(color: .black.opacity(legacyShadowOpacity), radius: legacyShadowRadius, y: 2)
         }
     }

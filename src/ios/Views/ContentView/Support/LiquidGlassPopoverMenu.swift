@@ -764,7 +764,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
                 let lbl = UILabel()
                 lbl.text = header
                 lbl.font = .systemFont(ofSize: 12, weight: .medium)
-                lbl.textColor = .secondaryLabel
+                lbl.textColor = NagramOpticsThemeBridge.secondaryTextColor()
                 lbl.frame = CGRect(x: leadX, y: 0, width: maxWidth - leadX - 16, height: 18)
                 lbl.autoresizingMask = [.flexibleWidth]
                 contentHost.addSubview(lbl)
@@ -794,9 +794,8 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
                     container.alpha = 0
                     container.isUserInteractionEnabled = false
                     container.backgroundColor = UIColor { trait in
-                        trait.userInterfaceStyle == .dark
-                            ? UIColor(white: 1.0, alpha: 0.045)
-                            : UIColor(white: 0.0, alpha: 0.028)
+                        let ink = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: trait)
+                        return ink.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.045 : 0.028)
                     }
 
                     var cy: CGFloat = 0
@@ -877,9 +876,8 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
         backgroundColor = .clear
 
         highlightPill.backgroundColor = UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(white: 1.0, alpha: 0.11)
-                : UIColor(white: 0.0, alpha: 0.065)
+            let ink = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: trait)
+            return ink.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.11 : 0.065)
         }
 
         applyLayout(width: finalW)
@@ -1170,9 +1168,8 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
     private static func makeHairline(x: CGFloat, width: CGFloat, height: CGFloat) -> UIView {
         let line = UIView(frame: CGRect(x: x, y: 0, width: width, height: height))
         line.backgroundColor = UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(white: 1.0, alpha: 0.08)
-                : UIColor(white: 0.0, alpha: 0.07)
+            let ink = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: trait)
+            return ink.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.08 : 0.07)
         }
         line.isUserInteractionEnabled = false
         return line
@@ -1183,7 +1180,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
         band.backgroundColor = UIColor { trait in
             trait.userInterfaceStyle == .dark
                 ? UIColor(white: 0.0, alpha: 0.22)
-                : UIColor(white: 0.0, alpha: 0.045)
+                : NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: trait).withAlphaComponent(0.045)
         }
         band.isUserInteractionEnabled = false
         return band
@@ -1200,7 +1197,9 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
         row.isUserInteractionEnabled = false
         row.alpha = item.isDisabled ? 0.42 : 1.0
 
-        let primaryColor: UIColor = item.isDestructive ? .systemRed : .label
+        let primaryColor: UIColor = item.isDestructive
+            ? NagramOpticsThemeBridge.dangerColor()
+            : NagramOpticsThemeBridge.primaryTextColor()
         let leadX: CGFloat = reserveLeadingGutter ? 38 : 16
         let hasChildren = (item.children != nil && !(item.children?.isEmpty ?? true))
 
@@ -1243,7 +1242,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
             let subLabel = UILabel()
             subLabel.text = sub
             subLabel.font = .systemFont(ofSize: 12, weight: .regular)
-            subLabel.textColor = .secondaryLabel
+            subLabel.textColor = NagramOpticsThemeBridge.secondaryTextColor()
             let subIdeal = subLabel.sizeThatFits(CGSize(width: maxWidth - leadX - trailReserved, height: 16))
             subLabel.frame = CGRect(x: leadX, y: 27, width: maxWidth - leadX - trailReserved, height: 16)
             subLabel.autoresizingMask = [.flexibleWidth]

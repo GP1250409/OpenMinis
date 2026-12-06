@@ -98,6 +98,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
     private var usesNagramOptics: Bool {
         style != .bubble && !reduceTransparency && NagramBackdropRuntime.supportsGlassBackdrop
@@ -168,13 +169,21 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     }
 
     private var bubbleStaticFillColor: Color {
-        colorScheme == .dark
+        _ = chatThemeId
+        if let themed = NagramOpticsThemeBridge.customThemeBubbleSurfaceColor(colorScheme == .dark) {
+            return Color(themed).opacity(0.92)
+        }
+        return colorScheme == .dark
             ? Color(UIColor(red: 44/255.0, green: 44/255.0, blue: 46/255.0, alpha: 0.92))
             : Color(UIColor(red: 242/255.0, green: 242/255.0, blue: 247/255.0, alpha: 0.92))
     }
 
     private var opaqueFallbackColor: Color {
-        colorScheme == .dark
+        _ = chatThemeId
+        if let themed = NagramOpticsThemeBridge.customThemeSurfaceColor(colorScheme == .dark) {
+            return Color(themed)
+        }
+        return colorScheme == .dark
             ? Color(UIColor.secondarySystemBackground)
             : Color(UIColor.systemBackground)
     }
@@ -462,14 +471,16 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
     var shadowPolicy: LiquidGlassNavBarShadowPolicy = .standard
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
     func body(content: Content) -> some View {
+        let _ = chatThemeId
         let erased = AnyView(content)
         if #available(iOS 26.0, *) {
             erased
         } else if glassEnabled {
             erased
-                .foregroundStyle(Color(UIColor.label))
+                .foregroundStyle(Color(NagramOpticsThemeBridge.primaryTextColor()))
                 .frame(width: diameter, height: diameter)
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
                                            showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
@@ -486,15 +497,17 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
 /// is ON, matching Nagram-iOS `GlassBarButtonComponent` height 1:1.
 struct LiquidGlassNavBarPillChrome: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
     func body(content: Content) -> some View {
+        let _ = chatThemeId
         let erased = AnyView(content)
         if #available(iOS 26.0, *) {
             erased
         } else if glassEnabled {
             erased
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Color(UIColor.label))
+                .foregroundStyle(Color(NagramOpticsThemeBridge.primaryTextColor()))
                 .padding(.horizontal, 14)
                 .frame(height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter)
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
@@ -711,6 +724,7 @@ struct LiquidGlassSheetListBackground: ViewModifier {
 /// iOS 26+ or when Liquid Glass is OFF.
 struct LiquidGlassSheetChrome: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -750,9 +764,10 @@ struct LiquidGlassSheetChrome: ViewModifier {
 
     @ViewBuilder
     private var sheetGlassBackdrop: some View {
+        let _ = chatThemeId
         ZStack {
             if reduceTransparency {
-                Color(UIColor.systemBackground)
+                Color(NagramOpticsThemeBridge.fallbackPageBackground())
             } else {
                 Rectangle().fill(.ultraThinMaterial)
                 LinearGradient(
@@ -978,12 +993,13 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
 /// matching Nagram's bottom prominent sheet action button ("Copy Link" / "Delete").
 struct LiquidGlassProminentPillButtonStyle: ButtonStyle {
     var tint: Color = .accentColor
+    var foreground: Color = .white
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(foreground)
             .frame(maxWidth: .infinity)
             .frame(height: LiquidGlassSheetMetrics.ctaHeight)
             .background {
@@ -1006,11 +1022,13 @@ struct LiquidGlassProminentPillButtonStyle: ButtonStyle {
 /// paired beneath a prominent sheet CTA button.
 struct LiquidGlassSecondaryPillButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
     func makeBody(configuration: Configuration) -> some View {
+        let _ = chatThemeId
         configuration.label
             .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(Color(UIColor.label))
+            .foregroundStyle(Color(NagramOpticsThemeBridge.primaryTextColor()))
             .frame(maxWidth: .infinity)
             .frame(height: LiquidGlassSheetMetrics.ctaHeight)
             .modifier(LiquidGlassFloatingSurface(
@@ -1031,13 +1049,16 @@ struct LiquidGlassSecondaryPillButtonStyle: ButtonStyle {
 /// directly over page content with no rectangular backing panel.
 struct LiquidGlassFloatingActionCircle: View {
     let systemName: String
-    var foregroundColor: Color = Color(UIColor.label)
+    var foregroundColor: Color? = nil
     var isDisabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
     var body: some View {
+        let _ = chatThemeId
+        let resolvedForeground = foregroundColor ?? Color(NagramOpticsThemeBridge.primaryTextColor())
         Image(systemName: systemName)
             .font(.system(size: 20, weight: .medium))
-            .foregroundStyle(isDisabled ? Color(UIColor.tertiaryLabel) : foregroundColor)
+            .foregroundStyle(isDisabled ? Color(NagramOpticsThemeBridge.tertiaryTextColor()) : resolvedForeground)
             .frame(
                 width: LiquidGlassSheetMetrics.actionCircleDiameter,
                 height: LiquidGlassSheetMetrics.actionCircleDiameter

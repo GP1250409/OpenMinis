@@ -69,6 +69,21 @@ def check_wiring_contracts():
     unified_model_picker = read('Views/Providers/UnifiedModelPicker.swift')
     browser_sheet = read('Agent/BrowserUse/BrowserSheetView.swift')
     session_list = read('Views/ContentView/ContentView+SessionList.swift')
+    chat_colors = read('Views/Chat/AIChatView/Support/ChatColors.swift')
+    chat_input_bar = read('Views/Chat/ChatInputBar.swift')
+    assistant_block = read('Views/Chat/AssistantBlockView.swift')
+    footer_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedAssistantFooterV3.swift')
+    user_ask = read('Views/Chat/UserAskCardView.swift')
+    helper_block = read('Views/Chat/HelperBlockView.swift')
+    tool_live = read('Views/Chat/ToolLiveSheet.swift')
+    chat_export = read('Views/Chat/ChatExportRenderer.swift')
+    minis_media = read('Views/Chat/MinisMediaViews.swift')
+    minis_toast = read('Views/Chat/Markdown/Support/MinisToast.swift')
+    nav_title = read('Views/Chat/AIChatView/AIChatView+NavigationTitle.swift')
+    composer_surface = read('Views/Chat/AIChatView/Composer/ComposerSurface.swift')
+    toolbar_host = read('Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift')
+    offload_dialog = read('Views/Chat/OffloadPermissionDialog.swift')
+    move_sheet = read('Views/Chat/AIChatView/Sheets/MoveToSessionSheet.swift')
 
     checks = [
         # 1. Nagram Optics runtime & parameters
@@ -206,9 +221,9 @@ def check_wiring_contracts():
          'FileBrowserView and its preview/directory sub-sheets use LiquidGlassSheetChrome and 44pt Nagram toolbar capsules'),
         (chat_share.count('LiquidGlassSheetChrome()') >= 2
          and chat_share.count('LiquidGlassNavBarPillChrome()') >= 3
-         and 'LiquidGlassProminentPillButtonStyle(tint: ChatColors.tint)' in chat_share
+         and 'LiquidGlassProminentPillButtonStyle(tint: ChatColors.tint, foreground: ChatColors.onTint)' in chat_share
          and 'RoundedRectangle(cornerRadius: 26, style: .continuous)' in chat_share,
-         'ChatShareSelectionView and ChatSharePreviewSheet use 38pt glass sheets, 44pt toolbar pills, 50pt Share CTA, and floating 26pt control strip'),
+         'ChatShareSelectionView and ChatSharePreviewSheet use 38pt glass sheets, 44pt toolbar pills, 50pt onTint-contrasted Share CTA, and floating 26pt control strip'),
         ('LiquidGlassProminentPillButtonStyle(tint: ChatColors.danger)' in compact_sheet
          and session_memory.count('LiquidGlassNavBarPillChrome()') >= 3
          and session_memory.count('LiquidGlassNavBarIconChrome()') >= 3
@@ -218,6 +233,68 @@ def check_wiring_contracts():
          and 'NagramSettingsAssetIconBadge(' in helper_settings
          and all('frame(width: 21, height: 21)' not in src for src in (backup_icon, shared_folders, storage_mgmt, mount_detail, backup_settings, cloud_sync, env_vars, helper_settings)),
          'Secondary settings pages upgrade legacy 21pt circles to unified 29pt NagramSettingsIconBadge'),
+        # 12. Chat theme color sync & hardcoded-color anti-regression contracts
+        (all('ChatColors' not in src and 'ChatThemeStore' not in src for src in (optics, surface, popover))
+         and 'themeDidChangeNotification = Notification.Name("minis.chatThemeChanged")' in optics
+         and 'UserDefaults.didChangeNotification' not in optics
+         and optics.count('NagramOpticsThemeBridge.themeDidChangeNotification') >= 2
+         and '@AppStorage(ChatThemeStore.key)' in wallpaper,
+         'NagramOptics/LiquidGlassSurface/LiquidGlassPopoverMenu remain zero-dependency via NagramOpticsThemeBridge, subscribe cleanly to chatThemeChanged (glass + edge feather), and NagramChatEdgeEffect observes chatThemeId'),
+        ('NagramOpticsThemeBridge.primaryTextColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.secondaryTextColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.tertiaryTextColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.dangerColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.borderColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.customThemeBubbleSurfaceColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.primaryTextColor()' in surface
+         and 'NagramOpticsThemeBridge.primaryTextColor()' in popover
+         and 'NagramOpticsThemeBridge.dangerColor()' in popover,
+         'NagramOpticsBridgeInstaller wires full semantic text/danger/border/bubble tokens into LiquidGlassSurface and LiquidGlassPopoverMenu'),
+        ('static var toolPillBg: Color' in chat_colors
+         and 'static var toolCardBg: Color' in chat_colors
+         and 'static var toolCardHeaderBg: Color' in chat_colors
+         and 'static var toolCardBorder: Color' in chat_colors
+         and 'static var placeholderTextUIColor: UIColor' in chat_colors,
+         'ChatColors defines themed toolPillBg/toolCard*/divider/UIKit text tokens with pixel-identical Default Theme fallbacks'),
+        ('Color(UIColor.systemGray6)' not in assistant_block
+         and 'ChatColors.toolPillBg' in assistant_block
+         and 'Color(.systemGray6)' not in minis_media
+         and 'Color.secondary.opacity' not in nav_title
+         and 'Color(.systemBackground)' not in composer_surface,
+         'Chat main-screen tool pills, media tiles, nav thinking badge, and composer surface use ChatColors instead of hardcoded system grays/backgrounds'),
+        ('Color.red' not in footer_v3
+         and 'Color.orange' not in footer_v3
+         and 'ChatColors.danger' in footer_v3
+         and 'ChatColors.warning' in footer_v3
+         and 'var primaryForeground: Color = ChatColors.onTint' in user_ask
+         and 'Color.gray.opacity' not in user_ask,
+         'Assistant footer banners use ChatColors.danger/warning and UserAskCardView primary buttons use ChatColors.onTint for ChatGPT dark contrast'),
+        ('tv.textColor = ChatColors.primaryTextUIColor' in chat_input_bar
+         and 'tv.tintColor = ChatColors.tintUIColor' in chat_input_bar
+         and 'ChatColors.placeholderTextUIColor' in chat_input_bar
+         and 'ChatColors.backgroundUIColor.resolvedColor' in chat_export
+         and 'ChatColors.secondaryTextUIColor.resolvedColor' in chat_export
+         and 'ChatColors.primaryTextUIColor' in minis_toast,
+         'ChatInputBar UITextView, ChatExportRenderer image/PDF canvas, and MinisToast sync with active ChatTheme'),
+        ('ChatColors.toolCardBg' in helper_block
+         and 'ChatColors.toolCardHeaderBg' in helper_block
+         and 'ChatColors.toolCardBorder' in helper_block
+         and 'ChatColors.toolCardBg' in tool_live
+         and 'ChatColors.toolCardHeaderBg' in tool_live
+         and 'ChatColors.toolCardBorder' in tool_live
+         and 'UIColor(white: 0.13' not in tool_live
+         and 'UIColor(white: 0.10' not in tool_live,
+         'AgentDetailCard (HelperBlockView) and ToolLiveSheet card containers use ChatColors.toolCard* tokens'),
+        ('NagramOpticsThemeBridge.primaryTextColor()' in settings_chrome
+         and 'NagramOpticsThemeBridge.themeDidChangeNotification' in settings_chrome
+         and 'ChatColors' not in settings_chrome
+         and 'ChatColors.primaryTextUIColor' in toolbar_host
+         and 'UIColor(ChatColors.primaryText)' not in toolbar_host
+         and '.chatThemeChanged' in toolbar_host
+         and 'ChatColors.groupedSheetBg' in offload_dialog
+         and 'ChatColors.onTint' in offload_dialog
+         and 'ChatColors.primaryText' in move_sheet,
+         'Back capsule chevron, ChatToolbarHost menu buttons, OffloadPermissionDialog, and MoveToSessionSheet stay in sync with active ChatTheme'),
     ]
 
     for ok, msg in checks:

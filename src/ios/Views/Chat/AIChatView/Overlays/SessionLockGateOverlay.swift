@@ -87,23 +87,24 @@ struct SessionLockGateOverlay: View {
                 .fill(.regularMaterial)
                 .ignoresSafeArea()
                 .overlay {
-                    Color(UIColor.systemBackground).opacity(0.4)
+                    ChatColors.background.opacity(0.4)
                         .ignoresSafeArea()
                 }
 
             VStack(spacing: 18) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 56, weight: .light))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
 
                 Text("This session is locked")
                     .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(ChatColors.primaryText)
 
                 Text(attemptFailed
                      ? "Authentication failed. Tap to try again."
                      : "Tap to unlock with \(BiometricAuth.biometryDisplayName)")
                     .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
                     .multilineTextAlignment(.center)
 
                 Button {

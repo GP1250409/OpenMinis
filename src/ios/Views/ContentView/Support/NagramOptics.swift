@@ -26,11 +26,20 @@ import UIKit
 
 enum NagramOpticsThemeBridge {
     nonisolated(unsafe) static var customThemeSurfaceColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
+    nonisolated(unsafe) static var customThemeBubbleSurfaceColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var fallbackInputBackground: () -> UIColor = { .secondarySystemBackground }
     nonisolated(unsafe) static var fallbackPageBackground: () -> UIColor = { .systemBackground }
+    nonisolated(unsafe) static var primaryTextColor: () -> UIColor = { .label }
+    nonisolated(unsafe) static var secondaryTextColor: () -> UIColor = { .secondaryLabel }
+    nonisolated(unsafe) static var tertiaryTextColor: () -> UIColor = { .tertiaryLabel }
+    nonisolated(unsafe) static var dangerColor: () -> UIColor = { .systemRed }
+    nonisolated(unsafe) static var tintColor: () -> UIColor = { UIColor(named: "AccentColor") ?? .tintColor }
+    nonisolated(unsafe) static var borderColor: () -> UIColor = { .separator }
     nonisolated(unsafe) static var activeWallpaperImage: (_ size: CGSize, _ isDark: Bool) -> UIImage? = { _, _ in nil }
     nonisolated(unsafe) static var hasActiveWallpaper: () -> Bool = { false }
     static let wallpaperDidChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
+    static let themeDidChangeNotification = Notification.Name("minis.chatThemeChanged")
+    static let themeStorageKey = "chatThemeId"
 }
 
 // MARK: - CoreAnimation Backdrop & Filter Runtime
@@ -188,7 +197,7 @@ final class NagramGlassUIView: UIView {
         applyShadow()
 
         themeObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification,
+            forName: NagramOpticsThemeBridge.themeDidChangeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -196,6 +205,12 @@ final class NagramGlassUIView: UIView {
                 self?.applyColors()
             }
         }
+    }
+
+    /// Forces a synchronous theme-colour refresh (called from SwiftUI `updateUIView`
+    /// when `@AppStorage(themeStorageKey)` flips).
+    func refreshTheme() {
+        applyColors()
     }
 
     @available(*, unavailable)
@@ -286,22 +301,29 @@ final class NagramGlassUIView: UIView {
 
         if reduce {
             fillLayer.backgroundColor = NagramOpticsThemeBridge.fallbackInputBackground().resolvedColor(with: traitCollection).cgColor
-            innerRimLayer.strokeColor = UIColor.separator.resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
+            innerRimLayer.strokeColor = NagramOpticsThemeBridge.borderColor().resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
             outerHairlineLayer.strokeColor = UIColor.clear.cgColor
             return
         }
 
         // Exact Nagram GlassBackgroundView `.panel` fill (lines 942–949):
         // Dark: white 0.11 @ 0.85; Light: white 1.0 @ 0.70 (slightly firmer 0.72).
-        // When a custom ChatTheme is active, blend 28% of the theme's surface hue
-        // so warm/tinted themes (Claude, Solarized, etc.) harmonize naturally.
+        // When a custom ChatTheme is active, blend 34% of the theme's surface hue
+        // so warm/tinted themes (Claude, DeepSeek, ChatGPT) harmonize naturally.
         let baseFill: UIColor
+        let themeSurface = NagramOpticsThemeBridge.customThemeSurfaceColor(isDark)
         if isClearStyle {
-            baseFill = isDark ? UIColor(white: 0.08, alpha: 0.34) : UIColor(white: 1.0, alpha: 0.22)
-        } else if let themeSurface = NagramOpticsThemeBridge.customThemeSurfaceColor(isDark) {
+            if let themeSurface {
+                let clearBase = isDark ? UIColor(white: 0.08, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
+                baseFill = Self.blend(clearBase, with: themeSurface, fraction: 0.24)
+                    .withAlphaComponent(isDark ? 0.36 : 0.24)
+            } else {
+                baseFill = isDark ? UIColor(white: 0.08, alpha: 0.34) : UIColor(white: 1.0, alpha: 0.22)
+            }
+        } else if let themeSurface {
             let nagramPanel = isDark ? UIColor(white: 0.11, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
-            baseFill = Self.blend(nagramPanel, with: themeSurface, fraction: 0.28)
-                .withAlphaComponent(isDark ? 0.84 : 0.73)
+            baseFill = Self.blend(nagramPanel, with: themeSurface, fraction: 0.34)
+                .withAlphaComponent(isDark ? 0.85 : 0.74)
         } else {
             baseFill = isDark
                 ? UIColor(white: 0.11, alpha: 0.84)
@@ -321,10 +343,18 @@ final class NagramGlassUIView: UIView {
 
         // Exact Nagram GlassBackgroundView inner rim (lines 1545–1565):
         // Dark: uniform white @ 0.15; Light: uniform white @ 0.60 + subtle 0.045 outer definition.
-        innerRimLayer.strokeColor = UIColor(white: 1.0, alpha: isDark ? 0.15 : 0.60).cgColor
+        // Blend a subtle trace of the custom theme surface when active so warm themes
+        // (e.g. Claude paper) avoid a cold pure-white rim clash.
+        if let themeSurface {
+            let rimBase = UIColor(white: 1.0, alpha: 1.0)
+            innerRimLayer.strokeColor = Self.blend(rimBase, with: themeSurface, fraction: isDark ? 0.25 : 0.20)
+                .withAlphaComponent(isDark ? 0.18 : 0.62).cgColor
+        } else {
+            innerRimLayer.strokeColor = UIColor(white: 1.0, alpha: isDark ? 0.15 : 0.60).cgColor
+        }
         outerHairlineLayer.strokeColor = isDark
             ? UIColor.clear.cgColor
-            : UIColor(white: 0.0, alpha: 0.045).cgColor
+            : NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection).withAlphaComponent(0.045).cgColor
     }
 
     private func applyShadow() {
@@ -362,6 +392,7 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
     var tint: UIColor? = nil
     var showsShadow: Bool = true
     var isClearStyle: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
     func makeUIView(context: Context) -> NagramGlassUIView {
         let v = NagramGlassUIView()
@@ -373,10 +404,12 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: NagramGlassUIView, context: Context) {
+        _ = chatThemeId
         uiView.cornerMode = cornerMode
         uiView.customTintColor = tint
         uiView.showsShadow = showsShadow
         uiView.isClearStyle = isClearStyle
+        uiView.refreshTheme()
     }
 }
 
@@ -781,6 +814,7 @@ final class NagramEdgeEffectUIView: UIView {
     private let maskImageView = UIImageView()
     private var lastMaskGeometry: String = ""
     private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -809,6 +843,15 @@ final class NagramEdgeEffectUIView: UIView {
                 self?.refresh()
             }
         }
+        themeObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refresh()
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -816,6 +859,7 @@ final class NagramEdgeEffectUIView: UIView {
 
     deinit {
         if let wallpaperObserver { NotificationCenter.default.removeObserver(wallpaperObserver) }
+        if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
     }
 
     override func didMoveToWindow() {

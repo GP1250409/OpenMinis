@@ -217,12 +217,12 @@ extension AIChatView {
                         .transition(.opacity)
                 }
             }
-            .foregroundStyle(on ? ChatColors.tint : .secondary)
+            .foregroundStyle(on ? ChatColors.tint : ChatColors.secondaryText)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(
                 Capsule().fill(on ? ChatColors.tint.opacity(0.15)
-                                  : Color.secondary.opacity(0.10))
+                                  : ChatColors.secondaryText.opacity(0.10))
             )
         }
         .buttonStyle(.plain)
