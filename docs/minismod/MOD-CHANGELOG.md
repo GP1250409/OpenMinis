@@ -107,6 +107,11 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `1768331` · 2026-12-06 · 修复 `ContentView+SelectionToolbar.swift` `selectionToolbar` 缺少 `@ViewBuilder` 的编译错误
+- **改动目的**：修复 `0c790fa` 在 `var selectionToolbar: some View` 引入局部常量 `usesNagramFloatingCircles` 后因未标注 `@ViewBuilder` 触发的 Xcode 隐式返回类型推导编译失败（Run `#47582216774` 全部 UIKit/模拟器回归已过，仅此处 1 行编译报错）。
+- **涉及文件**：`src/ios/Views/ContentView/ContentView+SelectionToolbar.swift`（补充 `@ViewBuilder`）。
+- **验证与 CI**：Swift 5/6 parse + `nagram_optics_menu_regression.py`（48 项合约 + 1163 项逻辑）全过；推送并重新触发 `build-ios.yml`。
+
 ### `0c790fa` · 2026-12-06 · 对齐 Nagram 44pt 顶栏/返回胶囊、38pt 弹窗顶角、50pt 底部主 CTA、48pt 独立悬浮圆钮及会话 `...` 二级菜单
 - **改动目的（1:1 对齐 Nagram-iOS 源码与实机截图基线）**：
   1. 将设置页面与所有弹窗内推进子页面的蓝色 `< 设置` / `< AI 服务商` / `< 会话中的技能` 等文字返回键统一替换为 Nagram `44×44pt` 圆形 `<` 液态玻璃胶囊，同时保留边缘右滑返回并支持开关即时还原。
