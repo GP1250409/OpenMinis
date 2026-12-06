@@ -107,37 +107,45 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### `mod-global-theme-20261206` · 2026-12-06 · Phase 1 + Phase 2：全应用 `AppTheme` 语义底座、Nagram 标杆主题预设与设置/分组页/弹窗全局换肤
-- **改动目的**：落地 Apple HIG 语义分层 + Nagram 响应式分发的全 App 主题变量化体系（方案 A，全 App 统一跟随，Default Theme 100% 零侵入还原）：
-  1. **零依赖全局主题底座（`NagramOptics.swift` + `ChatWallpaper.swift`）**：
-     - 在零依赖层新增不可变预构造快照 `AppTheme`（含 Plain + Grouped 双层表面、4 级文字、控件填充/分割线、安全全局 `controlTint` 与语义状态色）、`@Environment(\.appTheme)` 与 `@MainActor AppThemeStore.shared`（同步全窗口 `UIWindow.tintColor`），严格保持 `Support/` 零 `ChatColors` / `ChatThemeStore` 依赖；
-     - 扩展 `NagramOpticsThemeBridge`（新增 `isCustomThemeActive`、`themeRevision`、`groupedPageBackground`、`groupedCardBackground`、`sidebarCardBackground`、`sidebarCardEdgeColor`、`onAccentTextColor`、`controlTintColor`），并在 `NagramOpticsBridgeInstaller` 启动与 `.chatThemeChanged` 时实时同步 `AppThemeStore.shared`。
-  2. **修复既有 3 套主题全局分层与安全强调色 + 新增 3 套 Nagram 标杆主题（`ChatColors.swift` + `Localizable.xcstrings`）**：
-     - 保持 `chatgpt` / `claude` / `deepseek` 原有聊天区 RGB 1 比特不变（保绿 `ThemeMatrix` 720 checks / 99 PNG 与 `ShowUIInteraction` 回归），补齐 Apple HIG 双层 `groupedPageBg` / `groupedCardBg` 与 `controlTint`（如 ChatGPT 采用品牌绿 `#10A37F`/`#19C37D` 消除深色模式下 `#ECECEC` 白底白球 Toggle 事故，DeepSeek 深色提亮至 `#6E8AFF`）；
-     - 新增 3 套 Nagram-iOS 标杆主题预设：**Telegram Day（晴空蓝）**、**Night Tinted（午夜蓝）**、**Night Pure Black（纯黑暗夜）**，并补全中英文字符串。
-  3. **根部注入与集中式分组列表/设置壳层/弹窗染色（`MinisApp.swift`、`NagramGroupedListStyle.swift`、`NagramSettingsChrome.swift`、`LiquidGlassSurface.swift`）**：
-     - `MinisApp` 根视图挂载 `.environment(\.appTheme, themeStore.current)`、`.tint(theme.isDefault ? nil : theme.controlTint)`，并在启动时安装与液态玻璃开关解耦的 `AppThemeGroupedSurfaceStyler`（iOS 16–26+ 通用，自定义主题下接管 `.insetGrouped`/`.grouped` 画布、卡片底色与分割线，切回 Default Theme 即时还原，严格豁免 `NativeAccordionList` / `MessageList` / `.plain` / `.scrollContentBackground(.hidden)` / 自定义 `.listRowBackground`）；
-     - `NagramSettingsChrome` 顶栏羽化切换至 `groupedPageBackground()` 并同步标题/导航按钮色，`LiquidGlassSheetChrome` 与 `NagramSettingsChrome` 向 `.sheet` / `.fullScreenCover` 透传 `appTheme` 与 `.tint`；
-     - `NagramGroupedListStyler` 搜索栏 44pt 胶囊与 `×` 取消按钮、`LiquidGlassSegmentedControl` 全面接入主题同步；
-     - `NativeAccordionList` 由 `UserDefaults.didChangeNotification` 改订 `themeDidChangeNotification` 消除刷新竞态；
-     - 清理 `AppearanceSettingsView`（`SteppedSlider`、`AppIconSettingsView`、`LanguageSettingsView`）、`BackupAndRestoreView`、`LogManagementView` 的硬编码 `.blue` / `.systemGroupedBackground`。
-- **涉及文件（12 个文件）**：
-  - `src/ios/Views/ContentView/Support/NagramOptics.swift`
-  - `src/ios/Views/Chat/AIChatView/Support/ChatColors.swift`
-  - `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift`
-  - `src/ios/MinisApp.swift`
+### `mod-global-theme-20261206` · 2026-12-07 · 合入最新 `310f537` 并修复分组页 Header/Footer 误染卡片底色重叠问题（Phase 1 + Phase 2）
+- **改动目的**：基于最新 `mod-nagram-clean-20261205`（`310f537` / `1de2887`），落地全应用 Apple HIG 语义主题底座 + Nagram 标杆主题预设 + 全局分组/设置页/弹窗换肤，并根治真机反馈的设置项 Header/Footer 卡片重叠问题：
+  1. **根治 iOS 16 分组列表 Section Header / Footer 误染卡片底色与误圆角重叠**：
+     - 定位根因：iOS 16 SwiftUI `List(.insetGrouped)` 的 Section Header / Footer 底层同样是 `UICollectionViewListCell` 辅助视图（`representedElementCategory == .supplementaryView`，`indexPath(for:) == nil`）；原先 `nagramGrouped_apply(_:)` 未拦截 `.supplementaryView` 且 `AppThemeGroupedSurfaceStyler` 把 `originalColor == nil` 误判为不透明并强行涂上 `groupedCardBackground`，导致 Header/Footer 变成与数据卡片贴在一起的 `#252525` 圆角胶囊。
+     - 修复：新增 `isDataRowListCell` + `isThemeableGroupedDataCell` 三重过滤（排除 `Header`/`Footer` 类名、要求 `collectionView.indexPath(for: cell) != nil` 且 `nagramGrouped_apply` 严格门控 `representedElementCategory == .cell`、并校验 `backgroundConfiguration.resolvedBackgroundColor` 非透明）；修正 `BackgroundColorBackup` 区分 `nil` 与显式 `.clear`（`.scrollContentBackground(.hidden)`），并在 `GroupedListCornerTests.swift` 新增真实模拟器验证断言确保 Header/Footer 永不染色、数据卡正常换肤且切回 Default Theme 即时还原。
+  2. **零依赖全局主题底座（`NagramOptics.swift` + `ChatWallpaper.swift`）**：
+     - 新增不可变预构造快照 `AppTheme`、`@Environment(\.appTheme)` 与 `@MainActor AppThemeStore.shared`（同步全窗口 `UIWindow.tintColor`），扩展 `NagramOpticsThemeBridge` 并保持 `Support/` 零 `ChatColors` / `ChatThemeStore` 依赖。
+  3. **修复既有 3 套主题全局分层与安全强调色 + 新增 3 套 Nagram 标杆主题（`ChatColors.swift` + `Localizable.xcstrings`）**：
+     - 保持 `chatgpt` / `claude` / `deepseek` 原有聊天区 RGB 不变，补齐 Apple HIG 双层 `groupedPageBg` / `groupedCardBg` 与安全 `controlTint`（ChatGPT 走品牌绿 `#10A37F`/`#19C37D` 避免深色白底白球 Toggle，DeepSeek 深色提亮至 `#6E8AFF`）；
+     - 新增 **Telegram Day（晴空蓝）**、**Night Tinted（午夜蓝）**、**Night Pure Black（纯黑暗夜）** 3 套 Nagram-iOS 标杆预设。
+  4. **全 App 根注入 + 设置页/分组列表/弹窗集中接管（`MinisApp.swift`、`NagramGroupedListStyle.swift`、`NagramSettingsChrome.swift`、`LiquidGlassSurface.swift`、`NativeAccordionList.swift`、`AppearanceSettingsView.swift`、`BackupAndRestoreView.swift`、`LogManagementView.swift`）**。
+- **验证与 CI**：
+  - 全部本地源码回归与新增 `GroupedListCornerTests` 模拟器主题/Header 隔离校验通过；推送 `mod-global-theme-20261206` 并触发 `build-ios.yml`（`macos-latest`、`scope=incremental`、`baseline_sha=310f537...`）。
+
+### `1de2887` · 2026-12-07 · 根治技能页进入时延、搜索栏顶距提升至 14pt、强制生效 44pt 圆形玻璃 `×` 取消按钮并统一会话内搜索栏
+- **改动目的**：针对真机复测反馈（设置点击技能页面时延、技能/环境变量等全部 `.searchable` 页面搜索框与顶部胶囊间距仍仅 `6pt`、搜索激活态右侧「取消」仍为蓝色文字，以及全项目其余搜索入口排查）：
+  1. **彻底消除技能页面进入时延（`SkillsManagementView` & `SessionSkillsView`）**：
+     - 定位根因：`.onAppear { store.reload() }` 在主线程同步执行 SQLite 查询 + 逐条读取全部 78 个 `SKILL.md`（约 648 KB）+ 78 次 YAML 解析 + 循环内 78 次 `@Published skills.append` 广播 + 80 次目录 stat，直接阻塞 push 动画首帧（而环境变量页直接读内存故无时延）。
+     - 修复：`Skill` 遵守 `Equatable`，`SkillStore.parse(skillMD:)` 标记为 `nonisolated`，`loadSkills()` 改为先组装局部数组后一次性赋值；新增 `SkillStore.reloadAsync()` 将全部磁盘读取、YAML 解析与目录扫描移入 `Task.detached(priority: .userInitiated)` 后台线程，仅在内容变化时单次更新 `@Published skills` 且保留扫描期间的开关/计数改动；`SkillsManagementView` 与 `SessionSkillsView` 全部改用 `.task { await store.reloadAsync() }`。
+  2. **修复全部 9 个 `.searchable` 页面顶部胶囊间距被压至 `6pt` 的根因（`6pt → 14pt`）**：
+     - 定位根因：UIKit `_UINavigationBarSearchContainer` 实测固定 `barHeight = 52pt`，原 `maxYInBar = barHeight - targetHeight - 2.0 = 6.0pt` 将 `desiredYInBar` 硬截断为 `6pt`（真机实测 `18px`）。
+     - 修复：将 `searchBarTopCapsuleGap` 提升至 `14.0pt`；在完全展开态（`barHeight >= 48pt` 或搜索激活）对 `searchBar`、`container` 与中间搜索容器关闭 `clipsToBounds` 并放开底部 6pt 溢出限幅与 `point(inside:with:)` 命中区，折叠态（`< 48pt`）自动恢复裁切防止收缩溢出。
+  3. **根治搜索激活态右侧蓝字「取消」未被替换为 `44×44pt` 圆形液态玻璃 `×` 胶囊的 4 处根因**：
+     - 新增 `UISearchBar.setShowsCancelButton(_:animated:)`、`showsCancelButton` setter、`_UISearchBarSearchContainerView.layoutSubviews` 及 `UISearchTextField.layoutSubviews` 联动钩子，移除 `showsCancelButton == true` 时误拦截动画初帧（`alpha == 0`）的 `alpha > 0.01` 门槛，并增加防重入锁 `isStylingSearchBar`。
+     - 扩展 `findCancelButton` 兼容 `UIButton.Configuration` / `titleLabel` / `attributedTitle` 与相邻搜索容器；完整隐藏 `setTitleColor(.clear)`、`tintColor = .clear`、`configuration.baseForegroundColor` / `attributedTitle.uiKit.foregroundColor`、`titleLabel.isHidden` 与全部子 `UILabel`，并在 `NagramSearchCancelGlassOverlay` 内同步主题前景色与持续抑制文字回显；修正跨容器 `button.frame` 坐标换算与关闭玻璃时的完整复原。
+  4. **全项目其余搜索入口排查与统一（共 11 处搜索入口）**：
+     - 全部 9 处 `.searchable` 页面均通过上述全局 `NagramGroupedListStyle` 统一直通修复；首页底部搜索栏（`ContentView+FAB.swift`）已是 `56pt` 胶囊玻璃 + 图标关闭，无此问题。
+     - 会话内搜索栏（`ChatSearchBar.swift`）原为 `10pt` 方角输入框 + 蓝色 `"Done"` 文字 + `4pt` 顶距，已在 iOS 16–25 液态玻璃下同步升级为全胶囊外/内框、`8pt` 顶部呼吸边距与 `32×32pt` 圆形 `×` 图标关闭按钮（保留 `chatSearchDone` 无障碍标识，iOS 26+ 及关闭玻璃不变）。
+- **涉及文件（7 个文件）**：
   - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
-  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
-  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`
-  - `src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`
-  - `src/ios/Views/Settings/AppearanceSettingsView.swift`
-  - `src/ios/Views/Settings/BackupAndRestoreView.swift`
-  - `src/ios/Views/Settings/LogManagementView.swift`
-  - `src/ios/Localizable.xcstrings`
+  - `src/ios/Agent/Session/SkillStore.swift`
+  - `src/ios/Views/Skills/SkillsManagementView.swift`
+  - `src/ios/Views/Chat/SessionSkillsView.swift`
+  - `src/ios/Views/Chat/AIChatView/Overlays/ChatSearchBar.swift`
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`
   - `scripts/nagram_optics_menu_regression.py`
 - **验证与 CI**：
-  - 本地源码回归全绿：`nagram_optics_menu_regression.py`（`checks=74` 接线合约）、`appearance_secondary_regression.py --source-only`（`checks=9`）、`theme_matrix_regression.py --source-only`（`wiring=5`）、`sidebar_recent_regression.py` 源码段（`checks=48`）、`bundle_identity_check.py`、`settings_menu_regression.py --source-only`。
-  - 推送分支 `mod-global-theme-20261206` 并触发 `build-ios.yml`（`runner=macos-latest`）执行全量编译与 macOS 模拟器 UIKit 回归。
+  - 全部 6 个修改 Swift 文件 `swiftc -parse -swift-version 5` / `6` 全过，`nagram_optics_menu_regression.py`（`checks=71` 接线 / `1163` 逻辑）及 `glass_home_popup_chrome` / `browser_reader_chrome` / `sidebar_recent` / `bundle_identity_check` 全绿；`GroupedListCornerTests.swift` 新增 `52pt` 抽屉下 `>= 12pt` 顶距与 `44×44pt` `NagramSearchCancelGlassOverlay` 替换及蓝字隐藏的真实 UIKit 模拟器断言。
+  - 前序 CI `#47659709193`（`dd3138b`）已 `completed/success`；本次推送 `mod-nagram-clean-20261205` 并触发增量构建 `build-ios.yml`（`scope=incremental`、`baseline_sha=dd3138b`、`runner=macos-latest`）。
 
 ### `3458649` · 2026-12-06 · 修复 CI 构建 #47655585356 的 `NagramSettingsChromeBridge` 方法名编译错误
 - **改动目的**：修复 `692ab86` 触发的 `build-ios.yml` Run `#47655585356`（Step #16 `MOD UIKit regression tests`）编译报错：`NagramSettingsChromeBridge.syncSearchState(on:)` 误调用了不存在的 `NagramSettingsNavRegistry.navigationBarDidLayout(_:)`，更正为实际存在的 `NagramSettingsNavRegistry.syncBarIfManaged(_:)`。

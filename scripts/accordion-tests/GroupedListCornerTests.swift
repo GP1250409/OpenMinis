@@ -166,6 +166,58 @@ extension AccordionTestApp {
 
         UserDefaults.standard.set(true, forKey: LiquidGlassLegacySettings.defaultsKey)
         NotificationCenter.default.post(name: LiquidGlassLegacySettings.didChangeNotification, object: nil)
+        host.view.layoutIfNeeded()
+        cv.layoutIfNeeded()
+        pump(0.3)
+
+        // Custom theme isolation proof: data rows take groupedCardBackground while
+        // section header supplementary UICollectionViewListCells stay transparent on
+        // groupedPageBackground (never painted as stacked rounded pills).
+        AppThemeGroupedSurfaceStyler.installIfNeeded()
+        let prevCustomActive = NagramOpticsThemeBridge.isCustomThemeActive
+        let prevGroupedPage = NagramOpticsThemeBridge.groupedPageBackground
+        let prevGroupedCard = NagramOpticsThemeBridge.groupedCardBackground
+        let testPageBg = UIColor(red: 16.0 / 255.0, green: 24.0 / 255.0, blue: 36.0 / 255.0, alpha: 1.0)
+        let testCardBg = UIColor(red: 40.0 / 255.0, green: 76.0 / 255.0, blue: 120.0 / 255.0, alpha: 1.0)
+        NagramOpticsThemeBridge.isCustomThemeActive = { true }
+        NagramOpticsThemeBridge.groupedPageBackground = { testPageBg }
+        NagramOpticsThemeBridge.groupedCardBackground = { testCardBg }
+        NotificationCenter.default.post(name: NagramOpticsThemeBridge.themeDidChangeNotification, object: nil)
+        host.view.layoutIfNeeded()
+        cv.layoutIfNeeded()
+        pump(0.35)
+
+        let themedImage = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        let themedCardFrame = s1r0.convert(s1r0.bounds, to: host.view)
+        let themedCardPx = samplePixel(themedImage, at: CGPoint(x: themedCardFrame.maxX - 24, y: themedCardFrame.midY))
+        print("GROUPED_THEME_CARD px=\(themedCardPx)")
+        fflush(stdout)
+        check(themedCardPx.2 >= 95 && themedCardPx.2 > themedCardPx.0 + 40,
+              "custom theme paints grouped data row card fill (\(themedCardPx))")
+
+        let headers = cv.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader)
+        let headerView: UIView? = headers.first ?? cv.subviews.first(where: {
+            let name = NSStringFromClass(type(of: $0))
+            return (name.contains("Header") || name.contains("Footer")) && !$0.isHidden && $0.bounds.height > 8.0
+        })
+        check(headerView != nil, "grouped list exposes visible section header supplementary views")
+        if let header = headerView {
+            let headerFrame = header.convert(header.bounds, to: host.view)
+            let headerPx = samplePixel(themedImage, at: CGPoint(x: headerFrame.maxX - 24, y: headerFrame.midY))
+            print("GROUPED_THEME_HEADER frame=\(headerFrame) px=\(headerPx)")
+            fflush(stdout)
+            check(headerPx.2 < 70 && headerPx.2 < themedCardPx.2 - 35,
+                  "section header stays transparent over grouped page canvas instead of card fill (\(headerPx) vs card \(themedCardPx))")
+        }
+
+        NagramOpticsThemeBridge.isCustomThemeActive = prevCustomActive
+        NagramOpticsThemeBridge.groupedPageBackground = prevGroupedPage
+        NagramOpticsThemeBridge.groupedCardBackground = prevGroupedCard
+        NotificationCenter.default.post(name: NagramOpticsThemeBridge.themeDidChangeNotification, object: nil)
+        pump(0.25)
+
         print("GROUPED_LIST_CORNER_UIKIT_PASS radius=26"); fflush(stdout)
         settingsBackCapsuleTest()
     }
@@ -271,9 +323,10 @@ extension AccordionTestApp {
         }
 
         // Verify global UISearchBar / UISearchTextField Nagram 44pt / 22pt capsule styling,
-        // icon right-shift, active 44pt circular `×` glass close capsule, active-search back-button
-        // hiding, and glass-OFF restoration.
-        let testSearchBar = UISearchBar(frame: CGRect(x: 0, y: 44, width: 320, height: 60))
+        // 14pt top clearance below top 44pt nav capsules (even inside UIKit's 52pt drawer),
+        // icon right-shift, active 44pt circular `×` glass close capsule, active-search
+        // back-button hiding, and glass-OFF restoration.
+        let testSearchBar = UISearchBar(frame: CGRect(x: 0, y: 44, width: 320, height: 52))
         nav.navigationBar.addSubview(testSearchBar)
         testSearchBar.layoutIfNeeded()
         testSearchBar.searchTextField.layoutIfNeeded()
@@ -295,20 +348,57 @@ extension AccordionTestApp {
                   && testSearchBar.searchTextField.layer.cornerCurve == .circular,
                   "UISearchTextField renders at Nagram 44pt height with 22pt full circular capsule corner radius when Liquid Glass is ON")
         }
+        if let backBtn = nav.navigationBar.subviews.compactMap({ $0 as? NagramSettingsBackCapsuleButton }).first {
+            let backFrameInNav = backBtn.convert(backBtn.bounds, to: nav.navigationBar)
+            let fieldFrameInNav = testSearchBar.searchTextField.convert(testSearchBar.searchTextField.bounds, to: nav.navigationBar)
+            let gapBelowBack = fieldFrameInNav.minY - backFrameInNav.maxY
+            print("SEARCH_BAR_TOP_GAP backMaxY=\(backFrameInNav.maxY) fieldMinY=\(fieldFrameInNav.minY) gap=\(gapBelowBack)")
+            fflush(stdout)
+            check(gapBelowBack >= 12.0 && !testSearchBar.clipsToBounds,
+                  "UISearchTextField preserves >= 12pt breathing gap below 44pt top nav capsule without clipping inside 52pt drawer")
+        }
 
-        // Activating search (showsCancelButton = true) hides persistent `<` back capsule so it never overlaps the search field.
-        testSearchBar.showsCancelButton = true
+        // Activating search (`setShowsCancelButton(true, animated: true)`) replaces native
+        // blue Cancel text with a 44×44pt circular Liquid Glass `×` overlay AND hides the
+        // persistent `<` back capsule so it never overlaps the search field.
+        testSearchBar.setShowsCancelButton(true, animated: true)
         testSearchBar.setNeedsLayout()
         testSearchBar.layoutIfNeeded()
+        pump(0.15)
         nav.navigationBar.setNeedsLayout()
         nav.navigationBar.layoutIfNeeded()
         if let persistentDuringSearch = nav.navigationBar.subviews.compactMap({ $0 as? NagramSettingsBackCapsuleButton }).first {
             check(persistentDuringSearch.isHidden,
                   "persistent < back capsule hides immediately when search activates")
         }
-        testSearchBar.showsCancelButton = false
+        var foundCancelOverlay: UIView?
+        var foundCancelBtn: UIButton?
+        var scanQueue: [UIView] = testSearchBar.subviews
+        var scanIdx = 0
+        while scanIdx < scanQueue.count {
+            let v = scanQueue[scanIdx]
+            scanIdx += 1
+            if v === testSearchBar.searchTextField { continue }
+            if let btn = v as? UIButton {
+                if let ov = btn.subviews.first(where: { NSStringFromClass(type(of: $0)).contains("NagramSearchCancelGlassOverlay") }) {
+                    foundCancelBtn = btn
+                    foundCancelOverlay = ov
+                    break
+                }
+            }
+            scanQueue.append(contentsOf: v.subviews)
+        }
+        print("SEARCH_CANCEL_CHECK btn=\(String(describing: foundCancelBtn)) overlayFrame=\(String(describing: foundCancelOverlay?.frame)) titleHidden=\(String(describing: foundCancelBtn?.titleLabel?.isHidden)) titleAlpha=\(String(describing: foundCancelBtn?.titleLabel?.alpha))")
+        fflush(stdout)
+        check(foundCancelBtn != nil && foundCancelOverlay != nil
+              && abs((foundCancelOverlay?.bounds.width ?? 0) - 44.0) < 0.75
+              && abs((foundCancelOverlay?.bounds.height ?? 0) - 44.0) < 0.75
+              && ((foundCancelBtn?.titleLabel?.isHidden ?? true) || (foundCancelBtn?.titleLabel?.alpha ?? 0) < 0.05),
+              "active UISearchBar replaces Cancel text with 44x44pt circular Liquid Glass xmark overlay and hides blue title")
+        testSearchBar.setShowsCancelButton(false, animated: false)
         testSearchBar.setNeedsLayout()
         testSearchBar.layoutIfNeeded()
+        pump(0.1)
         nav.navigationBar.setNeedsLayout()
         nav.navigationBar.layoutIfNeeded()
 

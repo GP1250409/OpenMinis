@@ -90,6 +90,9 @@ def check_wiring_contracts():
     offload_dialog = read('Views/Chat/OffloadPermissionDialog.swift')
     move_sheet = read('Views/Chat/AIChatView/Sheets/MoveToSessionSheet.swift')
     skills_mgmt = read('Views/Skills/SkillsManagementView.swift')
+    session_skills = read('Views/Chat/SessionSkillsView.swift')
+    skill_store = read('Agent/Session/SkillStore.swift')
+    chat_search_bar = read('Views/Chat/AIChatView/Overlays/ChatSearchBar.swift')
     ish_terminal = read('Views/Rootfs/ISHTerminalView.swift')
     mcp_integrations = read('Views/MCP/MCPIntegrationsView.swift')
     usage_stats = read('Views/Chat/UsageStatsView.swift')
@@ -355,6 +358,10 @@ def check_wiring_contracts():
          and 'appearance.backButtonAppearance = backAppearance' in settings_chrome,
          'NagramSettingsChrome synchronously intercepts UINavigationItem back-button resets, prepares back capsules pre-push, and blanks native back indicator'),
         ('nagramGrouped_searchBarLayoutSubviews' in grouped_list
+         and 'nagramGrouped_setShowsCancelButton' in grouped_list
+         and 'nagramGrouped_searchBarPointInside' in grouped_list
+         and 'nagramGrouped_searchContainerLayoutSubviews' in grouped_list
+         and '_UISearchBarSearchContainerView' in grouped_list
          and 'nagramGrouped_searchBarSizeThatFits' in grouped_list
          and 'nagramGrouped_searchBarIntrinsicContentSize' in grouped_list
          and 'nagramGrouped_searchTextFieldLayoutSubviews' in grouped_list
@@ -363,6 +370,7 @@ def check_wiring_contracts():
          and 'restoreSearchBarIfNeeded' in grouped_list
          and 'searchFieldTargetHeight: CGFloat = 44.0' in grouped_list
          and 'searchFieldCornerRadius: CGFloat = 22.0' in grouped_list
+         and 'searchBarTopCapsuleGap: CGFloat = 14.0' in grouped_list
          and 'searchBarExpandedHeight: CGFloat = 60.0' in grouped_list
          and 'searchIconHorizontalOffset: CGFloat = 6.0' in grouped_list
          and 'NagramSearchCancelGlassOverlay' in grouped_list
@@ -373,6 +381,11 @@ def check_wiring_contracts():
          and 'navContentRowHeight' in grouped_list
          and 'visibleSearchBar' in settings_chrome
          and 'solidTopAlphaOverride' in optics
+         and 'reloadAsync()' in skill_store
+         and '.task { await store.reloadAsync() }' in skills_mgmt
+         and '.task { await store.reloadAsync() }' in session_skills
+         and 'Image(systemName: "xmark")' in chat_search_bar
+         and 'usesLegacyGlassChrome' in chat_search_bar
          and 'solidTopAlphaOverride' in settings_chrome
          and '.navigationBarTitleDisplayMode(.inline)' in skills_mgmt,
          'UISearchBar / UISearchTextField enforce Nagram 44pt/22pt capsule, +6pt icon inset, 44pt circular xmark cancel pill, collapse anti-flash, active-search back-capsule hiding, and tight non-clipping search veil'),
@@ -439,13 +452,16 @@ def check_wiring_contracts():
          and 'static let nagramNightPureBlack = ChatTheme(' in chat_colors
          and 'let groupedPageBg, groupedCardBg, controlTint: ChatThemePair' in chat_colors
          and 'enum AppThemeGroupedSurfaceStyler' in grouped_list
+         and 'isDataRowListCell(' in grouped_list
+         and 'isThemeableGroupedDataCell(' in grouped_list
+         and 'layoutAttributes.representedElementCategory == .cell' in grouped_list
          and 'NagramOpticsThemeBridge.groupedPageBackground()' in settings_chrome
          and 'NagramOpticsThemeBridge.groupedPageBackground()' in surface
          and '.environment(\\.appTheme, theme)' in settings_chrome
          and '.environment(\\.appTheme, theme)' in surface
          and 'NagramOpticsThemeBridge.themeDidChangeNotification' in accordion
          and 'UserDefaults.didChangeNotification' not in accordion,
-         'ChatTheme provides Apple HIG grouped surfaces + safe controlTint + 3 Nagram presets, and Settings/Sheets/GroupedLists/NativeAccordionList react live via AppTheme & themeDidChangeNotification'),
+         'ChatTheme provides Apple HIG grouped surfaces + safe controlTint + 3 Nagram presets, and Settings/Sheets/GroupedLists/NativeAccordionList react live via AppTheme & themeDidChangeNotification while strictly excluding Header/Footer supplementary views'),
         ('appTheme.controlTint' in appearance_settings
          and 'appTheme.groupedPageBg' in backup_restore_container
          and 'appTheme.groupedPageBg' in log_mgmt

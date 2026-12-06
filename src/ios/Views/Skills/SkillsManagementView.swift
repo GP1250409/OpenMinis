@@ -119,7 +119,7 @@ struct SkillsManagementView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text(AppLocalized("Search skills")))
-        .onAppear { store.reload() }
+        .task { await store.reloadAsync() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if #available(iOS 26.0, *) {
@@ -196,7 +196,7 @@ struct SkillsManagementView: View {
             ImportSkillSheet()
         }
         .fullScreenCover(isPresented: $showSkillsBrowser, onDismiss: {
-            store.reload()
+            Task { await store.reloadAsync() }
         }) {
             MinisSkillsBrowserView()
         }
