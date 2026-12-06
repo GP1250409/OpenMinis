@@ -270,27 +270,55 @@ extension AccordionTestApp {
                   "synchronous UINavigationItem swizzle blocks hidesBackButton/leftItemsSupplementBackButton/leftBarButtonItems reset with zero frame flash")
         }
 
-        // Verify global UISearchBar / UISearchTextField 52pt / 26pt capsule styling and glass-OFF restoration.
-        let testSearchBar = UISearchBar(frame: CGRect(x: 0, y: 44, width: 320, height: 70))
+        // Verify global UISearchBar / UISearchTextField Nagram 44pt / 22pt capsule styling,
+        // icon right-shift, active 44pt circular `×` glass close capsule, active-search back-button
+        // hiding, and glass-OFF restoration.
+        let testSearchBar = UISearchBar(frame: CGRect(x: 0, y: 44, width: 320, height: 60))
         nav.navigationBar.addSubview(testSearchBar)
         testSearchBar.layoutIfNeeded()
         testSearchBar.searchTextField.layoutIfNeeded()
-        let fittedSearchSize = testSearchBar.sizeThatFits(CGSize(width: 320, height: 52))
-        check(fittedSearchSize.height >= 69.5,
-              "UISearchBar expands height to >= 70pt to host 52pt pill with 10pt clearance below 44pt capsules")
+        let fittedSearchSize = testSearchBar.sizeThatFits(CGSize(width: 320, height: 44))
+        check(fittedSearchSize.height >= 59.5,
+              "UISearchBar expands height to >= 60pt (Nagram NavigationBarSearchContentNode.nominalHeight)")
         if let bgImg = testSearchBar.searchFieldBackgroundImage(for: .normal) {
-            check(abs(bgImg.size.height - 52.0) < 0.5,
-                  "UISearchBar applies 52pt-tall stretchable capsule searchFieldBackgroundImage")
+            check(abs(bgImg.size.height - 44.0) < 0.5,
+                  "UISearchBar applies Nagram 44pt-tall stretchable capsule searchFieldBackgroundImage")
         } else {
-            check(false, "UISearchBar applies 52pt-tall stretchable capsule searchFieldBackgroundImage")
+            check(false, "UISearchBar applies Nagram 44pt-tall stretchable capsule searchFieldBackgroundImage")
         }
+        check(testSearchBar.positionAdjustment(for: .search).horizontal >= 5.5,
+              "UISearchBar shifts magnifying glass right inside 22pt capsule radius")
         let tfHeight = testSearchBar.searchTextField.bounds.height
         if tfHeight > 1 {
-            check(abs(tfHeight - 52.0) < 0.75
-                  && abs(testSearchBar.searchTextField.layer.cornerRadius - 26.0) < 0.75
+            check(abs(tfHeight - 44.0) < 0.75
+                  && abs(testSearchBar.searchTextField.layer.cornerRadius - 22.0) < 0.75
                   && testSearchBar.searchTextField.layer.cornerCurve == .circular,
-                  "UISearchTextField renders at 52pt height with 26pt full circular capsule corner radius when Liquid Glass is ON")
+                  "UISearchTextField renders at Nagram 44pt height with 22pt full circular capsule corner radius when Liquid Glass is ON")
         }
+
+        // Activating search (showsCancelButton = true) hides persistent `<` back capsule so it never overlaps the search field.
+        testSearchBar.showsCancelButton = true
+        testSearchBar.setNeedsLayout()
+        testSearchBar.layoutIfNeeded()
+        nav.navigationBar.setNeedsLayout()
+        nav.navigationBar.layoutIfNeeded()
+        if let persistentDuringSearch = nav.navigationBar.subviews.compactMap({ $0 as? NagramSettingsBackCapsuleButton }).first {
+            check(persistentDuringSearch.isHidden,
+                  "persistent < back capsule hides immediately when search activates")
+        }
+        testSearchBar.showsCancelButton = false
+        testSearchBar.setNeedsLayout()
+        testSearchBar.layoutIfNeeded()
+        nav.navigationBar.setNeedsLayout()
+        nav.navigationBar.layoutIfNeeded()
+
+        // Verify NagramGlassActionSheetInterceptor recognizes standard .actionSheet UIAlertController
+        // whose actions are created via UIAlertAction(title:style:handler:).
+        let sampleAlert = UIAlertController(title: "Feedback", message: nil, preferredStyle: .actionSheet)
+        sampleAlert.addAction(UIAlertAction(title: "Report Bug", style: .default) { _ in })
+        sampleAlert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in })
+        check(NagramGlassActionSheetInterceptor.shouldStyle(sampleAlert),
+              "NagramGlassActionSheetInterceptor captures UIAlertAction handlers and qualifies .actionSheet for glass styling")
 
         if let pop = nav.interactivePopGestureRecognizer, let delegate = pop.delegate {
             let allowsPop = delegate.gestureRecognizerShouldBegin?(pop) ?? true

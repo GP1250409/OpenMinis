@@ -463,8 +463,12 @@ struct ToolCapsuleView: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .background(ChatColors.toolPillBg)
-            .clipShape(Capsule())
+            .modifier(LiquidGlassChatCardSurface(
+                shape: Capsule(),
+                fallbackFill: ChatColors.toolPillBg,
+                fallbackBorder: ChatColors.toolBorder,
+                fallbackBorderWidth: 0.5
+            ))
             .overlay(
                 Group {
                     if isActive {
@@ -473,10 +477,6 @@ struct ToolCapsuleView: View {
                             .allowsHitTesting(false)
                     }
                 }
-            )
-            .overlay(
-                Capsule()
-                    .stroke(ChatColors.toolBorder, lineWidth: 0.5)
             )
             .contentShape(Capsule())
             .onTapGesture {
@@ -1269,12 +1269,12 @@ struct ThinkingBlockView: View {
         // pass. Keep the title at its top, never vertically centre the new
         // shorter content in the old expanded cell during that hand-off.
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(ChatColors.thinkingBg)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(ChatColors.thinkingBorder, lineWidth: 0.5)
-        )
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            fallbackFill: ChatColors.thinkingBg,
+            fallbackBorder: ChatColors.thinkingBorder,
+            fallbackBorderWidth: 0.5
+        ))
         .task(id: block.id) {
             // One-shot per-block auto-expand. Runs when this cell first hosts
             // a given thinking block (block.id is stable across content

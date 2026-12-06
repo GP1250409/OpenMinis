@@ -489,6 +489,10 @@ enum NagramOpticsBridgeInstaller {
             guard let theme = ChatThemeStore.current else { return nil }
             return isDark ? theme.inputBg.dark : theme.inputBg.light
         }
+        NagramOpticsThemeBridge.customThemeInputBorderColor = { isDark in
+            guard let theme = ChatThemeStore.current else { return nil }
+            return isDark ? theme.inputBorder.dark : theme.inputBorder.light
+        }
         NagramOpticsThemeBridge.customThemeBubbleSurfaceColor = { isDark in
             guard let theme = ChatThemeStore.current else { return nil }
             return isDark ? theme.userBubble.dark : theme.userBubble.light

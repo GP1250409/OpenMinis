@@ -5,6 +5,12 @@ struct ModelGroupDetailView: View {
     let groupId: String
     @ObservedObject private var store = ProviderConfigStore.shared
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
+
+    private var usesGlassInlineSegmented: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassLegacyEnabled
+    }
 
     @State private var editingName = ""
     @State private var showAddModels = false
@@ -275,7 +281,7 @@ struct ModelGroupDetailView: View {
                 if group.defaultThinkingLevel != nil {
                     let maxLevel = groupMaxThinkingLevel(group)
                     let levels = groupThinkingLevels(group)
-                    Picker("Intensity", selection: Binding(
+                    let intensityBinding = Binding<ThinkingLevel>(
                         get: {
                             // [T-thinking-levels-data-driven] A stored level may
                             // no longer be offered (the catalog now declares a
@@ -294,12 +300,24 @@ struct ModelGroupDetailView: View {
                             updated.defaultThinkingLevel = min(level, maxLevel)
                             store.updateGroup(updated)
                         }
-                    )) {
-                        ForEach(levels, id: \.self) { level in
-                            Text(level.displayName).tag(level)
+                    )
+                    if usesGlassInlineSegmented {
+                        LiquidGlassSegmentedControl(
+                            selection: intensityBinding,
+                            segments: levels.map {
+                                .init(option: $0, title: LocalizedStringKey($0.displayName))
+                            },
+                            size: .inline
+                        )
+                        .padding(.vertical, 4)
+                    } else {
+                        Picker("Intensity", selection: intensityBinding) {
+                            ForEach(levels, id: \.self) { level in
+                                Text(level.displayName).tag(level)
+                            }
                         }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                 }
 
                 // Context Limit

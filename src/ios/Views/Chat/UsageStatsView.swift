@@ -267,6 +267,7 @@ struct UsageStatsView: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
+                            .tint(.primary)
                         }
                     }
                 }

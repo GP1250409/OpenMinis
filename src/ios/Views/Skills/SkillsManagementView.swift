@@ -23,6 +23,13 @@ enum SkillSortKey: String, CaseIterable, Identifiable {
         case .modified: return "Date Modified"
         }
     }
+
+    var localizedTitle: String {
+        switch self {
+        case .name: return AppLocalized("Name")
+        case .modified: return AppLocalized("Date Modified")
+        }
+    }
 }
 
 struct SkillsManagementView: View {
@@ -40,6 +47,7 @@ struct SkillsManagementView: View {
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
     @AppStorage("skillsList.sortKey") private var sortKeyRaw: String = SkillSortKey.name.rawValue
     @AppStorage("skillsList.sortAscending") private var sortAscending: Bool = true
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
     private var filteredSkills: [Skill] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -114,57 +122,73 @@ struct SkillsManagementView: View {
         .onAppear { store.reload() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                // Sort menu — same structure as the file browser's (sort-key
-                // picker + direction toggle), persisted via AppStorage.
-                Menu {
-                    Picker(selection: $sortKeyRaw) {
-                        ForEach(SkillSortKey.allCases) { key in
-                            Text(key.label).tag(key.rawValue)
+                if #available(iOS 26.0, *) {
+                    skillsSortMenu
+                } else if liquidGlassEnabled {
+                    LiquidGlassAnchorMenuButton(
+                        horizontalAnchor: .trailing,
+                        buildSections: {
+                            let sortItems = SkillSortKey.allCases.map { key in
+                                LiquidGlassMenuItem(
+                                    title: key.localizedTitle,
+                                    isSelected: sortKeyRaw == key.rawValue
+                                ) {
+                                    sortKeyRaw = key.rawValue
+                                }
+                            }
+                            let dirItem = LiquidGlassMenuItem(
+                                title: sortAscending ? AppLocalized("Ascending") : AppLocalized("Descending"),
+                                systemImage: sortAscending ? "arrow.up" : "arrow.down"
+                            ) {
+                                sortAscending.toggle()
+                            }
+                            return [
+                                LiquidGlassMenuSection(headerTitle: AppLocalized("Sort By"), items: sortItems),
+                                LiquidGlassMenuSection(items: [dirItem]),
+                            ]
                         }
-                    } label: {
-                        Text("Sort By")
+                    ) {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
-                    Button {
-                        sortAscending.toggle()
-                    } label: {
-                        Label(
-                            sortAscending ? "Ascending" : "Descending",
-                            systemImage: sortAscending ? "arrow.up" : "arrow.down"
-                        )
-                    }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 15, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
+                } else {
+                    skillsSortMenu
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        showImportSheet = true
-                    } label: {
-                        Label(AppLocalized("Import Skill"), systemImage: "square.and.arrow.down")
-                    }
-                    Button {
-                        showSkillsBrowser = true
-                    } label: {
-                        Label(AppLocalized("Minis Skills"), systemImage: "globe")
-                    }
-                    // Skill iCloud sync is wired through SyncV2; hide the
-                    // force-sync entry entirely when the user has the
-                    // feature off in Settings (no-op otherwise).
-                    if #available(iOS 17.0, *), iCloudSyncEnabled {
-                        Divider()
-                        Button {
-                            forceSyncAllSkills()
-                        } label: {
-                            Label(AppLocalized("Force iCloud Sync All"), systemImage: "icloud.and.arrow.up")
+                if #available(iOS 26.0, *) {
+                    skillsAddMenu
+                } else if liquidGlassEnabled {
+                    LiquidGlassAnchorMenuButton(
+                        horizontalAnchor: .trailing,
+                        buildSections: {
+                            var sections: [LiquidGlassMenuSection] = [
+                                LiquidGlassMenuSection(items: [
+                                    LiquidGlassMenuItem(title: AppLocalized("Import Skill"), systemImage: "square.and.arrow.down") {
+                                        showImportSheet = true
+                                    },
+                                    LiquidGlassMenuItem(title: AppLocalized("Minis Skills"), systemImage: "globe") {
+                                        showSkillsBrowser = true
+                                    },
+                                ])
+                            ]
+                            if #available(iOS 17.0, *), iCloudSyncEnabled {
+                                sections.append(LiquidGlassMenuSection(items: [
+                                    LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync All"), systemImage: "icloud.and.arrow.up") {
+                                        forceSyncAllSkills()
+                                    }
+                                ]))
+                            }
+                            return sections
                         }
+                    ) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
+                } else {
+                    skillsAddMenu
                 }
             }
         }
@@ -189,6 +213,57 @@ struct SkillsManagementView: View {
             }
         }
         .animation(.spring(response: 0.3), value: toastMessage)
+    }
+
+    private var skillsSortMenu: some View {
+        Menu {
+            Picker(selection: $sortKeyRaw) {
+                ForEach(SkillSortKey.allCases) { key in
+                    Text(key.label).tag(key.rawValue)
+                }
+            } label: {
+                Text("Sort By")
+            }
+            Button {
+                sortAscending.toggle()
+            } label: {
+                Label(
+                    sortAscending ? "Ascending" : "Descending",
+                    systemImage: sortAscending ? "arrow.up" : "arrow.down"
+                )
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.system(size: 15, weight: .medium))
+                .modifier(LiquidGlassNavBarIconChrome())
+        }
+    }
+
+    private var skillsAddMenu: some View {
+        Menu {
+            Button {
+                showImportSheet = true
+            } label: {
+                Label(AppLocalized("Import Skill"), systemImage: "square.and.arrow.down")
+            }
+            Button {
+                showSkillsBrowser = true
+            } label: {
+                Label(AppLocalized("Minis Skills"), systemImage: "globe")
+            }
+            if #available(iOS 17.0, *), iCloudSyncEnabled {
+                Divider()
+                Button {
+                    forceSyncAllSkills()
+                } label: {
+                    Label(AppLocalized("Force iCloud Sync All"), systemImage: "icloud.and.arrow.up")
+                }
+            }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .medium))
+                .modifier(LiquidGlassNavBarIconChrome())
+        }
     }
 
     private func forceSyncAllSkills() {
@@ -262,7 +337,13 @@ struct SkillSourceURLContextMenu: ViewModifier {
 
 private struct ImportSkillSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
     @State private var importMode: ImportMode = .url
+
+    private var usesGlassInlineSegmented: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassLegacyEnabled
+    }
     @State private var urlText = ""
     @State private var pastedContent = ""
     @State private var isImporting = false
@@ -278,15 +359,29 @@ private struct ImportSkillSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Import Method", selection: $importMode) {
-                    ForEach(ImportMode.allCases, id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
+                if usesGlassInlineSegmented {
+                    LiquidGlassSegmentedControl(
+                        selection: $importMode,
+                        segments: ImportMode.allCases.map {
+                            .init(option: $0, title: LocalizedStringKey($0.rawValue))
+                        },
+                        size: .inline
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .padding(.horizontal)
+                    .padding(.vertical, 4)
+                } else {
+                    Picker("Import Method", selection: $importMode) {
+                        ForEach(ImportMode.allCases, id: \.self) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .padding(.horizontal)
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-                .padding(.horizontal)
 
                 switch importMode {
                 case .url:

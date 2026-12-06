@@ -91,6 +91,10 @@ def check_wiring_contracts():
     move_sheet = read('Views/Chat/AIChatView/Sheets/MoveToSessionSheet.swift')
     skills_mgmt = read('Views/Skills/SkillsManagementView.swift')
     ish_terminal = read('Views/Rootfs/ISHTerminalView.swift')
+    mcp_integrations = read('Views/MCP/MCPIntegrationsView.swift')
+    usage_stats = read('Views/Chat/UsageStatsView.swift')
+    thinking_rules = read('Views/Providers/ThinkingRulesSection.swift')
+    model_group_detail = read('Views/Providers/ModelGroupDetailView.swift')
 
     checks = [
         # 1. Nagram Optics runtime & parameters
@@ -356,16 +360,21 @@ def check_wiring_contracts():
          and 'styleSearchBarIfNeeded' in grouped_list
          and 'styleSearchTextFieldIfNeeded' in grouped_list
          and 'restoreSearchBarIfNeeded' in grouped_list
-         and 'searchFieldTargetHeight: CGFloat = 52.0' in grouped_list
-         and 'searchFieldCornerRadius: CGFloat = 26.0' in grouped_list
-         and 'searchBarTopCapsuleGap: CGFloat = 10.0' in grouped_list
+         and 'searchFieldTargetHeight: CGFloat = 44.0' in grouped_list
+         and 'searchFieldCornerRadius: CGFloat = 22.0' in grouped_list
+         and 'searchBarExpandedHeight: CGFloat = 60.0' in grouped_list
+         and 'searchIconHorizontalOffset: CGFloat = 6.0' in grouped_list
+         and 'NagramSearchCancelGlassOverlay' in grouped_list
+         and 'NagramSettingsChromeBridge' in grouped_list
+         and 'NagramSettingsChromeBridge' in settings_chrome
+         and 'isSearchActive(' in settings_chrome
          and 'setSearchFieldBackgroundImage' in grouped_list
          and 'navContentRowHeight' in grouped_list
          and 'visibleSearchBar' in settings_chrome
          and 'solidTopAlphaOverride' in optics
          and 'solidTopAlphaOverride' in settings_chrome
          and '.navigationBarTitleDisplayMode(.inline)' in skills_mgmt,
-         'UISearchBar / UISearchTextField enforce 52pt height, 26pt capsule radius, 10pt top capsule clearance, clean restore on glass OFF, and search-bar-aware top veil'),
+         'UISearchBar / UISearchTextField enforce Nagram 44pt/22pt capsule, +6pt icon inset, 44pt circular xmark cancel pill, collapse anti-flash, active-search back-capsule hiding, and tight non-clipping search veil'),
         ('persistentBackButton' in settings_chrome
          and 'NagramSettingsBackSpacerView' in settings_chrome
          and 'layoutPersistentBackButton' in settings_chrome
@@ -374,13 +383,36 @@ def check_wiring_contracts():
          and 'nagramSettings_layoutSubviews' in settings_chrome
          and 'previousCount >= 2 && newCount >= 2' in settings_chrome,
          'NagramSettingsChrome mounts one persistent zero-flicker < back capsule on UINavigationBar with transparent spacer items on pushed controllers'),
-        ('glassTabSwitcher' in backup_restore_container
-         and 'RoundedRectangle(cornerRadius: 26, style: .continuous)' in backup_restore_container
-         and 'RoundedRectangle(cornerRadius: 22, style: .continuous)' in backup_restore_container
-         and '.frame(height: 52)' in backup_restore_container
-         and 'matchedGeometryEffect(id: "backupTabThumb"' in backup_restore_container
-         and '.pickerStyle(.segmented)' in backup_restore_container,
-         'BackupAndRestoreView renders a 52pt tall / 26pt radius sliding pill switcher in Liquid Glass mode with native segmented fallback'),
+        ('struct LiquidGlassSegmentedControl' in surface
+         and 'LiquidGlassSegmentedControl(' in backup_restore_container
+         and 'LiquidGlassSegmentedControl(' in log_mgmt
+         and 'LiquidGlassSegmentedControl(' in model_group_detail
+         and 'LiquidGlassSegmentedControl(' in helper_settings
+         and 'LiquidGlassSegmentedControl(' in skills_mgmt
+         and '.pickerStyle(.segmented)' in backup_restore_container
+         and '.pickerStyle(.segmented)' in log_mgmt,
+         'All segmented controls (Backup & Restore, Logs, ModelGroupDetail, HelperSettings, ImportSkillSheet) use shared LiquidGlassSegmentedControl with native fallback'),
+        ('enum NagramSystemMenuInterceptor' in popover
+         and 'nagramMenu_controlContextMenuInteraction' in popover
+         and 'nagramMenu_buttonContextMenuInteraction' in popover
+         and 'performWithSender(' in popover
+         and 'LiquidGlassAnchorMenuButton(' in mcp_integrations
+         and 'LiquidGlassAnchorMenuButton(' in skills_mgmt
+         and 'enum NagramGlassActionSheetInterceptor' in popover
+         and 'NagramGlassActionSheetHostView' in popover
+         and 'swizzleSubclassInstanceMethod' in popover
+         and 'NagramSystemMenuInterceptor.installIfNeeded()' in grouped_list
+         and 'NagramGlassActionSheetInterceptor.installIfNeeded()' in grouped_list,
+         'Global UIMenu (Picker/Menu) & UIAlertController(.actionSheet / .confirmationDialog) Liquid Glass interceptors + direct MCP/Skills glass toolbar menus are wired cleanly'),
+        ('.tint(.primary)' in usage_stats and '.tint(.primary)' in thinking_rules,
+         'UsageStatsView and ThinkingRulesSection DisclosureGroup chevrons use adaptive .primary tint instead of system blue'),
+        ('struct LiquidGlassChatCardSurface' in surface
+         and 'customThemeInputBorderColor' in optics
+         and 'customThemeInputBorderColor' in wallpaper
+         and 'LiquidGlassChatCardSurface(' in assistant_block
+         and 'LiquidGlassChatCardSurface(' in user_ask
+         and 'LiquidGlassChatCardSurface(' in helper_block,
+         'Deep Thinking, Tool Call pills, UserAsk cards, and Helper cards share composer-matched translucent LiquidGlassChatCardSurface with live theme background and border sync'),
         ('.toolbarColorScheme(.dark, for: .navigationBar)' in ish_terminal
          and '.preferredColorScheme(.dark)' in ish_terminal
          and 'LiquidGlassNavBarIconChrome(foregroundTint: .white)' in ish_terminal

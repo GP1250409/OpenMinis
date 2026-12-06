@@ -448,6 +448,16 @@ private final class NagramSettingsPopGestureDelegate: NSObject, UIGestureRecogni
     }
 }
 
+/// Lightweight bridge allowing `NagramGroupedListStyle`'s `UISearchBar` hooks
+/// to notify an attached `NagramSettingsChrome` immediately when search
+/// activation state changes, keeping the persistent `<` capsule synchronized.
+@MainActor
+enum NagramSettingsChromeBridge {
+    static func syncSearchState(on bar: UINavigationBar) {
+        NagramSettingsNavRegistry.navigationBarDidLayout(bar)
+    }
+}
+
 /// Scoped O(1) registry associating only `SettingsSheet`'s `UINavigationController`
 /// with its `NagramSettingsNavBackdropAttachment`, so non-settings navigation
 /// controllers incur a single pointer lookup and zero side effects.
@@ -1258,7 +1268,8 @@ private final class NagramSettingsNavBackdropAttachment {
         } else {
             contentAlpha = 1.0
         }
-        let shouldShow = hasBack && !barHidden && contentAlpha > 0.05
+        let searchActive = isSearchActive(in: nav, bar: bar, contentFrame: contentFrame)
+        let shouldShow = hasBack && !barHidden && contentAlpha > 0.05 && !searchActive
         if button.isHidden != !shouldShow {
             button.isHidden = !shouldShow
         }
@@ -1267,6 +1278,26 @@ private final class NagramSettingsNavBackdropAttachment {
             button.alpha = targetAlpha
         }
         button.isUserInteractionEnabled = shouldShow && contentAlpha > 0.5
+    }
+
+    private func isSearchActive(
+        in nav: UINavigationController,
+        bar: UINavigationBar,
+        contentFrame: CGRect
+    ) -> Bool {
+        if nav.topViewController?.navigationItem.searchController?.isActive == true {
+            return true
+        }
+        if let searchBar = visibleSearchBar(in: bar) {
+            if searchBar.showsCancelButton || searchBar.searchTextField.isFirstResponder {
+                return true
+            }
+            let frameInBar = searchBar.convert(searchBar.bounds, to: bar)
+            if frameInBar.height >= 36.0 && frameInBar.minY < contentFrame.midY {
+                return true
+            }
+        }
+        return false
     }
 
     func handleStackTransition(
@@ -1377,13 +1408,17 @@ private final class NagramSettingsNavBackdropAttachment {
                 activeSearchBar.searchTextField.bounds,
                 to: nav.view
             )
-            if fieldFrameInNav.height > 10 {
-                barBottom = max(barBottom, fieldFrameInNav.maxY + 8.0)
+            if fieldFrameInNav.height > 10 && activeSearchBar.searchTextField.alpha > 0.1 {
+                barBottom = max(barBottom, fieldFrameInNav.maxY + 2.0)
             }
         }
-        let targetFeather: CGFloat = showingSearchBar ? 32 : 80
-        let targetAlphaOverride: CGFloat? = showingSearchBar ? 0.98 : nil
-        let targetExtend: CGFloat = showingSearchBar ? 28 : 24
+        // Keep the search-state feather tight and natural (no heavy 0.98 blackout
+        // band extending 36pt below the pill) so the first grouped card beneath
+        // `.searchable` (e.g. Environment Variables' Privacy Mode row) is never
+        // darkened or clipped.
+        let targetFeather: CGFloat = showingSearchBar ? 24 : 80
+        let targetAlphaOverride: CGFloat? = nil
+        let targetExtend: CGFloat = showingSearchBar ? 10 : 24
         if abs(v.featherHeight - targetFeather) > 0.5 {
             v.featherHeight = targetFeather
         }

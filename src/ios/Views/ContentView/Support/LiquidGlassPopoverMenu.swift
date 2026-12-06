@@ -25,6 +25,7 @@ struct LiquidGlassMenuItem: Identifiable {
     let title: String
     var subtitle: String? = nil
     var systemImage: String? = nil
+    var uiImage: UIImage? = nil
     var isDestructive: Bool = false
     var isSelected: Bool = false
     var isDisabled: Bool = false
@@ -1225,7 +1226,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
             leadingIndicator = check
         }
 
-        let hasIcon = (item.systemImage != nil)
+        let hasIcon = (item.systemImage != nil || item.uiImage != nil)
         let trailReserved: CGFloat = hasIcon ? 42 : 16
 
         let titleLabel = UILabel()
@@ -1263,6 +1264,16 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
             iv.frame = CGRect(x: maxWidth - 36, y: (height - 20) * 0.5, width: 20, height: 20)
             iv.autoresizingMask = [.flexibleLeftMargin]
             row.addSubview(iv)
+        } else if let rawImage = item.uiImage {
+            let rendered = (rawImage.renderingMode == .alwaysOriginal)
+                ? rawImage
+                : rawImage.withRenderingMode(.alwaysTemplate)
+            let iv = UIImageView(image: rendered)
+            iv.tintColor = primaryColor
+            iv.contentMode = .scaleAspectFit
+            iv.frame = CGRect(x: maxWidth - 36, y: (height - 20) * 0.5, width: 20, height: 20)
+            iv.autoresizingMask = [.flexibleLeftMargin]
+            row.addSubview(iv)
         }
 
         return BuiltRow(view: row, titleLabel: titleLabel, leadingIndicator: leadingIndicator)
@@ -1283,6 +1294,8 @@ final class LiquidGlassNavBarAppearanceManager {
         if #available(iOS 26.0, *) { return }
         guard !installed else { return }
         installed = true
+        NagramSystemMenuInterceptor.installIfNeeded()
+        NagramGlassActionSheetInterceptor.installIfNeeded()
         applyAppearance()
         NotificationCenter.default.addObserver(
             forName: LiquidGlassLegacySettings.didChangeNotification,
@@ -1614,6 +1627,897 @@ struct LiquidGlassAnchorMenuButton<Label: View>: View {
                         .allowsHitTesting(false)
                 )
         }
+    }
+}
+
+// MARK: - Global System UIMenu Interceptor (SwiftUI Picker & UIControl Menus, iOS 16–25)
+
+/// Intercepts primary-action system `UIMenu` presentations (SwiftUI `Picker(.menu)`
+/// with `⌃⌄` chevrons, `UIButton` / `_UIButtonBarButton` menus, and native `Menu`
+/// controls) on iOS 16–25 when Liquid Glass is enabled, routing them into
+/// `LiquidGlassPopoverMenu` (Nagram glass overlay) while executing the exact
+/// original `UIMenuLeaf` (`UIAction` / `UICommand`) via public
+/// `performWithSender(_:target:)`. Gracefully falls back to native UIKit if any
+/// menu contains deferred elements, custom preview providers, or date pickers.
+@MainActor
+enum NagramSystemMenuInterceptor {
+    private static var didInstall = false
+    private static var isIntercepting = false
+
+    nonisolated(unsafe) private static var capturedConfigKey: UInt8 = 0
+
+    @MainActor
+    private final class CapturedConfigBox: NSObject {
+        let hasPreviewProvider: Bool
+        let actionProvider: UIContextMenuActionProvider?
+
+        init(hasPreviewProvider: Bool, actionProvider: UIContextMenuActionProvider?) {
+            self.hasPreviewProvider = hasPreviewProvider
+            self.actionProvider = actionProvider
+        }
+    }
+
+    static func installIfNeeded() {
+        if #available(iOS 26.0, *) { return }
+        guard !didInstall else { return }
+        didInstall = true
+
+        // 1. Capture actionProvider & previewProvider on UIContextMenuConfiguration creation.
+        let configOrigSel = NSSelectorFromString("configurationWithIdentifier:previewProvider:actionProvider:")
+        let configSwizSel = #selector(
+            UIContextMenuConfiguration.nagramMenu_configuration(identifier:previewProvider:actionProvider:)
+        )
+        if let orig = class_getClassMethod(UIContextMenuConfiguration.self, configOrigSel),
+           let swiz = class_getClassMethod(UIContextMenuConfiguration.self, configSwizSel) {
+            method_exchangeImplementations(orig, swiz)
+        }
+
+        // 2. Intercept primary-action context menu configurations on UIControl and UIButton.
+        let menuOrigSel = #selector(UIControl.contextMenuInteraction(_:configurationForMenuAtLocation:))
+        let controlMethod = class_getInstanceMethod(UIControl.self, menuOrigSel)
+        let buttonMethod = class_getInstanceMethod(UIButton.self, menuOrigSel)
+        let buttonOverridesControl = (controlMethod != nil && buttonMethod != nil && controlMethod != buttonMethod)
+
+        if let orig = controlMethod,
+           let swiz = class_getInstanceMethod(
+               UIControl.self,
+               #selector(UIControl.nagramMenu_controlContextMenuInteraction(_:configurationForMenuAtLocation:))
+           ) {
+            method_exchangeImplementations(orig, swiz)
+        }
+
+        if buttonOverridesControl,
+           let orig = class_getInstanceMethod(UIButton.self, menuOrigSel),
+           let swiz = class_getInstanceMethod(
+               UIButton.self,
+               #selector(UIButton.nagramMenu_buttonContextMenuInteraction(_:configurationForMenuAtLocation:))
+           ) {
+            method_exchangeImplementations(orig, swiz)
+        }
+    }
+
+    static func recordConfiguration(
+        _ config: UIContextMenuConfiguration,
+        hasPreviewProvider: Bool,
+        actionProvider: UIContextMenuActionProvider?
+    ) {
+        let box = CapturedConfigBox(
+            hasPreviewProvider: hasPreviewProvider,
+            actionProvider: actionProvider
+        )
+        objc_setAssociatedObject(
+            config,
+            &capturedConfigKey,
+            box,
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
+    }
+
+    static func handleControlMenuRequest(
+        control: UIControl,
+        originalCall: () -> UIContextMenuConfiguration?
+    ) -> UIContextMenuConfiguration? {
+        if #available(iOS 26.0, *) { return originalCall() }
+        guard LiquidGlassLegacySettings.isEnabledNow else { return originalCall() }
+        guard !isIntercepting else { return originalCall() }
+        guard control.showsMenuAsPrimaryAction, control.isEnabled else { return originalCall() }
+        guard !isInsideDatePicker(control) else { return originalCall() }
+        guard let window = control.window else { return originalCall() }
+
+        isIntercepting = true
+        defer { isIntercepting = false }
+
+        guard let config = originalCall() else { return nil }
+
+        let resolvedMenu: UIMenu?
+        if let box = objc_getAssociatedObject(config, &capturedConfigKey) as? CapturedConfigBox {
+            if box.hasPreviewProvider {
+                return config
+            }
+            resolvedMenu = box.actionProvider?([]) ?? (control as? UIButton)?.menu
+        } else {
+            resolvedMenu = (control as? UIButton)?.menu
+        }
+
+        guard let menu = resolvedMenu,
+              let sections = convertMenuToSections(menu, sender: control),
+              !sections.isEmpty else {
+            return config
+        }
+
+        let anchorRect = control.convert(control.bounds, to: window)
+        LiquidGlassPopoverMenu.present(
+            sections: sections,
+            anchorRect: anchorRect,
+            anchorView: control,
+            horizontalAnchor: .auto,
+            preferAboveAnchor: false,
+            sourceWindow: window,
+            hapticStyle: .light
+        )
+        return nil
+    }
+
+    private static func isInsideDatePicker(_ view: UIView) -> Bool {
+        var cursor: UIView? = view
+        var depth = 0
+        while let current = cursor, depth < 8 {
+            if current is UIDatePicker {
+                return true
+            }
+            let name = NSStringFromClass(type(of: current))
+            if name.contains("DatePicker") || name.contains("ColorWell") {
+                return true
+            }
+            cursor = current.superview
+            depth += 1
+        }
+        return false
+    }
+
+    private static func convertMenuToSections(
+        _ menu: UIMenu,
+        sender: UIControl
+    ) -> [LiquidGlassMenuSection]? {
+        var sections: [LiquidGlassMenuSection] = []
+        var pendingItems: [LiquidGlassMenuItem] = []
+
+        func flushPending(header: String? = nil) {
+            if !pendingItems.isEmpty {
+                sections.append(LiquidGlassMenuSection(headerTitle: header, items: pendingItems))
+                pendingItems.removeAll()
+            }
+        }
+
+        for child in menu.children {
+            if child is UIDeferredMenuElement {
+                return nil
+            }
+            if let submenu = child as? UIMenu {
+                if submenu.options.contains(.displayInline) {
+                    flushPending()
+                    guard let subItems = convertElementsToItems(submenu.children, sender: sender) else {
+                        return nil
+                    }
+                    if !subItems.isEmpty {
+                        let header = submenu.title.isEmpty ? nil : submenu.title
+                        sections.append(LiquidGlassMenuSection(headerTitle: header, items: subItems))
+                    }
+                } else {
+                    guard let subItems = convertElementsToItems(submenu.children, sender: sender) else {
+                        return nil
+                    }
+                    if !subItems.isEmpty {
+                        pendingItems.append(LiquidGlassMenuItem(
+                            title: submenu.title,
+                            uiImage: submenu.image,
+                            isDestructive: submenu.options.contains(.destructive),
+                            children: subItems
+                        ))
+                    }
+                }
+            } else if let leaf = child as? UIMenuLeaf {
+                if leaf.attributes.contains(.hidden) { continue }
+                pendingItems.append(makeItem(from: leaf, sender: sender))
+            }
+        }
+
+        let rootHeader = (sections.isEmpty && !menu.title.isEmpty) ? menu.title : nil
+        flushPending(header: rootHeader)
+        return sections
+    }
+
+    private static func convertElementsToItems(
+        _ elements: [UIMenuElement],
+        sender: UIControl
+    ) -> [LiquidGlassMenuItem]? {
+        var result: [LiquidGlassMenuItem] = []
+        for element in elements {
+            if element is UIDeferredMenuElement {
+                return nil
+            }
+            if let submenu = element as? UIMenu {
+                guard let nested = convertElementsToItems(submenu.children, sender: sender) else {
+                    return nil
+                }
+                if submenu.options.contains(.displayInline) {
+                    result.append(contentsOf: nested)
+                } else if !nested.isEmpty {
+                    result.append(LiquidGlassMenuItem(
+                        title: submenu.title,
+                        uiImage: submenu.image,
+                        isDestructive: submenu.options.contains(.destructive),
+                        children: nested
+                    ))
+                }
+            } else if let leaf = element as? UIMenuLeaf {
+                if leaf.attributes.contains(.hidden) { continue }
+                result.append(makeItem(from: leaf, sender: sender))
+            }
+        }
+        return result
+    }
+
+    private static func makeItem(from leaf: UIMenuLeaf, sender: UIControl) -> LiquidGlassMenuItem {
+        let subtitle: String?
+        if let disc = leaf.discoverabilityTitle, !disc.isEmpty, disc != leaf.title {
+            subtitle = disc
+        } else {
+            subtitle = nil
+        }
+        return LiquidGlassMenuItem(
+            title: leaf.title,
+            subtitle: subtitle,
+            uiImage: leaf.image,
+            isDestructive: leaf.attributes.contains(.destructive),
+            isSelected: leaf.state == .on,
+            isDisabled: leaf.attributes.contains(.disabled),
+            action: { [weak sender] in
+                leaf.performWithSender(sender, target: nil)
+            }
+        )
+    }
+}
+
+private extension UIContextMenuConfiguration {
+    @objc class func nagramMenu_configuration(
+        identifier: NSCopying?,
+        previewProvider: UIContextMenuContentPreviewProvider?,
+        actionProvider: UIContextMenuActionProvider?
+    ) -> UIContextMenuConfiguration {
+        let config = self.nagramMenu_configuration(
+            identifier: identifier,
+            previewProvider: previewProvider,
+            actionProvider: actionProvider
+        )
+        NagramSystemMenuInterceptor.recordConfiguration(
+            config,
+            hasPreviewProvider: previewProvider != nil,
+            actionProvider: actionProvider
+        )
+        return config
+    }
+}
+
+private extension UIControl {
+    @objc func nagramMenu_controlContextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        NagramSystemMenuInterceptor.handleControlMenuRequest(control: self) {
+            self.nagramMenu_controlContextMenuInteraction(interaction, configurationForMenuAtLocation: location)
+        }
+    }
+}
+
+private extension UIButton {
+    @objc func nagramMenu_buttonContextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        NagramSystemMenuInterceptor.handleControlMenuRequest(control: self) {
+            self.nagramMenu_buttonContextMenuInteraction(interaction, configurationForMenuAtLocation: location)
+        }
+    }
+}
+
+// MARK: - Global Liquid Glass ActionSheet Interceptor (`.confirmationDialog` & `.actionSheet`, iOS 16–25)
+
+/// Replaces opaque UIKit `.actionSheet` / SwiftUI `.confirmationDialog` chrome
+/// on iOS 16–25 (when Liquid Glass is enabled) with a Nagram-inspired Liquid
+/// Glass bottom action sheet (`26pt` continuous glass cards, `54pt` rows,
+/// separated glass Cancel pill, smooth spring entrance) while keeping the real
+/// `UIAlertController` lifecycle intact so SwiftUI `isPresented` bindings and
+/// `AlwaysOnController` alert detection continue working identically.
+@MainActor
+enum NagramGlassActionSheetInterceptor {
+    private static var didInstall = false
+
+    nonisolated(unsafe) private static var capturedActionKey: UInt8 = 0
+    nonisolated(unsafe) private static var hostViewKey: UInt8 = 0
+
+    @MainActor
+    private final class CapturedActionBox: NSObject {
+        let handler: ((UIAlertAction) -> Void)?
+        init(handler: ((UIAlertAction) -> Void)?) {
+            self.handler = handler
+        }
+    }
+
+    static func installIfNeeded() {
+        if #available(iOS 26.0, *) { return }
+        guard !didInstall else { return }
+        didInstall = true
+
+        // 1. Capture UIAlertAction handlers cleanly at construction time (zero private KVC).
+        let actionOrigSel = NSSelectorFromString("actionWithTitle:style:handler:")
+        let actionSwizSel = #selector(UIAlertAction.nagramActionSheet_action(title:style:handler:))
+        if let orig = class_getClassMethod(UIAlertAction.self, actionOrigSel),
+           let swiz = class_getClassMethod(UIAlertAction.self, actionSwizSel) {
+            method_exchangeImplementations(orig, swiz)
+        }
+
+        // 2. Suppress native 1-frame slide-up flash for styled action sheets.
+        if let orig = class_getInstanceMethod(
+            UIViewController.self,
+            #selector(UIViewController.present(_:animated:completion:))
+        ),
+           let swiz = class_getInstanceMethod(
+               UIViewController.self,
+               #selector(UIViewController.nagramActionSheet_present(_:animated:completion:))
+           ) {
+            method_exchangeImplementations(orig, swiz)
+        }
+
+        // 3. Mount Nagram glass sheet overlay inside UIAlertController's presentation container.
+        // Use class_addMethod + class_replaceMethod so inherited UIViewController methods are never swapped globally.
+        swizzleSubclassInstanceMethod(
+            on: UIAlertController.self,
+            original: #selector(UIViewController.viewWillAppear(_:)),
+            swizzled: #selector(UIAlertController.nagramActionSheet_viewWillAppear(_:))
+        )
+        swizzleSubclassInstanceMethod(
+            on: UIAlertController.self,
+            original: #selector(UIViewController.viewDidLayoutSubviews),
+            swizzled: #selector(UIAlertController.nagramActionSheet_viewDidLayoutSubviews)
+        )
+    }
+
+    private static func swizzleSubclassInstanceMethod(
+        on cls: AnyClass,
+        original: Selector,
+        swizzled: Selector
+    ) {
+        guard let origMethod = class_getInstanceMethod(cls, original),
+              let swizMethod = class_getInstanceMethod(cls, swizzled) else {
+            return
+        }
+        let didAdd = class_addMethod(
+            cls,
+            original,
+            method_getImplementation(swizMethod),
+            method_getTypeEncoding(swizMethod)
+        )
+        if didAdd {
+            class_replaceMethod(
+                cls,
+                swizzled,
+                method_getImplementation(origMethod),
+                method_getTypeEncoding(origMethod)
+            )
+        } else {
+            method_exchangeImplementations(origMethod, swizMethod)
+        }
+    }
+
+    static func recordAction(_ action: UIAlertAction, handler: ((UIAlertAction) -> Void)?) {
+        objc_setAssociatedObject(
+            action,
+            &capturedActionKey,
+            CapturedActionBox(handler: handler),
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
+    }
+
+    static func capturedHandler(for action: UIAlertAction) -> ((UIAlertAction) -> Void)? {
+        (objc_getAssociatedObject(action, &capturedActionKey) as? CapturedActionBox)?.handler
+    }
+
+    static func shouldStyle(_ alert: UIAlertController) -> Bool {
+        if #available(iOS 26.0, *) { return false }
+        guard LiquidGlassLegacySettings.isEnabledNow else { return false }
+        guard alert.preferredStyle == .actionSheet else { return false }
+        guard (alert.textFields ?? []).isEmpty else { return false }
+        guard !alert.actions.isEmpty else { return false }
+        // Safety gate: only take over if every action was captured through our factory hook.
+        return alert.actions.allSatisfy {
+            objc_getAssociatedObject($0, &capturedActionKey) is CapturedActionBox
+        }
+    }
+
+    static func attachOrUpdateHost(for alert: UIAlertController) {
+        guard shouldStyle(alert) else { return }
+        alert.view.alpha = 0.0
+        alert.view.isUserInteractionEnabled = false
+
+        guard let containerView = alert.presentationController?.containerView else { return }
+
+        let host: NagramGlassActionSheetHostView
+        if let existing = objc_getAssociatedObject(alert, &hostViewKey) as? NagramGlassActionSheetHostView {
+            host = existing
+        } else {
+            let created = NagramGlassActionSheetHostView(alertController: alert)
+            objc_setAssociatedObject(alert, &hostViewKey, created, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            host = created
+        }
+
+        // Hide UIKit's stock dimming view so only our animated backdrop renders.
+        for subview in containerView.subviews where subview !== host && subview !== alert.view {
+            if subview.alpha > 0.01 {
+                subview.alpha = 0.0
+            }
+            subview.isUserInteractionEnabled = false
+        }
+
+        if host.superview !== containerView {
+            host.frame = containerView.bounds
+            host.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            containerView.addSubview(host)
+            host.presentAnimated()
+        } else {
+            if host.frame != containerView.bounds {
+                host.frame = containerView.bounds
+            }
+            if containerView.subviews.last !== host {
+                containerView.bringSubviewToFront(host)
+            }
+        }
+    }
+}
+
+@MainActor
+private final class NagramGlassActionSheetHostView: UIView {
+    private weak var alertController: UIAlertController?
+    private let backdropButton = UIButton(type: .custom)
+    private let stackContainer = UIView()
+    private let primaryContainer = UIView()
+    private let primaryCard = NagramGlassUIView()
+    private let primaryClipView = UIView()
+    private let primaryScrollView = UIScrollView()
+    private let primaryContentView = UIView()
+    private var cancelContainer: UIView?
+    private var cancelCard: NagramGlassUIView?
+    private var cancelClipView: UIView?
+    private var cancelButton: ActionSheetRowButton?
+    private var cancelAction: UIAlertAction?
+    private var primaryActions: [UIAlertAction] = []
+    private var headerTitle: String?
+    private var headerMessage: String?
+    private var didPresent = false
+    private var didDismiss = false
+
+    private let cardRadius: CGFloat = 26.0
+    private let rowHeight: CGFloat = 54.0
+    private let cardGap: CGFloat = 8.0
+
+    init(alertController: UIAlertController) {
+        self.alertController = alertController
+        super.init(frame: .zero)
+        backgroundColor = .clear
+
+        let title = alertController.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = alertController.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.headerTitle = (title?.isEmpty == false) ? title : nil
+        self.headerMessage = (message?.isEmpty == false) ? message : nil
+
+        let allActions = alertController.actions
+        if let lastCancelIdx = allActions.lastIndex(where: { $0.style == .cancel }),
+           allActions.count > 1 {
+            self.cancelAction = allActions[lastCancelIdx]
+            self.primaryActions = allActions.enumerated().compactMap { $0.offset == lastCancelIdx ? nil : $0.element }
+        } else {
+            self.cancelAction = nil
+            self.primaryActions = allActions
+        }
+
+        setupViews()
+        syncColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func setupViews() {
+        backdropButton.backgroundColor = .clear
+        backdropButton.alpha = 0.0
+        backdropButton.addTarget(self, action: #selector(handleBackdropTap), for: .touchUpInside)
+        backdropButton.accessibilityLabel = NSLocalizedString("Cancel", comment: "")
+        addSubview(backdropButton)
+
+        stackContainer.backgroundColor = .clear
+        stackContainer.alpha = 0.0
+        addSubview(stackContainer)
+
+        primaryContainer.backgroundColor = .clear
+        primaryContainer.clipsToBounds = false
+        stackContainer.addSubview(primaryContainer)
+
+        primaryCard.cornerMode = .fixed(cardRadius)
+        primaryCard.isClearStyle = false
+        primaryCard.showsShadow = true
+        primaryCard.isUserInteractionEnabled = false
+        primaryContainer.addSubview(primaryCard)
+
+        primaryClipView.backgroundColor = .clear
+        primaryClipView.clipsToBounds = true
+        primaryClipView.layer.cornerRadius = cardRadius
+        primaryClipView.layer.cornerCurve = .continuous
+        primaryContainer.addSubview(primaryClipView)
+
+        primaryScrollView.showsVerticalScrollIndicator = true
+        primaryScrollView.showsHorizontalScrollIndicator = false
+        primaryScrollView.alwaysBounceVertical = false
+        primaryScrollView.backgroundColor = .clear
+        primaryClipView.addSubview(primaryScrollView)
+        primaryScrollView.addSubview(primaryContentView)
+
+        if let cancel = cancelAction {
+            let container = UIView()
+            container.backgroundColor = .clear
+            container.clipsToBounds = false
+
+            let card = NagramGlassUIView()
+            card.cornerMode = .fixed(cardRadius)
+            card.isClearStyle = false
+            card.showsShadow = true
+            card.isUserInteractionEnabled = false
+            container.addSubview(card)
+
+            let clip = UIView()
+            clip.backgroundColor = .clear
+            clip.clipsToBounds = true
+            clip.layer.cornerRadius = cardRadius
+            clip.layer.cornerCurve = .continuous
+            container.addSubview(clip)
+
+            let btn = ActionSheetRowButton(
+                title: cancel.title ?? NSLocalizedString("Cancel", comment: ""),
+                isDestructive: false,
+                isCancel: true,
+                isEnabled: cancel.isEnabled
+            ) { [weak self] in
+                self?.dismissAndInvoke(cancel)
+            }
+            clip.addSubview(btn)
+            stackContainer.addSubview(container)
+
+            self.cancelContainer = container
+            self.cancelCard = card
+            self.cancelClipView = clip
+            self.cancelButton = btn
+        }
+
+        rebuildPrimaryRows()
+    }
+
+    private func rebuildPrimaryRows() {
+        for sub in primaryContentView.subviews {
+            sub.removeFromSuperview()
+        }
+        // Rows are laid out dynamically in `layoutSubviews` to respect current sheet width.
+        if headerTitle != nil || headerMessage != nil {
+            let header = UIView()
+            header.tag = 1001
+            if let t = headerTitle {
+                let lbl = UILabel()
+                lbl.tag = 1002
+                lbl.text = t
+                lbl.font = .systemFont(ofSize: 13.0, weight: .semibold)
+                lbl.textAlignment = .center
+                lbl.numberOfLines = 0
+                header.addSubview(lbl)
+            }
+            if let m = headerMessage {
+                let lbl = UILabel()
+                lbl.tag = 1003
+                lbl.text = m
+                lbl.font = .systemFont(ofSize: 13.0, weight: .regular)
+                lbl.textAlignment = .center
+                lbl.numberOfLines = 0
+                header.addSubview(lbl)
+            }
+            let sep = UIView()
+            sep.tag = 1004
+            header.addSubview(sep)
+            primaryContentView.addSubview(header)
+        }
+
+        for (index, action) in primaryActions.enumerated() {
+            let btn = ActionSheetRowButton(
+                title: action.title ?? "",
+                isDestructive: action.style == .destructive,
+                isCancel: action.style == .cancel,
+                isEnabled: action.isEnabled
+            ) { [weak self] in
+                self?.dismissAndInvoke(action)
+            }
+            btn.tag = 2000 + index
+            primaryContentView.addSubview(btn)
+
+            if index < primaryActions.count - 1 {
+                let sep = UIView()
+                sep.tag = 3000 + index
+                primaryContentView.addSubview(sep)
+            }
+        }
+    }
+
+    private func syncColors() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        backdropButton.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.42 : 0.28)
+        let secondaryColor = NagramOpticsThemeBridge.secondaryTextColor().resolvedColor(with: traitCollection)
+        let sepColor = isDark
+            ? UIColor.white.withAlphaComponent(0.11)
+            : UIColor.black.withAlphaComponent(0.08)
+
+        if let header = primaryContentView.viewWithTag(1001) {
+            (header.viewWithTag(1002) as? UILabel)?.textColor = secondaryColor
+            (header.viewWithTag(1003) as? UILabel)?.textColor = secondaryColor
+            header.viewWithTag(1004)?.backgroundColor = sepColor
+        }
+        for sub in primaryContentView.subviews {
+            if sub.tag >= 3000 {
+                sub.backgroundColor = sepColor
+            } else if let btn = sub as? ActionSheetRowButton {
+                btn.syncColors(traitCollection: traitCollection)
+            }
+        }
+        cancelButton?.syncColors(traitCollection: traitCollection)
+        primaryCard.applyColors()
+        cancelCard?.applyColors()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            syncColors()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        backdropButton.frame = bounds
+
+        let sideMargin: CGFloat = 12.0
+        let sheetWidth = min(max(260.0, bounds.width - sideMargin * 2.0), 414.0)
+        let safeBottom = max(safeAreaInsets.bottom, 12.0)
+        let safeTop = max(safeAreaInsets.top + 16.0, 48.0)
+        let hairline = 1.0 / max(UIScreen.main.scale, 2.0)
+
+        var y: CGFloat = 0.0
+        if let header = primaryContentView.viewWithTag(1001) {
+            let textPadX: CGFloat = 18.0
+            let textW = sheetWidth - textPadX * 2.0
+            var hy: CGFloat = 14.0
+            if let tLbl = header.viewWithTag(1002) as? UILabel {
+                let sz = tLbl.sizeThatFits(CGSize(width: textW, height: 180.0))
+                tLbl.frame = CGRect(x: textPadX, y: hy, width: textW, height: ceil(sz.height))
+                hy = tLbl.frame.maxY + (headerMessage != nil ? 4.0 : 0.0)
+            }
+            if let mLbl = header.viewWithTag(1003) as? UILabel {
+                let sz = mLbl.sizeThatFits(CGSize(width: textW, height: 220.0))
+                mLbl.frame = CGRect(x: textPadX, y: hy, width: textW, height: ceil(sz.height))
+                hy = mLbl.frame.maxY
+            }
+            hy += 14.0
+            if let sep = header.viewWithTag(1004) {
+                sep.frame = CGRect(x: 0, y: hy - hairline, width: sheetWidth, height: hairline)
+            }
+            header.frame = CGRect(x: 0, y: 0, width: sheetWidth, height: hy)
+            y = hy
+        }
+
+        for index in 0..<primaryActions.count {
+            if let btn = primaryContentView.viewWithTag(2000 + index) {
+                btn.frame = CGRect(x: 0, y: y, width: sheetWidth, height: rowHeight)
+                y += rowHeight
+            }
+            if let sep = primaryContentView.viewWithTag(3000 + index) {
+                sep.frame = CGRect(x: 0, y: y - hairline, width: sheetWidth, height: hairline)
+            }
+        }
+
+        let totalPrimaryHeight = y
+        let cancelHeight: CGFloat = (cancelCard != nil) ? (rowHeight + cardGap) : 0.0
+        let maxAvailableHeight = max(140.0, bounds.height - safeTop - safeBottom - 8.0)
+        let maxPrimaryHeight = max(rowHeight, maxAvailableHeight - cancelHeight)
+        let primaryVisibleHeight = min(totalPrimaryHeight, maxPrimaryHeight)
+
+        let totalStackHeight = primaryVisibleHeight + cancelHeight
+        let stackX = floor((bounds.width - sheetWidth) * 0.5)
+        let stackY = bounds.height - safeBottom - 8.0 - totalStackHeight
+
+        let savedTransform = stackContainer.transform
+        stackContainer.transform = .identity
+        stackContainer.frame = CGRect(x: stackX, y: stackY, width: sheetWidth, height: totalStackHeight)
+        primaryContainer.frame = CGRect(x: 0, y: 0, width: sheetWidth, height: primaryVisibleHeight)
+        primaryCard.frame = primaryContainer.bounds
+        primaryClipView.frame = primaryContainer.bounds
+        primaryScrollView.frame = primaryClipView.bounds
+        primaryContentView.frame = CGRect(x: 0, y: 0, width: sheetWidth, height: totalPrimaryHeight)
+        primaryScrollView.contentSize = CGSize(width: sheetWidth, height: totalPrimaryHeight)
+        primaryScrollView.isScrollEnabled = totalPrimaryHeight > primaryVisibleHeight + 1.0
+
+        if let cancelContainer {
+            cancelContainer.frame = CGRect(x: 0, y: primaryVisibleHeight + cardGap, width: sheetWidth, height: rowHeight)
+            cancelCard?.frame = cancelContainer.bounds
+            cancelClipView?.frame = cancelContainer.bounds
+            cancelButton?.frame = cancelClipView?.bounds ?? cancelContainer.bounds
+        }
+        stackContainer.transform = savedTransform
+    }
+
+    func presentAnimated() {
+        guard !didPresent else { return }
+        didPresent = true
+        layoutIfNeeded()
+        backdropButton.alpha = 0.0
+        stackContainer.alpha = 0.0
+        stackContainer.transform = CGAffineTransform(translationX: 0, y: 38.0).scaledBy(x: 0.96, y: 0.96)
+        UIView.animate(
+            withDuration: 0.34,
+            delay: 0,
+            usingSpringWithDamping: 0.86,
+            initialSpringVelocity: 0.35,
+            options: [.allowUserInteraction, .beginFromCurrentState]
+        ) {
+            self.backdropButton.alpha = 1.0
+            self.stackContainer.alpha = 1.0
+            self.stackContainer.transform = .identity
+        }
+    }
+
+    @objc private func handleBackdropTap() {
+        dismissAndInvoke(cancelAction)
+    }
+
+    private func dismissAndInvoke(_ action: UIAlertAction?) {
+        guard !didDismiss else { return }
+        didDismiss = true
+        let haptic = UIImpactFeedbackGenerator(style: .light)
+        haptic.impactOccurred()
+
+        let capturedHandler = action.flatMap { NagramGlassActionSheetInterceptor.capturedHandler(for: $0) }
+        let alert = self.alertController
+
+        UIView.animate(
+            withDuration: 0.17,
+            delay: 0,
+            options: [.curveEaseIn, .beginFromCurrentState]
+        ) {
+            self.backdropButton.alpha = 0.0
+            self.stackContainer.alpha = 0.0
+            self.stackContainer.transform = CGAffineTransform(translationX: 0, y: 24.0)
+        } completion: { _ in
+            self.removeFromSuperview()
+            if let alert {
+                alert.dismiss(animated: false) {
+                    if let action {
+                        capturedHandler?(action)
+                    }
+                }
+            } else if let action {
+                capturedHandler?(action)
+            }
+        }
+    }
+
+    @MainActor
+    private final class ActionSheetRowButton: UIControl {
+        private let label = UILabel()
+        private let highlightView = UIView()
+        private let isDestructive: Bool
+        private let isCancel: Bool
+        private let onTap: () -> Void
+
+        init(title: String, isDestructive: Bool, isCancel: Bool, isEnabled: Bool, onTap: @escaping () -> Void) {
+            self.isDestructive = isDestructive
+            self.isCancel = isCancel
+            self.onTap = onTap
+            super.init(frame: .zero)
+            self.isEnabled = isEnabled
+            backgroundColor = .clear
+
+            highlightView.isUserInteractionEnabled = false
+            highlightView.alpha = 0.0
+            addSubview(highlightView)
+
+            label.text = title
+            label.font = .systemFont(ofSize: 17.0, weight: isCancel ? .semibold : .regular)
+            label.textAlignment = .center
+            label.lineBreakMode = .byTruncatingMiddle
+            label.isUserInteractionEnabled = false
+            addSubview(label)
+
+            accessibilityTraits = isEnabled ? .button : [.button, .notEnabled]
+            accessibilityLabel = title
+            addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override var isHighlighted: Bool {
+            didSet {
+                UIView.animate(withDuration: isHighlighted ? 0.06 : 0.18) {
+                    self.highlightView.alpha = self.isHighlighted ? 1.0 : 0.0
+                }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            highlightView.frame = bounds
+            label.frame = bounds.insetBy(dx: 18.0, dy: 0)
+        }
+
+        func syncColors(traitCollection: UITraitCollection) {
+            let isDark = traitCollection.userInterfaceStyle == .dark
+            highlightView.backgroundColor = isDark
+                ? UIColor.white.withAlphaComponent(0.10)
+                : UIColor.black.withAlphaComponent(0.06)
+            let baseColor: UIColor
+            if isDestructive {
+                baseColor = NagramOpticsThemeBridge.dangerColor().resolvedColor(with: traitCollection)
+            } else {
+                baseColor = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection)
+            }
+            label.textColor = isEnabled ? baseColor : baseColor.withAlphaComponent(0.4)
+        }
+
+        @objc private func handleTap() {
+            guard isEnabled else { return }
+            onTap()
+        }
+    }
+}
+
+private extension UIAlertAction {
+    @objc class func nagramActionSheet_action(
+        title: String?,
+        style: UIAlertAction.Style,
+        handler: ((UIAlertAction) -> Void)?
+    ) -> UIAlertAction {
+        let action = self.nagramActionSheet_action(title: title, style: style, handler: handler)
+        NagramGlassActionSheetInterceptor.recordAction(action, handler: handler)
+        return action
+    }
+}
+
+private extension UIViewController {
+    @objc func nagramActionSheet_present(
+        _ viewControllerToPresent: UIViewController,
+        animated flag: Bool,
+        completion: (() -> Void)?
+    ) {
+        if let alert = viewControllerToPresent as? UIAlertController,
+           NagramGlassActionSheetInterceptor.shouldStyle(alert) {
+            alert.view.alpha = 0.0
+            alert.view.isUserInteractionEnabled = false
+            self.nagramActionSheet_present(viewControllerToPresent, animated: false, completion: completion)
+            return
+        }
+        self.nagramActionSheet_present(viewControllerToPresent, animated: flag, completion: completion)
+    }
+}
+
+private extension UIAlertController {
+    @objc func nagramActionSheet_viewWillAppear(_ animated: Bool) {
+        self.nagramActionSheet_viewWillAppear(animated)
+        NagramGlassActionSheetInterceptor.attachOrUpdateHost(for: self)
+    }
+
+    @objc func nagramActionSheet_viewDidLayoutSubviews() {
+        self.nagramActionSheet_viewDidLayoutSubviews()
+        NagramGlassActionSheetInterceptor.attachOrUpdateHost(for: self)
     }
 }
 

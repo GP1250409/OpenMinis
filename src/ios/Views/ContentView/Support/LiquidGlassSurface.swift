@@ -1095,3 +1095,220 @@ struct LiquidGlassFloatingActionCircle: View {
             .opacity(isDisabled ? 0.5 : 1.0)
     }
 }
+
+// MARK: - Nagram Capsule Segmented Control (Shared across Settings & Forms)
+
+/// Shared Nagram-style capsule segmented control for iOS 16–25 Liquid Glass:
+/// - `.pageHeader`: `52pt` height / `26pt` continuous outer radius, `4pt` track padding,
+///   `44pt` / `22pt` concentric sliding thumb (used by Backup & Restore and Logs).
+/// - `.inline`: `40pt` height / `20pt` continuous outer radius, `3pt` track padding,
+///   `34pt` / `17pt` concentric sliding thumb (used by Reasoning Intensity & Import Method).
+struct LiquidGlassSegmentedControl<Option: Hashable>: View {
+    enum Size {
+        case pageHeader
+        case inline
+
+        var trackHeight: CGFloat {
+            switch self {
+            case .pageHeader: return 52
+            case .inline: return 40
+            }
+        }
+
+        var trackPadding: CGFloat {
+            switch self {
+            case .pageHeader: return 4
+            case .inline: return 3
+            }
+        }
+
+        var fontSize: CGFloat {
+            switch self {
+            case .pageHeader: return 15
+            case .inline: return 13.5
+            }
+        }
+    }
+
+    struct Segment: Identifiable {
+        let option: Option
+        let title: LocalizedStringKey
+        var id: Option { option }
+    }
+
+    @Binding var selection: Option
+    let segments: [Segment]
+    var size: Size = .pageHeader
+    @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var thumbNamespace
+
+    var body: some View {
+        let outerRadius = size.trackHeight * 0.5
+        let trackShape = RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
+        let trackFill: Color = colorScheme == .dark
+            ? Color.white.opacity(0.10)
+            : Color(uiColor: .secondarySystemFill).opacity(0.75)
+        let trackStroke: Color = colorScheme == .dark
+            ? Color.white.opacity(0.10)
+            : Color.black.opacity(0.06)
+
+        HStack(spacing: size.trackPadding) {
+            ForEach(segments) { seg in
+                segmentButton(seg, innerRadius: max(8, outerRadius - size.trackPadding))
+            }
+        }
+        .padding(size.trackPadding)
+        .frame(height: size.trackHeight)
+        .background(trackFill, in: trackShape)
+        .overlay(trackShape.strokeBorder(trackStroke, lineWidth: 0.5))
+    }
+
+    private func segmentButton(_ segment: Segment, innerRadius: CGFloat) -> some View {
+        let isSelected = (selection == segment.option)
+        let thumbShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
+        let thumbFill: Color = colorScheme == .dark
+            ? Color.white.opacity(0.19)
+            : Color(uiColor: .secondarySystemGroupedBackground)
+        let thumbStroke: Color = colorScheme == .dark
+            ? Color.white.opacity(0.16)
+            : Color.black.opacity(0.05)
+        let thumbShadow: Color = colorScheme == .dark
+            ? Color.black.opacity(0.28)
+            : Color.black.opacity(0.08)
+
+        return Button {
+            guard selection != segment.option else { return }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                selection = segment.option
+            }
+        } label: {
+            Text(segment.title)
+                .font(.system(size: size.fontSize, weight: isSelected ? .semibold : .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    if isSelected {
+                        thumbShape
+                            .fill(thumbFill)
+                            .overlay(thumbShape.strokeBorder(thumbStroke, lineWidth: 0.5))
+                            .shadow(color: thumbShadow, radius: 6, x: 0, y: 2)
+                            .matchedGeometryEffect(id: "liquidGlassSegmentedThumb", in: thumbNamespace)
+                    }
+                }
+                .contentShape(thumbShape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+}
+
+// MARK: - Composer-Matched Translucent Chat Card Surface (Scrolling Message Cells)
+
+/// Gives inline chat elements (Deep Thinking, UserAsk cards, Tool Call pills,
+/// Sub-agent cards) the same translucent frosted Liquid Glass look as the chat
+/// composer on iOS 16–25, with both fill and border synchronized in real time
+/// to the active ChatTheme (`Default / ChatGPT / Claude / DeepSeek`) and dark /
+/// light appearance — without outer shadows that would clip inside scrolling
+/// `UICollectionView` cells. Falls back cleanly when Liquid Glass is disabled
+/// or on iOS 26+.
+struct LiquidGlassChatCardSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let fallbackFill: Color
+    let fallbackBorder: Color
+    var fallbackBorderWidth: CGFloat = 0.5
+    var accentBorder: Color? = nil
+
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var usesGlassCard: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled && !reduceTransparency
+    }
+
+    func body(content: Content) -> some View {
+        let _ = chatThemeId
+        if usesGlassCard {
+            content
+                .background {
+                    ZStack {
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(themedTranslucentFill)
+                        shape.fill(innerSpecularWash)
+                    }
+                }
+                .clipShape(shape)
+                .overlay {
+                    ZStack {
+                        shape.strokeBorder(themedBorderStroke, lineWidth: accentBorder != nil ? 0.9 : 0.75)
+                        if colorScheme == .light {
+                            shape.strokeBorder(
+                                Color.white.opacity(0.45),
+                                lineWidth: 0.5
+                            )
+                            .padding(0.5)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
+        } else {
+            content
+                .background(fallbackFill)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(fallbackBorder, lineWidth: fallbackBorderWidth))
+        }
+    }
+
+    private var themedTranslucentFill: Color {
+        let isDark = (colorScheme == .dark)
+        if let themeSurface = NagramOpticsThemeBridge.customThemeSurfaceColor(isDark) {
+            return Color(themeSurface).opacity(isDark ? 0.74 : 0.72)
+        }
+        return isDark
+            ? Color(UIColor(white: 0.13, alpha: 0.74))
+            : Color(UIColor(white: 1.0, alpha: 0.72))
+    }
+
+    private var themedBorderStroke: Color {
+        let isDark = (colorScheme == .dark)
+        if let accentBorder {
+            return accentBorder.opacity(isDark ? 0.52 : 0.44)
+        }
+        if let themeBorder = NagramOpticsThemeBridge.customThemeInputBorderColor(isDark) {
+            return Color(themeBorder).opacity(isDark ? 0.85 : 0.92)
+        }
+        return isDark
+            ? Color.white.opacity(0.16)
+            : Color.black.opacity(0.09)
+    }
+
+    private var innerSpecularWash: LinearGradient {
+        if colorScheme == .dark {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.10), location: 0.0),
+                    .init(color: .white.opacity(0.02), location: 0.48),
+                    .init(color: .white.opacity(0.05), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.42), location: 0.0),
+                    .init(color: .white.opacity(0.12), location: 0.50),
+                    .init(color: .white.opacity(0.22), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+}
+

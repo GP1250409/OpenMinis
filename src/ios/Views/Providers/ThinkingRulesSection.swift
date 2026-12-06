@@ -132,6 +132,7 @@ struct ThinkingRulesSection: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .tint(.primary)
 
             Button {
                 editorRequest = .init(rule: nil, isNew: true)

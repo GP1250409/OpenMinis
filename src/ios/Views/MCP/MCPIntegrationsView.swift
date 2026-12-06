@@ -16,6 +16,7 @@ struct MCPIntegrationsView: View {
     var initialEditServerId: String? = nil
 
     @ObservedObject private var store = MCPStore.shared
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
     @State private var editingServer: MCPServerConfig?
     @State private var showAddForm = false
@@ -84,21 +85,30 @@ struct MCPIntegrationsView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        showAddForm = true
-                    } label: {
-                        Label(AppLocalized("Add Server"), systemImage: "plus")
+                if #available(iOS 26.0, *) {
+                    mcpAddMenu
+                } else if liquidGlassEnabled {
+                    LiquidGlassAnchorMenuButton(
+                        horizontalAnchor: .trailing,
+                        buildSections: {
+                            [
+                                LiquidGlassMenuSection(items: [
+                                    LiquidGlassMenuItem(title: AppLocalized("Add Server"), systemImage: "plus") {
+                                        showAddForm = true
+                                    },
+                                    LiquidGlassMenuItem(title: AppLocalized("Import JSON"), systemImage: "doc.text") {
+                                        showJSONImport = true
+                                    },
+                                ])
+                            ]
+                        }
+                    ) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
-                    Button {
-                        showJSONImport = true
-                    } label: {
-                        Label(AppLocalized("Import JSON"), systemImage: "doc.text")
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
+                } else {
+                    mcpAddMenu
                 }
             }
         }
@@ -113,6 +123,25 @@ struct MCPIntegrationsView: View {
         }
         .sheet(item: $toolsServer) { server in
             MCPToolsSheet(serverName: server.id)
+        }
+    }
+
+    private var mcpAddMenu: some View {
+        Menu {
+            Button {
+                showAddForm = true
+            } label: {
+                Label(AppLocalized("Add Server"), systemImage: "plus")
+            }
+            Button {
+                showJSONImport = true
+            } label: {
+                Label(AppLocalized("Import JSON"), systemImage: "doc.text")
+            }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .medium))
+                .modifier(LiquidGlassNavBarIconChrome())
         }
     }
 

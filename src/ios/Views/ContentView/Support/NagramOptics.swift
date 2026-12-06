@@ -27,6 +27,7 @@ import UIKit
 
 enum NagramOpticsThemeBridge {
     nonisolated(unsafe) static var customThemeSurfaceColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
+    nonisolated(unsafe) static var customThemeInputBorderColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var customThemeBubbleSurfaceColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var fallbackInputBackground: () -> UIColor = { .secondarySystemBackground }
     nonisolated(unsafe) static var fallbackPageBackground: () -> UIColor = { .systemBackground }
@@ -315,7 +316,7 @@ final class NagramGlassUIView: UIView {
         }
     }
 
-    private func applyColors() {
+    func applyColors() {
         let isDark = traitCollection.userInterfaceStyle == .dark
         let reduce = UIAccessibility.isReduceTransparencyEnabled
         rebuildFilters()

@@ -501,9 +501,12 @@ struct UserAskCardView: View {
             retryAccessory
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(ChatColors.toolBg)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ChatColors.toolBorder, lineWidth: 0.8))
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            fallbackFill: ChatColors.toolBg,
+            fallbackBorder: ChatColors.toolBorder,
+            fallbackBorderWidth: 0.8
+        ))
     }
 
     /// [T-user-ask-notsent-retry] Retry on the session's last not-sent run
@@ -555,9 +558,12 @@ struct UserAskCardView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(ChatColors.tint.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ChatColors.tint.opacity(0.35), lineWidth: 0.8))
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            fallbackFill: ChatColors.tint.opacity(0.07),
+            fallbackBorder: ChatColors.tint.opacity(0.35),
+            fallbackBorderWidth: 0.8
+        ))
     }
 }
 
@@ -650,9 +656,13 @@ private struct UserAskPendingCard: View {
             actionBar
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(tint.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.45), lineWidth: 1))
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            fallbackFill: tint.opacity(0.07),
+            fallbackBorder: tint.opacity(0.45),
+            fallbackBorderWidth: 1,
+            accentBorder: q.type == .confirm ? tint : nil
+        ))
         .onChange(of: ask.currentIndex) { _ in
             // The new question starts from its own remembered state (collapsed
             // unless the user opened it earlier in this card).
@@ -1204,9 +1214,13 @@ private struct UserAskResolvedCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(tint.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.35), lineWidth: 0.8))
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            fallbackFill: tint.opacity(0.07),
+            fallbackBorder: tint.opacity(0.35),
+            fallbackBorderWidth: 0.8,
+            accentBorder: isConfirm ? tint : nil
+        ))
         .opacity(dismissReason == .supersededByUserMessage ? 0.6 : 1)
         // [T-user-ask-expand-anim] While the height animates, the cell and
         // the card are briefly different heights; pin the card to the top of

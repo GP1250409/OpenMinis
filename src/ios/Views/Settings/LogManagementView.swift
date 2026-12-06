@@ -54,16 +54,36 @@ struct LogManagementView: View {
     /// the audit list. Stored as a String so the Picker can drive it.
     @State var initialTab: String = "logs"
     @State private var tab: String = "logs"
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
+
+    private var usesGlassPillSwitcher: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassLegacyEnabled
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Tab", selection: $tab) {
-                Text("Logs").tag("logs")
-                Text("Config Changes").tag("config-audit")
+            if usesGlassPillSwitcher {
+                LiquidGlassSegmentedControl(
+                    selection: $tab,
+                    segments: [
+                        .init(option: "logs", title: "Logs"),
+                        .init(option: "config-audit", title: "Config Changes"),
+                    ],
+                    size: .pageHeader
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 6)
+            } else {
+                Picker("Tab", selection: $tab) {
+                    Text("Logs").tag("logs")
+                    Text("Config Changes").tag("config-audit")
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.vertical, 8)
 
             if tab == "config-audit" {
                 ConfigAuditView()
@@ -71,6 +91,7 @@ struct LogManagementView: View {
                 logsBody
             }
         }
+        .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Logs")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

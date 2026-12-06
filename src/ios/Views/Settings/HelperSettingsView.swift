@@ -178,6 +178,12 @@ struct SubAgentEditorView: View {
     /// configuration, which is a different store from the roster. Observed so
     /// the picker refreshes when groups change.
     @ObservedObject private var providerStore = ProviderConfigStore.shared
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
+
+    private var usesGlassInlineSegmented: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassLegacyEnabled
+    }
 
     @State private var name = ""
     @State private var descriptionText = ""
@@ -289,7 +295,7 @@ struct SubAgentEditorView: View {
 
                     if thinkingOverride != nil {
                         let levels = overrideThinkingLevels
-                        Picker(AppLocalized("Intensity"), selection: Binding(
+                        let intensityBinding = Binding<ThinkingLevel>(
                             get: {
                                 // Same snap-to-offered-tier rule the group
                                 // picker uses: a segmented picker whose
@@ -302,12 +308,24 @@ struct SubAgentEditorView: View {
                                     ?? current
                             },
                             set: { thinkingOverride = $0 }
-                        )) {
-                            ForEach(levels, id: \.self) { level in
-                                Text(level.displayName).tag(level)
+                        )
+                        if usesGlassInlineSegmented {
+                            LiquidGlassSegmentedControl(
+                                selection: intensityBinding,
+                                segments: levels.map {
+                                    .init(option: $0, title: LocalizedStringKey($0.displayName))
+                                },
+                                size: .inline
+                            )
+                            .padding(.vertical, 4)
+                        } else {
+                            Picker(AppLocalized("Intensity"), selection: intensityBinding) {
+                                ForEach(levels, id: \.self) { level in
+                                    Text(level.displayName).tag(level)
+                                }
                             }
+                            .pickerStyle(.segmented)
                         }
-                        .pickerStyle(.segmented)
                     }
                 } header: {
                     Text(AppLocalized("Reasoning"))

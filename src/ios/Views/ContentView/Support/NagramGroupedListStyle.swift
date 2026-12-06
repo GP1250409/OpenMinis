@@ -196,19 +196,82 @@ enum NagramGroupedListStyler {
     nonisolated(unsafe) private static var searchBarBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var searchTextFieldBackupKey: UInt8 = 0
 
+    @MainActor
     private final class SearchBarStyleBackup: NSObject {
         let originalBackgroundImage: UIImage?
         let originalBackgroundPositionAdjustment: UIOffset
+        let originalSearchIconAdjustment: UIOffset
+        let originalClearIconAdjustment: UIOffset
+        let originalSearchTextAdjustment: UIOffset
         var didApplyBackgroundImage: Bool = false
         var appliedInterfaceStyle: UIUserInterfaceStyle = .unspecified
         var didAdjustPosition: Bool = false
+        var didAdjustIconAndTextOffsets: Bool = false
+        weak var styledCancelButton: UIButton?
+        var originalCancelTitleAlpha: CGFloat = 1.0
 
         init(
             originalBackgroundImage: UIImage?,
-            originalBackgroundPositionAdjustment: UIOffset
+            originalBackgroundPositionAdjustment: UIOffset,
+            originalSearchIconAdjustment: UIOffset,
+            originalClearIconAdjustment: UIOffset,
+            originalSearchTextAdjustment: UIOffset
         ) {
             self.originalBackgroundImage = originalBackgroundImage
             self.originalBackgroundPositionAdjustment = originalBackgroundPositionAdjustment
+            self.originalSearchIconAdjustment = originalSearchIconAdjustment
+            self.originalClearIconAdjustment = originalClearIconAdjustment
+            self.originalSearchTextAdjustment = originalSearchTextAdjustment
+        }
+    }
+
+    /// Nagram `SearchBarPlaceholderNode`-matched `44×44pt` circular Liquid Glass
+    /// close (`×`) overlay mounted inside `UISearchBar`'s native Cancel button.
+    @MainActor
+    private final class NagramSearchCancelGlassOverlay: UIView {
+        let glassView = NagramGlassUIView()
+        let iconView = UIImageView()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+            clipsToBounds = false
+
+            glassView.cornerMode = .capsule
+            glassView.isClearStyle = false
+            glassView.showsShadow = true
+            glassView.suppressesShadowInLightMode = true
+            glassView.isUserInteractionEnabled = false
+            addSubview(glassView)
+
+            let cfg = UIImage.SymbolConfiguration(pointSize: 16.0, weight: .medium)
+            iconView.image = UIImage(systemName: "xmark", withConfiguration: cfg)
+            iconView.contentMode = .center
+            iconView.isUserInteractionEnabled = false
+            addSubview(iconView)
+            syncColors()
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            glassView.frame = bounds
+            iconView.frame = bounds
+        }
+
+        override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+            super.traitCollectionDidChange(previousTraitCollection)
+            if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+                syncColors()
+            }
+        }
+
+        func syncColors() {
+            let isDark = traitCollection.userInterfaceStyle == .dark
+            iconView.tintColor = isDark ? .white : .label
+            glassView.applyColors()
         }
     }
 
@@ -277,6 +340,9 @@ enum NagramGroupedListStyler {
         if #available(iOS 26.0, *) { return }
         guard !didInstall else { return }
         didInstall = true
+
+        NagramSystemMenuInterceptor.installIfNeeded()
+        NagramGlassActionSheetInterceptor.installIfNeeded()
 
         swizzleInstanceMethod(
             on: UICollectionViewListCell.self,
@@ -920,15 +986,23 @@ enum NagramGroupedListStyler {
         }
     }
 
-    // MARK: Global Liquid Glass Capsule Search Bars (`.searchable`, 52pt / 26pt radius)
+    // MARK: Global Liquid Glass Capsule Search Bars (`.searchable`, Nagram 44pt / 22pt radius)
 
-    /// Nagram-aligned `52pt` search pill (`26pt` full-capsule corner radius) with
-    /// `10pt` vertical breathing room below `44pt` top navigation glass capsules.
-    static let searchFieldTargetHeight: CGFloat = 52.0
-    static let searchFieldCornerRadius: CGFloat = 26.0
+    /// Nagram `SearchBarNode(.glass)` & `NavigationBarSearchContentNode` specs:
+    /// `44pt` pill (`22pt` full-capsule radius, matching 44pt top nav & `×` close
+    /// capsules), `60pt` nominal drawer height (`8–10pt` top clearance + `44pt`
+    /// pill + `6–8pt` bottom breathing room), `+6pt` search loupe leading inset
+    /// (~14–16pt from left rim), and `8pt` gap before the `44×44pt` `×` glass pill.
+    static let searchFieldTargetHeight: CGFloat = 44.0
+    static let searchFieldCornerRadius: CGFloat = 22.0
     static let searchBarTopCapsuleGap: CGFloat = 10.0
     static let searchBarBottomPadding: CGFloat = 8.0
-    static let searchBarExpandedHeight: CGFloat = 70.0 // 10pt top + 52pt pill + 8pt bottom
+    static let searchBarExpandedHeight: CGFloat = 60.0 // Nagram NavigationBarSearchContentNode.nominalHeight
+    static let searchIconHorizontalOffset: CGFloat = 6.0
+    static let searchTextHorizontalOffset: CGFloat = 4.0
+    static let searchClearHorizontalOffset: CGFloat = -4.0
+    static let searchCancelCapsuleDiameter: CGFloat = 44.0
+    static let searchCancelGap: CGFloat = 8.0
 
     /// Fallback frosted capsule surface for standalone `UISearchTextField`s.
     private static let searchCapsuleBackgroundColor = UIColor { traits in
@@ -1017,10 +1091,132 @@ enum NagramGroupedListStyler {
         return false
     }
 
+    private static func findCancelButton(in searchBar: UISearchBar, excluding textField: UIView) -> UIButton? {
+        var queue: [UIView] = searchBar.subviews
+        var idx = 0
+        while idx < queue.count {
+            let v = queue[idx]
+            idx += 1
+            if v === textField { continue }
+            if let btn = v as? UIButton {
+                let name = NSStringFromClass(type(of: btn))
+                if name.contains("NavigationButton") || name.contains("Cancel") || !(btn.title(for: .normal) ?? "").isEmpty {
+                    return btn
+                }
+            }
+            queue.append(contentsOf: v.subviews)
+        }
+        return nil
+    }
+
+    private static func isSearchBarActiveInNav(_ searchBar: UISearchBar, navBar: UINavigationBar?) -> Bool {
+        if searchBar.showsCancelButton || searchBar.searchTextField.isFirstResponder {
+            return true
+        }
+        if let navBar, let contentView = navigationBarContentView(in: navBar),
+           contentView.frame.height > 1.0 {
+            let barFrameInNav = searchBar.convert(searchBar.bounds, to: navBar)
+            if barFrameInNav.height >= 36.0 && barFrameInNav.minY < contentView.frame.midY {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func styleCancelButtonAsGlassClose(
+        _ button: UIButton,
+        in container: UIView,
+        searchBar: UISearchBar,
+        textField: UISearchTextField,
+        backup: SearchBarStyleBackup
+    ) {
+        if backup.styledCancelButton !== button {
+            if let old = backup.styledCancelButton {
+                restoreCancelButton(old, originalTitleAlpha: backup.originalCancelTitleAlpha)
+            }
+            backup.styledCancelButton = button
+            backup.originalCancelTitleAlpha = button.titleLabel?.alpha ?? 1.0
+        }
+
+        button.clipsToBounds = false
+        button.superview?.clipsToBounds = false
+        if let titleLabel = button.titleLabel, titleLabel.alpha > 0.01 {
+            titleLabel.alpha = 0.0
+        }
+
+        let overlay: NagramSearchCancelGlassOverlay
+        if let existing = button.subviews.first(where: { $0 is NagramSearchCancelGlassOverlay }) as? NagramSearchCancelGlassOverlay {
+            overlay = existing
+        } else {
+            let created = NagramSearchCancelGlassOverlay(frame: CGRect(x: 0, y: 0, width: searchCancelCapsuleDiameter, height: searchCancelCapsuleDiameter))
+            button.addSubview(created)
+            overlay = created
+        }
+        overlay.syncColors()
+
+        // Align 44x44pt circular glass close capsule to Nagram SearchBarNode(.glass):
+        // 16pt trailing margin, 8pt gap from search pill, strictly centered on pill midY.
+        let d = searchCancelCapsuleDiameter
+        let isRTL = searchBar.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let barBoundsInContainer = container.convert(searchBar.bounds, from: searchBar)
+        let sideMargin: CGFloat = 16.0
+        let buttonX: CGFloat = isRTL
+            ? (barBoundsInContainer.minX + sideMargin)
+            : (barBoundsInContainer.maxX - sideMargin - d)
+        let buttonY = round((textField.frame.midY - d * 0.5) * 2.0) * 0.5
+        let targetButtonFrame = CGRect(x: buttonX, y: buttonY, width: d, height: d)
+        if abs(button.frame.origin.x - targetButtonFrame.origin.x) > 0.25
+            || abs(button.frame.origin.y - targetButtonFrame.origin.y) > 0.25
+            || abs(button.frame.width - targetButtonFrame.width) > 0.25
+            || abs(button.frame.height - targetButtonFrame.height) > 0.25 {
+            button.frame = targetButtonFrame
+        }
+        if overlay.frame != button.bounds {
+            overlay.frame = button.bounds
+        }
+        if button.subviews.last !== overlay {
+            button.bringSubviewToFront(overlay)
+        }
+
+        // Size search pill cleanly with exact 8pt gap to the 44pt close capsule.
+        var fieldFrame = textField.frame
+        if isRTL {
+            let minFieldX = targetButtonFrame.maxX + searchCancelGap
+            let maxFieldX = barBoundsInContainer.maxX - sideMargin
+            let newW = max(120.0, maxFieldX - minFieldX)
+            if abs(fieldFrame.origin.x - minFieldX) > 0.5 || abs(fieldFrame.width - newW) > 0.5 {
+                fieldFrame.origin.x = minFieldX
+                fieldFrame.size.width = newW
+                textField.frame = fieldFrame
+            }
+        } else {
+            let minFieldX = barBoundsInContainer.minX + sideMargin
+            let maxFieldX = targetButtonFrame.minX - searchCancelGap
+            let newW = max(120.0, maxFieldX - minFieldX)
+            if abs(fieldFrame.origin.x - minFieldX) > 0.5 || abs(fieldFrame.width - newW) > 0.5 {
+                fieldFrame.origin.x = minFieldX
+                fieldFrame.size.width = newW
+                textField.frame = fieldFrame
+            }
+        }
+    }
+
+    private static func restoreCancelButton(_ button: UIButton, originalTitleAlpha: CGFloat) {
+        for sub in button.subviews where sub is NagramSearchCancelGlassOverlay {
+            sub.removeFromSuperview()
+        }
+        button.titleLabel?.alpha = originalTitleAlpha
+    }
+
     static func adjustedSearchBarSize(_ size: CGSize, for searchBar: UISearchBar) -> CGSize {
         if #available(iOS 26.0, *) { return size }
         guard LiquidGlassLegacySettings.isEnabledNow else { return size }
         guard size.height != UIView.noIntrinsicMetric else { return size }
+        // Preserve collapsed / hidden drawer states so default-collapsed `.searchable`
+        // pages (e.g. Environment Variables) never flash open during push transitions.
+        if searchBar.isHidden || searchBar.alpha < 0.05 || size.height < 1.0 {
+            return size
+        }
         let baseHeight: CGFloat = isInsideNavigationBar(searchBar)
             ? searchBarExpandedHeight
             : (searchFieldTargetHeight + 16.0)
@@ -1044,7 +1240,10 @@ enum NagramGroupedListStyler {
         } else {
             let created = SearchBarStyleBackup(
                 originalBackgroundImage: searchBar.searchFieldBackgroundImage(for: .normal),
-                originalBackgroundPositionAdjustment: searchBar.searchFieldBackgroundPositionAdjustment
+                originalBackgroundPositionAdjustment: searchBar.searchFieldBackgroundPositionAdjustment,
+                originalSearchIconAdjustment: searchBar.positionAdjustment(for: .search),
+                originalClearIconAdjustment: searchBar.positionAdjustment(for: .clear),
+                originalSearchTextAdjustment: searchBar.searchTextPositionAdjustment
             )
             objc_setAssociatedObject(
                 searchBar,
@@ -1055,10 +1254,10 @@ enum NagramGroupedListStyler {
             backup = created
         }
 
-        // Supply a 52pt-tall stretchable capsule image so UIKit's `_UISearchBarLayout`
-        // natively sizes `UISearchTextField` to 52pt (26pt radius), centers the search
-        // glyph / placeholder / clear button, and expands the hosting `UINavigationBar`
-        // so scrolled list rows never collide with the taller pill.
+        let barHeight = searchBar.bounds.height
+        let textField = searchBar.searchTextField
+
+        // Supply a 44pt-tall stretchable Nagram `.glass` capsule image (22pt radius).
         let style = searchBar.traitCollection.userInterfaceStyle
         if !backup.didApplyBackgroundImage || backup.appliedInterfaceStyle != style {
             let pillImage = (style == .dark) ? darkSearchCapsuleImage : lightSearchCapsuleImage
@@ -1066,33 +1265,67 @@ enum NagramGroupedListStyler {
             let wasFirstApply = !backup.didApplyBackgroundImage
             backup.didApplyBackgroundImage = true
             backup.appliedInterfaceStyle = style
-            if wasFirstApply {
+            // Only request relayout if the drawer is already expanded (>= 36pt);
+            // avoid forcing collapsed `.searchable` bars open during push transitions.
+            if wasFirstApply && barHeight >= 36.0 {
                 searchBar.invalidateIntrinsicContentSize()
                 enclosingNavigationBar(of: searchBar)?.setNeedsLayout()
             }
         }
 
-        // Position the 52pt pill with exact 10pt vertical clearance below top 44pt
-        // glass capsules (preserving scroll-to-collapse behavior when bar height < 48pt).
-        let barHeight = searchBar.bounds.height
-        let textField = searchBar.searchTextField
-        if barHeight >= 48.0, let container = textField.superview {
+        // Shift magnifying glass & placeholder text right (~14–16pt from left rim)
+        // so content clears the 22pt semicircular capsule edge, matching Nagram.
+        if !backup.didAdjustIconAndTextOffsets {
+            searchBar.setPositionAdjustment(
+                UIOffset(horizontal: searchIconHorizontalOffset, vertical: 0),
+                for: .search
+            )
+            searchBar.setPositionAdjustment(
+                UIOffset(horizontal: searchClearHorizontalOffset, vertical: 0),
+                for: .clear
+            )
+            searchBar.searchTextPositionAdjustment = UIOffset(
+                horizontal: searchTextHorizontalOffset,
+                vertical: 0
+            )
+            backup.didAdjustIconAndTextOffsets = true
+        }
+
+        let navBar = enclosingNavigationBar(of: searchBar)
+        let searchActive = isSearchBarActiveInNav(searchBar, navBar: navBar)
+
+        // Smoothly fade collapsed search bars (Nagram SearchBarPlaceholderNode L377)
+        // so default-collapsed `.searchable` pages never flash a partial pill on entry.
+        if barHeight < 36.0 && !searchActive {
+            let collapseAlpha = max(0.0, min(1.0, (barHeight - 8.0) / 16.0))
+            if abs(textField.alpha - collapseAlpha) > 0.02 {
+                textField.alpha = collapseAlpha
+            }
+        } else if textField.alpha < 0.99 {
+            textField.alpha = 1.0
+        }
+
+        // Position the 44pt pill cleanly:
+        // - Inactive under top 44pt nav capsules: clear 10pt gap below capsule bottom.
+        // - Active search (nav title row collapsed): vertically centered in the bar.
+        if barHeight >= 40.0, let container = textField.superview {
             let targetHeight = min(searchFieldTargetHeight, max(36.0, barHeight))
             var desiredYInBar: CGFloat
-            if let navBar = enclosingNavigationBar(of: searchBar),
-               let contentView = navigationBarContentView(in: navBar),
-               !contentView.isHidden,
-               contentView.alpha > 0.05,
-               contentView.frame.height > 1.0 {
-                // Top 44pt circular glass capsules are centered in `_UINavigationBarContentView`.
+            if searchActive {
+                desiredYInBar = max(4.0, (barHeight - targetHeight) * 0.5)
+            } else if let navBar,
+                      let contentView = navigationBarContentView(in: navBar),
+                      !contentView.isHidden,
+                      contentView.alpha > 0.05,
+                      contentView.frame.height > 1.0 {
                 let capsuleBottomInNavBar = contentView.frame.midY + 22.0
                 let capsuleBottomInSearchBar = searchBar.convert(
                     CGPoint(x: 0, y: capsuleBottomInNavBar),
                     from: navBar
                 ).y
-                desiredYInBar = max(4.0, capsuleBottomInSearchBar + searchBarTopCapsuleGap)
+                desiredYInBar = max(6.0, capsuleBottomInSearchBar + searchBarTopCapsuleGap)
             } else if isInsideNavigationBar(searchBar) {
-                desiredYInBar = max(4.0, (barHeight - targetHeight) * 0.5)
+                desiredYInBar = max(6.0, (barHeight - targetHeight) * 0.5)
             } else {
                 desiredYInBar = max(0.0, (barHeight - targetHeight) * 0.5)
             }
@@ -1112,19 +1345,33 @@ enum NagramGroupedListStyler {
                     height: targetHeight
                 )
                 textField.frame = updatedFrame
-                // Keep any sibling Cancel button vertically aligned with the 52pt pill.
-                let pillMidY = updatedFrame.midY
-                for sibling in container.subviews where sibling !== textField {
-                    if let button = sibling as? UIButton, !button.isHidden, button.bounds.height > 1.0 {
-                        if abs(button.center.y - pillMidY) > 0.5 {
-                            button.center = CGPoint(x: button.center.x, y: pillMidY)
-                        }
-                    }
-                }
+            }
+
+            // Style active Cancel button as Nagram 44×44pt circular Liquid Glass `×` pill.
+            if let cancelButton = findCancelButton(in: searchBar, excluding: textField),
+               !cancelButton.isHidden,
+               cancelButton.alpha > 0.01,
+               (searchBar.showsCancelButton || cancelButton.bounds.width > 1.0) {
+                styleCancelButtonAsGlassClose(
+                    cancelButton,
+                    in: container,
+                    searchBar: searchBar,
+                    textField: textField,
+                    backup: backup
+                )
+            } else if let oldCancel = backup.styledCancelButton {
+                restoreCancelButton(oldCancel, originalTitleAlpha: backup.originalCancelTitleAlpha)
+                backup.styledCancelButton = nil
             }
         }
 
         styleSearchTextFieldIfNeeded(textField, hasCustomBarImage: true)
+
+        // Notify Settings chrome so persistent `<` back capsule hides immediately
+        // when search activates and reappears when search dismisses.
+        if let navBar {
+            NagramSettingsChromeBridge.syncSearchState(on: navBar)
+        }
     }
 
     static func restoreSearchBarIfNeeded(_ searchBar: UISearchBar) {
@@ -1135,6 +1382,15 @@ enum NagramGroupedListStyler {
             if backup.didAdjustPosition {
                 searchBar.searchFieldBackgroundPositionAdjustment = backup.originalBackgroundPositionAdjustment
             }
+            if backup.didAdjustIconAndTextOffsets {
+                searchBar.setPositionAdjustment(backup.originalSearchIconAdjustment, for: .search)
+                searchBar.setPositionAdjustment(backup.originalClearIconAdjustment, for: .clear)
+                searchBar.searchTextPositionAdjustment = backup.originalSearchTextAdjustment
+            }
+            if let cancelButton = backup.styledCancelButton {
+                restoreCancelButton(cancelButton, originalTitleAlpha: backup.originalCancelTitleAlpha)
+            }
+            searchBar.searchTextField.alpha = 1.0
             objc_setAssociatedObject(searchBar, &searchBarBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             searchBar.invalidateIntrinsicContentSize()
             enclosingNavigationBar(of: searchBar)?.setNeedsLayout()

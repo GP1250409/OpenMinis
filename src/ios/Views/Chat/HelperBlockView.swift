@@ -545,12 +545,12 @@ struct HelperBlockView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(HelperAccent.color.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(HelperAccent.color.opacity(0.35), lineWidth: 0.8)
-        )
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            fallbackFill: HelperAccent.color.opacity(0.07),
+            fallbackBorder: HelperAccent.color.opacity(0.35),
+            fallbackBorderWidth: 0.8
+        ))
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .onTapGesture { detailBlock = block }
         .onAppear { pulse = true }
