@@ -1280,6 +1280,7 @@ struct AIChatView: View {
                         }
                     }
             }
+            .preferredColorScheme(.dark)
         }
         .fullScreenCover(isPresented: $showCamera, onDismiss: {
             minisLogger.info("[QuickAction] fullScreenCover(camera) onDismiss showCamera=\(showCamera)")

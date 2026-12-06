@@ -95,13 +95,16 @@ struct ISHTerminalView: View {
         .background(Color.black)
         .navigationTitle("Minis Shell")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .preferredColorScheme(.dark)
         .toolbar {
             if showCloseButton {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 15, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                            .modifier(LiquidGlassNavBarIconChrome(foregroundTint: .white))
+                            .environment(\.colorScheme, .dark)
                     }
                 }
             }
@@ -111,7 +114,8 @@ struct ISHTerminalView: View {
                 } label: {
                     Image(systemName: "paintbrush")
                         .font(.system(size: 15, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
+                        .modifier(LiquidGlassNavBarIconChrome(foregroundTint: .white))
+                        .environment(\.colorScheme, .dark)
                 }
             }
         }

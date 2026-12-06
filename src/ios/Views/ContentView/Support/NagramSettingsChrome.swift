@@ -429,8 +429,18 @@ private enum NagramSettingsNavRegistry {
         }
     }
 
+    private final class ManagedNavItemBox: NSObject {
+        weak var attachment: NagramSettingsNavBackdropAttachment?
+        weak var vc: UIViewController?
+        init(attachment: NagramSettingsNavBackdropAttachment, vc: UIViewController) {
+            self.attachment = attachment
+            self.vc = vc
+        }
+    }
+
     private static var didSwizzle = false
     nonisolated(unsafe) private static var attachmentKey: UInt8 = 0
+    nonisolated(unsafe) private static var managedNavItemKey: UInt8 = 0
 
     static func register(_ attachment: NagramSettingsNavBackdropAttachment, for nav: UINavigationController) {
         installHooksIfNeeded()
@@ -439,6 +449,66 @@ private enum NagramSettingsNavRegistry {
 
     static func unregister(for nav: UINavigationController) {
         objc_setAssociatedObject(nav, &attachmentKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func registerNavItem(
+        _ navItem: UINavigationItem,
+        vc: UIViewController,
+        attachment: NagramSettingsNavBackdropAttachment
+    ) {
+        installHooksIfNeeded()
+        objc_setAssociatedObject(
+            navItem,
+            &managedNavItemKey,
+            ManagedNavItemBox(attachment: attachment, vc: vc),
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
+    }
+
+    static func unregisterNavItem(_ navItem: UINavigationItem) {
+        objc_setAssociatedObject(navItem, &managedNavItemKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func prepareBeforePush(_ viewController: UIViewController, on nav: UINavigationController) {
+        if #available(iOS 26.0, *) { return }
+        guard let box = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
+              let attachment = box.attachment else {
+            return
+        }
+        attachment.prepareBeforePush(viewController, in: nav)
+    }
+
+    static func prepareBeforeSetViewControllers(_ viewControllers: [UIViewController], on nav: UINavigationController) {
+        if #available(iOS 26.0, *) { return }
+        guard let box = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
+              let attachment = box.attachment else {
+            return
+        }
+        attachment.prepareBeforeSetViewControllers(viewControllers, in: nav)
+    }
+
+    static func shouldSuppressBackButton(for navItem: UINavigationItem) -> Bool {
+        if #available(iOS 26.0, *) { return false }
+        guard let box = objc_getAssociatedObject(navItem, &managedNavItemKey) as? ManagedNavItemBox,
+              let attachment = box.attachment,
+              let vc = box.vc else {
+            return false
+        }
+        return attachment.shouldInterceptNavItem(for: vc)
+    }
+
+    static func sanitizedLeftBarButtonItems(
+        _ items: [UIBarButtonItem]?,
+        for navItem: UINavigationItem
+    ) -> [UIBarButtonItem]? {
+        if #available(iOS 26.0, *) { return nil }
+        guard let box = objc_getAssociatedObject(navItem, &managedNavItemKey) as? ManagedNavItemBox,
+              let attachment = box.attachment,
+              let vc = box.vc,
+              attachment.shouldInterceptNavItem(for: vc) else {
+            return nil
+        }
+        return attachment.sanitizedLeftBarButtonItems(items, for: vc, navItem: navItem)
     }
 
     static func syncIfManaged(_ nav: UINavigationController) {
@@ -457,33 +527,63 @@ private enum NagramSettingsNavRegistry {
         didSwizzle = true
 
         swizzle(
+            on: UINavigationController.self,
             original: #selector(UINavigationController.pushViewController(_:animated:)),
             replacement: #selector(UINavigationController.nagramSettings_pushViewController(_:animated:))
         )
         swizzle(
+            on: UINavigationController.self,
             original: #selector(UINavigationController.setViewControllers(_:animated:)),
             replacement: #selector(UINavigationController.nagramSettings_setViewControllers(_:animated:))
         )
         swizzle(
+            on: UINavigationController.self,
             original: #selector(UINavigationController.viewWillLayoutSubviews),
             replacement: #selector(UINavigationController.nagramSettings_viewWillLayoutSubviews)
         )
+        // Synchronous UINavigationItem guards eliminate 1–2 frame `< Settings` /
+        // `< AI Providers` flashes when SwiftUI updates toolbar / `.searchable` items.
+        swizzle(
+            on: UINavigationItem.self,
+            original: #selector(UINavigationItem.setHidesBackButton(_:animated:)),
+            replacement: #selector(UINavigationItem.nagramSettings_setHidesBackButton(_:animated:))
+        )
+        swizzle(
+            on: UINavigationItem.self,
+            original: #selector(setter: UINavigationItem.hidesBackButton),
+            replacement: #selector(UINavigationItem.nagramSettings_setHidesBackButtonDirect(_:))
+        )
+        swizzle(
+            on: UINavigationItem.self,
+            original: #selector(setter: UINavigationItem.leftItemsSupplementBackButton),
+            replacement: #selector(UINavigationItem.nagramSettings_setLeftItemsSupplementBackButton(_:))
+        )
+        swizzle(
+            on: UINavigationItem.self,
+            original: #selector(UINavigationItem.setLeftBarButtonItems(_:animated:)),
+            replacement: #selector(UINavigationItem.nagramSettings_setLeftBarButtonItems(_:animated:))
+        )
+        swizzle(
+            on: UINavigationItem.self,
+            original: #selector(setter: UINavigationItem.leftBarButtonItems),
+            replacement: #selector(UINavigationItem.nagramSettings_setLeftBarButtonItemsDirect(_:))
+        )
     }
 
-    private static func swizzle(original: Selector, replacement: Selector) {
-        guard let origMethod = class_getInstanceMethod(UINavigationController.self, original),
-              let replMethod = class_getInstanceMethod(UINavigationController.self, replacement) else {
+    private static func swizzle(on targetClass: AnyClass, original: Selector, replacement: Selector) {
+        guard let origMethod = class_getInstanceMethod(targetClass, original),
+              let replMethod = class_getInstanceMethod(targetClass, replacement) else {
             return
         }
         let added = class_addMethod(
-            UINavigationController.self,
+            targetClass,
             original,
             method_getImplementation(replMethod),
             method_getTypeEncoding(replMethod)
         )
         if added {
             class_replaceMethod(
-                UINavigationController.self,
+                targetClass,
                 replacement,
                 method_getImplementation(origMethod),
                 method_getTypeEncoding(origMethod)
@@ -496,11 +596,13 @@ private enum NagramSettingsNavRegistry {
 
 private extension UINavigationController {
     @objc func nagramSettings_pushViewController(_ viewController: UIViewController, animated: Bool) {
+        NagramSettingsNavRegistry.prepareBeforePush(viewController, on: self)
         self.nagramSettings_pushViewController(viewController, animated: animated)
         NagramSettingsNavRegistry.syncIfManaged(self)
     }
 
     @objc func nagramSettings_setViewControllers(_ viewControllers: [UIViewController], animated: Bool) {
+        NagramSettingsNavRegistry.prepareBeforeSetViewControllers(viewControllers, on: self)
         self.nagramSettings_setViewControllers(viewControllers, animated: animated)
         NagramSettingsNavRegistry.syncIfManaged(self)
     }
@@ -508,6 +610,48 @@ private extension UINavigationController {
     @objc func nagramSettings_viewWillLayoutSubviews() {
         self.nagramSettings_viewWillLayoutSubviews()
         NagramSettingsNavRegistry.syncIfManaged(self)
+    }
+}
+
+private extension UINavigationItem {
+    @objc func nagramSettings_setHidesBackButton(_ hidesBackButton: Bool, animated: Bool) {
+        if !hidesBackButton && NagramSettingsNavRegistry.shouldSuppressBackButton(for: self) {
+            self.nagramSettings_setHidesBackButton(true, animated: false)
+            return
+        }
+        self.nagramSettings_setHidesBackButton(hidesBackButton, animated: animated)
+    }
+
+    @objc func nagramSettings_setHidesBackButtonDirect(_ hidesBackButton: Bool) {
+        if !hidesBackButton && NagramSettingsNavRegistry.shouldSuppressBackButton(for: self) {
+            self.nagramSettings_setHidesBackButtonDirect(true)
+            return
+        }
+        self.nagramSettings_setHidesBackButtonDirect(hidesBackButton)
+    }
+
+    @objc func nagramSettings_setLeftItemsSupplementBackButton(_ supplement: Bool) {
+        if supplement && NagramSettingsNavRegistry.shouldSuppressBackButton(for: self) {
+            self.nagramSettings_setLeftItemsSupplementBackButton(false)
+            return
+        }
+        self.nagramSettings_setLeftItemsSupplementBackButton(supplement)
+    }
+
+    @objc func nagramSettings_setLeftBarButtonItems(_ items: [UIBarButtonItem]?, animated: Bool) {
+        if let sanitized = NagramSettingsNavRegistry.sanitizedLeftBarButtonItems(items, for: self) {
+            self.nagramSettings_setLeftBarButtonItems(sanitized, animated: animated)
+            return
+        }
+        self.nagramSettings_setLeftBarButtonItems(items, animated: animated)
+    }
+
+    @objc func nagramSettings_setLeftBarButtonItemsDirect(_ items: [UIBarButtonItem]?) {
+        if let sanitized = NagramSettingsNavRegistry.sanitizedLeftBarButtonItems(items, for: self) {
+            self.nagramSettings_setLeftBarButtonItemsDirect(sanitized)
+            return
+        }
+        self.nagramSettings_setLeftBarButtonItemsDirect(items)
     }
 }
 
@@ -604,12 +748,31 @@ private final class NagramSettingsNavBackdropAttachment {
         }
     }
 
+    private static let emptyBackIndicatorImage: UIImage = {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in }
+    }()
+
     private func ensureTransparentAppearance(on bar: UINavigationBar) {
         let transparent = transparentAppearance ?? {
             let appearance = UINavigationBarAppearance()
             appearance.configureWithTransparentBackground()
             appearance.shadowColor = .clear
             appearance.backgroundColor = .clear
+            // Make UIKit's native system back indicator and title invisible while
+            // Liquid Glass manages the `<` capsule, so transient UIKit transition
+            // frames can never flash a blue `< Settings` / `< AI Providers` label.
+            let clearImage = Self.emptyBackIndicatorImage
+            appearance.setBackIndicatorImage(clearImage, transitionMaskImage: clearImage)
+            let clearBackAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.clear]
+            let backAppearance = UIBarButtonItemAppearance(style: .plain)
+            backAppearance.normal.titleTextAttributes = clearBackAttrs
+            backAppearance.highlighted.titleTextAttributes = clearBackAttrs
+            backAppearance.disabled.titleTextAttributes = clearBackAttrs
+            backAppearance.focused.titleTextAttributes = clearBackAttrs
+            appearance.backButtonAppearance = backAppearance
             transparentAppearance = appearance
             return appearance
         }()
@@ -715,6 +878,51 @@ private final class NagramSettingsNavBackdropAttachment {
         popGestureDelegate = nil
     }
 
+    func prepareBeforePush(_ viewController: UIViewController, in nav: UINavigationController) {
+        guard enabled, !nav.viewControllers.isEmpty, nav.viewControllers.first !== viewController else {
+            return
+        }
+        ensureBackCapsule(on: viewController, in: nav)
+    }
+
+    func prepareBeforeSetViewControllers(_ viewControllers: [UIViewController], in nav: UINavigationController) {
+        guard enabled else { return }
+        for (index, vc) in viewControllers.enumerated() {
+            if index == 0 {
+                removeBackCapsule(from: vc)
+            } else {
+                ensureBackCapsule(on: vc, in: nav)
+            }
+        }
+    }
+
+    func shouldInterceptNavItem(for vc: UIViewController) -> Bool {
+        guard enabled, !isMutatingNavItems else { return false }
+        if let nav, !nav.viewControllers.isEmpty, nav.viewControllers.first === vc {
+            return false
+        }
+        return true
+    }
+
+    func sanitizedLeftBarButtonItems(
+        _ items: [UIBarButtonItem]?,
+        for vc: UIViewController,
+        navItem: UINavigationItem
+    ) -> [UIBarButtonItem]? {
+        guard let nav else { return nil }
+        let incoming = items ?? []
+        let hasValidLeadingBack = (incoming.first?.customView is NagramSettingsBackCapsuleButton)
+            && incoming.dropFirst().allSatisfy { !($0.customView is NagramSettingsBackCapsuleButton) }
+        if hasValidLeadingBack {
+            return nil
+        }
+        let nonBackItems = incoming.filter { !($0.customView is NagramSettingsBackCapsuleButton) }
+        let existingBackItem = incoming.first(where: { $0.customView is NagramSettingsBackCapsuleButton })
+            ?? (navItem.leftBarButtonItems ?? []).first(where: { $0.customView is NagramSettingsBackCapsuleButton })
+        let backItem = existingBackItem ?? makeBackBarButtonItem(for: vc, in: nav)
+        return [backItem] + nonBackItems
+    }
+
     func syncBackButtons() {
         guard let nav else { return }
         guard enabled else {
@@ -728,6 +936,9 @@ private final class NagramSettingsNavBackdropAttachment {
         // Prune popped or deallocated controllers.
         for (id, entry) in trackedControllers where !activeIDs.contains(id) || entry.vc == nil {
             entry.invalidateObservations()
+            if let vc = entry.vc {
+                NagramSettingsNavRegistry.unregisterNavItem(vc.navigationItem)
+            }
             trackedControllers.removeValue(forKey: id)
         }
 
@@ -757,6 +968,7 @@ private final class NagramSettingsNavBackdropAttachment {
         }
 
         let navItem = vc.navigationItem
+        NagramSettingsNavRegistry.registerNavItem(navItem, vc: vc, attachment: self)
         let scheduleResync: () -> Void = { [weak self, weak vc] in
             Task { @MainActor [weak self, weak vc] in
                 guard let self, self.enabled, !self.isMutatingNavItems,
@@ -815,6 +1027,7 @@ private final class NagramSettingsNavBackdropAttachment {
         entry?.invalidateObservations()
 
         let navItem = vc.navigationItem
+        NagramSettingsNavRegistry.unregisterNavItem(navItem)
         let currentItems = navItem.leftBarButtonItems ?? []
         let hadCustomBack = currentItems.contains { $0.customView is NagramSettingsBackCapsuleButton }
         guard hadCustomBack || entry != nil else { return }
@@ -839,6 +1052,7 @@ private final class NagramSettingsNavBackdropAttachment {
             entry.invalidateObservations()
             guard let vc = entry.vc else { continue }
             let navItem = vc.navigationItem
+            NagramSettingsNavRegistry.unregisterNavItem(navItem)
             let currentItems = navItem.leftBarButtonItems ?? []
             let remaining = currentItems.filter { !($0.customView is NagramSettingsBackCapsuleButton) }
             isMutatingNavItems = true
@@ -880,6 +1094,23 @@ private final class NagramSettingsNavBackdropAttachment {
         }
     }
 
+    private func hasVisibleSearchBar(in bar: UINavigationBar) -> Bool {
+        var queue: [UIView] = bar.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if let searchBar = current as? UISearchBar,
+               !searchBar.isHidden,
+               searchBar.alpha > 0.01,
+               searchBar.bounds.height > 10 {
+                return true
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+        return false
+    }
+
     func layoutBackdrop() {
         guard enabled, let nav else { return }
         let bar = nav.navigationBar
@@ -894,7 +1125,17 @@ private final class NagramSettingsNavBackdropAttachment {
         let width = nav.view.bounds.width
         guard width > 1 else { return }
         let barBottom = bar.frame.maxY > 1 ? bar.frame.maxY : (nav.view.safeAreaInsets.top + 44)
-        let targetFrame = CGRect(x: 0, y: 0, width: width, height: barBottom + 24)
+        let showingSearchBar = hasVisibleSearchBar(in: bar)
+        let targetFeather: CGFloat = showingSearchBar ? 32 : 80
+        let targetAlphaOverride: CGFloat? = showingSearchBar ? 0.98 : nil
+        let targetExtend: CGFloat = showingSearchBar ? 28 : 24
+        if abs(v.featherHeight - targetFeather) > 0.5 {
+            v.featherHeight = targetFeather
+        }
+        if v.solidTopAlphaOverride != targetAlphaOverride {
+            v.solidTopAlphaOverride = targetAlphaOverride
+        }
+        let targetFrame = CGRect(x: 0, y: 0, width: width, height: barBottom + targetExtend)
         if abs(v.frame.width - targetFrame.width) > 0.5
             || abs(v.frame.height - targetFrame.height) > 0.5
             || abs(v.frame.minY - targetFrame.minY) > 0.5 {

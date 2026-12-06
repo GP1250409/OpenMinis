@@ -237,17 +237,34 @@ extension AccordionTestApp {
         check(nav.navigationBar.nagramSuppressesLightModeGlassShadow,
               "settings navigation bar suppresses light-mode glass capsule drop shadow")
 
-        // Simulate SwiftUI `.searchable` / toolbar update resetting hidesBackButton & leftItemsSupplementBackButton.
+        // Simulate SwiftUI `.searchable` / toolbar update resetting hidesBackButton,
+        // leftItemsSupplementBackButton, and leftBarButtonItems. Must be blocked
+        // synchronously (zero pump!) so `< Settings` can never flash for 1-2 frames.
         if let topVC = nav.topViewController, nav.viewControllers.count > 1 {
             topVC.navigationItem.hidesBackButton = false
+            topVC.navigationItem.setHidesBackButton(false, animated: true)
             topVC.navigationItem.leftItemsSupplementBackButton = true
-            pump(0.2)
-            let backCount = (topVC.navigationItem.leftBarButtonItems ?? [])
+            topVC.navigationItem.leftBarButtonItems = nil
+            let syncBackCount = (topVC.navigationItem.leftBarButtonItems ?? [])
                 .filter { $0.customView is NagramSettingsBackCapsuleButton }
                 .count
-            check(topVC.navigationItem.hidesBackButton && !topVC.navigationItem.leftItemsSupplementBackButton && backCount == 1,
-                  "KVO guard immediately suppresses system back button when SwiftUI resets hidesBackButton/leftItemsSupplementBackButton")
+            check(topVC.navigationItem.hidesBackButton && !topVC.navigationItem.leftItemsSupplementBackButton && syncBackCount == 1,
+                  "synchronous UINavigationItem swizzle blocks hidesBackButton/leftItemsSupplementBackButton/leftBarButtonItems reset with zero frame flash")
         }
+
+        // Verify global UISearchBar / UISearchTextField capsule styling and glass-OFF restoration.
+        let testSearchBar = UISearchBar(frame: CGRect(x: 0, y: 0, width: 320, height: 52))
+        nav.navigationBar.addSubview(testSearchBar)
+        testSearchBar.layoutIfNeeded()
+        testSearchBar.searchTextField.layoutIfNeeded()
+        let tfHeight = testSearchBar.searchTextField.bounds.height
+        if tfHeight > 1 {
+            check(abs(testSearchBar.searchTextField.layer.cornerRadius - tfHeight * 0.5) < 0.75
+                  && testSearchBar.searchTextField.layer.cornerCurve == .circular,
+                  "UISearchTextField receives full circular capsule corner radius when Liquid Glass is ON")
+        }
+        check(abs(testSearchBar.searchFieldBackgroundPositionAdjustment.vertical - 5.0) < 0.5,
+              "UISearchBar inside navigationBar applies +5pt vertical offset below 44pt capsules")
 
         if let pop = nav.interactivePopGestureRecognizer, let delegate = pop.delegate {
             let allowsPop = delegate.gestureRecognizerShouldBegin?(pop) ?? true
@@ -262,7 +279,7 @@ extension AccordionTestApp {
             check(nav.viewControllers.count == countBeforeTap - 1, "tapping < glass capsule pops top settings controller")
         }
 
-        // Toggling Liquid Glass OFF immediately restores native back button.
+        // Toggling Liquid Glass OFF immediately restores native back button & search bar.
         UserDefaults.standard.set(false, forKey: LiquidGlassLegacySettings.defaultsKey)
         NotificationCenter.default.post(name: LiquidGlassLegacySettings.didChangeNotification, object: nil)
         pump(0.35)
@@ -271,6 +288,10 @@ extension AccordionTestApp {
             check(!hasCustomAfterOff && !pushedVC.navigationItem.hidesBackButton && !nav.navigationBar.nagramSuppressesLightModeGlassShadow,
                   "toggling glass OFF restores native settings back button and light-mode shadow flag immediately")
         }
+        check(abs(testSearchBar.searchFieldBackgroundPositionAdjustment.vertical) < 0.5
+              && testSearchBar.searchTextField.layer.borderWidth < 0.1,
+              "toggling glass OFF restores UISearchBar vertical offset and UISearchTextField border immediately")
+        testSearchBar.removeFromSuperview()
 
         UserDefaults.standard.set(true, forKey: LiquidGlassLegacySettings.defaultsKey)
         NotificationCenter.default.post(name: LiquidGlassLegacySettings.didChangeNotification, object: nil)

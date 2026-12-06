@@ -780,6 +780,7 @@ struct ContentView: View {
             NavigationStack {
                 ISHTerminalView(showCloseButton: true)
             }
+            .preferredColorScheme(.dark)
         }
         // [T-crash-breadcrumbs] Toolbar sheets and the terminal cover: which
         // one is up (an enum name), and when it goes away.

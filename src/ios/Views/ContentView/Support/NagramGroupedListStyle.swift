@@ -193,6 +193,36 @@ enum NagramGroupedListStyler {
     nonisolated(unsafe) private static var collectionBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var insetGroupedFlagKey: UInt8 = 0
     nonisolated(unsafe) private static var sheetCornerBackupKey: UInt8 = 0
+    nonisolated(unsafe) private static var searchBarBackupKey: UInt8 = 0
+    nonisolated(unsafe) private static var searchTextFieldBackupKey: UInt8 = 0
+
+    private final class SearchBarStyleBackup: NSObject {
+        let originalBackgroundPositionAdjustment: UIOffset
+        var didAdjustPosition: Bool = false
+
+        init(originalBackgroundPositionAdjustment: UIOffset) {
+            self.originalBackgroundPositionAdjustment = originalBackgroundPositionAdjustment
+        }
+    }
+
+    private final class SearchTextFieldBackup: NSObject {
+        let backgroundColor: UIColor?
+        let cornerRadius: CGFloat
+        let cornerCurve: CALayerCornerCurve
+        let masksToBounds: Bool
+        let borderWidth: CGFloat
+        let borderColor: CGColor?
+        var didApplyBackgroundColor: Bool = false
+
+        init(textField: UISearchTextField) {
+            self.backgroundColor = textField.backgroundColor
+            self.cornerRadius = textField.layer.cornerRadius
+            self.cornerCurve = textField.layer.cornerCurve
+            self.masksToBounds = textField.layer.masksToBounds
+            self.borderWidth = textField.layer.borderWidth
+            self.borderColor = textField.layer.borderColor
+        }
+    }
 
     private final class SheetCornerBackup: NSObject {
         let originalRadius: CGFloat?
@@ -295,6 +325,18 @@ enum NagramGroupedListStyler {
             original: #selector(UIPresentationController.containerViewWillLayoutSubviews),
             swizzled: #selector(UISheetPresentationController.nagramGrouped_containerViewWillLayoutSubviews),
             from: UISheetPresentationController.self
+        )
+        swizzleInstanceMethod(
+            on: UISearchBar.self,
+            original: #selector(UISearchBar.layoutSubviews),
+            swizzled: #selector(UISearchBar.nagramGrouped_searchBarLayoutSubviews),
+            from: UISearchBar.self
+        )
+        swizzleInstanceMethod(
+            on: UISearchTextField.self,
+            original: #selector(UISearchTextField.layoutSubviews),
+            swizzled: #selector(UISearchTextField.nagramGrouped_searchTextFieldLayoutSubviews),
+            from: UISearchTextField.self
         )
 
         toggleObserver = NotificationCenter.default.addObserver(
@@ -857,7 +899,194 @@ enum NagramGroupedListStyler {
         }
     }
 
+    // MARK: Global Liquid Glass Capsule Search Bars (`.searchable`)
+
+    /// High-legibility frosted capsule surface for `.searchable` `UISearchTextField`
+    /// on iOS 16–25 when Liquid Glass is active: opaque enough (`0.94`) that
+    /// scrolled list content beneath a transparent nav bar never bleeds into
+    /// search text or placeholders, while matching the surrounding glass capsules.
+    private static let searchCapsuleBackgroundColor = UIColor { traits in
+        if traits.userInterfaceStyle == .dark {
+            return UIColor(white: 0.14, alpha: 0.94)
+        } else {
+            return UIColor(white: 1.0, alpha: 0.94)
+        }
+    }
+
+    private static func isInsideNavigationBar(_ view: UIView) -> Bool {
+        var current = view.superview
+        var depth = 0
+        while let parent = current, depth < 8 {
+            if parent is UINavigationBar {
+                return true
+            }
+            let name = NSStringFromClass(type(of: parent))
+            if name.contains("NavigationBar") {
+                return true
+            }
+            current = parent.superview
+            depth += 1
+        }
+        return false
+    }
+
+    static func styleSearchBarIfNeeded(_ searchBar: UISearchBar) {
+        if #available(iOS 26.0, *) { return }
+        if !LiquidGlassLegacySettings.isEnabledNow {
+            restoreSearchBarIfNeeded(searchBar)
+            return
+        }
+        if isInsideNavigationBar(searchBar) {
+            let backup: SearchBarStyleBackup
+            if let existing = objc_getAssociatedObject(searchBar, &searchBarBackupKey) as? SearchBarStyleBackup {
+                backup = existing
+            } else {
+                let created = SearchBarStyleBackup(
+                    originalBackgroundPositionAdjustment: searchBar.searchFieldBackgroundPositionAdjustment
+                )
+                objc_setAssociatedObject(
+                    searchBar,
+                    &searchBarBackupKey,
+                    created,
+                    .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+                )
+                backup = created
+            }
+            // Shift the search pill down +5pt inside navigation bars so it has
+            // clean vertical breathing room below 44pt circular glass nav buttons.
+            let targetOffset: UIOffset = searchBar.bounds.height >= 48.0
+                ? UIOffset(
+                    horizontal: backup.originalBackgroundPositionAdjustment.horizontal,
+                    vertical: backup.originalBackgroundPositionAdjustment.vertical + 5.0
+                )
+                : backup.originalBackgroundPositionAdjustment
+            if abs(searchBar.searchFieldBackgroundPositionAdjustment.vertical - targetOffset.vertical) > 0.25
+                || abs(searchBar.searchFieldBackgroundPositionAdjustment.horizontal - targetOffset.horizontal) > 0.25 {
+                searchBar.searchFieldBackgroundPositionAdjustment = targetOffset
+                backup.didAdjustPosition = true
+            }
+        }
+        styleSearchTextFieldIfNeeded(searchBar.searchTextField)
+    }
+
+    static func restoreSearchBarIfNeeded(_ searchBar: UISearchBar) {
+        if let backup = objc_getAssociatedObject(searchBar, &searchBarBackupKey) as? SearchBarStyleBackup {
+            if backup.didAdjustPosition {
+                searchBar.searchFieldBackgroundPositionAdjustment = backup.originalBackgroundPositionAdjustment
+            }
+            objc_setAssociatedObject(searchBar, &searchBarBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        restoreSearchTextFieldIfNeeded(searchBar.searchTextField)
+    }
+
+    static func styleSearchTextFieldIfNeeded(_ textField: UISearchTextField) {
+        if #available(iOS 26.0, *) { return }
+        if !LiquidGlassLegacySettings.isEnabledNow {
+            restoreSearchTextFieldIfNeeded(textField)
+            return
+        }
+        let h = textField.bounds.height
+        guard h > 1.0 else { return }
+
+        let backup: SearchTextFieldBackup
+        if let existing = objc_getAssociatedObject(textField, &searchTextFieldBackupKey) as? SearchTextFieldBackup {
+            backup = existing
+        } else {
+            let created = SearchTextFieldBackup(textField: textField)
+            objc_setAssociatedObject(
+                textField,
+                &searchTextFieldBackupKey,
+                created,
+                .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+            )
+            backup = created
+        }
+
+        let radius = h * 0.5
+        let isDark = textField.traitCollection.userInterfaceStyle == .dark
+        let rimColor = isDark
+            ? UIColor(white: 1.0, alpha: 0.14).cgColor
+            : UIColor(white: 0.0, alpha: 0.08).cgColor
+
+        if !backup.didApplyBackgroundColor {
+            textField.backgroundColor = searchCapsuleBackgroundColor
+            backup.didApplyBackgroundColor = true
+        }
+        let layer = textField.layer
+        if abs(layer.cornerRadius - radius) > 0.25 {
+            layer.cornerRadius = radius
+        }
+        if layer.cornerCurve != .circular {
+            layer.cornerCurve = .circular
+        }
+        if !layer.masksToBounds {
+            layer.masksToBounds = true
+        }
+        if abs(layer.borderWidth - 0.5) > 0.1 {
+            layer.borderWidth = 0.5
+        }
+        layer.borderColor = rimColor
+
+        // Round UIKit's internal `_UISearchBarSearchFieldBackgroundView` so its
+        // default 10pt corner radius never shows through the full capsule shape.
+        for subview in textField.subviews {
+            let className = NSStringFromClass(type(of: subview))
+            guard className.contains("Background") else { continue }
+            if objc_getAssociatedObject(subview, &layerBackupKey) == nil {
+                objc_setAssociatedObject(
+                    subview,
+                    &layerBackupKey,
+                    LayerCornerBackup(layer: subview.layer),
+                    .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+                )
+            }
+            let subRadius = subview.bounds.height > 1.0 ? subview.bounds.height * 0.5 : radius
+            let subLayer = subview.layer
+            if abs(subLayer.cornerRadius - subRadius) > 0.25 {
+                subLayer.cornerRadius = subRadius
+            }
+            if subLayer.cornerCurve != .circular {
+                subLayer.cornerCurve = .circular
+            }
+            if !subLayer.masksToBounds {
+                subLayer.masksToBounds = true
+            }
+        }
+    }
+
+    static func restoreSearchTextFieldIfNeeded(_ textField: UISearchTextField) {
+        if let backup = objc_getAssociatedObject(textField, &searchTextFieldBackupKey) as? SearchTextFieldBackup {
+            if backup.didApplyBackgroundColor {
+                textField.backgroundColor = backup.backgroundColor
+            }
+            textField.layer.cornerRadius = backup.cornerRadius
+            textField.layer.cornerCurve = backup.cornerCurve
+            textField.layer.masksToBounds = backup.masksToBounds
+            textField.layer.borderWidth = backup.borderWidth
+            textField.layer.borderColor = backup.borderColor
+            objc_setAssociatedObject(textField, &searchTextFieldBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        for subview in textField.subviews {
+            restoreLayerIfNeeded(on: subview, nativeSpec: nil)
+        }
+    }
+
     private static func refreshCollectionViews(in root: UIView, enabled: Bool) {
+        if let searchBar = root as? UISearchBar {
+            if enabled {
+                styleSearchBarIfNeeded(searchBar)
+            } else {
+                restoreSearchBarIfNeeded(searchBar)
+            }
+            searchBar.setNeedsLayout()
+        } else if let searchField = root as? UISearchTextField {
+            if enabled {
+                styleSearchTextFieldIfNeeded(searchField)
+            } else {
+                restoreSearchTextFieldIfNeeded(searchField)
+            }
+            searchField.setNeedsLayout()
+        }
         if let collectionView = root as? UICollectionView,
            collectionView.collectionViewLayout is UICollectionViewCompositionalLayout {
             if enabled {
@@ -927,5 +1156,19 @@ private extension UISheetPresentationController {
     @objc func nagramGrouped_containerViewWillLayoutSubviews() {
         NagramGroupedListStyler.styleSheetPresentationIfNeeded(self)
         self.nagramGrouped_containerViewWillLayoutSubviews()
+    }
+}
+
+private extension UISearchBar {
+    @objc func nagramGrouped_searchBarLayoutSubviews() {
+        self.nagramGrouped_searchBarLayoutSubviews()
+        NagramGroupedListStyler.styleSearchBarIfNeeded(self)
+    }
+}
+
+private extension UISearchTextField {
+    @objc func nagramGrouped_searchTextFieldLayoutSubviews() {
+        self.nagramGrouped_searchTextFieldLayoutSubviews()
+        NagramGroupedListStyler.styleSearchTextFieldIfNeeded(self)
     }
 }

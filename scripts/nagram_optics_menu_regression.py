@@ -88,6 +88,8 @@ def check_wiring_contracts():
     toolbar_host = read('Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift')
     offload_dialog = read('Views/Chat/OffloadPermissionDialog.swift')
     move_sheet = read('Views/Chat/AIChatView/Sheets/MoveToSessionSheet.swift')
+    skills_mgmt = read('Views/Skills/SkillsManagementView.swift')
+    ish_terminal = read('Views/Rootfs/ISHTerminalView.swift')
 
     checks = [
         # 1. Nagram Optics runtime & parameters
@@ -337,6 +339,34 @@ def check_wiring_contracts():
          and 'BrowserReaderLoadingProgressBar' in browser_sheet
          and 'estimatedProgress' not in browser_sheet,
          'BrowserUseManager exposes KVO pageLoadProgress and BrowserSheetView renders Nagram-style address bar loading progress line'),
+        # 14. Zero-flash back-button interception, global capsule .searchable styling, search-bar veil, and dark terminal nav capsules
+        ('nagramSettings_setHidesBackButton' in settings_chrome
+         and 'nagramSettings_setLeftItemsSupplementBackButton' in settings_chrome
+         and 'nagramSettings_setLeftBarButtonItems' in settings_chrome
+         and 'prepareBeforePush' in settings_chrome
+         and 'prepareBeforeSetViewControllers' in settings_chrome
+         and 'emptyBackIndicatorImage' in settings_chrome
+         and 'appearance.backButtonAppearance = backAppearance' in settings_chrome,
+         'NagramSettingsChrome synchronously intercepts UINavigationItem back-button resets, prepares back capsules pre-push, and blanks native back indicator'),
+        ('nagramGrouped_searchBarLayoutSubviews' in grouped_list
+         and 'nagramGrouped_searchTextFieldLayoutSubviews' in grouped_list
+         and 'styleSearchBarIfNeeded' in grouped_list
+         and 'styleSearchTextFieldIfNeeded' in grouped_list
+         and 'restoreSearchBarIfNeeded' in grouped_list
+         and 'searchFieldBackgroundPositionAdjustment' in grouped_list
+         and 'hasVisibleSearchBar' in settings_chrome
+         and 'solidTopAlphaOverride' in optics
+         and 'solidTopAlphaOverride' in settings_chrome
+         and '.navigationBarTitleDisplayMode(.inline)' in skills_mgmt,
+         'UISearchBar / UISearchTextField get global capsule corners, +5pt nav-bar vertical offset, clean restore on glass OFF, and search-bar-aware top veil'),
+        ('.toolbarColorScheme(.dark, for: .navigationBar)' in ish_terminal
+         and '.preferredColorScheme(.dark)' in ish_terminal
+         and 'LiquidGlassNavBarIconChrome(foregroundTint: .white)' in ish_terminal
+         and 'overrideUserInterfaceStyle' in optics
+         and re.search(r'ISHTerminalView\(showCloseButton:\s*true\)[\s\S]{0,120}\.preferredColorScheme\(\.dark\)', content_view) is not None
+         and re.search(r'ISHTerminalView\(sessionId:\s*vm\.sessionId[\s\S]{0,650}\.preferredColorScheme\(\.dark\)', ai_chat) is not None
+         and re.search(r'ISHTerminalView\([\s\S]{0,200}initCommand:\s*terminalPrefillCommand[\s\S]{0,120}\.preferredColorScheme\(\.dark\)', tool_live) is not None,
+         'ISHTerminalView and all 3 terminal fullScreenCovers enforce dark color scheme and dark obsidian glass nav capsules'),
     ]
 
     for ok, msg in checks:

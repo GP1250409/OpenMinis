@@ -108,6 +108,7 @@ struct SkillsManagementView: View {
             }
         }
         .navigationTitle("Skills")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text(AppLocalized("Search skills")))
         .onAppear { store.reload() }

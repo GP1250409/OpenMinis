@@ -465,6 +465,7 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
 
     func makeUIView(context: Context) -> NagramGlassUIView {
         let v = NagramGlassUIView()
+        v.overrideUserInterfaceStyle = (context.environment.colorScheme == .dark) ? .dark : .light
         v.cornerMode = cornerMode
         v.customTintColor = tint
         v.showsShadow = showsShadow
@@ -474,6 +475,10 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
 
     func updateUIView(_ uiView: NagramGlassUIView, context: Context) {
         _ = chatThemeId
+        let targetStyle: UIUserInterfaceStyle = (context.environment.colorScheme == .dark) ? .dark : .light
+        if uiView.overrideUserInterfaceStyle != targetStyle {
+            uiView.overrideUserInterfaceStyle = targetStyle
+        }
         uiView.cornerMode = cornerMode
         uiView.customTintColor = tint
         uiView.showsShadow = showsShadow
@@ -874,6 +879,10 @@ final class NagramEdgeEffectUIView: UIView {
     var featherHeight: CGFloat = 80.0 { didSet { refresh() } }
     var blurEnabled: Bool = true { didSet { refresh() } }
     var usesChatWallpaper: Bool = true { didSet { refresh() } }
+    /// Optional alpha override for top solid-color veils (e.g., search-bar
+    /// navigation bars where scrolled list rows should fade cleanly below the
+    /// search capsule rather than bleeding behind search placeholder text).
+    var solidTopAlphaOverride: CGFloat? = nil { didSet { refresh() } }
     var solidColorProvider: () -> UIColor = { NagramOpticsThemeBridge.fallbackPageBackground() }
 
     private var variableBlurView: NagramVariableBlurUIView?
@@ -1020,6 +1029,8 @@ final class NagramEdgeEffectUIView: UIView {
             // Match Nagram `ChatControllerNode` solid-color edge-effect alpha (0.85 at top, 0.94 at bottom).
             if reduce {
                 maskedContainer.alpha = 0.96
+            } else if edge == .top, let override = solidTopAlphaOverride {
+                maskedContainer.alpha = override
             } else {
                 maskedContainer.alpha = (edge == .top) ? 0.85 : 0.94
             }

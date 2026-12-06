@@ -1362,6 +1362,7 @@ struct ToolLiveSheet: View {
                     initCommand: terminalPrefillCommand
                 )
             }
+            .preferredColorScheme(.dark)
         }
     }
 
