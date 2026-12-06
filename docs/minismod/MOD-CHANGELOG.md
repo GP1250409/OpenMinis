@@ -107,6 +107,29 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `f95f064` · 2026-12-06 · 全局搜索栏胶囊圆角与遮罩防重叠、终端深色导航胶囊及二级页零闪现返回拦截
+- **改动目的**：针对 `0fb73c9` 真机测试反馈，一次性修复 4 项 UI 与交互细节（严格限定 iOS 16–25 液态玻璃开启态，iOS 26+ 保持 no-op，关闭玻璃即时还原）：
+  1. **全局 `.searchable` 胶囊圆角与导航栏下移间距**：在 `NagramGroupedListStyler` 中新增 `UISearchBar` 与 `UISearchTextField` 的 `layoutSubviews` 运行时样式化，覆盖技能、环境变量、浏览器设置、模型选择、会话移动等全部 9 个 `.searchable` 页面。统一将 `UISearchTextField` 及其内部 `_UISearchBarSearchFieldBackgroundView` 设为完整圆形胶囊（`height * 0.5`，`.circular`），应用高可读液态玻璃胶囊底色（浅色 `white @ 0.94` + `0.5pt` `black @ 0.08` 细边；深色 `white 0.14 @ 0.94` + `0.5pt` `white @ 0.14` 细边），并在导航栏内的搜索栏上应用 `+5pt` 垂直偏移（`searchFieldBackgroundPositionAdjustment`）以拉开与顶部 `44pt` 圆形按钮的距离；同时为 `SkillsManagementView` 补齐 `.navigationBarTitleDisplayMode(.inline)`。
+  2. **带搜索栏设置页顶部遮罩防滚动重叠**：`NagramEdgeEffectUIView` 新增可选 `solidTopAlphaOverride`；`NagramSettingsChrome.layoutBackdrop()` 检测到导航栏内存在可见 `UISearchBar` 时，动态切换顶部遮罩为 `solidTopAlphaOverride = 0.98`、`featherHeight = 32`、高度 `barBottom + 28`，使技能/环境变量等列表滑动时在搜索栏正下方平滑羽化消失，不再透出与“搜索技能”重叠；无搜索栏页面维持原 Nagram 方案 A 参数（`featherHeight = 80`、`alpha = 0.85`）。
+  3. **终端（Minis Shell）导航栏强制深色玻璃胶囊**：为 `ISHTerminalView` 及其全部 3 处 `.fullScreenCover` 容器（`ContentView`、`AIChatView`、`ToolLiveSheet`）显式固定 `.preferredColorScheme(.dark)` 与 `.toolbarColorScheme(.dark, for: .navigationBar)`，顶部 `xmark` / `paintbrush` 使用深色胶囊 + 白色图标；同时 `NagramGlassSwiftUIBackdrop` 同步 SwiftUI `colorScheme` 至 `NagramGlassUIView.overrideUserInterfaceStyle`，防止浅色模式下终端顶栏胶囊变白、标题变黑不可见。
+  4. **彻底消除二级/三级页闪现蓝色 `< 设置` / `< AI 服务商`**：在 `NagramSettingsChrome` 中构建三层同步防护——① 对已注册的二级+ `UINavigationItem` 同步 swizzle `setHidesBackButton(_:animated:)`、`hidesBackButton` setter、`leftItemsSupplementBackButton` setter、`setLeftBarButtonItems(_:animated:)` 与 `leftBarButtonItems` setter，0 帧阻断 SwiftUI 刷新重置；② 在 `pushViewController` / `setViewControllers` 调用 UIKit 原方法前预注入 `<` 玻璃胶囊与 `hidesBackButton = true`；③ 在 `transparentAppearance` 上将原生 `backIndicatorImage` 设为 1×1 透明图并透明化 `backButtonAppearance` 文本色，关闭液态玻璃时立即恢复原生返回键与外观。
+- **涉及文件（10 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramOptics.swift`
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+  - `src/ios/Views/Skills/SkillsManagementView.swift`
+  - `src/ios/Views/Rootfs/ISHTerminalView.swift`
+  - `src/ios/Views/ContentView/ContentView.swift`
+  - `src/ios/Views/Chat/AIChatView/AIChatView.swift`
+  - `src/ios/Views/Chat/ToolLiveSheet.swift`
+  - `scripts/nagram_optics_menu_regression.py`
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`
+- **验证与 CI**：
+  - `swiftc -parse -swift-version 5` / `6` 全部 9 个 Swift 文件通过。
+  - 本地回归全绿：`nagram_optics_menu_regression.py`（`checks=66` / `1163`）、`glass_home_popup_chrome_regression.py`（`checks=7`）、`browser_reader_chrome_regression.py`（`checks=436`）、`browser_tab_ui_regression.py`（`checks=24`）、`sidebar_recent_regression.py`、`bundle_identity_check.py`、`launch_session_regression.py`。
+  - `GroupedListCornerTests.swift` 新增同步零延时返回键拦截与 `UISearchBar` 胶囊圆角/偏移/关闭复原 UIKit 模拟器断言。
+  - 推送 `mod-nagram-clean-20261205` 并触发 `build-ios.yml`。
+
 ### `ed6b77b` · 2026-12-06 · 修复 CI 编译错误：`nagramTouchEffect` 参数顺序 & KVO 回调 MainActor 读取
 - **改动目的**：修复 `build-ios.yml` Run `#47603044857` 在第 16 步 `MOD UIKit regression tests` 报出的 2 处 Swift 编译器参数顺序错误，并顺带消除 `BrowserUseManager` 新增 KVO 闭包内的跨隔离区 `WKWebView` 属性读取隐患：
   1. `LiquidGlassSurface.swift`（L505 / L541）：`NagramOptics.swift` 中定义为 `nagramTouchEffect(pressedScale:sizeIncrease:enabled:)`，将 `.nagramTouchEffect(enabled: isEnabled, pressedScale: ...)` 更正为 `.nagramTouchEffect(pressedScale: ..., enabled: isEnabled)`。
