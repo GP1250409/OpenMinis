@@ -454,7 +454,7 @@ private final class NagramSettingsPopGestureDelegate: NSObject, UIGestureRecogni
 @MainActor
 enum NagramSettingsChromeBridge {
     static func syncSearchState(on bar: UINavigationBar) {
-        NagramSettingsNavRegistry.navigationBarDidLayout(bar)
+        NagramSettingsNavRegistry.syncBarIfManaged(bar)
     }
 }
 
