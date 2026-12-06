@@ -107,6 +107,37 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `ad8e835` · 2026-12-06 · 38pt 弹窗同心布局、浅色导航栏阴影去裁切、双返回键 KVO 防护、全量顶栏玻璃化与浏览器加载进度条
+- **改动目的**：集中修复真机巡检中发现的 7 类界面与交互一致性问题：
+  1. **38pt 弹窗卡片与 44pt 导航胶囊同心对齐**：补齐弹窗顶部同心下移，避免左上/右上 `44pt` 胶囊顶贴或穿出 `38pt` 弹窗圆角。
+  2. **修复浅色模式下导航栏「灰色横带」与阴影裁切**：清除 `UINavigationBar` 中间容器对玻璃胶囊阴影的裁剪，并在设置页与模态弹窗导航栏默认抑制浅色模式外阴影（深色模式保留层次感、关闭玻璃时完整还原）。
+  3. **根治双返回按钮（`< 设置` + 圆形 `[<]`）**：在 `NagramSettingsChrome` 中为 `navigationItem.hidesBackButton` 与 `leftItemsSupplementBackButton` 增加 KVO 监听，防止 SwiftUI `.searchable` / `.toolbar` 刷新时重置原生返回键。
+  4. **修复 `FileBrowserView` 底部半透明留白**：为文件浏览器及目录选择器隐藏列表默认背景并补齐延伸至底部安全区的 `systemBackground`。
+  5. **分组标题内联 `EditButton()` 迁至右上角玻璃胶囊**：将「模型分组」「Agent Loop 模型」「子代理设置」的蓝色内联「编辑」移入顶栏右上角 `LiquidGlassNavBarPillChrome()` 胶囊并与 `+` 并列。
+  6. **全量顶栏工具栏液态玻璃化 & 设置首页精简**：完成 Settings / Providers / MCP / Skills / Chat / Rootfs / Sync / ConfigConfirm / WebApp / BrowserUse 共 40+ 视图顶栏按钮的 `LiquidGlassNavBarIconChrome` / `LiquidGlassNavBarPillChrome` 统一适配（补齐禁用态 `0.38` 透明度与可选 `foregroundTint`），并移除设置首页 7 个顶层分组的外部 Header/Footer 文本以保持清爽分组卡片间距。
+  7. **浏览器 Nagram 风格加载进度条**：在悬浮地址栏底部内嵌 `2pt` 强调色进度条（`12pt` 水平内缩、`1pt` 圆角、弹簧推进、完成后 `0.3s` 淡出）。
+- **涉及文件（54 个文件）**：
+  - **基础光学与导航栏/弹窗基础设施**：
+    - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`：新增 `LiquidGlassSheetMetrics.concentricTopInset`（`38 - 22 = 16pt`，在 `56pt` 导航栏上追加 `10pt` 安全区增量）；为 `LiquidGlassNavBarIconChrome` / `LiquidGlassNavBarPillChrome` 增加禁用态 `0.38` 透明度、`foregroundTint` 及浅色阴影抑制默认策略（`.noneInLightMode`）。
+    - `src/ios/Views/ContentView/Support/NagramOptics.swift`：`NagramGlassUIView` 新增 `unclipNavigationBarAncestorsIfNeeded()` 解除导航栏子容器裁剪、`suppressesShadowInLightMode` 及 `UINavigationBar.nagramSuppressesLightModeGlassShadow` 关联标记。
+    - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`：新增 `hidesBackButton` / `leftItemsSupplementBackButton` KVO 防护以彻底消除双返回键；开启浅色模式导航栏玻璃外阴影抑制并在停用玻璃时完整还原。
+    - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`：`styleSheetPresentationIfNeeded` 自动计算并应用 `38pt` 同心 `additionalSafeAreaInsets.top`、同步 `nagramSuppressesLightModeGlassShadow`，关闭玻璃时恢复原值。
+  - **页面修复与设置首页精简**：
+    - `src/ios/Views/Rootfs/FileBrowserView.swift`：`FileBrowserView` 与 `DirectoryPickerView` 增加 `.scrollContentBackground(.hidden)` + `.background(Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom))`。
+    - `src/ios/Views/Settings/SettingsSheet.swift`：移除 7 个顶层分组的外部 section header/footer。
+    - `src/ios/Views/Providers/ModelGroupsView.swift`、`AgentLoopModelsView.swift`、`src/ios/Views/Settings/HelperSettingsView.swift`：移除分组头内联 `EditButton()`，迁至右上角 `LiquidGlassNavBarPillChrome()` 胶囊。
+  - **全量顶栏工具栏液态玻璃适配（40+ 视图）**：覆盖 `src/ios/Views/Settings/*`、`src/ios/Views/Providers/*`、`src/ios/Views/MCP/*`、`src/ios/Views/Skills/SkillsManagementView.swift`、`src/ios/Views/Chat/*`、`src/ios/Views/ContentView/*`、`src/ios/Views/Rootfs/ISHTerminalView.swift`、`src/ios/Views/Sync/SyncMigrationDetailView.swift`、`src/ios/Shared/Config/Confirm/ConfigConfirmSheet.swift`、`src/ios/WebApp/WebAppAddToHomeSheet.swift`、`src/ios/Agent/MessageList/CollectionViewMessageListV3/Sheets/RetryLogSheet.swift`、`src/ios/Agent/BrowserUse/BrowserHistory.swift` & `BrowserManagementView.swift`。
+  - **浏览器加载进度条**：
+    - `src/ios/Agent/BrowserUse/BrowserUseManager.swift`：通过 KVO 监听 `WKWebView.estimatedProgress` / `isLoading`，发布 `@Published var pageLoadProgress: Double = 0.0`（遵守 `browser_reader_chrome_regression` 解耦约束，不向 `BrowserSheetView` 暴露 `estimatedProgress` 字面量）。
+    - `src/ios/Agent/BrowserUse/BrowserSheetView.swift`：在悬浮地址胶囊底部嵌入 `BrowserReaderLoadingProgressBar`。
+  - **回归测试**：
+    - `scripts/nagram_optics_menu_regression.py`：新增 7 项源码接线契约（总计 63 项）。
+    - `scripts/accordion-tests/GroupedListCornerTests.swift`：新增双返回键 KVO 防护与 `nagramSuppressesLightModeGlassShadow` 断言。
+- **验证与 CI**：
+  - 全部 53 个变更 `.swift` 文件通过 `swiftc -parse -swift-version 5` 与 `-swift-version 6`（`SWIFTC_PARSE_ALL_OK`）。
+  - 本地 7 项回归全绿：`nagram_optics_menu_regression.py`（`checks=63` 接线 / `checks=1163` 逻辑）、`browser_reader_chrome_regression.py`（`checks=436`）、`browser_tab_ui_regression.py`（`checks=24`）、`glass_home_popup_chrome_regression.py`（`checks=7`）、`sidebar_recent_regression.py`（`48` 源码 / `42` 逻辑）、`bundle_identity_check.py`（`targets=4`）、`launch_session_regression.py`（`55` 断言）。
+  - 推送 `mod-nagram-clean-20261205` 并触发 `build-ios.yml` 构建。
+
 ### `4093061` · 2026-12-06 · 全面治理会话页面不同主题下的配色同步与硬编码系统/RGB 配色
 - **改动目的**：解决在「设置 → 外观 → 聊天主题（`chatThemeId`：Default / ChatGPT / Claude / DeepSeek）」切换主题后，会话页光学边缘羽化、液态玻璃控件、弹出菜单、输入栏、工具胶囊、消息页脚、交互卡片、子 Agent/工具详情弹窗、媒体与导出渲染仍残留硬编码系统色或旧主题缓存的问题，同时保持 Default Theme 像素级兼容、`NagramOptics` 零业务依赖与既有主题矩阵/暗色卡片/ShowUI 回归全绿。
 - **涉及文件（33 个文件）**：
