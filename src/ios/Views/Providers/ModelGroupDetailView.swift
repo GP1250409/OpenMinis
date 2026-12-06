@@ -84,13 +84,19 @@ struct ModelGroupDetailView: View {
         .navigationTitle(group?.name ?? "Group")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .secondaryAction) {
-                if let group {
-                    Button {
-                        UIPasteboard.general.string = "group:\(group.id)"
-                        MinisToast.show(AppLocalized("Copied: \(group.name)"))
+            if let group {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            UIPasteboard.general.string = "group:\(group.id)"
+                            MinisToast.show(AppLocalized("Copied: \(group.name)"))
+                        } label: {
+                            Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
+                        }
                     } label: {
-                        Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
             }

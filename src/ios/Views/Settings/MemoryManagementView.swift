@@ -76,7 +76,9 @@ struct MemoryManagementView: View {
                                   systemImage: "arrow.triangle.2.circlepath.icloud")
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
             }
@@ -268,7 +270,12 @@ private struct MemoryFileEditView: View {
             // sidesteps every input-source quirk. `save()` is a harmless
             // no-op rewrite when nothing changed.
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Save") { save() }
+                Button {
+                    save()
+                } label: {
+                    Text("Save")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
             }
         }
         .onAppear {

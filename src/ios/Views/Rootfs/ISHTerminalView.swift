@@ -100,6 +100,8 @@ struct ISHTerminalView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
             }
@@ -108,6 +110,8 @@ struct ISHTerminalView: View {
                     viewModel.clearScreen()
                 } label: {
                     Image(systemName: "paintbrush")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
         }

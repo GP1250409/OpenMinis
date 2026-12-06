@@ -142,7 +142,12 @@ extension ContentView {
                 BackupAndRestoreView(initialTab: .restore)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Close") { showRestoreBackup = false }
+                            Button {
+                                showRestoreBackup = false
+                            } label: {
+                                Text("Close")
+                                    .modifier(LiquidGlassNavBarPillChrome())
+                            }
                         }
                     }
             }

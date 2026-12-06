@@ -80,16 +80,22 @@ struct ConfigConfirmSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel", role: .cancel) {
+                    Button(role: .cancel) {
                         gate.userReject()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(approvedCount == 0 ? "Reject All" : "Apply") {
+                    Button {
                         confirmSheetLogger.info("tap primary pending=\(change.id) items=\(workingItems.count) approved=\(approvedCount)")
                         gate.userApprove(items: workingItems)
+                    } label: {
+                        Text(approvedCount == 0 ? "Reject All" : "Apply")
+                            .bold()
+                            .modifier(LiquidGlassNavBarPillChrome(foregroundTint: approvedCount == 0 ? .red : nil))
                     }
-                    .bold()
                     .disabled(workingItems.isEmpty)
                 }
             }

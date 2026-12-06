@@ -49,7 +49,12 @@ struct BackupDestinationPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
             .sheet(isPresented: $showAddServer) {

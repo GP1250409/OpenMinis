@@ -233,6 +233,22 @@ extension AccordionTestApp {
             }
         }
 
+        // Managed settings navigation bar suppresses light-mode capsule drop shadow.
+        check(nav.navigationBar.nagramSuppressesLightModeGlassShadow,
+              "settings navigation bar suppresses light-mode glass capsule drop shadow")
+
+        // Simulate SwiftUI `.searchable` / toolbar update resetting hidesBackButton & leftItemsSupplementBackButton.
+        if let topVC = nav.topViewController, nav.viewControllers.count > 1 {
+            topVC.navigationItem.hidesBackButton = false
+            topVC.navigationItem.leftItemsSupplementBackButton = true
+            pump(0.2)
+            let backCount = (topVC.navigationItem.leftBarButtonItems ?? [])
+                .filter { $0.customView is NagramSettingsBackCapsuleButton }
+                .count
+            check(topVC.navigationItem.hidesBackButton && !topVC.navigationItem.leftItemsSupplementBackButton && backCount == 1,
+                  "KVO guard immediately suppresses system back button when SwiftUI resets hidesBackButton/leftItemsSupplementBackButton")
+        }
+
         if let pop = nav.interactivePopGestureRecognizer, let delegate = pop.delegate {
             let allowsPop = delegate.gestureRecognizerShouldBegin?(pop) ?? true
             check(allowsPop, "interactive edge swipe-back remains enabled on pushed settings screen")
@@ -252,8 +268,8 @@ extension AccordionTestApp {
         pump(0.35)
         if let pushedVC = nav.topViewController, nav.viewControllers.count > 1 {
             let hasCustomAfterOff = pushedVC.navigationItem.leftBarButtonItems?.contains(where: { $0.customView is NagramSettingsBackCapsuleButton }) ?? false
-            check(!hasCustomAfterOff && !pushedVC.navigationItem.hidesBackButton,
-                  "toggling glass OFF restores native settings back button immediately")
+            check(!hasCustomAfterOff && !pushedVC.navigationItem.hidesBackButton && !nav.navigationBar.nagramSuppressesLightModeGlassShadow,
+                  "toggling glass OFF restores native settings back button and light-mode shadow flag immediately")
         }
 
         UserDefaults.standard.set(true, forKey: LiquidGlassLegacySettings.defaultsKey)

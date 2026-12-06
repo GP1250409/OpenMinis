@@ -135,8 +135,11 @@ struct MountDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button(AppLocalized("Save")) {
+                Button {
                     save()
+                } label: {
+                    Text(AppLocalized("Save"))
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
                 .disabled(!canSave)
             }

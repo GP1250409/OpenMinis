@@ -66,11 +66,7 @@ struct HelperSettingsView: View {
                 }
                 .disabled(!store.canAddSubAgent)
             } header: {
-                HStack {
-                    Text(AppLocalized("Sub Agents"))
-                    Spacer()
-                    if roster.count > 1 { EditButton().font(.caption) }
-                }
+                Text(AppLocalized("Sub Agents"))
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(AppLocalized("The assistant picks a sub agent by its description, so write the description as “when to use this”. Order is the order it sees them in."))
@@ -87,8 +83,27 @@ struct HelperSettingsView: View {
             .opacity(agentsEnabled ? 1 : 0.5)
         }
         .environment(\.editMode, $editMode)
+        .onChange(of: roster.count) { count in
+            if count <= 1 && editMode.isEditing {
+                editMode = .inactive
+            }
+        }
         .navigationTitle(AppLocalized("Sub Agents"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if roster.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        withAnimation {
+                            editMode = editMode.isEditing ? .inactive : .active
+                        }
+                    } label: {
+                        Text(editMode.isEditing ? "Done" : "Edit")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                }
+            }
+        }
         .sheet(item: $editorTarget) { target in
             SubAgentEditorView(existing: target.definition)
         }
@@ -306,11 +321,21 @@ struct SubAgentEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(AppLocalized("Cancel")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(AppLocalized("Save")) { save() }
-                        .disabled(!isValid)
+                    Button {
+                        save()
+                    } label: {
+                        Text(AppLocalized("Save"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                    .disabled(!isValid)
                 }
             }
             .onAppear(perform: seed)

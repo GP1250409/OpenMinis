@@ -18,6 +18,7 @@
 //       themed solid fill.
 //
 
+import ObjectiveC
 import QuartzCore
 import SwiftUI
 import UIKit
@@ -123,6 +124,18 @@ enum NagramBackdropRuntime {
     }
 }
 
+extension UINavigationBar {
+    nonisolated(unsafe) private static var nagramSuppressLightShadowKey: UInt8 = 0
+
+    /// Opt-in flag set by `NagramSettingsChrome` so every `NagramGlassUIView`
+    /// hosted inside that navigation bar suppresses its light-mode drop shadow
+    /// on frame 0 without needing a tight module coupling back to `NagramSettingsChrome`.
+    var nagramSuppressesLightModeGlassShadow: Bool {
+        get { (objc_getAssociatedObject(self, &Self.nagramSuppressLightShadowKey) as? Bool) ?? false }
+        set { objc_setAssociatedObject(self, &Self.nagramSuppressLightShadowKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    }
+}
+
 final class NagramNullActionLayerDelegate: NSObject, CALayerDelegate {
     static let shared = NagramNullActionLayerDelegate()
     func action(for layer: CALayer, forKey event: String) -> CAAction? {
@@ -146,6 +159,11 @@ final class NagramGlassUIView: UIView {
     }
     var showsShadow: Bool = true {
         didSet { if oldValue != showsShadow { applyShadow() } }
+    }
+    /// Suppresses the outer drop shadow in light mode (matching Home's clean
+    /// `.noneInLightMode` nav-bar capsules on solid/grouped light backgrounds).
+    var suppressesShadowInLightMode: Bool = false {
+        didSet { if oldValue != suppressesShadowInLightMode { applyShadow() } }
     }
     /// Uses `clear` backdrop (`r = 2.0/6.0`, no heavy panel fill) when true.
     var isClearStyle: Bool = false {
@@ -230,8 +248,16 @@ final class NagramGlassUIView: UIView {
         }
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            unclipNavigationBarAncestorsIfNeeded()
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        unclipNavigationBarAncestorsIfNeeded()
         let b = bounds
         guard b.width > 0.5, b.height > 0.5 else { return }
         let radius = resolvedRadius(for: b)
@@ -357,13 +383,56 @@ final class NagramGlassUIView: UIView {
             : NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection).withAlphaComponent(0.045).cgColor
     }
 
+    private var navBarSuppressesShadowInLightMode: Bool = false
+
+    private func unclipNavigationBarAncestorsIfNeeded() {
+        var chain: [UIView] = []
+        var current = superview
+        var foundNavBar: UINavigationBar?
+        var depth = 0
+        while let view = current, depth < 10 {
+            if let navBar = view as? UINavigationBar {
+                foundNavBar = navBar
+                break
+            }
+            if view is UIScrollView {
+                break
+            }
+            chain.append(view)
+            current = view.superview
+            depth += 1
+        }
+        guard let navBar = foundNavBar else {
+            if navBarSuppressesShadowInLightMode {
+                navBarSuppressesShadowInLightMode = false
+                applyShadow()
+            }
+            return
+        }
+        let suppress = navBar.nagramSuppressesLightModeGlassShadow
+        if navBarSuppressesShadowInLightMode != suppress {
+            navBarSuppressesShadowInLightMode = suppress
+            applyShadow()
+        }
+        guard showsShadow else { return }
+        for ancestor in chain {
+            if ancestor.clipsToBounds {
+                ancestor.clipsToBounds = false
+            }
+            if ancestor.layer.masksToBounds {
+                ancestor.layer.masksToBounds = false
+            }
+        }
+    }
+
     private func applyShadow() {
-        guard showsShadow else {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let suppressLight = suppressesShadowInLightMode || navBarSuppressesShadowInLightMode
+        guard showsShadow, !(suppressLight && !isDark) else {
             layer.shadowOpacity = 0
             layer.shadowRadius = 0
             return
         }
-        let isDark = traitCollection.userInterfaceStyle == .dark
         layer.shadowColor = UIColor.black.cgColor
         // Matches Nagram's wide 30pt @ 0.045 + 20pt @ 0.01 ambient float shadow
         // rather than a heavy dark halo.

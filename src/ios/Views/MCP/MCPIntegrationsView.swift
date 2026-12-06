@@ -97,6 +97,8 @@ struct MCPIntegrationsView: View {
                     }
                 } label: {
                     Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
         }
@@ -220,12 +222,19 @@ struct MCPToolsSheet: View {
                         Task { await refresh() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                     .disabled(isLoading)
                     .accessibilityLabel(Text("Refresh tools"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(AppLocalized("Done")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Done"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
             .task { await refresh() }

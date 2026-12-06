@@ -36,26 +36,35 @@ struct ChatScreenshotPreviewSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    HStack(spacing: 16) {
-                        Button {
-                            copyImage(image)
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 14))
-                        }
-                        Button {
-                            shareImage(image)
-                        } label: {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                        Button {
-                            saveImageToPhotos(image)
-                        } label: {
-                            Image(systemName: "square.and.arrow.down")
-                        }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        copyImage(image)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 14, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareImage(image)
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        saveImageToPhotos(image)
+                    } label: {
+                        Image(systemName: "square.and.arrow.down")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
             }

@@ -803,7 +803,12 @@ struct ContentView: View {
                     RootfsManagementView()
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("Done") { activeToolSheet = nil }
+                                Button {
+                                    activeToolSheet = nil
+                                } label: {
+                                    Text("Done")
+                                        .modifier(LiquidGlassNavBarPillChrome())
+                                }
                             }
                         }
                 }
@@ -818,7 +823,12 @@ struct ContentView: View {
                     SyncMigrationDetailView()
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("Done") { activeToolSheet = nil }
+                                Button {
+                                    activeToolSheet = nil
+                                } label: {
+                                    Text("Done")
+                                        .modifier(LiquidGlassNavBarPillChrome())
+                                }
                             }
                         }
                 }

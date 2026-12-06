@@ -133,6 +133,8 @@ struct SkillsManagementView: View {
                     }
                 } label: {
                     Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -160,6 +162,8 @@ struct SkillsManagementView: View {
                     }
                 } label: {
                     Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
         }
@@ -320,12 +324,22 @@ private struct ImportSkillSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(AppLocalized("Cancel")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if importMode != .file {
-                        Button(AppLocalized("Import")) { performImport() }
-                            .disabled(isImporting || (importMode == .url ? urlText.isEmpty : pastedContent.isEmpty))
+                        Button {
+                            performImport()
+                        } label: {
+                            Text(AppLocalized("Import"))
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
+                        .disabled(isImporting || (importMode == .url ? urlText.isEmpty : pastedContent.isEmpty))
                     }
                 }
             }
@@ -720,6 +734,8 @@ private struct SkillDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { shareSkill() } label: {
                     Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
                 .disabled(skill == nil)
             }
@@ -941,7 +957,12 @@ private struct SkillFileDetailView: View {
             .toolbar {
                 if hasChanges {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(AppLocalized("Save")) { save() }
+                        Button {
+                            save()
+                        } label: {
+                            Text(AppLocalized("Save"))
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
                     }
                 }
             }
@@ -990,11 +1011,19 @@ struct MinisSkillsBrowserView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(AppLocalized("Done")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Done"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(AppLocalized("Import This")) {
+                    Button {
                         coordinator.importCurrentSkill()
+                    } label: {
+                        Text(AppLocalized("Import This"))
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                     .disabled(coordinator.hudState == .importing)
                 }

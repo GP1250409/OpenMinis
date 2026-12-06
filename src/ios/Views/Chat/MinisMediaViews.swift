@@ -925,8 +925,9 @@ struct MinisTextPreviewView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(ChatColors.secondaryText)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
                 ToolbarItem(placement: .principal) {
@@ -944,7 +945,9 @@ struct MinisTextPreviewView: View {
                             Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
             }
@@ -1048,8 +1051,9 @@ struct MinisMarkdownPreviewView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(ChatColors.secondaryText)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
                 ToolbarItem(placement: .principal) {
@@ -1074,7 +1078,9 @@ struct MinisMarkdownPreviewView: View {
                         }
                         .disabled(markdownContent.isEmpty)
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
             }
@@ -1131,8 +1137,9 @@ struct MinisHTMLPreviewView: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(ChatColors.secondaryText)
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
                     }
                     ToolbarItem(placement: .principal) {

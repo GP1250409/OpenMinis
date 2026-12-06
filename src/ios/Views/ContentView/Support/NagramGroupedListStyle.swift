@@ -196,8 +196,12 @@ enum NagramGroupedListStyler {
 
     private final class SheetCornerBackup: NSObject {
         let originalRadius: CGFloat?
-        init(originalRadius: CGFloat?) {
+        let originalAdditionalTopInset: CGFloat
+        var didApplyConcentricTopInset: Bool = false
+
+        init(originalRadius: CGFloat?, originalAdditionalTopInset: CGFloat) {
             self.originalRadius = originalRadius
+            self.originalAdditionalTopInset = originalAdditionalTopInset
         }
     }
 
@@ -717,33 +721,96 @@ enum NagramGroupedListStyler {
         return isMarkedInsetGrouped(collectionView)
     }
 
-    // MARK: Global Sheet Corner Radius (Nagram SheetComponent 38pt)
+    // MARK: Global Sheet Corner Radius & Concentric Top Inset (Nagram SheetComponent 38pt)
 
-    /// Aligns all `UISheetPresentationController` sheets across the app to
+    /// Returns `true` only for app-owned sheets (SwiftUI `PresentationHostingController` /
+    /// `UIHostingController` or app-bundle view controllers) so system sheets such as
+    /// `UIDocumentPickerViewController`, `UIActivityViewController`, `QLPreviewController`,
+    /// or `SFSafariViewController` are never modified.
+    private static func isAppOwnedSheet(_ sheet: UISheetPresentationController) -> Bool {
+        let vc = sheet.presentedViewController
+        let className = NSStringFromClass(type(of: vc))
+        if className.contains("UIHostingController") || className.contains("PresentationHostingController") {
+            return true
+        }
+        return Bundle(for: type(of: vc)) == Bundle.main
+    }
+
+    /// Locates a visible `UINavigationController` hosted by a modal sheet so we can
+    /// align its `44pt` top-corner capsules concentrically with the `38pt` sheet corners.
+    private static func findVisibleNavigationController(
+        in vc: UIViewController,
+        depth: Int = 0
+    ) -> UINavigationController? {
+        if let nav = vc as? UINavigationController {
+            return (!nav.isNavigationBarHidden && !nav.navigationBar.isHidden) ? nav : nil
+        }
+        guard depth < 4 else { return nil }
+        for child in vc.children {
+            if let nav = findVisibleNavigationController(in: child, depth: depth + 1) {
+                return nav
+            }
+        }
+        return nil
+    }
+
+    /// Aligns all app-owned `UISheetPresentationController` sheets across the app to
     /// Nagram `SheetComponent.swift` (`topCornerRadius = 38.0`, concentric with
-    /// `44pt` top-corner circular buttons) on iOS 16–25 when Liquid Glass is
-    /// enabled. Preserves any sheet that explicitly set a custom radius `>= 16pt`,
-    /// and restores the original radius immediately when Liquid Glass is turned OFF.
+    /// `44pt` top-corner circular buttons via `additionalSafeAreaInsets.top`) on
+    /// iOS 16–25 when Liquid Glass is enabled. Preserves any sheet that explicitly
+    /// set a custom radius `>= 16pt`, and restores both corner radius and safe-area
+    /// inset immediately when Liquid Glass is turned OFF.
     static func styleSheetPresentationIfNeeded(_ sheet: UISheetPresentationController) {
         if #available(iOS 26.0, *) { return }
+        guard isAppOwnedSheet(sheet) else { return }
         if !LiquidGlassLegacySettings.isEnabledNow {
             restoreSheetPresentationIfNeeded(sheet)
             return
         }
         let target = LiquidGlassSheetMetrics.cornerRadius
-        let alreadyStyled = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) != nil
-        if !alreadyStyled {
+        let presentedVC = sheet.presentedViewController
+        let backup: SheetCornerBackup
+        if let existingBackup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup {
+            backup = existingBackup
+        } else {
             if let existing = sheet.preferredCornerRadius,
                existing >= 16.0,
                abs(existing - target) > 0.5 {
                 // Respect explicitly customized sheet radii.
                 return
             }
-            let backup = SheetCornerBackup(originalRadius: sheet.preferredCornerRadius)
-            objc_setAssociatedObject(sheet, &sheetCornerBackupKey, backup, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            let created = SheetCornerBackup(
+                originalRadius: sheet.preferredCornerRadius,
+                originalAdditionalTopInset: presentedVC.additionalSafeAreaInsets.top
+            )
+            objc_setAssociatedObject(sheet, &sheetCornerBackupKey, created, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            backup = created
         }
         if sheet.preferredCornerRadius != target {
             sheet.preferredCornerRadius = target
+        }
+
+        // Shift navigation-bar sheets down so 44pt top-corner capsules sit at exact
+        // `38 - 22 = 16pt` from the top edge (concentric with the 38pt sheet corners).
+        // Skip full-height presentations that already extend under the status bar.
+        if let nav = findVisibleNavigationController(in: presentedVC) {
+            nav.navigationBar.nagramSuppressesLightModeGlassShadow = true
+            let baseTopSafeArea = presentedVC.isViewLoaded
+                ? max(0.0, presentedVC.view.safeAreaInsets.top - presentedVC.additionalSafeAreaInsets.top)
+                : 0.0
+            if baseTopSafeArea <= 4.0 {
+                let delta = LiquidGlassSheetMetrics.concentricTopInset(forNavBarHeight: nav.navigationBar.bounds.height)
+                let desiredTop = backup.originalAdditionalTopInset + delta
+                if abs(presentedVC.additionalSafeAreaInsets.top - desiredTop) > 0.5 {
+                    presentedVC.additionalSafeAreaInsets.top = desiredTop
+                }
+                backup.didApplyConcentricTopInset = true
+            } else if backup.didApplyConcentricTopInset {
+                if abs(presentedVC.additionalSafeAreaInsets.top - backup.originalAdditionalTopInset) > 0.5 {
+                    presentedVC.additionalSafeAreaInsets.top = backup.originalAdditionalTopInset
+                }
+                backup.didApplyConcentricTopInset = false
+            }
         }
     }
 
@@ -752,6 +819,15 @@ enum NagramGroupedListStyler {
             return
         }
         sheet.preferredCornerRadius = backup.originalRadius
+        let presentedVC = sheet.presentedViewController
+        if let nav = findVisibleNavigationController(in: presentedVC) {
+            nav.navigationBar.nagramSuppressesLightModeGlassShadow = false
+        }
+        if backup.didApplyConcentricTopInset {
+            if abs(presentedVC.additionalSafeAreaInsets.top - backup.originalAdditionalTopInset) > 0.5 {
+                presentedVC.additionalSafeAreaInsets.top = backup.originalAdditionalTopInset
+            }
+        }
         objc_setAssociatedObject(sheet, &sheetCornerBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 

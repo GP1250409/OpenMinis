@@ -59,14 +59,22 @@ struct ModelQuickTestSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         model.runAll()
                     } label: {
-                        Label("Run again", systemImage: "arrow.clockwise")
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
+                    .accessibilityLabel("Run again")
                     .disabled(model.isRunning)
                 }
             }

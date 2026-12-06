@@ -81,13 +81,9 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "chart.line.uptrend.xyaxis", color: .blue)
                         }
                     }
-                } header: {
-                    Text("LLM Providers")
-                } footer: {
-                    Text("Configure which models the agent uses, manage API keys & OAuth for each provider, and create model groups for fallback or load balancing.")
                 }
 
-                Section("Appearance") {
+                Section {
                     NavigationLink(value: SettingsDestination.appearance) {
                         Label {
                             Text("Appearance")
@@ -97,7 +93,7 @@ struct SettingsSheet: View {
                     }
                 }
 
-                Section("Agent Runtime") {
+                Section {
                     // [T-tools-granular-switches] First row: per-tool switches.
                     NavigationLink {
                         ToolsSettingsView()
@@ -170,7 +166,7 @@ struct SettingsSheet: View {
                     }
                 }
 
-                Section("Storage") {
+                Section {
                     NavigationLink {
                         StorageManagementView()
                     } label: {
@@ -227,7 +223,7 @@ struct SettingsSheet: View {
                     }
                 }
 
-                Section("Permissions") {
+                Section {
                     NavigationLink {
                         OffloadPermissionSettingsView()
                     } label: {
@@ -252,7 +248,7 @@ struct SettingsSheet: View {
                     }
                 }
 
-                Section("Logs") {
+                Section {
                     NavigationLink {
                         LogManagementView()
                     } label: {
@@ -264,7 +260,7 @@ struct SettingsSheet: View {
                     }
                 }
 
-                Section("About") {
+                Section {
                     NavigationLink {
                         AboutView()
                     } label: {

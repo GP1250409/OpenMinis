@@ -78,7 +78,12 @@ struct RetryLogSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(AppLocalized("Done")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Done"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
         }

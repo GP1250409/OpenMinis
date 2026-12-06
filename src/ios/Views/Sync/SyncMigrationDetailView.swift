@@ -1154,7 +1154,12 @@ private struct PauseSyncSheet: View {
 #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { onCancel() }
+                    Button {
+                        onCancel()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
         }

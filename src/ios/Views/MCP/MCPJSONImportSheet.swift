@@ -62,14 +62,29 @@ struct MCPJSONImportSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(AppLocalized("Cancel")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if parsed.isEmpty {
-                        Button(AppLocalized("Parse")) { parse() }
-                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button {
+                            parse()
+                        } label: {
+                            Text(AppLocalized("Parse"))
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     } else {
-                        Button(AppLocalized("Import")) { commit() }
+                        Button {
+                            commit()
+                        } label: {
+                            Text(AppLocalized("Import"))
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
                     }
                 }
             }

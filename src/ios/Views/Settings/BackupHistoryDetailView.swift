@@ -41,8 +41,11 @@ struct BackupHistoryDetailView: View {
                     Button(role: .destructive) {
                         showDeleteConfirm = true
                     } label: {
-                        Label("Delete", systemImage: "trash")
+                        Image(systemName: "trash")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome(foregroundTint: .red))
                     }
+                    .accessibilityLabel("Delete")
                 }
             }
         }

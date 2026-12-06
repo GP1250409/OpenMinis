@@ -68,6 +68,10 @@ def check_wiring_contracts():
     session_memory = read('Views/Chat/SessionMemoryView.swift')
     unified_model_picker = read('Views/Providers/UnifiedModelPicker.swift')
     browser_sheet = read('Agent/BrowserUse/BrowserSheetView.swift')
+    model_groups = read('Views/Providers/ModelGroupsView.swift')
+    mounted_folders = read('Views/Settings/MountedFoldersSettingsView.swift')
+    offload_perms = read('Views/Settings/OffloadPermissionSettingsView.swift')
+    log_mgmt = read('Views/Settings/LogManagementView.swift')
     session_list = read('Views/ContentView/ContentView+SessionList.swift')
     chat_colors = read('Views/Chat/AIChatView/Support/ChatColors.swift')
     chat_input_bar = read('Views/Chat/ChatInputBar.swift')
@@ -295,6 +299,44 @@ def check_wiring_contracts():
          and 'ChatColors.onTint' in offload_dialog
          and 'ChatColors.primaryText' in move_sheet,
          'Back capsule chevron, ChatToolbarHost menu buttons, OffloadPermissionDialog, and MoveToSessionSheet stay in sync with active ChatTheme'),
+        # 13. Concentric 38pt modal sheets, clipped-shadow fix, double-back guard, unified nav chrome & browser progress bar
+        ('concentricTopInset(forNavBarHeight' in surface
+         and 'additionalSafeAreaInsets.top' in grouped_list
+         and 'didApplyConcentricTopInset' in grouped_list,
+         'Modal sheets compute and apply concentric 38pt top inset (38 - 22 = 16pt) with clean glass-OFF restoration'),
+        ('nagramSuppressesLightModeGlassShadow' in optics
+         and 'unclipNavigationBarAncestorsIfNeeded' in optics
+         and 'suppressesShadowInLightMode' in optics
+         and 'nagramSuppressesLightModeGlassShadow' in settings_chrome
+         and 'nagramSuppressesLightModeGlassShadow' in grouped_list
+         and 'var shadowPolicy: LiquidGlassNavBarShadowPolicy = .noneInLightMode' in surface,
+         'Nav-bar glass capsules unclip intermediate UIKit bar containers and suppress light-mode drop shadow on Settings & modal sheet nav bars'),
+        ('observe(\\.hidesBackButton' in settings_chrome
+         and 'observe(\\.leftItemsSupplementBackButton' in settings_chrome
+         and 'navItem.leftItemsSupplementBackButton = false' in settings_chrome
+         and 'navItem.setHidesBackButton(true, animated: false)' in settings_chrome,
+         'NagramSettingsChrome guards hidesBackButton and leftItemsSupplementBackButton via KVO to prevent double < Settings + [<] back buttons'),
+        ('.scrollContentBackground(.hidden)' in file_browser
+         and 'Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom)' in file_browser,
+         'FileBrowserView and DirectoryPickerView fill bottom list background cleanly without translucent gap'),
+        ('EditButton()' not in model_groups
+         and 'LiquidGlassNavBarPillChrome()' in model_groups
+         and 'EditButton()' not in helper_settings
+         and 'LiquidGlassNavBarPillChrome()' in helper_settings
+         and 'LiquidGlassNavBarIconChrome()' in env_vars
+         and 'LiquidGlassNavBarIconChrome()' in mounted_folders
+         and 'LiquidGlassNavBarPillChrome()' in offload_perms
+         and 'LiquidGlassNavBarIconChrome()' in log_mgmt,
+         'ModelGroupsView, HelperSettingsView, EnvironmentVariablesView, MountedFolders, Permissions, and Logs use unified Liquid Glass top nav bar capsules'),
+        ('header: { Text("LLM Providers") }' not in settings_sheet
+         and 'Section("Appearance")' not in settings_sheet
+         and 'Section("Permissions")' not in settings_sheet,
+         'SettingsSheet home screen omits external section headers and footers for clean grouped cards'),
+        ('@Published var pageLoadProgress: Double = 0.0' in browser_mgr
+         and 'estimatedProgress' in browser_mgr
+         and 'BrowserReaderLoadingProgressBar' in browser_sheet
+         and 'estimatedProgress' not in browser_sheet,
+         'BrowserUseManager exposes KVO pageLoadProgress and BrowserSheetView renders Nagram-style address bar loading progress line'),
     ]
 
     for ok, msg in checks:

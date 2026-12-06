@@ -353,7 +353,9 @@ struct WebPreviewMoreMenu: View {
                 Label(AppLocalized("Copy Link"), systemImage: "doc.on.doc")
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .medium))
+                .modifier(LiquidGlassNavBarIconChrome())
         }
     }
 }

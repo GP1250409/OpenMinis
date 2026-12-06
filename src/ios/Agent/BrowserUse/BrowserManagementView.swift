@@ -41,7 +41,12 @@ struct BrowserManagementView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Done") { dismiss() }
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Done")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
             }
         }
         .confirmationDialog("Clear All Cookies?", isPresented: $showClearConfirm, titleVisibility: .visible) {

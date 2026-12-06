@@ -357,11 +357,17 @@ struct BrowserSheetView: View {
             if !isFullscreen {
                 if let manager {
                     BrowserReaderObservedHeader(manager: manager) { activeManager in
-                        readerHeader(url: activeManager.currentURL, fold: fold, progress: progress)
-                            .onChange(of: activeManager.currentURL) { _ in resetReaderChrome(clearProgress: true) }
+                        readerHeader(
+                            url: activeManager.currentURL,
+                            fold: fold,
+                            progress: progress,
+                            loadingProgress: activeManager.pageLoadProgress,
+                            isLoading: activeManager.isLoading
+                        )
+                        .onChange(of: activeManager.currentURL) { _ in resetReaderChrome(clearProgress: true) }
                     }
                 } else {
-                    readerHeader(url: nil, fold: 0, progress: 0)
+                    readerHeader(url: nil, fold: 0, progress: 0, loadingProgress: 0, isLoading: false)
                 }
             }
             Spacer(minLength: 0)
@@ -410,7 +416,13 @@ struct BrowserSheetView: View {
         }
     }
 
-    private func readerHeader(url: String?, fold: CGFloat, progress: CGFloat) -> some View {
+    private func readerHeader(
+        url: String?,
+        fold: CGFloat,
+        progress: CGFloat,
+        loadingProgress: Double,
+        isLoading: Bool
+    ) -> some View {
         GeometryReader { proxy in
             let width = BrowserReaderChrome.domainWidth(available: proxy.size.width, fold: fold,
                                                         measuredLabel: readerDomainWidth(for: url))
@@ -431,7 +443,14 @@ struct BrowserSheetView: View {
                 .allowsHitTesting(fold < 0.85)
                 .accessibilityHidden(fold >= 0.85)
 
-                readerDomainButton(url: url, width: width, fold: fold, progress: progress)
+                readerDomainButton(
+                    url: url,
+                    width: width,
+                    fold: fold,
+                    progress: progress,
+                    loadingProgress: loadingProgress,
+                    isLoading: isLoading
+                )
             }
             .frame(width: proxy.size.width, height: BrowserReaderChrome.controlSize)
         }
@@ -444,7 +463,14 @@ struct BrowserSheetView: View {
         return (title as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 14, weight: .medium)]).width
     }
 
-    private func readerDomainButton(url: String?, width: CGFloat, fold: CGFloat, progress: CGFloat) -> some View {
+    private func readerDomainButton(
+        url: String?,
+        width: CGFloat,
+        fold: CGFloat,
+        progress: CGFloat,
+        loadingProgress: Double,
+        isLoading: Bool
+    ) -> some View {
         Button {
             guard !readerBusy, manager != nil else { return }
             // As in TG, the small domain first brings back the toolbars;
@@ -463,9 +489,17 @@ struct BrowserSheetView: View {
                 .frame(width: width,
                        height: BrowserReaderChrome.controlSize - (BrowserReaderChrome.controlSize - BrowserReaderChrome.compactControlHeight) * fold)
                 .background {
-                    GeometryReader { proxy in
-                        Rectangle().fill(Color.primary.opacity(0.07))
-                            .frame(width: proxy.size.width * progress)
+                    ZStack(alignment: .bottom) {
+                        GeometryReader { proxy in
+                            Rectangle().fill(Color.primary.opacity(0.07))
+                                .frame(width: proxy.size.width * progress)
+                        }
+                        BrowserReaderLoadingProgressBar(
+                            progress: CGFloat(loadingProgress),
+                            isLoading: isLoading
+                        )
+                        .frame(height: 2)
+                        .padding(.horizontal, 12)
                     }
                     .clipShape(Capsule())
                     .allowsHitTesting(false)
@@ -1055,6 +1089,135 @@ private struct BrowserReaderObservedHeader<Content: View>: View {
     var body: some View { content(manager) }
 }
 
+/// Thin 2pt accent bar flush along the bottom edge inside the floating browser
+/// address capsule, matching Nagram's `LoadingProgressComponent` (12pt side
+/// inset, 1pt corner radius, spring advance, instant reset on new load, 0.3s
+/// ease-in-out fade out upon completion or cancellation).
+private struct BrowserReaderLoadingProgressBar: UIViewRepresentable {
+    let progress: CGFloat
+    let isLoading: Bool
+
+    func makeUIView(context: Context) -> ProgressBarUIView {
+        ProgressBarUIView()
+    }
+
+    func updateUIView(_ uiView: ProgressBarUIView, context: Context) {
+        uiView.update(progress: progress, isLoading: isLoading)
+    }
+
+    final class ProgressBarUIView: UIView {
+        private let lineView = UIView()
+        private var currentValue: CGFloat = 0.0
+        private var hasInitialized = false
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+            clipsToBounds = true
+            lineView.backgroundColor = .tintColor
+            lineView.clipsToBounds = true
+            lineView.layer.cornerRadius = 1.0
+            lineView.alpha = 0.0
+            addSubview(lineView)
+        }
+
+        required init?(coder: NSCoder) {
+            preconditionFailure("init(coder:) has not been implemented")
+        }
+
+        override func tintColorDidChange() {
+            super.tintColorDidChange()
+            lineView.backgroundColor = tintColor
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let targetWidth = bounds.width * currentValue
+            if abs(lineView.frame.height - bounds.height) > 0.25 ||
+                (lineView.layer.animationKeys() == nil && abs(lineView.frame.width - targetWidth) > 0.5) {
+                lineView.frame = CGRect(x: 0, y: 0, width: targetWidth, height: bounds.height)
+            }
+        }
+
+        func update(progress rawProgress: CGFloat, isLoading: Bool) {
+            let clamped = min(max(rawProgress, 0.0), 1.0)
+            let value: CGFloat = (isLoading || clamped >= 0.99) ? clamped : 0.0
+            let visible = value >= 0.01 && value <= 0.99
+
+            if !hasInitialized {
+                hasInitialized = true
+                currentValue = value
+                lineView.frame = CGRect(x: 0, y: 0, width: bounds.width * value, height: bounds.height)
+                lineView.alpha = visible ? 1.0 : 0.0
+                return
+            }
+
+            guard abs(value - currentValue) > 0.001 || (lineView.alpha > 0.5) != visible else {
+                return
+            }
+
+            var animated = true
+            if value < currentValue {
+                if currentValue >= 0.99 && value > 0.0 {
+                    // Starting a fresh navigation right after a finished load:
+                    // snap back to 0 synchronously so the bar advances left-to-right.
+                    lineView.layer.removeAllAnimations()
+                    lineView.frame = CGRect(x: 0, y: 0, width: 0, height: bounds.height)
+                } else {
+                    animated = false
+                }
+            }
+
+            currentValue = value
+            let targetFrame = CGRect(x: 0, y: 0, width: bounds.width * value, height: bounds.height)
+            let targetAlpha: CGFloat = visible ? 1.0 : 0.0
+
+            if animated && value > 0.0 {
+                UIView.animate(
+                    withDuration: 0.7,
+                    delay: 0,
+                    usingSpringWithDamping: 1.0,
+                    initialSpringVelocity: 0.0,
+                    options: [.beginFromCurrentState, .allowUserInteraction]
+                ) {
+                    self.lineView.frame = targetFrame
+                }
+            } else if value > 0.0 {
+                lineView.frame = targetFrame
+            }
+
+            if animated {
+                UIView.animate(
+                    withDuration: 0.3,
+                    delay: 0,
+                    options: [.beginFromCurrentState, .curveEaseInOut, .allowUserInteraction]
+                ) {
+                    self.lineView.alpha = targetAlpha
+                } completion: { _ in
+                    if self.currentValue < 0.01 {
+                        self.lineView.frame = CGRect(x: 0, y: 0, width: 0, height: self.bounds.height)
+                    }
+                }
+            } else if !visible {
+                UIView.animate(
+                    withDuration: 0.25,
+                    delay: 0,
+                    options: [.beginFromCurrentState, .curveEaseInOut, .allowUserInteraction]
+                ) {
+                    self.lineView.alpha = 0.0
+                } completion: { _ in
+                    if self.currentValue < 0.01 {
+                        self.lineView.frame = CGRect(x: 0, y: 0, width: 0, height: self.bounds.height)
+                    }
+                }
+            } else {
+                lineView.alpha = targetAlpha
+            }
+        }
+    }
+}
+
 private struct BrowserReaderCircleIcon: View {
     let symbol: String
 
@@ -1380,11 +1543,17 @@ struct BrowserDownloadPanelSheet: View {
                             center.clearFinished(for: sessionId)
                         } label: {
                             Text("Clear", comment: "Downloads panel action")
+                                .modifier(LiquidGlassNavBarPillChrome())
                         }
                     }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(AppLocalized("Close")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Close"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
         }

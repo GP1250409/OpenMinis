@@ -13,8 +13,15 @@ struct ModelGroupsView: View {
     /// until the confirmation alert is answered.
     @State private var editingGroupId: String?
     @State private var pendingDeleteGroup: ModelGroup?
+    @State private var editMode: EditMode = .inactive
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var hasEditableRows: Bool {
+        !store.modelGroups.isEmpty
+            || !store.agentLoopModelEntryIds.isEmpty
+            || !store.agentLoopGroupIds.isEmpty
+    }
 
     var body: some View {
         List {
@@ -74,13 +81,7 @@ struct ModelGroupsView: View {
                     // therefore asks for confirmation like the swipe does.
                     .onDelete(perform: deleteGroups)
                 } header: {
-                    HStack {
-                        Text("Groups")
-                        Spacer()
-                        EditButton()
-                            .font(.caption)
-                            .textCase(nil)
-                    }
+                    Text("Groups")
                 }
             }
 
@@ -136,6 +137,12 @@ struct ModelGroupsView: View {
             AgentLoopModelsSection(showAddModels: $showAddAgentModels,
                                    showAddGroups: $showAddAgentGroups)
         }
+        .environment(\.editMode, $editMode)
+        .onChange(of: hasEditableRows) { editable in
+            if !editable && editMode.isEditing {
+                editMode = .inactive
+            }
+        }
         .navigationTitle("Model Groups")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddAgentModels) {
@@ -149,6 +156,18 @@ struct ModelGroupsView: View {
             }
         }
         .toolbar {
+            if hasEditableRows {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        withAnimation {
+                            editMode = editMode.isEditing ? .inactive : .active
+                        }
+                    } label: {
+                        Text(editMode.isEditing ? "Done" : "Edit")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if #available(iOS 26.0, *) {
                     Menu {

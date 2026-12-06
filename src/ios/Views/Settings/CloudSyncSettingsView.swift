@@ -712,7 +712,7 @@ struct SyncLogView: View {
         .navigationTitle("iCloud Sync Logs")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     let report = store.exportSanitizedReport()
                     let tempURL = FileManager.default.temporaryDirectory
@@ -721,11 +721,17 @@ struct SyncLogView: View {
                     shareItem = ShareFileItem(url: tempURL)
                 } label: {
                     Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
                 .disabled(store.entries.isEmpty)
-
-                Button("Clear") {
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
                     store.clear()
+                } label: {
+                    Text("Clear")
+                        .modifier(LiquidGlassNavBarPillChrome(foregroundTint: .red))
                 }
                 .disabled(store.entries.isEmpty)
             }

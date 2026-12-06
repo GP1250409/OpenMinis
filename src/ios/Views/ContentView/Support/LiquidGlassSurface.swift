@@ -446,6 +446,20 @@ enum LiquidGlassSheetMetrics {
     static let cornerRadius: CGFloat = 38.0
     static let ctaHeight: CGFloat = 50.0
     static let actionCircleDiameter: CGFloat = 48.0
+
+    /// Concentric top safe-area inset added to a modal sheet's root hosting
+    /// controller so `44pt` top-corner navigation bar capsules sit at exact
+    /// `cornerRadius - capsuleDiameter / 2 = 16pt` from the sheet's top edge
+    /// (center `(38, 38)`, concentric with the `38pt` sheet corner).
+    /// - Modal sheet nav bar height `56pt` -> button sits `6pt` below bar top -> adds `10pt`.
+    /// - Compact/standard nav bar height `44pt` -> button sits `0pt` below bar top -> adds `16pt`.
+    static func concentricTopInset(forNavBarHeight navBarHeight: CGFloat) -> CGFloat {
+        let capsuleDiameter = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+        let targetButtonTop = cornerRadius - capsuleDiameter * 0.5
+        let effectiveBarHeight = navBarHeight > 1.0 ? navBarHeight : 56.0
+        let buttonTopInBar = max(0.0, (effectiveBarHeight - capsuleDiameter) * 0.5)
+        return max(0.0, min(targetButtonTop, targetButtonTop - buttonTopInBar))
+    }
 }
 
 /// Local opt-out for the home icons; every other navigation surface retains
@@ -469,7 +483,9 @@ enum LiquidGlassNavBarShadowPolicy {
 struct LiquidGlassNavBarIconChrome: ViewModifier {
     var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
     var shadowPolicy: LiquidGlassNavBarShadowPolicy = .standard
+    var foregroundTint: Color? = nil
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
@@ -480,12 +496,13 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
             erased
         } else if glassEnabled {
             erased
-                .foregroundStyle(Color(NagramOpticsThemeBridge.primaryTextColor()))
+                .foregroundStyle(foregroundTint ?? Color(NagramOpticsThemeBridge.primaryTextColor()))
+                .opacity(isEnabled ? 1.0 : 0.38)
                 .frame(width: diameter, height: diameter)
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
                                            showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
                 .contentShape(Circle())
-                .nagramTouchEffect(pressedScale: 1.08)
+                .nagramTouchEffect(enabled: isEnabled, pressedScale: 1.08)
         } else {
             erased
         }
@@ -496,6 +513,10 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
 /// in a `44pt`-tall Liquid Glass capsule on iOS < 26 when `liquidGlassLegacyEnabled`
 /// is ON, matching Nagram-iOS `GlassBarButtonComponent` height 1:1.
 struct LiquidGlassNavBarPillChrome: ViewModifier {
+    var shadowPolicy: LiquidGlassNavBarShadowPolicy = .noneInLightMode
+    var foregroundTint: Color? = nil
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
@@ -507,12 +528,17 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
         } else if glassEnabled {
             erased
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Color(NagramOpticsThemeBridge.primaryTextColor()))
+                .foregroundStyle(foregroundTint ?? Color(NagramOpticsThemeBridge.primaryTextColor()))
+                .opacity(isEnabled ? 1.0 : 0.38)
                 .padding(.horizontal, 14)
                 .frame(height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter)
-                .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
+                .modifier(LiquidGlassSurface(
+                    shape: Capsule(),
+                    style: .navBarButton,
+                    showsShadow: shadowPolicy.showsShadow(in: colorScheme)
+                ))
                 .contentShape(Capsule())
-                .nagramTouchEffect(pressedScale: 1.05)
+                .nagramTouchEffect(enabled: isEnabled, pressedScale: 1.05)
         } else {
             erased
         }

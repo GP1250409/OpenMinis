@@ -1460,8 +1460,22 @@ private struct UserAskInputSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(AppLocalized("Cancel")) { leaveVoice(); onCancel() } }
-                ToolbarItem(placement: .confirmationAction) { Button(AppLocalized("Done")) { leaveVoice(); onDone(text) } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        leaveVoice(); onCancel()
+                    } label: {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        leaveVoice(); onDone(text)
+                    } label: {
+                        Text(AppLocalized("Done"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                }
             }
         }
         .onAppear {

@@ -112,7 +112,12 @@ struct RcloneAddServerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { cancelAndDismiss() }
+                    Button {
+                        cancelAndDismiss()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 // The confirming action belongs in the top-right slot, where
                 // iOS puts Done/Save everywhere else. As a row at the bottom
@@ -121,8 +126,13 @@ struct RcloneAddServerView: View {
                 // entries — the one control the screen exists to offer.
                 if connectedRemote != nil {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save Here") { saveHere() }
-                            .disabled(isListing)
+                        Button {
+                            saveHere()
+                        } label: {
+                            Text("Save Here")
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
+                        .disabled(isListing)
                     }
                 }
             }

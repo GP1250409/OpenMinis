@@ -112,8 +112,13 @@ struct SoulSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(AppLocalized("Save")) { save() }
-                    .disabled(!isDirty || isBodyOverLimit)
+                Button {
+                    save()
+                } label: {
+                    Text(AppLocalized("Save"))
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
+                .disabled(!isDirty || isBodyOverLimit)
             }
         }
         .onAppear(perform: reload)
@@ -483,12 +488,20 @@ private struct SoulEmojiPickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(AppLocalized("Cancel")) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(AppLocalized("Set")) {
+                    Button {
                         onPick(draft)
                         dismiss()
+                    } label: {
+                        Text(AppLocalized("Set"))
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                     .disabled(draft.isEmpty)
                 }

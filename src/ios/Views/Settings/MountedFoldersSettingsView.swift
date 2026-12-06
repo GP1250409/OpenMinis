@@ -100,6 +100,8 @@ struct MountedFoldersSettingsView: View {
                     showingPicker = true
                 } label: {
                     Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
                 .disabled(model.isAtCapacity)
             }
@@ -385,11 +387,17 @@ private struct AddMountSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(AppLocalized("Cancel"), action: onCancel)
+                    Button(action: onCancel) {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(AppLocalized("Mount"), action: onConfirm)
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button(action: onConfirm) {
+                        Text(AppLocalized("Mount"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }

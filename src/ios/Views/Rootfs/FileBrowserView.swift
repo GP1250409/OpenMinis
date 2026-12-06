@@ -142,6 +142,8 @@ struct FileBrowserView: View {
                         }
                     }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .background(Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom))
                     .environment(\.defaultMinListRowHeight, 44)
                     .onAppear { locateHighlightTarget(proxy: proxy) }
                     .onChange(of: viewModel.items.map(\.name)) { _ in
@@ -150,6 +152,7 @@ struct FileBrowserView: View {
                 }
             }
         }
+        .background(Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom))
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
         // [T-ios-copy-abs-path-copied-toast] Self-dismissing "Copied" capsule.
@@ -1681,9 +1684,12 @@ private struct DirectoryPickerView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .background(Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom))
                 .environment(\.defaultMinListRowHeight, 44)
             }
         }
+        .background(Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom))
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

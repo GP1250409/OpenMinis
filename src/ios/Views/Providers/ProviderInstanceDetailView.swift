@@ -58,6 +58,8 @@ struct ProviderInstanceDetailView: View {
                     showExportShare = true
                 } label: {
                     Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
         }
@@ -144,18 +146,24 @@ struct ProviderInstanceDetailView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") {
+                        Button {
                             showManualTokenInput = false
                             manualTokenInputText = ""
+                        } label: {
+                            Text("Cancel")
+                                .modifier(LiquidGlassNavBarPillChrome())
                         }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") {
+                        Button {
                             let cleaned = manualTokenInputText.components(separatedBy: .whitespacesAndNewlines).joined()
                             ProviderKeychainHelper.saveOAuthString(cleaned, instanceId: instanceId, account: "manual-oauth-token")
                             manualTokenInputText = ""
                             showManualTokenInput = false
                             oauthRefreshTrigger.toggle()
+                        } label: {
+                            Text("Save")
+                                .modifier(LiquidGlassNavBarPillChrome())
                         }
                         .disabled(manualTokenInputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
@@ -1396,12 +1404,22 @@ struct AddCustomModelSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Add") { addModel() }
-                        .font(.body.weight(.semibold))
-                        .disabled(modelId.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button {
+                        addModel()
+                    } label: {
+                        Text("Add")
+                            .font(.body.weight(.semibold))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                    .disabled(modelId.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .onAppear { initializeModalityFromProvider() }
@@ -1715,17 +1733,23 @@ struct ModelEntryDetailSheet: View {
             .scrollDismissesKeyboard(.immediately)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") {
+                    Button {
                         Self.endEditing()
                         dismiss()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save") {
+                    Button {
                         Self.endEditing()
                         save()
+                    } label: {
+                        Text("Save")
+                            .font(.body.weight(.semibold))
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
-                        .font(.body.weight(.semibold))
                 }
             }
             .onAppear { loadFromEntry() }

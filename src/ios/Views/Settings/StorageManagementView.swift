@@ -662,11 +662,14 @@ struct StorageManagementView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if isSelecting || (!vm.isLoading && !vm.sessions.isEmpty) {
-                    Button(isSelecting ? AppLocalized("Done") : AppLocalized("Select")) {
+                    Button {
                         withAnimation {
                             isSelecting.toggle()
                             selection = []
                         }
+                    } label: {
+                        Text(isSelecting ? AppLocalized("Done") : AppLocalized("Select"))
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                 }
             }

@@ -578,7 +578,12 @@ struct PastedTextChipRow: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(AppLocalized("Done")) { previewEntry = nil }
+                        Button {
+                            previewEntry = nil
+                        } label: {
+                            Text(AppLocalized("Done"))
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
                     }
                 }
             }
@@ -616,7 +621,12 @@ struct AttachmentPreviewSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { onDone() }
+                        Button {
+                            onDone()
+                        } label: {
+                            Text("Done")
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
                     }
                 }
         }

@@ -69,6 +69,8 @@ struct EnvironmentVariablesView: View {
                     showingAddSheet = true
                 } label: {
                     Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
         }
@@ -366,13 +368,21 @@ private struct EnvVarFormSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(mode == .add ? "Add" : "Save") {
+                    Button {
                         onSave(key, value, note.trimmingCharacters(in: .whitespacesAndNewlines),
                                initialEnabled == nil ? nil : enabled)
                         dismiss()
+                    } label: {
+                        Text(mode == .add ? "Add" : "Save")
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                     .disabled(!isValid)
                 }

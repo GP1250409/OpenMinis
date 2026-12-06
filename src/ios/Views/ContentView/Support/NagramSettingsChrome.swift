@@ -318,6 +318,7 @@ final class NagramSettingsBackCapsuleButton: UIControl {
 
         glassView.cornerMode = .capsule
         glassView.showsShadow = true
+        glassView.suppressesShadowInLightMode = true
         glassView.isUserInteractionEnabled = false
         addSubview(glassView)
 
@@ -515,11 +516,28 @@ private final class NagramSettingsNavBackdropAttachment {
     private final class TrackedController {
         weak var vc: UIViewController?
         let savedHidesBackButton: Bool
+        let savedLeftItemsSupplementBackButton: Bool
         var leftItemsObservation: NSKeyValueObservation?
+        var hidesBackObservation: NSKeyValueObservation?
+        var supplementBackObservation: NSKeyValueObservation?
 
-        init(vc: UIViewController, savedHidesBackButton: Bool) {
+        init(
+            vc: UIViewController,
+            savedHidesBackButton: Bool,
+            savedLeftItemsSupplementBackButton: Bool
+        ) {
             self.vc = vc
             self.savedHidesBackButton = savedHidesBackButton
+            self.savedLeftItemsSupplementBackButton = savedLeftItemsSupplementBackButton
+        }
+
+        func invalidateObservations() {
+            leftItemsObservation?.invalidate()
+            leftItemsObservation = nil
+            hidesBackObservation?.invalidate()
+            hidesBackObservation = nil
+            supplementBackObservation?.invalidate()
+            supplementBackObservation = nil
         }
     }
 
@@ -645,6 +663,7 @@ private final class NagramSettingsNavBackdropAttachment {
             }
             installPopGestureDelegateIfNeeded(on: nav)
             syncBackButtons()
+            syncNavBarGlassCapsules(on: bar, suppressLightShadow: true)
         } else {
             if hasSavedAppearance {
                 if let std = savedStandardAppearance { bar.standardAppearance = std }
@@ -653,6 +672,7 @@ private final class NagramSettingsNavBackdropAttachment {
                 bar.compactScrollEdgeAppearance = savedCompactScrollEdgeAppearance
             }
             edgeEffectView?.isHidden = true
+            syncNavBarGlassCapsules(on: bar, suppressLightShadow: false)
             restoreAllBackButtons()
             restorePopGestureDelegate(on: nav)
         }
@@ -707,7 +727,7 @@ private final class NagramSettingsNavBackdropAttachment {
         let activeIDs = Set(stack.map { ObjectIdentifier($0) })
         // Prune popped or deallocated controllers.
         for (id, entry) in trackedControllers where !activeIDs.contains(id) || entry.vc == nil {
-            entry.leftItemsObservation?.invalidate()
+            entry.invalidateObservations()
             trackedControllers.removeValue(forKey: id)
         }
 
@@ -728,21 +748,41 @@ private final class NagramSettingsNavBackdropAttachment {
         if let existing = trackedControllers[id] {
             entry = existing
         } else {
-            entry = TrackedController(vc: vc, savedHidesBackButton: vc.navigationItem.hidesBackButton)
+            entry = TrackedController(
+                vc: vc,
+                savedHidesBackButton: vc.navigationItem.hidesBackButton,
+                savedLeftItemsSupplementBackButton: vc.navigationItem.leftItemsSupplementBackButton
+            )
             trackedControllers[id] = entry
         }
 
         let navItem = vc.navigationItem
-        if entry.leftItemsObservation == nil {
-            entry.leftItemsObservation = navItem.observe(\.leftBarButtonItems, options: [.new]) { [weak self, weak vc] _, _ in
-                Task { @MainActor [weak self, weak vc] in
-                    guard let self, self.enabled, !self.isMutatingNavItems,
-                          let nav = self.nav, let vc,
-                          let idx = nav.viewControllers.firstIndex(of: vc), idx > 0 else {
-                        return
-                    }
-                    self.ensureBackCapsule(on: vc, in: nav)
+        let scheduleResync: () -> Void = { [weak self, weak vc] in
+            Task { @MainActor [weak self, weak vc] in
+                guard let self, self.enabled, !self.isMutatingNavItems,
+                      let nav = self.nav, let vc,
+                      let idx = nav.viewControllers.firstIndex(of: vc), idx > 0 else {
+                    return
                 }
+                self.ensureBackCapsule(on: vc, in: nav)
+            }
+        }
+        if entry.leftItemsObservation == nil {
+            entry.leftItemsObservation = navItem.observe(\.leftBarButtonItems, options: [.new]) { _, _ in
+                scheduleResync()
+            }
+        }
+        if entry.hidesBackObservation == nil {
+            // SwiftUI `.searchable` and toolbar updates can reset `hidesBackButton`
+            // back to `false` without touching `leftBarButtonItems`, which would
+            // render BOTH `< Settings` and our circular `[<]` button side-by-side.
+            entry.hidesBackObservation = navItem.observe(\.hidesBackButton, options: [.new]) { _, _ in
+                scheduleResync()
+            }
+        }
+        if entry.supplementBackObservation == nil {
+            entry.supplementBackObservation = navItem.observe(\.leftItemsSupplementBackButton, options: [.new]) { _, _ in
+                scheduleResync()
             }
         }
 
@@ -750,15 +790,18 @@ private final class NagramSettingsNavBackdropAttachment {
         let hasValidLeadingBack = (currentItems.first?.customView is NagramSettingsBackCapsuleButton)
             && currentItems.dropFirst().allSatisfy { !($0.customView is NagramSettingsBackCapsuleButton) }
 
-        if hasValidLeadingBack && navItem.hidesBackButton {
+        if hasValidLeadingBack && navItem.hidesBackButton && !navItem.leftItemsSupplementBackButton {
             return
         }
 
         isMutatingNavItems = true
         defer { isMutatingNavItems = false }
 
+        if navItem.leftItemsSupplementBackButton {
+            navItem.leftItemsSupplementBackButton = false
+        }
         if !navItem.hidesBackButton {
-            navItem.hidesBackButton = true
+            navItem.setHidesBackButton(true, animated: false)
         }
         let nonBackItems = currentItems.filter { !($0.customView is NagramSettingsBackCapsuleButton) }
         let existingBackItem = currentItems.first(where: { $0.customView is NagramSettingsBackCapsuleButton })
@@ -769,7 +812,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private func removeBackCapsule(from vc: UIViewController) {
         let id = ObjectIdentifier(vc)
         let entry = trackedControllers.removeValue(forKey: id)
-        entry?.leftItemsObservation?.invalidate()
+        entry?.invalidateObservations()
 
         let navItem = vc.navigationItem
         let currentItems = navItem.leftBarButtonItems ?? []
@@ -785,6 +828,7 @@ private final class NagramSettingsNavBackdropAttachment {
         }
         if let entry {
             navItem.hidesBackButton = entry.savedHidesBackButton
+            navItem.leftItemsSupplementBackButton = entry.savedLeftItemsSupplementBackButton
         }
     }
 
@@ -792,7 +836,7 @@ private final class NagramSettingsNavBackdropAttachment {
         let entries = trackedControllers
         trackedControllers.removeAll()
         for (_, entry) in entries {
-            entry.leftItemsObservation?.invalidate()
+            entry.invalidateObservations()
             guard let vc = entry.vc else { continue }
             let navItem = vc.navigationItem
             let currentItems = navItem.leftBarButtonItems ?? []
@@ -800,6 +844,7 @@ private final class NagramSettingsNavBackdropAttachment {
             isMutatingNavItems = true
             navItem.leftBarButtonItems = remaining.isEmpty ? nil : remaining
             navItem.hidesBackButton = entry.savedHidesBackButton
+            navItem.leftItemsSupplementBackButton = entry.savedLeftItemsSupplementBackButton
             isMutatingNavItems = false
         }
     }
@@ -818,10 +863,29 @@ private final class NagramSettingsNavBackdropAttachment {
         return UIBarButtonItem(customView: button)
     }
 
+    private func syncNavBarGlassCapsules(on bar: UINavigationBar, suppressLightShadow: Bool) {
+        bar.nagramSuppressesLightModeGlassShadow = suppressLightShadow
+        var queue: [UIView] = bar.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if let glass = current as? NagramGlassUIView {
+                if glass.suppressesShadowInLightMode != suppressLightShadow {
+                    glass.suppressesShadowInLightMode = suppressLightShadow
+                }
+                continue
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+    }
+
     func layoutBackdrop() {
-        guard enabled, let nav, let v = edgeEffectView else { return }
+        guard enabled, let nav else { return }
         let bar = nav.navigationBar
         ensureTransparentAppearance(on: bar)
+        syncNavBarGlassCapsules(on: bar, suppressLightShadow: true)
+        guard let v = edgeEffectView else { return }
         let shouldHide = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
         if v.isHidden != shouldHide {
             v.isHidden = shouldHide
