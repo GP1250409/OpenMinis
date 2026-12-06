@@ -107,6 +107,23 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `5d3aef5` · 2026-12-06 · 导航栏常驻零闪烁返回胶囊、52pt/26pt 胶囊搜索栏及备份与恢复 52pt 切换器
+- **改动目的**：针对 `f0f3bec` 真机录屏与截图反馈，修复 3 项导航与分组控件视觉细节（严格限定 iOS 16–25 液态玻璃开启态，iOS 26+ 保持 no-op，关闭玻璃即时还原）：
+  1. **二级 / 三级页面切换左侧 `<` 返回胶囊零闪烁（对齐 Nagram）**：在 `NagramSettingsChrome` 中将原先每页 `leftBarButtonItems` 各自创建的 `NagramSettingsBackCapsuleButton` 改为 `UINavigationBar` 上**唯一常驻**的 `persistentBackButton`（`44×44pt`，居中对齐 `_UINavigationBarContentView`，支持 RTL 及搜索激活时跟随顶栏内容行隐藏），并在入栈 VC 的 `leftBarButtonItems` 放置透明 `44×1pt` 占位视图 `NagramSettingsBackSpacerView` 以保留左侧 44pt 标题边距。新增 `popViewController` / `popToViewController` / `popToRootViewController` 与 `UINavigationBar.layoutSubviews` 钩子：在 `depth ≥ 2 ↔ depth ≥ 2`（如 `AI 服务商` ↔ `RNCPA`）切换时保持常驻胶囊全程 `alpha = 1` 静止不动、彻底消除 ~12 帧淡出重建闪烁；仅在 `depth 1 ↔ depth 2` 边界随 `transitionCoordinator` 平滑淡入/淡出并支持侧滑返回中途取消复原。
+  2. **全局 `.searchable` 搜索栏升级至 `52pt` 高度（`26pt` 全胶囊圆角）+ `10pt` 顶部胶囊间距**：在 `NagramGroupedListStyle` 中为 `UISearchBar` 提供深浅色动态 `52pt` 高可拉伸胶囊 `searchFieldBackgroundImage`（圆角 `26pt`，浅色 `white @ 0.96` + `0.5pt` `black @ 0.08` 描边，深色 `white 0.16 @ 0.96` + `0.5pt` `white @ 0.14` 亮边），并 swizzle `UISearchBar.sizeThatFits(_:)` 与 `intrinsicContentSize` 将导航栏内搜索栏自然高度扩展至 `70pt`（`10pt` 顶距 + `52pt` 胶囊 + `8pt` 底距），由导航栏自然推开下方列表且保留滚动折叠；同时按 `_UINavigationBarContentView` 顶行实时换算与 `44pt` 顶部胶囊底边的 `10pt` 间距、同步垂直居中 Cancel 按钮，并修复带 `.searchable` Sheet（如「浏览器设置」）的 `38pt` 同心圆顶部安全区改用顶行高度计算；`NagramSettingsChrome.layoutBackdrop()` 同步扩展遮罩覆盖至 `52pt` 搜索栏底边。
+  3. **「备份与恢复」分段切换按钮升级为 `52pt` 高度 / `26pt` 大圆角胶囊**：在 `BackupAndRestoreView` 中为 iOS 16–25 液态玻璃模式实现 `glassTabSwitcher`（外槽高 `52pt`、连续圆角 `26pt`、内边距 `4pt`、选中滑块高 `44pt` 同心圆角 `22pt`、`matchedGeometryEffect` 弹簧过渡、左右 `16pt` 边距对齐下方卡片），保持 `ZStack` 双 Tab 状态保活不变，关闭玻璃或 iOS 26+ 自动回退原生 `.segmented`。
+- **涉及文件（5 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+  - `src/ios/Views/Settings/BackupAndRestoreView.swift`
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`
+  - `scripts/nagram_optics_menu_regression.py`
+- **验证与 CI**：
+  - `swiftc -parse -swift-version 5` / `6` 全部 4 个 Swift 文件通过。
+  - 本地 7 套回归全绿：`nagram_optics_menu_regression.py`（`checks=68` 接线 / `1163` 逻辑）、`glass_home_popup_chrome_regression.py`（`checks=7`）、`browser_reader_chrome_regression.py`（`checks=436`）、`browser_tab_ui_regression.py`（`checks=24`）、`sidebar_recent_regression.py`、`bundle_identity_check.py`、`launch_session_regression.py`。
+  - `GroupedListCornerTests.swift` 更新为断言唯一常驻 `<` 胶囊实例跨三级页面不变（`===`）、`52pt/26pt` 搜索栏与 `70pt` 展开高度及关闭玻璃即时复原。
+  - 推送 `mod-nagram-clean-20261205` 并触发 `build-ios.yml`。
+
 ### `f95f064` · 2026-12-06 · 全局搜索栏胶囊圆角与遮罩防重叠、终端深色导航胶囊及二级页零闪现返回拦截
 - **改动目的**：针对 `0fb73c9` 真机测试反馈，一次性修复 4 项 UI 与交互细节（严格限定 iOS 16–25 液态玻璃开启态，iOS 26+ 保持 no-op，关闭玻璃即时还原）：
   1. **全局 `.searchable` 胶囊圆角与导航栏下移间距**：在 `NagramGroupedListStyler` 中新增 `UISearchBar` 与 `UISearchTextField` 的 `layoutSubviews` 运行时样式化，覆盖技能、环境变量、浏览器设置、模型选择、会话移动等全部 9 个 `.searchable` 页面。统一将 `UISearchTextField` 及其内部 `_UISearchBarSearchFieldBackgroundView` 设为完整圆形胶囊（`height * 0.5`，`.circular`），应用高可读液态玻璃胶囊底色（浅色 `white @ 0.94` + `0.5pt` `black @ 0.08` 细边；深色 `white 0.14 @ 0.94` + `0.5pt` `white @ 0.14` 细边），并在导航栏内的搜索栏上应用 `+5pt` 垂直偏移（`searchFieldBackgroundPositionAdjustment`）以拉开与顶部 `44pt` 圆形按钮的距离；同时为 `SkillsManagementView` 补齐 `.navigationBarTitleDisplayMode(.inline)`。
