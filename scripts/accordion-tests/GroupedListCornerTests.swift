@@ -211,10 +211,12 @@ extension AccordionTestApp {
             return
         }
 
-        // Root screen (depth 1): no custom back capsule.
+        // Root screen (depth 1): persistent `<` capsule hidden, no spacer item.
         let rootVC = nav.viewControllers.first
-        let rootHasBack = rootVC?.navigationItem.leftBarButtonItems?.contains(where: { $0.customView is NagramSettingsBackCapsuleButton }) ?? false
-        check(!rootHasBack, "root Settings screen does not show a back capsule")
+        let rootHasSpacer = rootVC?.navigationItem.leftBarButtonItems?.contains(where: { $0.customView is NagramSettingsBackSpacerView }) ?? false
+        let rootPersistentBtn = nav.navigationBar.subviews.compactMap { $0 as? NagramSettingsBackCapsuleButton }.first
+        check(!rootHasSpacer && (rootPersistentBtn == nil || rootPersistentBtn!.isHidden),
+              "root Settings screen does not show a back capsule")
 
         // Push 2 levels: Settings -> Providers -> Detail.
         model.path = ["Providers", "Provider Detail"]
@@ -222,15 +224,31 @@ extension AccordionTestApp {
         pump(0.5)
         check(nav.viewControllers.count >= 2, "pushing settings path creates child view controllers")
 
+        let persistentButtons = nav.navigationBar.subviews.compactMap { $0 as? NagramSettingsBackCapsuleButton }
+        check(persistentButtons.count == 1, "UINavigationBar hosts a single persistent circular < glass back capsule")
+        if let btn = persistentButtons.first {
+            check(!btn.isHidden && btn.alpha > 0.99,
+                  "persistent < glass back capsule is visible at depth >= 2")
+            check(abs(btn.bounds.width - 44.0) < 0.5 && abs(btn.bounds.height - 44.0) < 0.5,
+                  "persistent back capsule matches Nagram 44x44pt nav chrome diameter")
+        }
+
+        // Push depth 3 -> verify the EXACT SAME persistent `<` button instance stays
+        // mounted and visible with zero recreation or cross-fade flicker.
+        let persistentBeforeThirdPush = persistentButtons.first
+        model.path = ["Providers", "Provider Detail", "Sub Detail"]
+        host.view.layoutIfNeeded()
+        pump(0.5)
+        let persistentAfterThirdPush = nav.navigationBar.subviews.compactMap { $0 as? NagramSettingsBackCapsuleButton }.first
+        check(persistentBeforeThirdPush != nil && persistentBeforeThirdPush === persistentAfterThirdPush
+              && persistentAfterThirdPush?.isHidden == false && (persistentAfterThirdPush?.alpha ?? 0) > 0.99,
+              "depth >= 2 push keeps exact same persistent < glass capsule mounted and visible with zero flicker")
+
         for idx in 1..<nav.viewControllers.count {
             let vc = nav.viewControllers[idx]
             let firstCustom = vc.navigationItem.leftBarButtonItems?.first?.customView
             check(vc.navigationItem.hidesBackButton, "pushed settings VC[\(idx)] hides legacy text back button")
-            check(firstCustom is NagramSettingsBackCapsuleButton, "pushed settings VC[\(idx)] installs circular < glass back capsule")
-            if let btn = firstCustom as? NagramSettingsBackCapsuleButton {
-                check(abs(btn.intrinsicContentSize.width - 44.0) < 0.5 && abs(btn.intrinsicContentSize.height - 44.0) < 0.5,
-                      "back capsule matches Nagram 44x44pt nav chrome diameter")
-            }
+            check(firstCustom is NagramSettingsBackSpacerView, "pushed settings VC[\(idx)] reserves leading slot via transparent NagramSettingsBackSpacerView")
         }
 
         // Managed settings navigation bar suppresses light-mode capsule drop shadow.
@@ -245,52 +263,61 @@ extension AccordionTestApp {
             topVC.navigationItem.setHidesBackButton(false, animated: true)
             topVC.navigationItem.leftItemsSupplementBackButton = true
             topVC.navigationItem.leftBarButtonItems = nil
-            let syncBackCount = (topVC.navigationItem.leftBarButtonItems ?? [])
-                .filter { $0.customView is NagramSettingsBackCapsuleButton }
+            let syncSpacerCount = (topVC.navigationItem.leftBarButtonItems ?? [])
+                .filter { $0.customView is NagramSettingsBackSpacerView }
                 .count
-            check(topVC.navigationItem.hidesBackButton && !topVC.navigationItem.leftItemsSupplementBackButton && syncBackCount == 1,
+            check(topVC.navigationItem.hidesBackButton && !topVC.navigationItem.leftItemsSupplementBackButton && syncSpacerCount == 1,
                   "synchronous UINavigationItem swizzle blocks hidesBackButton/leftItemsSupplementBackButton/leftBarButtonItems reset with zero frame flash")
         }
 
-        // Verify global UISearchBar / UISearchTextField capsule styling and glass-OFF restoration.
-        let testSearchBar = UISearchBar(frame: CGRect(x: 0, y: 0, width: 320, height: 52))
+        // Verify global UISearchBar / UISearchTextField 52pt / 26pt capsule styling and glass-OFF restoration.
+        let testSearchBar = UISearchBar(frame: CGRect(x: 0, y: 44, width: 320, height: 70))
         nav.navigationBar.addSubview(testSearchBar)
         testSearchBar.layoutIfNeeded()
         testSearchBar.searchTextField.layoutIfNeeded()
+        let fittedSearchSize = testSearchBar.sizeThatFits(CGSize(width: 320, height: 52))
+        check(fittedSearchSize.height >= 69.5,
+              "UISearchBar expands height to >= 70pt to host 52pt pill with 10pt clearance below 44pt capsules")
+        if let bgImg = testSearchBar.searchFieldBackgroundImage(for: .normal) {
+            check(abs(bgImg.size.height - 52.0) < 0.5,
+                  "UISearchBar applies 52pt-tall stretchable capsule searchFieldBackgroundImage")
+        } else {
+            check(false, "UISearchBar applies 52pt-tall stretchable capsule searchFieldBackgroundImage")
+        }
         let tfHeight = testSearchBar.searchTextField.bounds.height
         if tfHeight > 1 {
-            check(abs(testSearchBar.searchTextField.layer.cornerRadius - tfHeight * 0.5) < 0.75
+            check(abs(tfHeight - 52.0) < 0.75
+                  && abs(testSearchBar.searchTextField.layer.cornerRadius - 26.0) < 0.75
                   && testSearchBar.searchTextField.layer.cornerCurve == .circular,
-                  "UISearchTextField receives full circular capsule corner radius when Liquid Glass is ON")
+                  "UISearchTextField renders at 52pt height with 26pt full circular capsule corner radius when Liquid Glass is ON")
         }
-        check(abs(testSearchBar.searchFieldBackgroundPositionAdjustment.vertical - 5.0) < 0.5,
-              "UISearchBar inside navigationBar applies +5pt vertical offset below 44pt capsules")
 
         if let pop = nav.interactivePopGestureRecognizer, let delegate = pop.delegate {
             let allowsPop = delegate.gestureRecognizerShouldBegin?(pop) ?? true
             check(allowsPop, "interactive edge swipe-back remains enabled on pushed settings screen")
         }
 
-        // Tapping the `<` glass capsule pops the top settings screen.
+        // Tapping the persistent `<` glass capsule pops the top settings screen.
         let countBeforeTap = nav.viewControllers.count
-        if let topBtn = nav.topViewController?.navigationItem.leftBarButtonItems?.first?.customView as? NagramSettingsBackCapsuleButton {
-            topBtn.sendActions(for: .touchUpInside)
+        if let persistentBtn = nav.navigationBar.subviews.compactMap({ $0 as? NagramSettingsBackCapsuleButton }).first {
+            persistentBtn.sendActions(for: .touchUpInside)
             pump(0.5)
-            check(nav.viewControllers.count == countBeforeTap - 1, "tapping < glass capsule pops top settings controller")
+            check(nav.viewControllers.count == countBeforeTap - 1, "tapping persistent < glass capsule pops top settings controller")
         }
 
         // Toggling Liquid Glass OFF immediately restores native back button & search bar.
         UserDefaults.standard.set(false, forKey: LiquidGlassLegacySettings.defaultsKey)
         NotificationCenter.default.post(name: LiquidGlassLegacySettings.didChangeNotification, object: nil)
         pump(0.35)
+        let persistentAfterOff = nav.navigationBar.subviews.compactMap { $0 as? NagramSettingsBackCapsuleButton }
         if let pushedVC = nav.topViewController, nav.viewControllers.count > 1 {
-            let hasCustomAfterOff = pushedVC.navigationItem.leftBarButtonItems?.contains(where: { $0.customView is NagramSettingsBackCapsuleButton }) ?? false
-            check(!hasCustomAfterOff && !pushedVC.navigationItem.hidesBackButton && !nav.navigationBar.nagramSuppressesLightModeGlassShadow,
-                  "toggling glass OFF restores native settings back button and light-mode shadow flag immediately")
+            let hasSpacerAfterOff = pushedVC.navigationItem.leftBarButtonItems?.contains(where: { $0.customView is NagramSettingsBackSpacerView }) ?? false
+            check(persistentAfterOff.isEmpty && !hasSpacerAfterOff && !pushedVC.navigationItem.hidesBackButton && !nav.navigationBar.nagramSuppressesLightModeGlassShadow,
+                  "toggling glass OFF removes persistent back capsule and restores native settings back button immediately")
         }
-        check(abs(testSearchBar.searchFieldBackgroundPositionAdjustment.vertical) < 0.5
+        check(testSearchBar.searchFieldBackgroundImage(for: .normal) == nil
               && testSearchBar.searchTextField.layer.borderWidth < 0.1,
-              "toggling glass OFF restores UISearchBar vertical offset and UISearchTextField border immediately")
+              "toggling glass OFF restores native UISearchBar background image and UISearchTextField border immediately")
         testSearchBar.removeFromSuperview()
 
         UserDefaults.standard.set(true, forKey: LiquidGlassLegacySettings.defaultsKey)

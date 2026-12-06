@@ -197,10 +197,17 @@ enum NagramGroupedListStyler {
     nonisolated(unsafe) private static var searchTextFieldBackupKey: UInt8 = 0
 
     private final class SearchBarStyleBackup: NSObject {
+        let originalBackgroundImage: UIImage?
         let originalBackgroundPositionAdjustment: UIOffset
+        var didApplyBackgroundImage: Bool = false
+        var appliedInterfaceStyle: UIUserInterfaceStyle = .unspecified
         var didAdjustPosition: Bool = false
 
-        init(originalBackgroundPositionAdjustment: UIOffset) {
+        init(
+            originalBackgroundImage: UIImage?,
+            originalBackgroundPositionAdjustment: UIOffset
+        ) {
+            self.originalBackgroundImage = originalBackgroundImage
             self.originalBackgroundPositionAdjustment = originalBackgroundPositionAdjustment
         }
     }
@@ -330,6 +337,18 @@ enum NagramGroupedListStyler {
             on: UISearchBar.self,
             original: #selector(UISearchBar.layoutSubviews),
             swizzled: #selector(UISearchBar.nagramGrouped_searchBarLayoutSubviews),
+            from: UISearchBar.self
+        )
+        swizzleInstanceMethod(
+            on: UISearchBar.self,
+            original: #selector(UIView.sizeThatFits(_:)),
+            swizzled: #selector(UISearchBar.nagramGrouped_searchBarSizeThatFits(_:)),
+            from: UISearchBar.self
+        )
+        swizzleInstanceMethod(
+            on: UISearchBar.self,
+            original: #selector(getter: UIView.intrinsicContentSize),
+            swizzled: #selector(UISearchBar.nagramGrouped_searchBarIntrinsicContentSize),
             from: UISearchBar.self
         )
         swizzleInstanceMethod(
@@ -841,7 +860,8 @@ enum NagramGroupedListStyler {
                 ? max(0.0, presentedVC.view.safeAreaInsets.top - presentedVC.additionalSafeAreaInsets.top)
                 : 0.0
             if baseTopSafeArea <= 4.0 {
-                let delta = LiquidGlassSheetMetrics.concentricTopInset(forNavBarHeight: nav.navigationBar.bounds.height)
+                let topRowHeight = navContentRowHeight(of: nav.navigationBar)
+                let delta = LiquidGlassSheetMetrics.concentricTopInset(forNavBarHeight: topRowHeight)
                 let desiredTop = backup.originalAdditionalTopInset + delta
                 if abs(presentedVC.additionalSafeAreaInsets.top - desiredTop) > 0.5 {
                     presentedVC.additionalSafeAreaInsets.top = desiredTop
@@ -899,27 +919,93 @@ enum NagramGroupedListStyler {
         }
     }
 
-    // MARK: Global Liquid Glass Capsule Search Bars (`.searchable`)
+    // MARK: Global Liquid Glass Capsule Search Bars (`.searchable`, 52pt / 26pt radius)
 
-    /// High-legibility frosted capsule surface for `.searchable` `UISearchTextField`
-    /// on iOS 16–25 when Liquid Glass is active: opaque enough (`0.94`) that
-    /// scrolled list content beneath a transparent nav bar never bleeds into
-    /// search text or placeholders, while matching the surrounding glass capsules.
+    /// Nagram-aligned `52pt` search pill (`26pt` full-capsule corner radius) with
+    /// `10pt` vertical breathing room below `44pt` top navigation glass capsules.
+    static let searchFieldTargetHeight: CGFloat = 52.0
+    static let searchFieldCornerRadius: CGFloat = 26.0
+    static let searchBarTopCapsuleGap: CGFloat = 10.0
+    static let searchBarBottomPadding: CGFloat = 8.0
+    static let searchBarExpandedHeight: CGFloat = 70.0 // 10pt top + 52pt pill + 8pt bottom
+
+    /// Fallback frosted capsule surface for standalone `UISearchTextField`s.
     private static let searchCapsuleBackgroundColor = UIColor { traits in
         if traits.userInterfaceStyle == .dark {
-            return UIColor(white: 0.14, alpha: 0.94)
+            return UIColor(white: 0.16, alpha: 0.96)
         } else {
-            return UIColor(white: 1.0, alpha: 0.94)
+            return UIColor(white: 1.0, alpha: 0.96)
         }
     }
 
-    private static func isInsideNavigationBar(_ view: UIView) -> Bool {
+    private static let lightSearchCapsuleImage: UIImage = makeSearchCapsuleImage(isDark: false)
+    private static let darkSearchCapsuleImage: UIImage = makeSearchCapsuleImage(isDark: true)
+
+    private static func makeSearchCapsuleImage(isDark: Bool) -> UIImage {
+        let h = searchFieldTargetHeight
+        let r = searchFieldCornerRadius
+        let w = h + 1.0
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        let img = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format).image { _ in
+            let rect = CGRect(x: 0.25, y: 0.25, width: w - 0.5, height: h - 0.5)
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: r - 0.25)
+            let fill = isDark
+                ? UIColor(white: 0.16, alpha: 0.96)
+                : UIColor(white: 1.0, alpha: 0.96)
+            let stroke = isDark
+                ? UIColor(white: 1.0, alpha: 0.14)
+                : UIColor(white: 0.0, alpha: 0.08)
+            fill.setFill()
+            path.fill()
+            stroke.setStroke()
+            path.lineWidth = 0.5
+            path.stroke()
+        }
+        return img.resizableImage(
+            withCapInsets: UIEdgeInsets(top: 0, left: r, bottom: 0, right: r),
+            resizingMode: .stretch
+        )
+    }
+
+    private static func enclosingNavigationBar(of view: UIView) -> UINavigationBar? {
         var current = view.superview
         var depth = 0
         while let parent = current, depth < 8 {
-            if parent is UINavigationBar {
-                return true
+            if let navBar = parent as? UINavigationBar {
+                return navBar
             }
+            current = parent.superview
+            depth += 1
+        }
+        return nil
+    }
+
+    private static func navigationBarContentView(in bar: UINavigationBar) -> UIView? {
+        for subview in bar.subviews {
+            let name = NSStringFromClass(type(of: subview))
+            if name.contains("NavigationBarContentView") || (name.contains("ContentView") && !name.contains("Search")) {
+                return subview
+            }
+        }
+        return nil
+    }
+
+    private static func navContentRowHeight(of bar: UINavigationBar) -> CGFloat {
+        if let cv = navigationBarContentView(in: bar), cv.bounds.height > 1.0 {
+            return cv.bounds.height
+        }
+        let h = bar.bounds.height
+        return h > 1.0 ? min(h, 56.0) : 56.0
+    }
+
+    private static func isInsideNavigationBar(_ view: UIView) -> Bool {
+        if enclosingNavigationBar(of: view) != nil {
+            return true
+        }
+        var current = view.superview
+        var depth = 0
+        while let parent = current, depth < 8 {
             let name = NSStringFromClass(type(of: parent))
             if name.contains("NavigationBar") {
                 return true
@@ -930,56 +1016,135 @@ enum NagramGroupedListStyler {
         return false
     }
 
+    static func adjustedSearchBarSize(_ size: CGSize, for searchBar: UISearchBar) -> CGSize {
+        if #available(iOS 26.0, *) { return size }
+        guard LiquidGlassLegacySettings.isEnabledNow else { return size }
+        guard size.height != UIView.noIntrinsicMetric else { return size }
+        let baseHeight: CGFloat = isInsideNavigationBar(searchBar)
+            ? searchBarExpandedHeight
+            : (searchFieldTargetHeight + 16.0)
+        let minHeight = searchBar.showsScopeBar ? (baseHeight + 44.0) : baseHeight
+        if size.height >= minHeight {
+            return size
+        }
+        return CGSize(width: size.width, height: minHeight)
+    }
+
     static func styleSearchBarIfNeeded(_ searchBar: UISearchBar) {
         if #available(iOS 26.0, *) { return }
         if !LiquidGlassLegacySettings.isEnabledNow {
             restoreSearchBarIfNeeded(searchBar)
             return
         }
-        if isInsideNavigationBar(searchBar) {
-            let backup: SearchBarStyleBackup
-            if let existing = objc_getAssociatedObject(searchBar, &searchBarBackupKey) as? SearchBarStyleBackup {
-                backup = existing
-            } else {
-                let created = SearchBarStyleBackup(
-                    originalBackgroundPositionAdjustment: searchBar.searchFieldBackgroundPositionAdjustment
-                )
-                objc_setAssociatedObject(
-                    searchBar,
-                    &searchBarBackupKey,
-                    created,
-                    .OBJC_ASSOCIATION_RETAIN_NONATOMIC
-                )
-                backup = created
-            }
-            // Shift the search pill down +5pt inside navigation bars so it has
-            // clean vertical breathing room below 44pt circular glass nav buttons.
-            let targetOffset: UIOffset = searchBar.bounds.height >= 48.0
-                ? UIOffset(
-                    horizontal: backup.originalBackgroundPositionAdjustment.horizontal,
-                    vertical: backup.originalBackgroundPositionAdjustment.vertical + 5.0
-                )
-                : backup.originalBackgroundPositionAdjustment
-            if abs(searchBar.searchFieldBackgroundPositionAdjustment.vertical - targetOffset.vertical) > 0.25
-                || abs(searchBar.searchFieldBackgroundPositionAdjustment.horizontal - targetOffset.horizontal) > 0.25 {
-                searchBar.searchFieldBackgroundPositionAdjustment = targetOffset
-                backup.didAdjustPosition = true
+
+        let backup: SearchBarStyleBackup
+        if let existing = objc_getAssociatedObject(searchBar, &searchBarBackupKey) as? SearchBarStyleBackup {
+            backup = existing
+        } else {
+            let created = SearchBarStyleBackup(
+                originalBackgroundImage: searchBar.searchFieldBackgroundImage(for: .normal),
+                originalBackgroundPositionAdjustment: searchBar.searchFieldBackgroundPositionAdjustment
+            )
+            objc_setAssociatedObject(
+                searchBar,
+                &searchBarBackupKey,
+                created,
+                .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+            )
+            backup = created
+        }
+
+        // Supply a 52pt-tall stretchable capsule image so UIKit's `_UISearchBarLayout`
+        // natively sizes `UISearchTextField` to 52pt (26pt radius), centers the search
+        // glyph / placeholder / clear button, and expands the hosting `UINavigationBar`
+        // so scrolled list rows never collide with the taller pill.
+        let style = searchBar.traitCollection.userInterfaceStyle
+        if !backup.didApplyBackgroundImage || backup.appliedInterfaceStyle != style {
+            let pillImage = (style == .dark) ? darkSearchCapsuleImage : lightSearchCapsuleImage
+            searchBar.setSearchFieldBackgroundImage(pillImage, for: .normal)
+            let wasFirstApply = !backup.didApplyBackgroundImage
+            backup.didApplyBackgroundImage = true
+            backup.appliedInterfaceStyle = style
+            if wasFirstApply {
+                searchBar.invalidateIntrinsicContentSize()
+                enclosingNavigationBar(of: searchBar)?.setNeedsLayout()
             }
         }
-        styleSearchTextFieldIfNeeded(searchBar.searchTextField)
+
+        // Position the 52pt pill with exact 10pt vertical clearance below top 44pt
+        // glass capsules (preserving scroll-to-collapse behavior when bar height < 48pt).
+        let barHeight = searchBar.bounds.height
+        let textField = searchBar.searchTextField
+        if barHeight >= 48.0, let container = textField.superview {
+            let targetHeight = min(searchFieldTargetHeight, max(36.0, barHeight))
+            var desiredYInBar: CGFloat
+            if let navBar = enclosingNavigationBar(of: searchBar),
+               let contentView = navigationBarContentView(in: navBar),
+               !contentView.isHidden,
+               contentView.alpha > 0.05,
+               contentView.frame.height > 1.0 {
+                // Top 44pt circular glass capsules are centered in `_UINavigationBarContentView`.
+                let capsuleBottomInNavBar = contentView.frame.midY + 22.0
+                let capsuleBottomInSearchBar = searchBar.convert(
+                    CGPoint(x: 0, y: capsuleBottomInNavBar),
+                    from: navBar
+                ).y
+                desiredYInBar = max(4.0, capsuleBottomInSearchBar + searchBarTopCapsuleGap)
+            } else if isInsideNavigationBar(searchBar) {
+                desiredYInBar = max(4.0, (barHeight - targetHeight) * 0.5)
+            } else {
+                desiredYInBar = max(0.0, (barHeight - targetHeight) * 0.5)
+            }
+            let maxYInBar = max(0.0, barHeight - targetHeight - 2.0)
+            let clampedYInBar = min(desiredYInBar, maxYInBar)
+            let targetYInContainer = container.convert(
+                CGPoint(x: 0, y: clampedYInBar),
+                from: searchBar
+            ).y
+            let currentFrame = textField.frame
+            if abs(currentFrame.origin.y - targetYInContainer) > 0.25
+                || abs(currentFrame.height - targetHeight) > 0.25 {
+                let updatedFrame = CGRect(
+                    x: currentFrame.origin.x,
+                    y: targetYInContainer,
+                    width: currentFrame.width,
+                    height: targetHeight
+                )
+                textField.frame = updatedFrame
+                // Keep any sibling Cancel button vertically aligned with the 52pt pill.
+                let pillMidY = updatedFrame.midY
+                for sibling in container.subviews where sibling !== textField {
+                    if let button = sibling as? UIButton, !button.isHidden, button.bounds.height > 1.0 {
+                        if abs(button.center.y - pillMidY) > 0.5 {
+                            button.center = CGPoint(x: button.center.x, y: pillMidY)
+                        }
+                    }
+                }
+            }
+        }
+
+        styleSearchTextFieldIfNeeded(textField, hasCustomBarImage: true)
     }
 
     static func restoreSearchBarIfNeeded(_ searchBar: UISearchBar) {
         if let backup = objc_getAssociatedObject(searchBar, &searchBarBackupKey) as? SearchBarStyleBackup {
+            if backup.didApplyBackgroundImage {
+                searchBar.setSearchFieldBackgroundImage(backup.originalBackgroundImage, for: .normal)
+            }
             if backup.didAdjustPosition {
                 searchBar.searchFieldBackgroundPositionAdjustment = backup.originalBackgroundPositionAdjustment
             }
             objc_setAssociatedObject(searchBar, &searchBarBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            searchBar.invalidateIntrinsicContentSize()
+            enclosingNavigationBar(of: searchBar)?.setNeedsLayout()
         }
         restoreSearchTextFieldIfNeeded(searchBar.searchTextField)
     }
 
-    static func styleSearchTextFieldIfNeeded(_ textField: UISearchTextField) {
+    static func styleSearchTextFieldIfNeeded(
+        _ textField: UISearchTextField,
+        hasCustomBarImage: Bool? = nil
+    ) {
         if #available(iOS 26.0, *) { return }
         if !LiquidGlassLegacySettings.isEnabledNow {
             restoreSearchTextFieldIfNeeded(textField)
@@ -1002,30 +1167,71 @@ enum NagramGroupedListStyler {
             backup = created
         }
 
+        let usesBarCapsuleImage: Bool
+        if let hasCustomBarImage {
+            usesBarCapsuleImage = hasCustomBarImage
+        } else {
+            var cursor = textField.superview
+            var foundImage = false
+            while let parent = cursor {
+                if let bar = parent as? UISearchBar {
+                    foundImage = (objc_getAssociatedObject(bar, &searchBarBackupKey) as? SearchBarStyleBackup)?.didApplyBackgroundImage == true
+                    break
+                }
+                cursor = parent.superview
+            }
+            usesBarCapsuleImage = foundImage
+        }
+
         let radius = h * 0.5
         let isDark = textField.traitCollection.userInterfaceStyle == .dark
         let rimColor = isDark
             ? UIColor(white: 1.0, alpha: 0.14).cgColor
             : UIColor(white: 0.0, alpha: 0.08).cgColor
 
-        if !backup.didApplyBackgroundColor {
-            textField.backgroundColor = searchCapsuleBackgroundColor
-            backup.didApplyBackgroundColor = true
+        if usesBarCapsuleImage {
+            // The 52pt stretchable `searchFieldBackgroundImage` owns the fill and
+            // 0.5pt hairline rim so no double-tint or double-stroke appears.
+            if textField.backgroundColor != .clear {
+                textField.backgroundColor = .clear
+                backup.didApplyBackgroundColor = true
+            }
+            let layer = textField.layer
+            if abs(layer.cornerRadius - radius) > 0.25 {
+                layer.cornerRadius = radius
+            }
+            if layer.cornerCurve != .circular {
+                layer.cornerCurve = .circular
+            }
+            if !layer.masksToBounds {
+                layer.masksToBounds = true
+            }
+            if layer.borderWidth != 0.0 {
+                layer.borderWidth = 0.0
+            }
+            if layer.borderColor != nil {
+                layer.borderColor = nil
+            }
+        } else {
+            if !backup.didApplyBackgroundColor {
+                textField.backgroundColor = searchCapsuleBackgroundColor
+                backup.didApplyBackgroundColor = true
+            }
+            let layer = textField.layer
+            if abs(layer.cornerRadius - radius) > 0.25 {
+                layer.cornerRadius = radius
+            }
+            if layer.cornerCurve != .circular {
+                layer.cornerCurve = .circular
+            }
+            if !layer.masksToBounds {
+                layer.masksToBounds = true
+            }
+            if abs(layer.borderWidth - 0.5) > 0.1 {
+                layer.borderWidth = 0.5
+            }
+            layer.borderColor = rimColor
         }
-        let layer = textField.layer
-        if abs(layer.cornerRadius - radius) > 0.25 {
-            layer.cornerRadius = radius
-        }
-        if layer.cornerCurve != .circular {
-            layer.cornerCurve = .circular
-        }
-        if !layer.masksToBounds {
-            layer.masksToBounds = true
-        }
-        if abs(layer.borderWidth - 0.5) > 0.1 {
-            layer.borderWidth = 0.5
-        }
-        layer.borderColor = rimColor
 
         // Round UIKit's internal `_UISearchBarSearchFieldBackgroundView` so its
         // default 10pt corner radius never shows through the full capsule shape.
@@ -1163,6 +1369,16 @@ private extension UISearchBar {
     @objc func nagramGrouped_searchBarLayoutSubviews() {
         self.nagramGrouped_searchBarLayoutSubviews()
         NagramGroupedListStyler.styleSearchBarIfNeeded(self)
+    }
+
+    @objc func nagramGrouped_searchBarSizeThatFits(_ size: CGSize) -> CGSize {
+        let original = self.nagramGrouped_searchBarSizeThatFits(size)
+        return NagramGroupedListStyler.adjustedSearchBarSize(original, for: self)
+    }
+
+    @objc var nagramGrouped_searchBarIntrinsicContentSize: CGSize {
+        let original = self.nagramGrouped_searchBarIntrinsicContentSize
+        return NagramGroupedListStyler.adjustedSearchBarSize(original, for: self)
     }
 }
 

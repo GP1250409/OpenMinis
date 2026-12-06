@@ -22,6 +22,9 @@ struct BackupAndRestoreView: View {
     /// Which half to show. Defaults to `.backup` so the existing path through
     /// the app is unchanged; the restore deep-link passes `.restore`.
     @State private var tab: Tab
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
+    @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var tabPillNamespace
 
     /// A package to open immediately in the restore tab — set when the user
     /// opened a `.minisbak` from Files / AirDrop.
@@ -32,16 +35,28 @@ struct BackupAndRestoreView: View {
         self.initialPackageURL = initialPackageURL
     }
 
+    private var usesGlassPillSwitcher: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassLegacyEnabled
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $tab) {
-                Text("Backup").tag(Tab.backup)
-                Text("Restore").tag(Tab.restore)
+            if usesGlassPillSwitcher {
+                glassTabSwitcher
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6)
+            } else {
+                Picker("", selection: $tab) {
+                    Text("Backup").tag(Tab.backup)
+                    Text("Restore").tag(Tab.restore)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
 
             // Both children are Forms that own their own scrolling, so they sit
             // directly under the picker rather than inside another container.
@@ -72,8 +87,66 @@ struct BackupAndRestoreView: View {
                     .accessibilityHidden(tab != .restore)
             }
         }
+        .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Backup & Restore")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var glassTabSwitcher: some View {
+        let trackShape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        let trackFill: Color = colorScheme == .dark
+            ? Color.white.opacity(0.10)
+            : Color(uiColor: .secondarySystemFill).opacity(0.75)
+        let trackStroke: Color = colorScheme == .dark
+            ? Color.white.opacity(0.10)
+            : Color.black.opacity(0.05)
+
+        return HStack(spacing: 4) {
+            glassTabButton(title: "Backup", target: .backup)
+            glassTabButton(title: "Restore", target: .restore)
+        }
+        .padding(4)
+        .frame(height: 52)
+        .background(trackFill, in: trackShape)
+        .overlay(trackShape.strokeBorder(trackStroke, lineWidth: 0.5))
+    }
+
+    private func glassTabButton(title: LocalizedStringKey, target: Tab) -> some View {
+        let isSelected = (tab == target)
+        let thumbShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let thumbFill: Color = colorScheme == .dark
+            ? Color.white.opacity(0.18)
+            : Color(uiColor: .secondarySystemGroupedBackground)
+        let thumbStroke: Color = colorScheme == .dark
+            ? Color.white.opacity(0.14)
+            : Color.black.opacity(0.04)
+        let thumbShadow: Color = colorScheme == .dark
+            ? Color.black.opacity(0.28)
+            : Color.black.opacity(0.08)
+
+        return Button {
+            guard tab != target else { return }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                tab = target
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    if isSelected {
+                        thumbShape
+                            .fill(thumbFill)
+                            .overlay(thumbShape.strokeBorder(thumbStroke, lineWidth: 0.5))
+                            .shadow(color: thumbShadow, radius: 6, x: 0, y: 2)
+                            .matchedGeometryEffect(id: "backupTabThumb", in: tabPillNamespace)
+                    }
+                }
+                .contentShape(thumbShape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
 

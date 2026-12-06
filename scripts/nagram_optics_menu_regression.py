@@ -55,6 +55,7 @@ def check_wiring_contracts():
     storage_mgmt = read('Views/Settings/StorageManagementView.swift')
     mount_detail = read('Views/Settings/MountDetailView.swift')
     backup_settings = read('Views/Settings/BackupSettingsView.swift')
+    backup_restore_container = read('Views/Settings/BackupAndRestoreView.swift')
     cloud_sync = read('Views/Settings/CloudSyncSettingsView.swift')
     env_vars = read('Views/Settings/EnvironmentVariablesView.swift')
     helper_settings = read('Views/Settings/HelperSettingsView.swift')
@@ -349,16 +350,37 @@ def check_wiring_contracts():
          and 'appearance.backButtonAppearance = backAppearance' in settings_chrome,
          'NagramSettingsChrome synchronously intercepts UINavigationItem back-button resets, prepares back capsules pre-push, and blanks native back indicator'),
         ('nagramGrouped_searchBarLayoutSubviews' in grouped_list
+         and 'nagramGrouped_searchBarSizeThatFits' in grouped_list
+         and 'nagramGrouped_searchBarIntrinsicContentSize' in grouped_list
          and 'nagramGrouped_searchTextFieldLayoutSubviews' in grouped_list
          and 'styleSearchBarIfNeeded' in grouped_list
          and 'styleSearchTextFieldIfNeeded' in grouped_list
          and 'restoreSearchBarIfNeeded' in grouped_list
-         and 'searchFieldBackgroundPositionAdjustment' in grouped_list
-         and 'hasVisibleSearchBar' in settings_chrome
+         and 'searchFieldTargetHeight: CGFloat = 52.0' in grouped_list
+         and 'searchFieldCornerRadius: CGFloat = 26.0' in grouped_list
+         and 'searchBarTopCapsuleGap: CGFloat = 10.0' in grouped_list
+         and 'setSearchFieldBackgroundImage' in grouped_list
+         and 'navContentRowHeight' in grouped_list
+         and 'visibleSearchBar' in settings_chrome
          and 'solidTopAlphaOverride' in optics
          and 'solidTopAlphaOverride' in settings_chrome
          and '.navigationBarTitleDisplayMode(.inline)' in skills_mgmt,
-         'UISearchBar / UISearchTextField get global capsule corners, +5pt nav-bar vertical offset, clean restore on glass OFF, and search-bar-aware top veil'),
+         'UISearchBar / UISearchTextField enforce 52pt height, 26pt capsule radius, 10pt top capsule clearance, clean restore on glass OFF, and search-bar-aware top veil'),
+        ('persistentBackButton' in settings_chrome
+         and 'NagramSettingsBackSpacerView' in settings_chrome
+         and 'layoutPersistentBackButton' in settings_chrome
+         and 'handleStackTransition' in settings_chrome
+         and 'nagramSettings_popViewController' in settings_chrome
+         and 'nagramSettings_layoutSubviews' in settings_chrome
+         and 'previousCount >= 2 && newCount >= 2' in settings_chrome,
+         'NagramSettingsChrome mounts one persistent zero-flicker < back capsule on UINavigationBar with transparent spacer items on pushed controllers'),
+        ('glassTabSwitcher' in backup_restore_container
+         and 'RoundedRectangle(cornerRadius: 26, style: .continuous)' in backup_restore_container
+         and 'RoundedRectangle(cornerRadius: 22, style: .continuous)' in backup_restore_container
+         and '.frame(height: 52)' in backup_restore_container
+         and 'matchedGeometryEffect(id: "backupTabThumb"' in backup_restore_container
+         and '.pickerStyle(.segmented)' in backup_restore_container,
+         'BackupAndRestoreView renders a 52pt tall / 26pt radius sliding pill switcher in Liquid Glass mode with native segmented fallback'),
         ('.toolbarColorScheme(.dark, for: .navigationBar)' in ish_terminal
          and '.preferredColorScheme(.dark)' in ish_terminal
          and 'LiquidGlassNavBarIconChrome(foregroundTint: .white)' in ish_terminal
