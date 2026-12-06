@@ -107,10 +107,23 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `4093061` · 2026-12-06 · 全面治理会话页面不同主题下的配色同步与硬编码系统/RGB 配色
+- **改动目的**：解决在「设置 → 外观 → 聊天主题（`chatThemeId`：Default / ChatGPT / Claude / DeepSeek）」切换主题后，会话页光学边缘羽化、液态玻璃控件、弹出菜单、输入栏、工具胶囊、消息页脚、交互卡片、子 Agent/工具详情弹窗、媒体与导出渲染仍残留硬编码系统色或旧主题缓存的问题，同时保持 Default Theme 像素级兼容、`NagramOptics` 零业务依赖与既有主题矩阵/暗色卡片/ShowUI 回归全绿。
+- **涉及文件（33 个文件）**：
+  - **主题 Token 与光学桥接基础层**：
+    - `src/ios/Views/Chat/AIChatView/Support/ChatColors.swift`：补充并缓存 `primaryTextUIColor`/`secondaryTextUIColor`/`tertiaryTextUIColor`/`placeholderTextUIColor`/`dividerUIColor`/`sheetBgUIColor`/`inputBgUIColor`/`userBubbleUIColor`/`toolBgUIColor`/`toolBorderUIColor` 及 `toolPillBg`/`toolCardBg`/`toolCardHeaderBg`/`toolCardSubtleBg`/`toolCardBorder`/`divider`/`uiSuccess`。
+    - `src/ios/Views/ContentView/Support/NagramOptics.swift` & `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift`：扩展零依赖 `NagramOpticsThemeBridge`（新增 `primaryTextColor`/`secondaryTextColor`/`tertiaryTextColor`/`dangerColor`/`tintColor`/`borderColor`/`customThemeBubbleSurfaceColor`/`themeDidChangeNotification`/`themeStorageKey`），在 `NagramOpticsBridgeInstaller` 注入全部语义色；`NagramGlassUIView` 改用 `.chatThemeChanged` 消除 `UserDefaults.didChangeNotification` 竞态并优化主题色融合（34% 面板混合与柔化内描边）；`NagramEdgeEffectUIView` 与 `NagramChatEdgeEffect` 同步监听主题切换，彻底修复顶底边缘羽化滞留旧主题色问题。
+    - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`、`LiquidGlassPopoverMenu.swift`、`NagramSettingsChrome.swift`：全部顶栏 44pt 胶囊/圆钮、`44pt` `<` 返回胶囊、次级 CTA、48pt 悬浮圆钮、弹窗降级背景与弹出菜单文字/副标题/分组标题/危险项/高亮条/分隔线均接入 `NagramOpticsThemeBridge`；`LiquidGlassProminentPillButtonStyle` 新增 `foreground` 参数以适配 `ChatColors.onTint`。
+  - **P0 会话主屏高频控件**：`ChatToolbarHost.swift`（改用原生 `primaryTextUIColor` 并监听 `.chatThemeChanged`）、`AIChatView+NavigationTitle.swift`（思考强度小徽章）、`ComposerSurface.swift`、`ChatInputBar.swift`（`UITextView` 正文/光标/占位文字实时随主题刷新 + 6 处附件描边与占位瓦片）、`AIChatView+InputPopups.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputBar.swift`、`AIChatView+Banners.swift`、`SessionLockGateOverlay.swift`。
+  - **P1 消息流卡片、页脚与媒体/语音**：`AssistantBlockView.swift`（修复 L466 工具胶囊写死 `systemGray6`、`ThinkingLevelSheetView` 列表行配色）、`BridgedAssistantFooterV3.swift`（错误/重试/恢复横幅改用 `ChatColors.danger`/`warning`/`secondaryText`）、`ChatMessageViews.swift`、`UserAskCardView.swift`（卡片底色/描边/胶囊 + 主按钮前景默认改用 `ChatColors.onTint` 修复 ChatGPT 暗色对比度发白问题）、`HelperBlockView.swift`（`AgentDetailCard` 容器与文字接入 `ChatColors.toolCard*`）、`MinisToast.swift`、`AudioPreview.swift`、`SpeechPlayerControl.swift`、`InlineVoiceInputView.swift`、`MinisMediaViews.swift`。
+  - **P2 工具/子 Agent 详情、分享导出与权限弹窗**：`ToolLiveSheet.swift`（卡片顶栏/主体/次级容器/边框与文字统一接入 `ChatColors.toolCard*`/`primaryText`/`secondaryText`/`tertiaryText`/`divider` 与 `ToolStatusBarSurface` 降级底色同步，保留终端深色输出块）、`SubAgentRunDetail.swift`、`ChatShareSelectionView.swift`（分享 CTA 传 `ChatColors.onTint`）、`ChatExportRenderer.swift`（导出长图/PDF 页面底色与页脚随主题渲染）、`ChatTurnScreenshot.swift`、`OffloadPermissionDialog.swift`、`MoveToSessionSheet.swift`。
+  - **防回流契约**：`scripts/nagram_optics_menu_regression.py` 新增 8 项主题配色与零依赖防回流契约（总计 56 项）。
+- **验证与 CI**：32 个修改 Swift 文件 `swiftc -parse -swift-version 5` & `6` 全过；7 项本地回归脚本全绿（`NAGRAM_WIRING_CONTRACTS_OK checks=56`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`、`GLASS_CHROME_POLICIES_OK checks=7`、`BROWSER_READER_LOGIC_OK checks=436`、`BROWSER_TAB_UI_LOGIC_OK checks=24`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`）。
+
 ### `1768331` · 2026-12-06 · 修复 `ContentView+SelectionToolbar.swift` `selectionToolbar` 缺少 `@ViewBuilder` 的编译错误
 - **改动目的**：修复 `0c790fa` 在 `var selectionToolbar: some View` 引入局部常量 `usesNagramFloatingCircles` 后因未标注 `@ViewBuilder` 触发的 Xcode 隐式返回类型推导编译失败（Run `#47582216774` 全部 UIKit/模拟器回归已过，仅此处 1 行编译报错）。
 - **涉及文件**：`src/ios/Views/ContentView/ContentView+SelectionToolbar.swift`（补充 `@ViewBuilder`）。
-- **验证与 CI**：Swift 5/6 parse + `nagram_optics_menu_regression.py`（48 项合约 + 1163 项逻辑）全过；推送并重新触发 `build-ios.yml`。
+- **验证与 CI**：Swift 5/6 parse + `nagram_optics_menu_regression.py`（48 项合约 + 1163 项逻辑）全过；CI Run `#47586153892`（`@ c12f593`）已成功通过（`conclusion=success`）。
 
 ### `0c790fa` · 2026-12-06 · 对齐 Nagram 44pt 顶栏/返回胶囊、38pt 弹窗顶角、50pt 底部主 CTA、48pt 独立悬浮圆钮及会话 `...` 二级菜单
 - **改动目的（1:1 对齐 Nagram-iOS 源码与实机截图基线）**：
