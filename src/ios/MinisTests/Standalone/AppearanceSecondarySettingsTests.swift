@@ -80,11 +80,11 @@ let appIconView = slice(appearance, "struct AppIconSettingsView: View {", "struc
 let languageView = String(appearance[appearance.range(of: "struct LanguageSettingsView: View {")!.lowerBound...])
 check("AppIconSettingsView preserves supportsAlternateIcons gate", appIconView.contains("if UIApplication.shared.supportsAlternateIcons {"))
 check("AppIconSettingsView preserves setAlternateIconName", appIconView.contains("UIApplication.shared.setAlternateIconName(option.iconName)"))
-check("AppIconSettingsView keeps blue checkmark", appIconView.contains(".foregroundStyle(.blue)"))
+check("AppIconSettingsView keeps themed accent checkmark", appIconView.contains(".foregroundStyle(appTheme.controlTint)"))
 let iconCount = appearance.components(separatedBy: "AppIconOption(id:").count - 1
 check("AppIconSettingsView preserves all 5 icon options", iconCount == 5 && appearance.contains("id: 0, title: \"Automatic\"") && appearance.contains("id: 4, title: \"Dark (Legacy)\""))
 check("LanguageSettingsView preserves all 19 entries (System + 18 langs)", appearance.components(separatedBy: "LanguageOption(id:").count - 1 == 19)
-check("LanguageSettingsView keeps blue checkmark", languageView.contains(".foregroundStyle(.blue)"))
+check("LanguageSettingsView keeps themed accent checkmark", languageView.contains(".foregroundStyle(appTheme.controlTint)"))
 
 let reopenCall = "\(userDefaultsToken).set(\"appearance-language\", forKey: \"pendingSettingsReopen\")"
 let suspendCall = "ViewModelCache.shared.suspendAllForTreeRemount()"
