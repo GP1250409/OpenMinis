@@ -21,6 +21,12 @@ struct ChatSearchBar: View {
     /// Called after Done: the page restores its composer.
     var onDone: () -> Void
     @FocusState private var fieldFocused: Bool
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassChrome: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
 
     private var hasQuery: Bool { !search.normalizedQuery.isEmpty }
     private var hasResults: Bool { search.matchCount > 0 }
@@ -59,9 +65,12 @@ struct ChatSearchBar: View {
                     .accessibilityLabel(AppLocalized("Clear"))
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, usesLegacyGlassChrome ? 12 : 10)
             .frame(height: 36)
-            .background(ChatColors.fieldBg(), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                ChatColors.fieldBg(),
+                in: RoundedRectangle(cornerRadius: usesLegacyGlassChrome ? 18 : 10, style: .continuous)
+            )
 
             navButton(systemName: "chevron.up", label: AppLocalized("Previous Result")) { search.previous() }
                 .keyboardShortcut(.return, modifiers: .shift)
@@ -74,12 +83,21 @@ struct ChatSearchBar: View {
                 search.deactivate()
                 onDone()
             } label: {
-                Text(AppLocalized("Done"))
-                    .font(.system(size: 15, weight: .semibold))
+                if usesLegacyGlassChrome {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(ChatColors.primaryText)
+                        .frame(width: 32, height: 32)
+                        .background(ChatColors.fieldBg(), in: Circle())
+                } else {
+                    Text(AppLocalized("Done"))
+                        .font(.system(size: 15, weight: .semibold))
+                }
             }
             .buttonStyle(.plain)
-            .foregroundStyle(ChatColors.tint)
+            .foregroundStyle(usesLegacyGlassChrome ? ChatColors.primaryText : ChatColors.tint)
             .padding(.leading, 2)
+            .accessibilityLabel(AppLocalized("Done"))
             .accessibilityIdentifier("chatSearchDone")
         }
         .padding(.horizontal, 12)
@@ -101,12 +119,13 @@ struct ChatSearchBar: View {
                     .background(.bar)
                     .overlay(alignment: .bottom) { Divider() }
             } else if liquidGlassEnabled {
-                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                let shape = Capsule()
                 content
                     .clipShape(shape)
-                    .modifier(LiquidGlassSurface(shape: shape, style: .composer, shadowCornerRadius: 16))
+                    .modifier(LiquidGlassSurface(shape: shape, style: .composer, shadowCornerRadius: 26))
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
             } else {
                 content
                     .background(.bar)

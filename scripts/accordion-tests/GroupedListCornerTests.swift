@@ -271,9 +271,10 @@ extension AccordionTestApp {
         }
 
         // Verify global UISearchBar / UISearchTextField Nagram 44pt / 22pt capsule styling,
-        // icon right-shift, active 44pt circular `×` glass close capsule, active-search back-button
-        // hiding, and glass-OFF restoration.
-        let testSearchBar = UISearchBar(frame: CGRect(x: 0, y: 44, width: 320, height: 60))
+        // 14pt top clearance below top 44pt nav capsules (even inside UIKit's 52pt drawer),
+        // icon right-shift, active 44pt circular `×` glass close capsule, active-search
+        // back-button hiding, and glass-OFF restoration.
+        let testSearchBar = UISearchBar(frame: CGRect(x: 0, y: 44, width: 320, height: 52))
         nav.navigationBar.addSubview(testSearchBar)
         testSearchBar.layoutIfNeeded()
         testSearchBar.searchTextField.layoutIfNeeded()
@@ -295,20 +296,57 @@ extension AccordionTestApp {
                   && testSearchBar.searchTextField.layer.cornerCurve == .circular,
                   "UISearchTextField renders at Nagram 44pt height with 22pt full circular capsule corner radius when Liquid Glass is ON")
         }
+        if let backBtn = nav.navigationBar.subviews.compactMap({ $0 as? NagramSettingsBackCapsuleButton }).first {
+            let backFrameInNav = backBtn.convert(backBtn.bounds, to: nav.navigationBar)
+            let fieldFrameInNav = testSearchBar.searchTextField.convert(testSearchBar.searchTextField.bounds, to: nav.navigationBar)
+            let gapBelowBack = fieldFrameInNav.minY - backFrameInNav.maxY
+            print("SEARCH_BAR_TOP_GAP backMaxY=\(backFrameInNav.maxY) fieldMinY=\(fieldFrameInNav.minY) gap=\(gapBelowBack)")
+            fflush(stdout)
+            check(gapBelowBack >= 12.0 && !testSearchBar.clipsToBounds,
+                  "UISearchTextField preserves >= 12pt breathing gap below 44pt top nav capsule without clipping inside 52pt drawer")
+        }
 
-        // Activating search (showsCancelButton = true) hides persistent `<` back capsule so it never overlaps the search field.
-        testSearchBar.showsCancelButton = true
+        // Activating search (`setShowsCancelButton(true, animated: true)`) replaces native
+        // blue Cancel text with a 44×44pt circular Liquid Glass `×` overlay AND hides the
+        // persistent `<` back capsule so it never overlaps the search field.
+        testSearchBar.setShowsCancelButton(true, animated: true)
         testSearchBar.setNeedsLayout()
         testSearchBar.layoutIfNeeded()
+        pump(0.15)
         nav.navigationBar.setNeedsLayout()
         nav.navigationBar.layoutIfNeeded()
         if let persistentDuringSearch = nav.navigationBar.subviews.compactMap({ $0 as? NagramSettingsBackCapsuleButton }).first {
             check(persistentDuringSearch.isHidden,
                   "persistent < back capsule hides immediately when search activates")
         }
-        testSearchBar.showsCancelButton = false
+        var foundCancelOverlay: UIView?
+        var foundCancelBtn: UIButton?
+        var scanQueue: [UIView] = testSearchBar.subviews
+        var scanIdx = 0
+        while scanIdx < scanQueue.count {
+            let v = scanQueue[scanIdx]
+            scanIdx += 1
+            if v === testSearchBar.searchTextField { continue }
+            if let btn = v as? UIButton {
+                if let ov = btn.subviews.first(where: { NSStringFromClass(type(of: $0)).contains("NagramSearchCancelGlassOverlay") }) {
+                    foundCancelBtn = btn
+                    foundCancelOverlay = ov
+                    break
+                }
+            }
+            scanQueue.append(contentsOf: v.subviews)
+        }
+        print("SEARCH_CANCEL_CHECK btn=\(String(describing: foundCancelBtn)) overlayFrame=\(String(describing: foundCancelOverlay?.frame)) titleHidden=\(String(describing: foundCancelBtn?.titleLabel?.isHidden)) titleAlpha=\(String(describing: foundCancelBtn?.titleLabel?.alpha))")
+        fflush(stdout)
+        check(foundCancelBtn != nil && foundCancelOverlay != nil
+              && abs((foundCancelOverlay?.bounds.width ?? 0) - 44.0) < 0.75
+              && abs((foundCancelOverlay?.bounds.height ?? 0) - 44.0) < 0.75
+              && ((foundCancelBtn?.titleLabel?.isHidden ?? true) || (foundCancelBtn?.titleLabel?.alpha ?? 0) < 0.05),
+              "active UISearchBar replaces Cancel text with 44x44pt circular Liquid Glass xmark overlay and hides blue title")
+        testSearchBar.setShowsCancelButton(false, animated: false)
         testSearchBar.setNeedsLayout()
         testSearchBar.layoutIfNeeded()
+        pump(0.1)
         nav.navigationBar.setNeedsLayout()
         nav.navigationBar.layoutIfNeeded()
 
