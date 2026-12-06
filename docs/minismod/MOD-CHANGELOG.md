@@ -107,6 +107,53 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `692ab86` · 2026-12-06 · 全面对齐 Nagram 液态玻璃：44pt 搜索栏/圆形×取消/防重叠闪烁、全局 Picker/Menu 与 ActionSheet 玻璃化、全胶囊分段控件及输入框同款半透明主题会话卡片
+- **改动目的**：针对真机汇总的 13 项视觉与交互反馈（含 MCP 集成页 `+` 菜单截图），严格对照 `NextAlone/Nagram-iOS` 源码参数（`SearchBarNode.swift`、`NavigationBarSearchContentNode.swift`、`SearchBarPlaceholderNode.swift`、`ActionSheetControllerNode.swift`）统一落地，所有改动严格限定 iOS 16–25 液态玻璃开启态，iOS 26+ 保持 no-op，关闭液态玻璃即时还原：
+  1. **全局 `.searchable` 搜索栏按 Nagram `SearchBarNode(.glass)` 重构（覆盖全部 9 个搜索页）**：
+     - 胶囊高度对齐 Nagram `44pt`（`22pt` 圆角、`60pt` 展开抽屉高），与顶部 `44pt` 导航胶囊及右侧 `44×44pt` 圆形 `×` 关闭胶囊严格等高，为顶部留出清晰 `10pt` 呼吸边距；
+     - 放大镜图标右移 `+6pt`（距左弧边 ~`14–16pt`）、文字右移 `+4pt`、清除按钮对称内收 `-4pt`；
+     - 折叠态防闪烁（`EnvironmentVariablesView` 等 5 个默认折叠搜索页）：隐藏/折叠态不再强行撑高或触发首次 `invalidateIntrinsicContentSize()`，并按 Nagram `SearchBarPlaceholderNode` 规则在高度 `< 36pt` 时平滑淡出；
+     - 收紧搜索态顶部羽化遮罩（移除 `0.98` 近纯黑覆盖与过长 `36pt` 延伸，改为 `24pt` 自然羽化 + `10pt` 延伸），彻底消除展开搜索时压暗裁切首张卡片（「隐私模式」）上半截的问题；
+     - 通过 `NagramSettingsChromeBridge` 与 `isSearchActive` 在搜索激活时即时隐藏常驻 `<` 返回胶囊，彻底消除 `<` 压在搜索框左端上的重叠；
+     - 搜索激活态右侧蓝字「取消」升级为 Nagram 同款 `44×44pt` 圆形液态玻璃 `×` 胶囊（`NagramSearchCancelGlassOverlay`，`16pt` 右边距、与搜索胶囊间隔 `8pt`），关闭玻璃即时复原。
+  2. **全局 `⌃⌄` `Picker` 下拉选项面板（~37 处）与原生 `Menu`（含 MCP 集成 `+`、技能排序/`+` 等）液态玻璃化**：
+     - 在 `LiquidGlassPopoverMenu.swift` 为 `LiquidGlassMenuItem` 补充 `uiImage` 图标支持，新增全局 `NagramSystemMenuInterceptor`（拦截 `UIControl` / `UIButton` 主交互 `UIMenu` 并通过公开 `UIMenuLeaf.performWithSender(_:target:)` 执行原操作，跳过 `UIDatePicker` / 自定义预览 / 延迟菜单安全回退）；
+     - `MCPIntegrationsView.swift` 与 `SkillsManagementView.swift` 顶栏菜单额外直接接入 `LiquidGlassAnchorMenuButton` 实现双保险。
+  3. **全局 `.confirmationDialog` / `UIAlertController(.actionSheet)` 底部弹出面板液态玻璃化（全部 23 处）**：
+     - 新增 `NagramGlassActionSheetInterceptor` + `NagramGlassActionSheetHostView`（安全捕获 `UIAlertAction` 回调 + `class_addMethod` 子类安全 swizzle + 零 1 帧原生灰框闪现），复刻 Nagram 分离式底部动作卡（`26pt` 连续玻璃卡片、`54pt` 行高、独立底部 `Cancel` 玻璃胶囊、弹簧入场动画），完整保留 `UIAlertController` 生命周期、`isPresented` 绑定同步与 `AlwaysOnController` 识别。
+  4. **用量页与推理规则页 `DisclosureGroup` 蓝色 `>` 改自适应白色**：
+     - `UsageStatsView.swift` 与 `ThinkingRulesSection.swift` 统一添加 `.tint(.primary)`。
+  5. **全项目 5 处分段切换器统一升级为共享 `LiquidGlassSegmentedControl` 全胶囊玻璃控件**：
+     - 在 `LiquidGlassSurface.swift` 新增共享 `LiquidGlassSegmentedControl`（`.pageHeader` `52pt/26pt` + `.inline` `40pt/20pt`、`matchedGeometryEffect` 同心滑块）；
+     - 全面接入 `BackupAndRestoreView.swift`、`LogManagementView.swift`（升级 `52pt/26pt` + 顶部 `12pt` / 左右 `16pt` 边距）、`ModelGroupDetailView.swift`（推理强度）、`HelperSettingsView.swift`（子代理推理强度）与 `SkillsManagementView.swift`（导入方式）。
+  6. **会话页主题元素统一升级为输入框同款半透明主题玻璃**：
+     - 在 `NagramOpticsThemeBridge` 与 `ChatWallpaper.swift` 补齐 `customThemeInputBorderColor` 桥接，在 `LiquidGlassSurface.swift` 新增无外阴影裁切的 `LiquidGlassChatCardSurface`（`.ultraThinMaterial` + 主题表面半透明层 + 主题边框色 + 内高光，实时监听 `chatThemeId`）；
+     - 统一接入深度思考（`AssistantBlockView.ThinkingBlockView`）、工具调用胶囊（`AssistantBlockView.ToolBlockView`）、提问卡片全部 4 种状态（`UserAskCardView`）及子代理卡片（`HelperBlockView`）。
+- **涉及文件（19 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramOptics.swift`
+  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`
+  - `src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift`
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
+  - `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift`
+  - `src/ios/Views/Chat/AssistantBlockView.swift`
+  - `src/ios/Views/Chat/UserAskCardView.swift`
+  - `src/ios/Views/Chat/HelperBlockView.swift`
+  - `src/ios/Views/Chat/UsageStatsView.swift`
+  - `src/ios/Views/Providers/ThinkingRulesSection.swift`
+  - `src/ios/Views/Providers/ModelGroupDetailView.swift`
+  - `src/ios/Views/Settings/BackupAndRestoreView.swift`
+  - `src/ios/Views/Settings/LogManagementView.swift`
+  - `src/ios/Views/Settings/HelperSettingsView.swift`
+  - `src/ios/Views/Skills/SkillsManagementView.swift`
+  - `src/ios/Views/MCP/MCPIntegrationsView.swift`
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`
+  - `scripts/nagram_optics_menu_regression.py`
+- **验证与 CI**：
+  - 全部 18 个修改 Swift 文件 `swiftc -parse -swift-version 5` / `6` 通过；`NagramOptics` / `LiquidGlassSurface` / `LiquidGlassPopoverMenu` 零 `ChatColors` / `ChatThemeStore` 依赖泄露。
+  - 本地回归全绿：`nagram_optics_menu_regression.py`（`checks=71` 接线 / `1163` 逻辑）、`glass_home_popup_chrome_regression.py`（`checks=7`）、`browser_reader_chrome_regression.py`（`checks=436`）、`browser_tab_ui_regression.py`（`checks=24`）、`sidebar_recent_regression.py`、`bundle_identity_check.py`、`launch_session_regression.py`。
+  - 推送 `mod-nagram-clean-20261205` 并触发 `build-ios.yml`（`scope=incremental`、`baseline_sha=b7b26e0`、`runner=macos-latest`）。
+
 ### `b3ba3ae` · 2026-12-06 · 修复 CI 构建 #47630274712 的 `intrinsicContentSize` selector 编译错误与 `@MainActor` 隔离警告
 - **改动目的**：修复 `5d3aef5` 触发的 `build-ios.yml` Run `#47630274712`（Step #16 `MOD UIKit regression tests`）在 Xcode macOS Swift 编译器下的 1 处编译报错与 6 处主线程隔离警告：
   1. **补齐属性 getter selector 语法**：`NagramGroupedListStyle.swift` 中 `UISearchBar.nagramGrouped_searchBarIntrinsicContentSize` 是 `@objc var` 计算属性，将 `swizzleInstanceMethod` 的 `swizzled:` 参数由 `#selector(UISearchBar.nagramGrouped_searchBarIntrinsicContentSize)` 修正为 `#selector(getter: UISearchBar.nagramGrouped_searchBarIntrinsicContentSize)`。
