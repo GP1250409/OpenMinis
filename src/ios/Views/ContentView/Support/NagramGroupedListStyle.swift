@@ -212,6 +212,7 @@ enum NagramGroupedListStyler {
         }
     }
 
+    @MainActor
     private final class SearchTextFieldBackup: NSObject {
         let backgroundColor: UIColor?
         let cornerRadius: CGFloat
@@ -348,7 +349,7 @@ enum NagramGroupedListStyler {
         swizzleInstanceMethod(
             on: UISearchBar.self,
             original: #selector(getter: UIView.intrinsicContentSize),
-            swizzled: #selector(UISearchBar.nagramGrouped_searchBarIntrinsicContentSize),
+            swizzled: #selector(getter: UISearchBar.nagramGrouped_searchBarIntrinsicContentSize),
             from: UISearchBar.self
         )
         swizzleInstanceMethod(
