@@ -151,25 +151,24 @@ final class BrowserUseManager: NSObject, ObservableObject {
                     }
                 }
             },
-            wv.observe(\.isLoading, options: [.new]) { [weak self] webView, change in
+            wv.observe(\.isLoading, options: [.new]) { [weak self] _, change in
                 guard let value = change.newValue else { return }
-                let progress = webView.estimatedProgress
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if self.isLoading != value {
                         self.isLoading = value
                     }
-                    if !value && progress < 0.995 && self.pageLoadProgress > 0.0 {
+                    if !value && self.webView.estimatedProgress < 0.995 && self.pageLoadProgress > 0.0 {
                         self.pageLoadProgress = 0.0
                     }
                 }
             },
-            wv.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] webView, change in
+            wv.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] _, change in
                 guard let raw = change.newValue else { return }
                 let clamped = min(max(raw, 0.0), 1.0)
-                let loading = webView.isLoading
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    let loading = self.webView.isLoading
                     let effective = (loading || clamped >= 0.995) ? clamped : 0.0
                     if abs(self.pageLoadProgress - effective) > 0.001 || effective == 0.0 || effective >= 0.995 {
                         self.pageLoadProgress = effective

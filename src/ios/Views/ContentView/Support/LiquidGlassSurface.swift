@@ -502,7 +502,7 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
                                            showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
                 .contentShape(Circle())
-                .nagramTouchEffect(enabled: isEnabled, pressedScale: 1.08)
+                .nagramTouchEffect(pressedScale: 1.08, enabled: isEnabled)
         } else {
             erased
         }
@@ -538,7 +538,7 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
                     showsShadow: shadowPolicy.showsShadow(in: colorScheme)
                 ))
                 .contentShape(Capsule())
-                .nagramTouchEffect(enabled: isEnabled, pressedScale: 1.05)
+                .nagramTouchEffect(pressedScale: 1.05, enabled: isEnabled)
         } else {
             erased
         }
