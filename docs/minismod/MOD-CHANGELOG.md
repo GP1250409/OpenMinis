@@ -107,6 +107,18 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `ed6b77b` · 2026-12-06 · 修复 CI 编译错误：`nagramTouchEffect` 参数顺序 & KVO 回调 MainActor 读取
+- **改动目的**：修复 `build-ios.yml` Run `#47603044857` 在第 16 步 `MOD UIKit regression tests` 报出的 2 处 Swift 编译器参数顺序错误，并顺带消除 `BrowserUseManager` 新增 KVO 闭包内的跨隔离区 `WKWebView` 属性读取隐患：
+  1. `LiquidGlassSurface.swift`（L505 / L541）：`NagramOptics.swift` 中定义为 `nagramTouchEffect(pressedScale:sizeIncrease:enabled:)`，将 `.nagramTouchEffect(enabled: isEnabled, pressedScale: ...)` 更正为 `.nagramTouchEffect(pressedScale: ..., enabled: isEnabled)`。
+  2. `BrowserUseManager.swift`（L154 / L167）：在 `observe(\.isLoading)` 与 `observe(\.estimatedProgress)` 的 `@Sendable` KVO 回调中改为仅捕获 `change.newValue`，并将 `self.webView.estimatedProgress` / `self.webView.isLoading` 的读取移入 `Task { @MainActor [weak self] in ... }` 内执行，与既有 `canGoBack` / `canGoForward` 写法保持一致。
+- **涉及文件（2 个文件）**：
+  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`
+  - `src/ios/Agent/BrowserUse/BrowserUseManager.swift`
+- **验证与 CI**：
+  - `swiftc -parse -swift-version 5` / `6` 通过。
+  - 本地回归通过：`nagram_optics_menu_regression.py`（`checks=63` / `1163`）、`glass_home_popup_chrome_regression.py`（`checks=7`）、`browser_reader_chrome_regression.py`（`checks=436`）、`browser_tab_ui_regression.py`（`checks=24`）。
+  - 推送 `mod-nagram-clean-20261205` 并重新触发 `build-ios.yml`。
+
 ### `ad8e835` · 2026-12-06 · 38pt 弹窗同心布局、浅色导航栏阴影去裁切、双返回键 KVO 防护、全量顶栏玻璃化与浏览器加载进度条
 - **改动目的**：集中修复真机巡检中发现的 7 类界面与交互一致性问题：
   1. **38pt 弹窗卡片与 44pt 导航胶囊同心对齐**：补齐弹窗顶部同心下移，避免左上/右上 `44pt` 胶囊顶贴或穿出 `38pt` 弹窗圆角。
