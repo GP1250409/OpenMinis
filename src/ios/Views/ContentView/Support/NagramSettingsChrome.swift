@@ -105,6 +105,7 @@ struct NagramSettingsAssetIconBadge: View {
 struct NagramSettingsChrome: ViewModifier {
     var installsTopFeather: Bool = true
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -116,7 +117,10 @@ struct NagramSettingsChrome: ViewModifier {
     func body(content: Content) -> some View {
         let _ = colorScheme
         let _ = reduceTransparency
+        let theme = themeStore.current
         content
+            .environment(\.appTheme, theme)
+            .tint(theme.isDefault ? nil : theme.controlTint)
             .background(
                 NagramSettingsNavBackdropInstaller(
                     enabled: usesLegacyGlassNavFeather,
@@ -820,6 +824,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private var isMutatingNavItems = false
     private nonisolated(unsafe) var observations: [NSKeyValueObservation] = []
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
 
     init(nav: UINavigationController, enabled: Bool, installsTopFeather: Bool = true) {
         self.nav = nav
@@ -833,6 +838,7 @@ private final class NagramSettingsNavBackdropAttachment {
     deinit {
         observations.forEach { $0.invalidate() }
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
+        if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
     }
 
     private func installObservers(on nav: UINavigationController) {
@@ -866,6 +872,36 @@ private final class NagramSettingsNavBackdropAttachment {
                 self?.apply(enabled: LiquidGlassLegacySettings.isEnabledNow)
             }
         }
+        themeObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.syncThemeColors()
+            }
+        }
+    }
+
+    private func syncThemeColors() {
+        guard let nav else { return }
+        let bar = nav.navigationBar
+        let isCustom = NagramOpticsThemeBridge.isCustomThemeActive()
+        bar.tintColor = isCustom ? NagramOpticsThemeBridge.controlTintColor() : nil
+        if let transparent = transparentAppearance {
+            let titleAttrs: [NSAttributedString.Key: Any] = isCustom
+                ? [.foregroundColor: NagramOpticsThemeBridge.primaryTextColor()]
+                : [:]
+            transparent.titleTextAttributes = titleAttrs
+            transparent.largeTitleTextAttributes = titleAttrs
+            if enabled {
+                bar.standardAppearance = transparent
+                bar.scrollEdgeAppearance = transparent
+                bar.compactAppearance = transparent
+                bar.compactScrollEdgeAppearance = transparent
+            }
+        }
+        edgeEffectView?.refresh()
     }
 
     private static let emptyBackIndicatorImage: UIImage = {
@@ -893,9 +929,24 @@ private final class NagramSettingsNavBackdropAttachment {
             backAppearance.disabled.titleTextAttributes = clearBackAttrs
             backAppearance.focused.titleTextAttributes = clearBackAttrs
             appearance.backButtonAppearance = backAppearance
+            if NagramOpticsThemeBridge.isCustomThemeActive() {
+                let titleAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: NagramOpticsThemeBridge.primaryTextColor()]
+                appearance.titleTextAttributes = titleAttrs
+                appearance.largeTitleTextAttributes = titleAttrs
+            }
             transparentAppearance = appearance
             return appearance
         }()
+        if NagramOpticsThemeBridge.isCustomThemeActive() {
+            let titleAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: NagramOpticsThemeBridge.primaryTextColor()]
+            transparent.titleTextAttributes = titleAttrs
+            transparent.largeTitleTextAttributes = titleAttrs
+            bar.tintColor = NagramOpticsThemeBridge.controlTintColor()
+        } else {
+            transparent.titleTextAttributes = [:]
+            transparent.largeTitleTextAttributes = [:]
+            bar.tintColor = nil
+        }
         if bar.standardAppearance !== transparent {
             bar.standardAppearance = transparent
         }
@@ -932,7 +983,7 @@ private final class NagramSettingsNavBackdropAttachment {
                     v.featherHeight = 80
                     v.blurEnabled = true
                     v.usesChatWallpaper = false
-                    v.solidColorProvider = { .systemGroupedBackground }
+                    v.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
                     edgeEffectView = v
                 }
                 if let v = edgeEffectView {
@@ -979,6 +1030,10 @@ private final class NagramSettingsNavBackdropAttachment {
         if let settingsObserver {
             NotificationCenter.default.removeObserver(settingsObserver)
             self.settingsObserver = nil
+        }
+        if let themeObserver {
+            NotificationCenter.default.removeObserver(themeObserver)
+            self.themeObserver = nil
         }
     }
 

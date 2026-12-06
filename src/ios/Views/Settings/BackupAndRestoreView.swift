@@ -23,6 +23,7 @@ struct BackupAndRestoreView: View {
     /// the app is unchanged; the restore deep-link passes `.restore`.
     @State private var tab: Tab
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
+    @Environment(\.appTheme) private var appTheme
 
     /// A package to open immediately in the restore tab — set when the user
     /// opened a `.minisbak` from Files / AirDrop.
@@ -85,7 +86,7 @@ struct BackupAndRestoreView: View {
                     .accessibilityHidden(tab != .restore)
             }
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(appTheme.groupedPageBg)
         .navigationTitle("Backup & Restore")
         .navigationBarTitleDisplayMode(.inline)
     }

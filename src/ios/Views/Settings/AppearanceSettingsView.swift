@@ -134,6 +134,7 @@ private struct SteppedSlider: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTheme) private var appTheme
     @State private var dragValue: Int?
     @State private var isDragging = false
 
@@ -148,22 +149,31 @@ private struct SteppedSlider: View {
             ZStack(alignment: .leading) {
                 // Track background
                 Capsule()
-                    .fill(Color(.systemFill))
+                    .fill(appTheme.isDefault ? Color(.systemFill) : appTheme.controlFill)
                     .frame(height: trackHeight)
                     .position(x: totalW / 2, y: midY)
 
                 // Filled portion
                 let fillW = maxStep > 0 ? totalW * CGFloat(displayValue) / maxStep : 0
-                Capsule()
-                    .fill(Color.accentColor)
-                    .frame(width: fillW, height: trackHeight)
-                    .position(x: fillW / 2, y: midY)
+                if appTheme.isDefault {
+                    Capsule()
+                        .fill(Color.accentColor)
+                        .frame(width: fillW, height: trackHeight)
+                        .position(x: fillW / 2, y: midY)
+                } else {
+                    Capsule()
+                        .fill(appTheme.controlTint)
+                        .frame(width: fillW, height: trackHeight)
+                        .position(x: fillW / 2, y: midY)
+                }
 
                 // Tick marks
                 ForEach(0..<steps, id: \.self) { i in
                     let x = maxStep > 0 ? totalW * CGFloat(i) / maxStep : 0
                     Circle()
-                        .fill(i <= displayValue ? Color.accentColor : Color(.systemFill))
+                        .fill(i <= displayValue
+                              ? (appTheme.isDefault ? Color.accentColor : appTheme.controlTint)
+                              : (appTheme.isDefault ? Color(.systemFill) : appTheme.controlFill))
                         .frame(width: tickSize, height: tickSize)
                         .position(x: x, y: midY)
                 }
@@ -889,6 +899,7 @@ private struct InteractivePopGestureDisabler: UIViewRepresentable {
 
 struct AppIconSettingsView: View {
     @AppStorage("appIconMode") private var appIconMode: Int = 0
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         List {
@@ -922,15 +933,15 @@ struct AppIconSettingsView: View {
                                     // Wrap in LocalizedStringKey so the catalog lookup kicks
                                     // in — Text(String) would render them verbatim.
                                     Text(LocalizedStringKey(option.title))
-                                        .foregroundStyle(Color(uiColor: .label))
+                                        .foregroundStyle(appTheme.textPrimary)
                                     Text(LocalizedStringKey(option.subtitle))
                                         .font(.caption)
-                                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                                        .foregroundStyle(appTheme.textSecondary)
                                 }
                                 Spacer()
                                 if appIconMode == option.id {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.blue)
+                                        .foregroundStyle(appTheme.controlTint)
                                         .font(.title3)
                                 }
                             }
@@ -951,6 +962,7 @@ struct AppIconSettingsView: View {
 
 struct LanguageSettingsView: View {
     @AppStorage("appLanguage") private var appLanguage: String = ""
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         List {
@@ -984,15 +996,15 @@ struct LanguageSettingsView: View {
                             } else {
                                 Image(systemName: "globe")
                                     .font(.title3)
-                                    .foregroundStyle(Color(uiColor: .secondaryLabel))
+                                    .foregroundStyle(appTheme.textSecondary)
                                     .frame(width: 28)
                             }
                             Text(lang.name)
-                                .foregroundStyle(Color(uiColor: .label))
+                                .foregroundStyle(appTheme.textPrimary)
                             Spacer()
                             if appLanguage == lang.id {
                                 Image(systemName: "checkmark")
-                                    .foregroundStyle(.blue)
+                                    .foregroundStyle(appTheme.controlTint)
                                     .fontWeight(.semibold)
                             }
                         }

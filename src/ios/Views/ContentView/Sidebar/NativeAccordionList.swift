@@ -260,7 +260,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
                 }
             })
         observers.append(NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            forName: NagramOpticsThemeBridge.themeDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.applyThemeBackground()
                 }

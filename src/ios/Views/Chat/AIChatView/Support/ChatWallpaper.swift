@@ -480,11 +480,18 @@ struct TelegramWallpaperPreviewTile: View {
 
 enum NagramOpticsBridgeInstaller {
     private nonisolated(unsafe) static var didInstall = false
+    private nonisolated(unsafe) static var themeObserver: NSObjectProtocol?
 
     @MainActor
     static func installIfNeeded() {
         guard !didInstall else { return }
         didInstall = true
+        NagramOpticsThemeBridge.isCustomThemeActive = {
+            ChatColors.isCustomThemeActive
+        }
+        NagramOpticsThemeBridge.themeRevision = {
+            ChatColors.themeRevision
+        }
         NagramOpticsThemeBridge.customThemeSurfaceColor = { isDark in
             guard let theme = ChatThemeStore.current else { return nil }
             return isDark ? theme.inputBg.dark : theme.inputBg.light
@@ -503,6 +510,25 @@ enum NagramOpticsBridgeInstaller {
         NagramOpticsThemeBridge.fallbackPageBackground = {
             ChatColors.backgroundUIColor
         }
+        NagramOpticsThemeBridge.groupedPageBackground = {
+            ChatColors.groupedPageBgUIColor
+        }
+        NagramOpticsThemeBridge.groupedCardBackground = {
+            ChatColors.groupedCardBgUIColor
+        }
+        NagramOpticsThemeBridge.sidebarCardBackground = {
+            ChatColors.secondaryBgUIColor
+        }
+        NagramOpticsThemeBridge.sidebarCardEdgeColor = {
+            guard let theme = ChatThemeStore.current else {
+                return UIColor { traits in
+                    traits.userInterfaceStyle == .dark
+                        ? UIColor(white: 1, alpha: 0.30)
+                        : UIColor(white: 0, alpha: 0.08)
+                }
+            }
+            return theme.toolBorder.uiColor
+        }
         NagramOpticsThemeBridge.primaryTextColor = {
             ChatColors.primaryTextUIColor
         }
@@ -512,11 +538,17 @@ enum NagramOpticsBridgeInstaller {
         NagramOpticsThemeBridge.tertiaryTextColor = {
             ChatColors.tertiaryTextUIColor
         }
+        NagramOpticsThemeBridge.onAccentTextColor = {
+            ChatColors.onTintUIColor
+        }
         NagramOpticsThemeBridge.dangerColor = {
             ChatColors.uiDanger()
         }
         NagramOpticsThemeBridge.tintColor = {
             ChatColors.tintUIColor
+        }
+        NagramOpticsThemeBridge.controlTintColor = {
+            ChatColors.controlTintUIColor
         }
         NagramOpticsThemeBridge.borderColor = {
             ChatColors.dividerUIColor
@@ -527,6 +559,49 @@ enum NagramOpticsBridgeInstaller {
         NagramOpticsThemeBridge.activeWallpaperImage = { size, isDark in
             MainActor.assumeIsolated { ChatWallpaperStore.shared.renderedWallpaperImage(size: size, isDark: isDark) }
         }
+
+        syncAppThemeStore()
+        themeObserver = NotificationCenter.default.addObserver(
+            forName: .chatThemeChanged,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                syncAppThemeStore()
+            }
+        }
+    }
+
+    @MainActor
+    static func syncAppThemeStore() {
+        guard let theme = ChatThemeStore.current else {
+            AppThemeStore.shared.apply(.systemDefault)
+            return
+        }
+        let snapshot = AppTheme(
+            revision: theme.id,
+            isDefault: false,
+            pageBg: theme.background.uiColor,
+            secondaryBg: theme.secondaryBg.uiColor,
+            groupedPageBg: theme.groupedPageBg.uiColor,
+            groupedCardBg: theme.groupedCardBg.uiColor,
+            elevatedBg: theme.inputBg.uiColor,
+            textPrimary: theme.primaryText.uiColor,
+            textSecondary: theme.secondaryText.uiColor,
+            textTertiary: theme.tertiaryText.uiColor,
+            textOnAccent: theme.onTint.uiColor,
+            controlFill: theme.fieldBg.uiColor,
+            separator: theme.toolBorder.uiColor,
+            cardEdge: theme.toolBorder.uiColor,
+            accent: theme.tint.uiColor,
+            controlTint: theme.controlTint.uiColor,
+            link: theme.link.uiColor,
+            success: theme.success.uiColor,
+            warning: theme.warning.uiColor,
+            danger: theme.danger.uiColor,
+            caution: theme.caution.uiColor
+        )
+        AppThemeStore.shared.apply(snapshot)
     }
 }
 

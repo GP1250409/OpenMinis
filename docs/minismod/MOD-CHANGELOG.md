@@ -107,6 +107,38 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-06 · Phase 1 + Phase 2：全应用 `AppTheme` 语义底座、Nagram 标杆主题预设与设置/分组页/弹窗全局换肤
+- **改动目的**：落地 Apple HIG 语义分层 + Nagram 响应式分发的全 App 主题变量化体系（方案 A，全 App 统一跟随，Default Theme 100% 零侵入还原）：
+  1. **零依赖全局主题底座（`NagramOptics.swift` + `ChatWallpaper.swift`）**：
+     - 在零依赖层新增不可变预构造快照 `AppTheme`（含 Plain + Grouped 双层表面、4 级文字、控件填充/分割线、安全全局 `controlTint` 与语义状态色）、`@Environment(\.appTheme)` 与 `@MainActor AppThemeStore.shared`（同步全窗口 `UIWindow.tintColor`），严格保持 `Support/` 零 `ChatColors` / `ChatThemeStore` 依赖；
+     - 扩展 `NagramOpticsThemeBridge`（新增 `isCustomThemeActive`、`themeRevision`、`groupedPageBackground`、`groupedCardBackground`、`sidebarCardBackground`、`sidebarCardEdgeColor`、`onAccentTextColor`、`controlTintColor`），并在 `NagramOpticsBridgeInstaller` 启动与 `.chatThemeChanged` 时实时同步 `AppThemeStore.shared`。
+  2. **修复既有 3 套主题全局分层与安全强调色 + 新增 3 套 Nagram 标杆主题（`ChatColors.swift` + `Localizable.xcstrings`）**：
+     - 保持 `chatgpt` / `claude` / `deepseek` 原有聊天区 RGB 1 比特不变（保绿 `ThemeMatrix` 720 checks / 99 PNG 与 `ShowUIInteraction` 回归），补齐 Apple HIG 双层 `groupedPageBg` / `groupedCardBg` 与 `controlTint`（如 ChatGPT 采用品牌绿 `#10A37F`/`#19C37D` 消除深色模式下 `#ECECEC` 白底白球 Toggle 事故，DeepSeek 深色提亮至 `#6E8AFF`）；
+     - 新增 3 套 Nagram-iOS 标杆主题预设：**Telegram Day（晴空蓝）**、**Night Tinted（午夜蓝）**、**Night Pure Black（纯黑暗夜）**，并补全中英文字符串。
+  3. **根部注入与集中式分组列表/设置壳层/弹窗染色（`MinisApp.swift`、`NagramGroupedListStyle.swift`、`NagramSettingsChrome.swift`、`LiquidGlassSurface.swift`）**：
+     - `MinisApp` 根视图挂载 `.environment(\.appTheme, themeStore.current)`、`.tint(theme.isDefault ? nil : theme.controlTint)`，并在启动时安装与液态玻璃开关解耦的 `AppThemeGroupedSurfaceStyler`（iOS 16–26+ 通用，自定义主题下接管 `.insetGrouped`/`.grouped` 画布、卡片底色与分割线，切回 Default Theme 即时还原，严格豁免 `NativeAccordionList` / `MessageList` / `.plain` / `.scrollContentBackground(.hidden)` / 自定义 `.listRowBackground`）；
+     - `NagramSettingsChrome` 顶栏羽化切换至 `groupedPageBackground()` 并同步标题/导航按钮色，`LiquidGlassSheetChrome` 与 `NagramSettingsChrome` 向 `.sheet` / `.fullScreenCover` 透传 `appTheme` 与 `.tint`；
+     - `NagramGroupedListStyler` 搜索栏 44pt 胶囊与 `×` 取消按钮、`LiquidGlassSegmentedControl` 全面接入主题同步；
+     - `NativeAccordionList` 由 `UserDefaults.didChangeNotification` 改订 `themeDidChangeNotification` 消除刷新竞态；
+     - 清理 `AppearanceSettingsView`（`SteppedSlider`、`AppIconSettingsView`、`LanguageSettingsView`）、`BackupAndRestoreView`、`LogManagementView` 的硬编码 `.blue` / `.systemGroupedBackground`。
+- **涉及文件（12 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramOptics.swift`
+  - `src/ios/Views/Chat/AIChatView/Support/ChatColors.swift`
+  - `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift`
+  - `src/ios/MinisApp.swift`
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
+  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`
+  - `src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`
+  - `src/ios/Views/Settings/AppearanceSettingsView.swift`
+  - `src/ios/Views/Settings/BackupAndRestoreView.swift`
+  - `src/ios/Views/Settings/LogManagementView.swift`
+  - `src/ios/Localizable.xcstrings`
+  - `scripts/nagram_optics_menu_regression.py`
+- **验证与 CI**：
+  - 本地源码回归全绿：`nagram_optics_menu_regression.py`（`checks=74` 接线合约）、`appearance_secondary_regression.py --source-only`（`checks=9`）、`theme_matrix_regression.py --source-only`（`wiring=5`）、`sidebar_recent_regression.py` 源码段（`checks=48`）、`bundle_identity_check.py`、`settings_menu_regression.py --source-only`。
+  - 推送分支 `mod-global-theme-20261206` 并触发 `build-ios.yml`（`runner=macos-latest`）执行全量编译与 macOS 模拟器 UIKit 回归。
+
 ### `3458649` · 2026-12-06 · 修复 CI 构建 #47655585356 的 `NagramSettingsChromeBridge` 方法名编译错误
 - **改动目的**：修复 `692ab86` 触发的 `build-ios.yml` Run `#47655585356`（Step #16 `MOD UIKit regression tests`）编译报错：`NagramSettingsChromeBridge.syncSearchState(on:)` 误调用了不存在的 `NagramSettingsNavRegistry.navigationBarDidLayout(_:)`，更正为实际存在的 `NagramSettingsNavRegistry.syncBarIfManaged(_:)`。
 - **涉及文件（1 个文件）**：

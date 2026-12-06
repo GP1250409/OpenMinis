@@ -188,6 +188,7 @@ struct NagramGroupedListEnvironmentModifier: ViewModifier {
 enum NagramGroupedListStyler {
     private static var didInstall = false
     private static var toggleObserver: NSObjectProtocol?
+    private static var themeObserver: NSObjectProtocol?
 
     nonisolated(unsafe) private static var layerBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var collectionBackupKey: UInt8 = 0
@@ -205,6 +206,7 @@ enum NagramGroupedListStyler {
         let originalSearchTextAdjustment: UIOffset
         var didApplyBackgroundImage: Bool = false
         var appliedInterfaceStyle: UIUserInterfaceStyle = .unspecified
+        var appliedThemeRevision: String = ""
         var didAdjustPosition: Bool = false
         var didAdjustIconAndTextOffsets: Bool = false
         weak var styledCancelButton: UIButton?
@@ -231,6 +233,7 @@ enum NagramGroupedListStyler {
     private final class NagramSearchCancelGlassOverlay: UIView {
         let glassView = NagramGlassUIView()
         let iconView = UIImageView()
+        private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -251,9 +254,23 @@ enum NagramGroupedListStyler {
             iconView.isUserInteractionEnabled = false
             addSubview(iconView)
             syncColors()
+
+            themeObserver = NotificationCenter.default.addObserver(
+                forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.syncColors()
+                }
+            }
         }
 
         required init?(coder: NSCoder) { fatalError() }
+
+        deinit {
+            if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        }
 
         override func layoutSubviews() {
             super.layoutSubviews()
@@ -269,8 +286,12 @@ enum NagramGroupedListStyler {
         }
 
         func syncColors() {
-            let isDark = traitCollection.userInterfaceStyle == .dark
-            iconView.tintColor = isDark ? .white : .label
+            if NagramOpticsThemeBridge.isCustomThemeActive() {
+                iconView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+            } else {
+                let isDark = traitCollection.userInterfaceStyle == .dark
+                iconView.tintColor = isDark ? .white : .label
+            }
             glassView.applyColors()
         }
     }
@@ -434,11 +455,21 @@ enum NagramGroupedListStyler {
                 refreshAllActiveCollectionViews()
             }
         }
+        themeObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                themedSearchCapsuleCache.removeAll()
+                refreshAllActiveCollectionViews()
+            }
+        }
     }
 
     // MARK: Swizzle Helper (never mutates superclass IMP)
 
-    private static func swizzleInstanceMethod(
+    fileprivate static func swizzleInstanceMethod(
         on targetClass: AnyClass,
         original originalSelector: Selector,
         swizzled swizzledSelector: Selector,
@@ -544,7 +575,7 @@ enum NagramGroupedListStyler {
     /// is non-nil (the default for `UICollectionViewListCell` and SwiftUI `List`).
     /// In that mode UIKit mounts `_UISystemBackgroundView` directly in `cell.subviews`
     /// behind `cell.contentView`, so we must discover it from `cell.subviews`.
-    private static func resolveCellBackgroundViews(of cell: UICollectionViewListCell) -> [UIView] {
+    fileprivate static func resolveCellBackgroundViews(of cell: UICollectionViewListCell) -> [UIView] {
         var views: [UIView] = []
         if let bg = cell.backgroundView {
             views.append(bg)
@@ -792,7 +823,7 @@ enum NagramGroupedListStyler {
 
     // MARK: Identification & Live Refresh
 
-    private static func enclosingCollectionView(of view: UIView) -> UICollectionView? {
+    fileprivate static func enclosingCollectionView(of view: UIView) -> UICollectionView? {
         var cursor: UIView? = view.superview
         while let current = cursor {
             if let cv = current as? UICollectionView { return cv }
@@ -801,15 +832,15 @@ enum NagramGroupedListStyler {
         return nil
     }
 
-    private static func markInsetGrouped(_ collectionView: UICollectionView) {
+    fileprivate static func markInsetGrouped(_ collectionView: UICollectionView) {
         objc_setAssociatedObject(collectionView, &insetGroupedFlagKey, NSNumber(value: true), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
-    private static func isMarkedInsetGrouped(_ collectionView: UICollectionView) -> Bool {
+    fileprivate static func isMarkedInsetGrouped(_ collectionView: UICollectionView) -> Bool {
         (objc_getAssociatedObject(collectionView, &insetGroupedFlagKey) as? NSNumber)?.boolValue == true
     }
 
-    private static func isInsetGroupedCollectionView(_ collectionView: UICollectionView) -> Bool {
+    fileprivate static func isInsetGroupedCollectionView(_ collectionView: UICollectionView) -> Bool {
         if isMarkedInsetGrouped(collectionView) { return true }
         for cell in collectionView.visibleCells {
             if let listCell = cell as? UICollectionViewListCell,
@@ -821,7 +852,7 @@ enum NagramGroupedListStyler {
         return false
     }
 
-    private static func isInsetGroupedCell(
+    fileprivate static func isInsetGroupedCell(
         _ cell: UICollectionViewListCell,
         in collectionView: UICollectionView
     ) -> Bool {
@@ -1013,10 +1044,35 @@ enum NagramGroupedListStyler {
         }
     }
 
-    private static let lightSearchCapsuleImage: UIImage = makeSearchCapsuleImage(isDark: false)
-    private static let darkSearchCapsuleImage: UIImage = makeSearchCapsuleImage(isDark: true)
+    private static let lightSearchCapsuleImage: UIImage = makeSearchCapsuleImage(isDark: false, fillOverride: nil, strokeOverride: nil)
+    private static let darkSearchCapsuleImage: UIImage = makeSearchCapsuleImage(isDark: true, fillOverride: nil, strokeOverride: nil)
+    private static var themedSearchCapsuleCache: [String: UIImage] = [:]
 
-    private static func makeSearchCapsuleImage(isDark: Bool) -> UIImage {
+    private static func resolvedSearchCapsuleImage(isDark: Bool, themeRevision: String) -> UIImage {
+        guard NagramOpticsThemeBridge.isCustomThemeActive(), !themeRevision.isEmpty else {
+            return isDark ? darkSearchCapsuleImage : lightSearchCapsuleImage
+        }
+        let cacheKey = "\(themeRevision)|\(isDark ? "d" : "l")"
+        if let hit = themedSearchCapsuleCache[cacheKey] {
+            return hit
+        }
+        let traits = UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
+        let fill = NagramOpticsThemeBridge.groupedCardBackground()
+            .resolvedColor(with: traits)
+            .withAlphaComponent(0.96)
+        let stroke = NagramOpticsThemeBridge.borderColor()
+            .resolvedColor(with: traits)
+            .withAlphaComponent(isDark ? 0.55 : 0.45)
+        let built = makeSearchCapsuleImage(isDark: isDark, fillOverride: fill, strokeOverride: stroke)
+        themedSearchCapsuleCache[cacheKey] = built
+        return built
+    }
+
+    private static func makeSearchCapsuleImage(
+        isDark: Bool,
+        fillOverride: UIColor?,
+        strokeOverride: UIColor?
+    ) -> UIImage {
         let h = searchFieldTargetHeight
         let r = searchFieldCornerRadius
         let w = h + 1.0
@@ -1025,12 +1081,12 @@ enum NagramGroupedListStyler {
         let img = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format).image { _ in
             let rect = CGRect(x: 0.25, y: 0.25, width: w - 0.5, height: h - 0.5)
             let path = UIBezierPath(roundedRect: rect, cornerRadius: r - 0.25)
-            let fill = isDark
+            let fill = fillOverride ?? (isDark
                 ? UIColor(white: 0.16, alpha: 0.96)
-                : UIColor(white: 1.0, alpha: 0.96)
-            let stroke = isDark
+                : UIColor(white: 1.0, alpha: 0.96))
+            let stroke = strokeOverride ?? (isDark
                 ? UIColor(white: 1.0, alpha: 0.14)
-                : UIColor(white: 0.0, alpha: 0.08)
+                : UIColor(white: 0.0, alpha: 0.08))
             fill.setFill()
             path.fill()
             stroke.setStroke()
@@ -1259,18 +1315,27 @@ enum NagramGroupedListStyler {
 
         // Supply a 44pt-tall stretchable Nagram `.glass` capsule image (22pt radius).
         let style = searchBar.traitCollection.userInterfaceStyle
-        if !backup.didApplyBackgroundImage || backup.appliedInterfaceStyle != style {
-            let pillImage = (style == .dark) ? darkSearchCapsuleImage : lightSearchCapsuleImage
+        let themeRev = NagramOpticsThemeBridge.themeRevision()
+        if !backup.didApplyBackgroundImage || backup.appliedInterfaceStyle != style || backup.appliedThemeRevision != themeRev {
+            let pillImage = resolvedSearchCapsuleImage(isDark: style == .dark, themeRevision: themeRev)
             searchBar.setSearchFieldBackgroundImage(pillImage, for: .normal)
             let wasFirstApply = !backup.didApplyBackgroundImage
             backup.didApplyBackgroundImage = true
             backup.appliedInterfaceStyle = style
+            backup.appliedThemeRevision = themeRev
             // Only request relayout if the drawer is already expanded (>= 36pt);
             // avoid forcing collapsed `.searchable` bars open during push transitions.
             if wasFirstApply && barHeight >= 36.0 {
                 searchBar.invalidateIntrinsicContentSize()
                 enclosingNavigationBar(of: searchBar)?.setNeedsLayout()
             }
+        }
+        if NagramOpticsThemeBridge.isCustomThemeActive() {
+            textField.textColor = NagramOpticsThemeBridge.primaryTextColor()
+            textField.tintColor = NagramOpticsThemeBridge.controlTintColor()
+        } else {
+            textField.textColor = .label
+            textField.tintColor = nil
         }
 
         // Shift magnifying glass & placeholder text right (~14–16pt from left rim)
@@ -1643,5 +1708,378 @@ private extension UISearchTextField {
     @objc func nagramGrouped_searchTextFieldLayoutSubviews() {
         self.nagramGrouped_searchTextFieldLayoutSubviews()
         NagramGroupedListStyler.styleSearchTextFieldIfNeeded(self)
+    }
+}
+
+// MARK: - Global AppTheme Grouped List Surface Styler (iOS 16–26+, Glass-Independent)
+
+/// Applies active `AppTheme` grouped-list canvas (`groupedPageBackground`) and
+/// card (`groupedCardBackground`) colors across all system `.insetGrouped` /
+/// `.grouped` SwiftUI `List` / `Form` and UIKit `UITableView` screens on
+/// iOS 16–26+, regardless of whether iOS 16–25 Liquid Glass is enabled.
+///
+/// Strict non-interference guarantees:
+/// 1. 100% no-op and immediate clean restoration when Default Theme is active.
+/// 2. Never touches `NativeAccordionList`, `MessageListV3`, `.plain` lists,
+///    `.scrollContentBackground(.hidden)` transparent lists, or cells with
+///    custom `.listRowBackground` views.
+/// 3. Preserves UIKit highlight/selection feedback on tapped cells.
+@MainActor
+enum AppThemeGroupedSurfaceStyler {
+    private static var didInstall = false
+    private static var themeObserver: NSObjectProtocol?
+
+    nonisolated(unsafe) private static var bgBackupKey: UInt8 = 0
+    nonisolated(unsafe) private static var separatorBackupKey: UInt8 = 0
+
+    private final class BackgroundColorBackup: NSObject {
+        let originalColor: UIColor?
+        let wasOriginallyClear: Bool
+        init(originalColor: UIColor?) {
+            self.originalColor = originalColor
+            if let c = originalColor {
+                var alpha: CGFloat = 1.0
+                if c.getWhite(nil, alpha: &alpha) || c.getRed(nil, green: nil, blue: nil, alpha: &alpha) {
+                    self.wasOriginallyClear = alpha < 0.01
+                } else {
+                    self.wasOriginallyClear = (c == .clear)
+                }
+            } else {
+                self.wasOriginallyClear = false
+            }
+        }
+    }
+
+    private final class SeparatorColorBackup: NSObject {
+        let originalColor: UIColor?
+        init(originalColor: UIColor?) {
+            self.originalColor = originalColor
+        }
+    }
+
+    static func installIfNeeded() {
+        guard !didInstall else { return }
+        didInstall = true
+
+        NagramGroupedListStyler.swizzleInstanceMethod(
+            on: UICollectionView.self,
+            original: #selector(UICollectionView.layoutSubviews),
+            swizzled: #selector(UICollectionView.appTheme_collectionLayoutSubviews),
+            from: UICollectionView.self
+        )
+        NagramGroupedListStyler.swizzleInstanceMethod(
+            on: UICollectionViewListCell.self,
+            original: #selector(UICollectionViewListCell.layoutSubviews),
+            swizzled: #selector(UICollectionViewListCell.appTheme_listCellLayoutSubviews),
+            from: UICollectionViewListCell.self
+        )
+        let bgClassName = ("_UISystem" as NSString).appendingFormat("BackgroundView") as String
+        if let systemBgClass = NSClassFromString(bgClassName) {
+            NagramGroupedListStyler.swizzleInstanceMethod(
+                on: systemBgClass,
+                original: #selector(UIView.layoutSubviews),
+                swizzled: #selector(UIView.appTheme_systemBgLayoutSubviews),
+                from: UIView.self
+            )
+            let setConfigSel = NSSelectorFromString("setConfiguration:")
+            if let method = class_getInstanceMethod(systemBgClass, setConfigSel),
+               method_getNumberOfArguments(method) == 3 {
+                var argType = [CChar](repeating: 0, count: 16)
+                method_getArgumentType(method, 2, &argType, argType.count)
+                if argType[0] == CChar(UnicodeScalar("@").value) {
+                    NagramGroupedListStyler.swizzleInstanceMethod(
+                        on: systemBgClass,
+                        original: setConfigSel,
+                        swizzled: #selector(UIView.appTheme_systemBgSetConfiguration(_:)),
+                        from: UIView.self
+                    )
+                }
+            }
+        }
+        NagramGroupedListStyler.swizzleInstanceMethod(
+            on: UITableView.self,
+            original: #selector(UITableView.layoutSubviews),
+            swizzled: #selector(UITableView.appTheme_tableViewLayoutSubviews),
+            from: UITableView.self
+        )
+        NagramGroupedListStyler.swizzleInstanceMethod(
+            on: UITableViewCell.self,
+            original: #selector(UITableViewCell.layoutSubviews),
+            swizzled: #selector(UITableViewCell.appTheme_tableCellLayoutSubviews),
+            from: UITableViewCell.self
+        )
+
+        themeObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                refreshAllActiveSurfaces()
+            }
+        }
+    }
+
+    // MARK: UICollectionView (SwiftUI List / Form)
+
+    static func styleCollectionViewThemeIfNeeded(_ collectionView: UICollectionView) {
+        guard collectionView.collectionViewLayout is UICollectionViewCompositionalLayout else {
+            return
+        }
+        guard NagramOpticsThemeBridge.isCustomThemeActive() else {
+            restoreBackground(of: collectionView)
+            if let bgView = collectionView.backgroundView {
+                restoreBackground(of: bgView)
+            }
+            return
+        }
+        guard NagramGroupedListStyler.isInsetGroupedCollectionView(collectionView) else {
+            return
+        }
+        let targetBg = NagramOpticsThemeBridge.groupedPageBackground()
+        applyBackground(targetBg, to: collectionView, respectOriginalClear: true)
+        if let bgView = collectionView.backgroundView,
+           !NSStringFromClass(type(of: bgView)).contains("Hosting") {
+            applyBackground(targetBg, to: bgView, respectOriginalClear: true)
+        }
+    }
+
+    static func styleListCellThemeIfNeeded(_ cell: UICollectionViewListCell) {
+        guard NagramOpticsThemeBridge.isCustomThemeActive() else {
+            restoreCellBackgroundColors(of: cell)
+            return
+        }
+        guard cell.backgroundConfiguration?.customView == nil else {
+            return
+        }
+        guard let collectionView = NagramGroupedListStyler.enclosingCollectionView(of: cell),
+              collectionView.collectionViewLayout is UICollectionViewCompositionalLayout,
+              NagramGroupedListStyler.isInsetGroupedCell(cell, in: collectionView) else {
+            return
+        }
+        NagramGroupedListStyler.markInsetGrouped(collectionView)
+        styleCollectionViewThemeIfNeeded(collectionView)
+
+        if cell.isHighlighted || cell.isSelected {
+            restoreCellBackgroundColors(of: cell)
+            return
+        }
+        let cardColor = NagramOpticsThemeBridge.groupedCardBackground()
+        for bg in NagramGroupedListStyler.resolveCellBackgroundViews(of: cell) {
+            applyCardColor(cardColor, toSystemBackgroundView: bg)
+        }
+    }
+
+    static func styleSystemBackgroundViewThemeIfNeeded(_ backgroundView: UIView) {
+        guard let cell = backgroundView.superview as? UICollectionViewListCell,
+              backgroundView !== cell.contentView else {
+            return
+        }
+        guard NagramOpticsThemeBridge.isCustomThemeActive() else {
+            restoreSystemBackgroundColorTree(backgroundView)
+            return
+        }
+        guard cell.backgroundConfiguration?.customView == nil else {
+            return
+        }
+        guard let collectionView = NagramGroupedListStyler.enclosingCollectionView(of: cell),
+              collectionView.collectionViewLayout is UICollectionViewCompositionalLayout,
+              NagramGroupedListStyler.isInsetGroupedCell(cell, in: collectionView) else {
+            return
+        }
+        NagramGroupedListStyler.markInsetGrouped(collectionView)
+        styleCollectionViewThemeIfNeeded(collectionView)
+
+        if cell.isHighlighted || cell.isSelected {
+            restoreSystemBackgroundColorTree(backgroundView)
+            return
+        }
+        applyCardColor(NagramOpticsThemeBridge.groupedCardBackground(), toSystemBackgroundView: backgroundView)
+    }
+
+    // MARK: UITableView (Grouped / InsetGrouped UIKit Lists)
+
+    static func styleTableViewThemeIfNeeded(_ tableView: UITableView) {
+        guard tableView.style == .insetGrouped || tableView.style == .grouped else {
+            return
+        }
+        guard NagramOpticsThemeBridge.isCustomThemeActive() else {
+            restoreBackground(of: tableView)
+            if let sepBackup = objc_getAssociatedObject(tableView, &separatorBackupKey) as? SeparatorColorBackup {
+                tableView.separatorColor = sepBackup.originalColor
+                objc_setAssociatedObject(tableView, &separatorBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            }
+            return
+        }
+        applyBackground(NagramOpticsThemeBridge.groupedPageBackground(), to: tableView, respectOriginalClear: true)
+        if objc_getAssociatedObject(tableView, &separatorBackupKey) == nil {
+            objc_setAssociatedObject(
+                tableView,
+                &separatorBackupKey,
+                SeparatorColorBackup(originalColor: tableView.separatorColor),
+                .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+            )
+        }
+        tableView.separatorColor = NagramOpticsThemeBridge.borderColor()
+    }
+
+    static func styleTableCellThemeIfNeeded(_ cell: UITableViewCell) {
+        var cursor = cell.superview
+        var tableView: UITableView?
+        while let current = cursor {
+            if let tv = current as? UITableView {
+                tableView = tv
+                break
+            }
+            cursor = current.superview
+        }
+        guard let tableView, tableView.style == .insetGrouped || tableView.style == .grouped else {
+            return
+        }
+        guard NagramOpticsThemeBridge.isCustomThemeActive() else {
+            restoreBackground(of: cell)
+            return
+        }
+        guard cell.backgroundView == nil, cell.backgroundConfiguration?.customView == nil else {
+            return
+        }
+        if cell.isHighlighted || cell.isSelected {
+            restoreBackground(of: cell)
+            return
+        }
+        applyBackground(NagramOpticsThemeBridge.groupedCardBackground(), to: cell, respectOriginalClear: true)
+    }
+
+    // MARK: Background Color Apply / Restore Helpers
+
+    private static func applyBackground(_ color: UIColor, to view: UIView, respectOriginalClear: Bool) {
+        let backup: BackgroundColorBackup
+        if let existing = objc_getAssociatedObject(view, &bgBackupKey) as? BackgroundColorBackup {
+            backup = existing
+        } else {
+            let created = BackgroundColorBackup(originalColor: view.backgroundColor)
+            objc_setAssociatedObject(view, &bgBackupKey, created, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            backup = created
+        }
+        if respectOriginalClear && backup.wasOriginallyClear {
+            return
+        }
+        if view.backgroundColor != color {
+            view.backgroundColor = color
+        }
+    }
+
+    private static func restoreBackground(of view: UIView) {
+        guard let backup = objc_getAssociatedObject(view, &bgBackupKey) as? BackgroundColorBackup else {
+            return
+        }
+        view.backgroundColor = backup.originalColor
+        objc_setAssociatedObject(view, &bgBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func applyCardColor(_ color: UIColor, toSystemBackgroundView bgView: UIView) {
+        var styledInnerFill = false
+        for subview in bgView.subviews {
+            let className = NSStringFromClass(type(of: subview))
+            if className.contains("Hosting") || subview is UIVisualEffectView { continue }
+            if subview.backgroundColor != nil || className.contains("ColorView") || className.contains("Background") {
+                applyBackground(color, to: subview, respectOriginalClear: true)
+                if let b = objc_getAssociatedObject(subview, &bgBackupKey) as? BackgroundColorBackup,
+                   !b.wasOriginallyClear {
+                    styledInnerFill = true
+                }
+            }
+        }
+        if !styledInnerFill || bgView.backgroundColor != nil {
+            applyBackground(color, to: bgView, respectOriginalClear: styledInnerFill)
+        }
+    }
+
+    private static func restoreCellBackgroundColors(of cell: UICollectionViewListCell) {
+        for bg in NagramGroupedListStyler.resolveCellBackgroundViews(of: cell) {
+            restoreSystemBackgroundColorTree(bg)
+        }
+    }
+
+    private static func restoreSystemBackgroundColorTree(_ bgView: UIView) {
+        restoreBackground(of: bgView)
+        for subview in bgView.subviews {
+            restoreBackground(of: subview)
+        }
+    }
+
+    // MARK: Live Window Refresh
+
+    static func refreshAllActiveSurfaces() {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                refreshTree(window)
+            }
+        }
+    }
+
+    private static func refreshTree(_ view: UIView) {
+        if let collectionView = view as? UICollectionView,
+           collectionView.collectionViewLayout is UICollectionViewCompositionalLayout {
+            styleCollectionViewThemeIfNeeded(collectionView)
+            for cell in collectionView.visibleCells {
+                if let listCell = cell as? UICollectionViewListCell {
+                    styleListCellThemeIfNeeded(listCell)
+                    if !NagramOpticsThemeBridge.isCustomThemeActive() {
+                        listCell.setNeedsUpdateConfiguration()
+                    }
+                }
+            }
+        } else if let tableView = view as? UITableView,
+                  tableView.style == .insetGrouped || tableView.style == .grouped {
+            styleTableViewThemeIfNeeded(tableView)
+            for cell in tableView.visibleCells {
+                styleTableCellThemeIfNeeded(cell)
+            }
+        }
+        for subview in view.subviews {
+            refreshTree(subview)
+        }
+    }
+}
+
+private extension UICollectionView {
+    @objc func appTheme_collectionLayoutSubviews() {
+        self.appTheme_collectionLayoutSubviews()
+        AppThemeGroupedSurfaceStyler.styleCollectionViewThemeIfNeeded(self)
+    }
+}
+
+private extension UICollectionViewListCell {
+    @objc func appTheme_listCellLayoutSubviews() {
+        self.appTheme_listCellLayoutSubviews()
+        AppThemeGroupedSurfaceStyler.styleListCellThemeIfNeeded(self)
+    }
+}
+
+private extension UIView {
+    @objc func appTheme_systemBgLayoutSubviews() {
+        self.appTheme_systemBgLayoutSubviews()
+        AppThemeGroupedSurfaceStyler.styleSystemBackgroundViewThemeIfNeeded(self)
+    }
+
+    @objc func appTheme_systemBgSetConfiguration(_ configuration: AnyObject?) {
+        self.appTheme_systemBgSetConfiguration(configuration)
+        AppThemeGroupedSurfaceStyler.styleSystemBackgroundViewThemeIfNeeded(self)
+    }
+}
+
+private extension UITableView {
+    @objc func appTheme_tableViewLayoutSubviews() {
+        self.appTheme_tableViewLayoutSubviews()
+        AppThemeGroupedSurfaceStyler.styleTableViewThemeIfNeeded(self)
+    }
+}
+
+private extension UITableViewCell {
+    @objc func appTheme_tableCellLayoutSubviews() {
+        self.appTheme_tableCellLayoutSubviews()
+        AppThemeGroupedSurfaceStyler.styleTableCellThemeIfNeeded(self)
     }
 }

@@ -26,22 +26,237 @@ import UIKit
 // MARK: - Standalone Bridge (keeps NagramOptics zero-dependency in isolated UIKit harnesses)
 
 enum NagramOpticsThemeBridge {
+    nonisolated(unsafe) static var isCustomThemeActive: () -> Bool = { false }
+    nonisolated(unsafe) static var themeRevision: () -> String = { "" }
     nonisolated(unsafe) static var customThemeSurfaceColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var customThemeInputBorderColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var customThemeBubbleSurfaceColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var fallbackInputBackground: () -> UIColor = { .secondarySystemBackground }
     nonisolated(unsafe) static var fallbackPageBackground: () -> UIColor = { .systemBackground }
+    nonisolated(unsafe) static var groupedPageBackground: () -> UIColor = { .systemGroupedBackground }
+    nonisolated(unsafe) static var groupedCardBackground: () -> UIColor = { .secondarySystemGroupedBackground }
+    nonisolated(unsafe) static var sidebarCardBackground: () -> UIColor = { .secondarySystemBackground }
+    nonisolated(unsafe) static var sidebarCardEdgeColor: () -> UIColor = {
+        UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(white: 1, alpha: 0.30)
+                : UIColor(white: 0, alpha: 0.08)
+        }
+    }
     nonisolated(unsafe) static var primaryTextColor: () -> UIColor = { .label }
     nonisolated(unsafe) static var secondaryTextColor: () -> UIColor = { .secondaryLabel }
     nonisolated(unsafe) static var tertiaryTextColor: () -> UIColor = { .tertiaryLabel }
+    nonisolated(unsafe) static var onAccentTextColor: () -> UIColor = { .white }
     nonisolated(unsafe) static var dangerColor: () -> UIColor = { .systemRed }
     nonisolated(unsafe) static var tintColor: () -> UIColor = { UIColor(named: "AccentColor") ?? .tintColor }
+    nonisolated(unsafe) static var controlTintColor: () -> UIColor = { UIColor(named: "AccentColor") ?? .tintColor }
     nonisolated(unsafe) static var borderColor: () -> UIColor = { .separator }
     nonisolated(unsafe) static var activeWallpaperImage: (_ size: CGSize, _ isDark: Bool) -> UIImage? = { _, _ in nil }
     nonisolated(unsafe) static var hasActiveWallpaper: () -> Bool = { false }
     static let wallpaperDidChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
     static let themeDidChangeNotification = Notification.Name("minis.chatThemeChanged")
     static let themeStorageKey = "chatThemeId"
+}
+
+// MARK: - Global AppTheme Snapshot & SwiftUI Environment (Apple HIG Semantic Hierarchy)
+
+/// Immutable, pre-built semantic color snapshot distributed across the entire app
+/// via `@Environment(\.appTheme)` and `AppThemeStore.shared`.
+///
+/// Mirrors Apple HIG's semantic hierarchy (Plain + Grouped surfaces, 4-tier labels,
+/// fill/border, safe global controlTint, semantic status) so Default Theme maps 1:1
+/// to native iOS semantic colors while custom themes (ChatGPT / Claude / DeepSeek /
+/// Nagram presets) synchronize every screen consistently without per-view `@AppStorage` hacks.
+struct AppTheme: Equatable, @unchecked Sendable {
+    let revision: String
+    let isDefault: Bool
+
+    let pageBgUIColor: UIColor
+    let secondaryBgUIColor: UIColor
+    let groupedPageBgUIColor: UIColor
+    let groupedCardBgUIColor: UIColor
+    let elevatedBgUIColor: UIColor
+
+    let textPrimaryUIColor: UIColor
+    let textSecondaryUIColor: UIColor
+    let textTertiaryUIColor: UIColor
+    let textOnAccentUIColor: UIColor
+
+    let controlFillUIColor: UIColor
+    let separatorUIColor: UIColor
+    let cardEdgeUIColor: UIColor
+
+    let accentUIColor: UIColor
+    let controlTintUIColor: UIColor
+    let linkUIColor: UIColor
+    let successUIColor: UIColor
+    let warningUIColor: UIColor
+    let dangerUIColor: UIColor
+    let cautionUIColor: UIColor
+
+    // Pre-built SwiftUI Color mirrors (built once per theme switch to avoid per-frame diff churn).
+    let pageBg: Color
+    let secondaryBg: Color
+    let groupedPageBg: Color
+    let groupedCardBg: Color
+    let elevatedBg: Color
+
+    let textPrimary: Color
+    let textSecondary: Color
+    let textTertiary: Color
+    let textOnAccent: Color
+
+    let controlFill: Color
+    let separator: Color
+    let cardEdge: Color
+
+    let accent: Color
+    let controlTint: Color
+    let link: Color
+    let success: Color
+    let warning: Color
+    let danger: Color
+    let caution: Color
+
+    init(
+        revision: String,
+        isDefault: Bool,
+        pageBg: UIColor,
+        secondaryBg: UIColor,
+        groupedPageBg: UIColor,
+        groupedCardBg: UIColor,
+        elevatedBg: UIColor,
+        textPrimary: UIColor,
+        textSecondary: UIColor,
+        textTertiary: UIColor,
+        textOnAccent: UIColor,
+        controlFill: UIColor,
+        separator: UIColor,
+        cardEdge: UIColor,
+        accent: UIColor,
+        controlTint: UIColor,
+        link: UIColor,
+        success: UIColor,
+        warning: UIColor,
+        danger: UIColor,
+        caution: UIColor
+    ) {
+        self.revision = revision
+        self.isDefault = isDefault
+
+        self.pageBgUIColor = pageBg
+        self.secondaryBgUIColor = secondaryBg
+        self.groupedPageBgUIColor = groupedPageBg
+        self.groupedCardBgUIColor = groupedCardBg
+        self.elevatedBgUIColor = elevatedBg
+        self.textPrimaryUIColor = textPrimary
+        self.textSecondaryUIColor = textSecondary
+        self.textTertiaryUIColor = textTertiary
+        self.textOnAccentUIColor = textOnAccent
+        self.controlFillUIColor = controlFill
+        self.separatorUIColor = separator
+        self.cardEdgeUIColor = cardEdge
+        self.accentUIColor = accent
+        self.controlTintUIColor = controlTint
+        self.linkUIColor = link
+        self.successUIColor = success
+        self.warningUIColor = warning
+        self.dangerUIColor = danger
+        self.cautionUIColor = caution
+
+        self.pageBg = Color(pageBg)
+        self.secondaryBg = Color(secondaryBg)
+        self.groupedPageBg = Color(groupedPageBg)
+        self.groupedCardBg = Color(groupedCardBg)
+        self.elevatedBg = Color(elevatedBg)
+        self.textPrimary = Color(textPrimary)
+        self.textSecondary = Color(textSecondary)
+        self.textTertiary = Color(textTertiary)
+        self.textOnAccent = Color(textOnAccent)
+        self.controlFill = Color(controlFill)
+        self.separator = Color(separator)
+        self.cardEdge = Color(cardEdge)
+        self.accent = isDefault ? Color.accentColor : Color(accent)
+        self.controlTint = isDefault ? Color.accentColor : Color(controlTint)
+        self.link = Color(link)
+        self.success = Color(success)
+        self.warning = Color(warning)
+        self.danger = Color(danger)
+        self.caution = Color(caution)
+    }
+
+    static func == (lhs: AppTheme, rhs: AppTheme) -> Bool {
+        lhs.revision == rhs.revision && lhs.isDefault == rhs.isDefault
+    }
+
+    static let systemDefault = AppTheme(
+        revision: "",
+        isDefault: true,
+        pageBg: .systemBackground,
+        secondaryBg: .secondarySystemBackground,
+        groupedPageBg: .systemGroupedBackground,
+        groupedCardBg: .secondarySystemGroupedBackground,
+        elevatedBg: .secondarySystemBackground,
+        textPrimary: .label,
+        textSecondary: .secondaryLabel,
+        textTertiary: .tertiaryLabel,
+        textOnAccent: .white,
+        controlFill: .tertiarySystemFill,
+        separator: .separator,
+        cardEdge: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(white: 1, alpha: 0.30)
+                : UIColor(white: 0, alpha: 0.08)
+        },
+        accent: UIColor(named: "AccentColor") ?? .tintColor,
+        controlTint: UIColor(named: "AccentColor") ?? .tintColor,
+        link: .systemBlue,
+        success: .systemGreen,
+        warning: .systemOrange,
+        danger: .systemRed,
+        caution: .systemYellow
+    )
+}
+
+private struct AppThemeEnvironmentKey: EnvironmentKey {
+    static let defaultValue: AppTheme = .systemDefault
+}
+
+extension EnvironmentValues {
+    var appTheme: AppTheme {
+        get { self[AppThemeEnvironmentKey.self] }
+        set { self[AppThemeEnvironmentKey.self] = newValue }
+    }
+}
+
+/// Single reactive source of truth for the active `AppTheme` across SwiftUI
+/// (`@Environment(\.appTheme)`) and UIKit windows (`UIWindow.tintColor`).
+@MainActor
+final class AppThemeStore: ObservableObject {
+    static let shared = AppThemeStore()
+
+    @Published private(set) var current: AppTheme = .systemDefault
+
+    private init() {}
+
+    func apply(_ theme: AppTheme) {
+        if current != theme {
+            current = theme
+        }
+        syncWindowTint()
+    }
+
+    func syncWindowTint() {
+        let targetTint: UIColor? = current.isDefault ? nil : current.controlTintUIColor
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                if window.tintColor != targetTint {
+                    window.tintColor = targetTint
+                }
+            }
+        }
+    }
 }
 
 // MARK: - CoreAnimation Backdrop & Filter Runtime

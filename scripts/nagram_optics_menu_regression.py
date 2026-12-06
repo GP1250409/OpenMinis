@@ -95,6 +95,7 @@ def check_wiring_contracts():
     usage_stats = read('Views/Chat/UsageStatsView.swift')
     thinking_rules = read('Views/Providers/ThinkingRulesSection.swift')
     model_group_detail = read('Views/Providers/ModelGroupDetailView.swift')
+    appearance_settings = read('Views/Settings/AppearanceSettingsView.swift')
 
     checks = [
         # 1. Nagram Optics runtime & parameters
@@ -421,6 +422,35 @@ def check_wiring_contracts():
          and re.search(r'ISHTerminalView\(sessionId:\s*vm\.sessionId[\s\S]{0,650}\.preferredColorScheme\(\.dark\)', ai_chat) is not None
          and re.search(r'ISHTerminalView\([\s\S]{0,200}initCommand:\s*terminalPrefillCommand[\s\S]{0,120}\.preferredColorScheme\(\.dark\)', tool_live) is not None,
          'ISHTerminalView and all 3 terminal fullScreenCovers enforce dark color scheme and dark obsidian glass nav capsules'),
+        # 15. Global AppTheme hierarchy, Nagram presets, root tint & glass-independent grouped list theming
+        ('struct AppTheme:' in optics
+         and 'final class AppThemeStore:' in optics
+         and 'var appTheme: AppTheme' in optics
+         and 'groupedPageBackground' in optics
+         and 'groupedCardBackground' in optics
+         and 'controlTintColor' in optics
+         and 'syncAppThemeStore()' in wallpaper
+         and '.environment(\\.appTheme, themeStore.current)' in minis_app
+         and 'AppThemeGroupedSurfaceStyler.installIfNeeded()' in minis_app
+         and 'themeStore.syncWindowTint()' in minis_app,
+         'Global AppTheme, AppThemeStore, @Environment(\\.appTheme), root controlTint, and AppThemeGroupedSurfaceStyler are wired cleanly without coupling Support/ to ChatColors'),
+        ('static let nagramDay = ChatTheme(' in chat_colors
+         and 'static let nagramNightTinted = ChatTheme(' in chat_colors
+         and 'static let nagramNightPureBlack = ChatTheme(' in chat_colors
+         and 'let groupedPageBg, groupedCardBg, controlTint: ChatThemePair' in chat_colors
+         and 'enum AppThemeGroupedSurfaceStyler' in grouped_list
+         and 'NagramOpticsThemeBridge.groupedPageBackground()' in settings_chrome
+         and 'NagramOpticsThemeBridge.groupedPageBackground()' in surface
+         and '.environment(\\.appTheme, theme)' in settings_chrome
+         and '.environment(\\.appTheme, theme)' in surface
+         and 'NagramOpticsThemeBridge.themeDidChangeNotification' in accordion
+         and 'UserDefaults.didChangeNotification' not in accordion,
+         'ChatTheme provides Apple HIG grouped surfaces + safe controlTint + 3 Nagram presets, and Settings/Sheets/GroupedLists/NativeAccordionList react live via AppTheme & themeDidChangeNotification'),
+        ('appTheme.controlTint' in appearance_settings
+         and 'appTheme.groupedPageBg' in backup_restore_container
+         and 'appTheme.groupedPageBg' in log_mgmt
+         and '.foregroundStyle(.blue)' not in appearance_settings,
+         'AppearanceSettingsView, BackupAndRestoreView, and LogManagementView follow AppTheme without hardcoded .blue or systemGroupedBackground'),
     ]
 
     for ok, msg in checks:

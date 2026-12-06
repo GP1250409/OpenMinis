@@ -55,6 +55,7 @@ struct LogManagementView: View {
     @State var initialTab: String = "logs"
     @State private var tab: String = "logs"
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
+    @Environment(\.appTheme) private var appTheme
 
     private var usesGlassPillSwitcher: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -91,7 +92,7 @@ struct LogManagementView: View {
                 logsBody
             }
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(appTheme.groupedPageBg)
         .navigationTitle("Logs")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

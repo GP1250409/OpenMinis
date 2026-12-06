@@ -751,6 +751,7 @@ struct LiquidGlassSheetListBackground: ViewModifier {
 struct LiquidGlassSheetChrome: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -759,7 +760,12 @@ struct LiquidGlassSheetChrome: ViewModifier {
         // availability/toggle branching so Release WMO (`-O`) never multiplies
         // huge view hierarchies (e.g. `SettingsSheet`, `UnifiedModelPicker`)
         // across 5 conditional branches and stalls `swift-frontend`.
-        let erased = AnyView(content)
+        let theme = themeStore.current
+        let erased = AnyView(
+            content
+                .environment(\.appTheme, theme)
+                .tint(theme.isDefault ? nil : theme.controlTint)
+        )
         if #available(iOS 26.0, *) {
             erased
         } else if glassEnabled {
@@ -791,11 +797,16 @@ struct LiquidGlassSheetChrome: ViewModifier {
     @ViewBuilder
     private var sheetGlassBackdrop: some View {
         let _ = chatThemeId
+        let theme = themeStore.current
         ZStack {
             if reduceTransparency {
-                Color(NagramOpticsThemeBridge.fallbackPageBackground())
+                Color(NagramOpticsThemeBridge.groupedPageBackground())
             } else {
                 Rectangle().fill(.ultraThinMaterial)
+                if !theme.isDefault {
+                    theme.groupedPageBg
+                        .opacity(colorScheme == .dark ? 0.56 : 0.62)
+                }
                 LinearGradient(
                     stops: [
                         .init(color: .white.opacity(colorScheme == .dark ? 0.08 : 0.32), location: 0.0),
@@ -906,9 +917,11 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
             }
             if reduceTransparency {
                 backing.effect = nil
-                backing.backgroundColor = .systemBackground
+                backing.backgroundColor = NagramOpticsThemeBridge.groupedPageBackground()
             } else {
-                backing.backgroundColor = .clear
+                backing.backgroundColor = NagramOpticsThemeBridge.isCustomThemeActive()
+                    ? NagramOpticsThemeBridge.groupedPageBackground().withAlphaComponent(0.55)
+                    : .clear
                 if backing.effect == nil {
                     backing.effect = UIBlurEffect(style: .systemUltraThinMaterial)
                 }
@@ -1140,17 +1153,22 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
     let segments: [Segment]
     var size: Size = .pageHeader
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTheme) private var appTheme
     @Namespace private var thumbNamespace
 
     var body: some View {
         let outerRadius = size.trackHeight * 0.5
         let trackShape = RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
-        let trackFill: Color = colorScheme == .dark
-            ? Color.white.opacity(0.10)
-            : Color(uiColor: .secondarySystemFill).opacity(0.75)
-        let trackStroke: Color = colorScheme == .dark
-            ? Color.white.opacity(0.10)
-            : Color.black.opacity(0.06)
+        let trackFill: Color = !appTheme.isDefault
+            ? appTheme.controlFill.opacity(colorScheme == .dark ? 0.85 : 0.90)
+            : (colorScheme == .dark
+                ? Color.white.opacity(0.10)
+                : Color(uiColor: .secondarySystemFill).opacity(0.75))
+        let trackStroke: Color = !appTheme.isDefault
+            ? appTheme.separator.opacity(0.55)
+            : (colorScheme == .dark
+                ? Color.white.opacity(0.10)
+                : Color.black.opacity(0.06))
 
         HStack(spacing: size.trackPadding) {
             ForEach(segments) { seg in
@@ -1166,12 +1184,16 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
     private func segmentButton(_ segment: Segment, innerRadius: CGFloat) -> some View {
         let isSelected = (selection == segment.option)
         let thumbShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
-        let thumbFill: Color = colorScheme == .dark
-            ? Color.white.opacity(0.19)
-            : Color(uiColor: .secondarySystemGroupedBackground)
-        let thumbStroke: Color = colorScheme == .dark
-            ? Color.white.opacity(0.16)
-            : Color.black.opacity(0.05)
+        let thumbFill: Color = !appTheme.isDefault
+            ? appTheme.groupedCardBg
+            : (colorScheme == .dark
+                ? Color.white.opacity(0.19)
+                : Color(uiColor: .secondarySystemGroupedBackground))
+        let thumbStroke: Color = !appTheme.isDefault
+            ? appTheme.separator.opacity(0.45)
+            : (colorScheme == .dark
+                ? Color.white.opacity(0.16)
+                : Color.black.opacity(0.05))
         let thumbShadow: Color = colorScheme == .dark
             ? Color.black.opacity(0.28)
             : Color.black.opacity(0.08)
@@ -1186,7 +1208,7 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
                 .font(.system(size: size.fontSize, weight: isSelected ? .semibold : .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .foregroundStyle(isSelected ? appTheme.textPrimary : appTheme.textSecondary)
                 .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
