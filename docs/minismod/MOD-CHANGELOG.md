@@ -107,6 +107,32 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `1de2887` · 2026-12-07 · 根治技能页进入时延、搜索栏顶距提升至 14pt、强制生效 44pt 圆形玻璃 `×` 取消按钮并统一会话内搜索栏
+- **改动目的**：针对真机复测反馈（设置点击技能页面时延、技能/环境变量等全部 `.searchable` 页面搜索框与顶部胶囊间距仍仅 `6pt`、搜索激活态右侧「取消」仍为蓝色文字，以及全项目其余搜索入口排查）：
+  1. **彻底消除技能页面进入时延（`SkillsManagementView` & `SessionSkillsView`）**：
+     - 定位根因：`.onAppear { store.reload() }` 在主线程同步执行 SQLite 查询 + 逐条读取全部 78 个 `SKILL.md`（约 648 KB）+ 78 次 YAML 解析 + 循环内 78 次 `@Published skills.append` 广播 + 80 次目录 stat，直接阻塞 push 动画首帧（而环境变量页直接读内存故无时延）。
+     - 修复：`Skill` 遵守 `Equatable`，`SkillStore.parse(skillMD:)` 标记为 `nonisolated`，`loadSkills()` 改为先组装局部数组后一次性赋值；新增 `SkillStore.reloadAsync()` 将全部磁盘读取、YAML 解析与目录扫描移入 `Task.detached(priority: .userInitiated)` 后台线程，仅在内容变化时单次更新 `@Published skills` 且保留扫描期间的开关/计数改动；`SkillsManagementView` 与 `SessionSkillsView` 全部改用 `.task { await store.reloadAsync() }`。
+  2. **修复全部 9 个 `.searchable` 页面顶部胶囊间距被压至 `6pt` 的根因（`6pt → 14pt`）**：
+     - 定位根因：UIKit `_UINavigationBarSearchContainer` 实测固定 `barHeight = 52pt`，原 `maxYInBar = barHeight - targetHeight - 2.0 = 6.0pt` 将 `desiredYInBar` 硬截断为 `6pt`（真机实测 `18px`）。
+     - 修复：将 `searchBarTopCapsuleGap` 提升至 `14.0pt`；在完全展开态（`barHeight >= 48pt` 或搜索激活）对 `searchBar`、`container` 与中间搜索容器关闭 `clipsToBounds` 并放开底部 6pt 溢出限幅与 `point(inside:with:)` 命中区，折叠态（`< 48pt`）自动恢复裁切防止收缩溢出。
+  3. **根治搜索激活态右侧蓝字「取消」未被替换为 `44×44pt` 圆形液态玻璃 `×` 胶囊的 4 处根因**：
+     - 新增 `UISearchBar.setShowsCancelButton(_:animated:)`、`showsCancelButton` setter、`_UISearchBarSearchContainerView.layoutSubviews` 及 `UISearchTextField.layoutSubviews` 联动钩子，移除 `showsCancelButton == true` 时误拦截动画初帧（`alpha == 0`）的 `alpha > 0.01` 门槛，并增加防重入锁 `isStylingSearchBar`。
+     - 扩展 `findCancelButton` 兼容 `UIButton.Configuration` / `titleLabel` / `attributedTitle` 与相邻搜索容器；完整隐藏 `setTitleColor(.clear)`、`tintColor = .clear`、`configuration.baseForegroundColor` / `attributedTitle.uiKit.foregroundColor`、`titleLabel.isHidden` 与全部子 `UILabel`，并在 `NagramSearchCancelGlassOverlay` 内同步主题前景色与持续抑制文字回显；修正跨容器 `button.frame` 坐标换算与关闭玻璃时的完整复原。
+  4. **全项目其余搜索入口排查与统一（共 11 处搜索入口）**：
+     - 全部 9 处 `.searchable` 页面均通过上述全局 `NagramGroupedListStyle` 统一直通修复；首页底部搜索栏（`ContentView+FAB.swift`）已是 `56pt` 胶囊玻璃 + 图标关闭，无此问题。
+     - 会话内搜索栏（`ChatSearchBar.swift`）原为 `10pt` 方角输入框 + 蓝色 `"Done"` 文字 + `4pt` 顶距，已在 iOS 16–25 液态玻璃下同步升级为全胶囊外/内框、`8pt` 顶部呼吸边距与 `32×32pt` 圆形 `×` 图标关闭按钮（保留 `chatSearchDone` 无障碍标识，iOS 26+ 及关闭玻璃不变）。
+- **涉及文件（7 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+  - `src/ios/Agent/Session/SkillStore.swift`
+  - `src/ios/Views/Skills/SkillsManagementView.swift`
+  - `src/ios/Views/Chat/SessionSkillsView.swift`
+  - `src/ios/Views/Chat/AIChatView/Overlays/ChatSearchBar.swift`
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`
+  - `scripts/nagram_optics_menu_regression.py`
+- **验证与 CI**：
+  - 全部 6 个修改 Swift 文件 `swiftc -parse -swift-version 5` / `6` 全过，`nagram_optics_menu_regression.py`（`checks=71` 接线 / `1163` 逻辑）及 `glass_home_popup_chrome` / `browser_reader_chrome` / `sidebar_recent` / `bundle_identity_check` 全绿；`GroupedListCornerTests.swift` 新增 `52pt` 抽屉下 `>= 12pt` 顶距与 `44×44pt` `NagramSearchCancelGlassOverlay` 替换及蓝字隐藏的真实 UIKit 模拟器断言。
+  - 前序 CI `#47659709193`（`dd3138b`）已 `completed/success`；本次推送 `mod-nagram-clean-20261205` 并触发增量构建 `build-ios.yml`（`scope=incremental`、`baseline_sha=dd3138b`、`runner=macos-latest`）。
+
 ### `3458649` · 2026-12-06 · 修复 CI 构建 #47655585356 的 `NagramSettingsChromeBridge` 方法名编译错误
 - **改动目的**：修复 `692ab86` 触发的 `build-ios.yml` Run `#47655585356`（Step #16 `MOD UIKit regression tests`）编译报错：`NagramSettingsChromeBridge.syncSearchState(on:)` 误调用了不存在的 `NagramSettingsNavRegistry.navigationBarDidLayout(_:)`，更正为实际存在的 `NagramSettingsNavRegistry.syncBarIfManaged(_:)`。
 - **涉及文件（1 个文件）**：
