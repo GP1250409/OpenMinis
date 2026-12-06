@@ -107,6 +107,17 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `b3ba3ae` · 2026-12-06 · 修复 CI 构建 #47630274712 的 `intrinsicContentSize` selector 编译错误与 `@MainActor` 隔离警告
+- **改动目的**：修复 `5d3aef5` 触发的 `build-ios.yml` Run `#47630274712`（Step #16 `MOD UIKit regression tests`）在 Xcode macOS Swift 编译器下的 1 处编译报错与 6 处主线程隔离警告：
+  1. **补齐属性 getter selector 语法**：`NagramGroupedListStyle.swift` 中 `UISearchBar.nagramGrouped_searchBarIntrinsicContentSize` 是 `@objc var` 计算属性，将 `swizzleInstanceMethod` 的 `swizzled:` 参数由 `#selector(UISearchBar.nagramGrouped_searchBarIntrinsicContentSize)` 修正为 `#selector(getter: UISearchBar.nagramGrouped_searchBarIntrinsicContentSize)`。
+  2. **消除 `SearchTextFieldBackup` 的 6 处 `@MainActor` 警告**：为嵌套类 `SearchTextFieldBackup` 标注 `@MainActor`，使其 `init(textField:)` 访问 `UISearchTextField.backgroundColor` 与 `layer` 属性完全满足 Swift 严格并发隔离要求。
+- **涉及文件（1 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+- **验证与 CI**：
+  - `swiftc -parse -swift-version 5` / `6` 通过。
+  - `python3 scripts/nagram_optics_menu_regression.py` 全绿（`NAGRAM_WIRING_CONTRACTS_OK checks=68`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`），全量核对 `Support/` 下所有 `#selector(...)` 声明无遗漏。
+  - 推送 `mod-nagram-clean-20261205` 并重新触发 `build-ios.yml`。
+
 ### `5d3aef5` · 2026-12-06 · 导航栏常驻零闪烁返回胶囊、52pt/26pt 胶囊搜索栏及备份与恢复 52pt 切换器
 - **改动目的**：针对 `f0f3bec` 真机录屏与截图反馈，修复 3 项导航与分组控件视觉细节（严格限定 iOS 16–25 液态玻璃开启态，iOS 26+ 保持 no-op，关闭玻璃即时还原）：
   1. **二级 / 三级页面切换左侧 `<` 返回胶囊零闪烁（对齐 Nagram）**：在 `NagramSettingsChrome` 中将原先每页 `leftBarButtonItems` 各自创建的 `NagramSettingsBackCapsuleButton` 改为 `UINavigationBar` 上**唯一常驻**的 `persistentBackButton`（`44×44pt`，居中对齐 `_UINavigationBarContentView`，支持 RTL 及搜索激活时跟随顶栏内容行隐藏），并在入栈 VC 的 `leftBarButtonItems` 放置透明 `44×1pt` 占位视图 `NagramSettingsBackSpacerView` 以保留左侧 44pt 标题边距。新增 `popViewController` / `popToViewController` / `popToRootViewController` 与 `UINavigationBar.layoutSubviews` 钩子：在 `depth ≥ 2 ↔ depth ≥ 2`（如 `AI 服务商` ↔ `RNCPA`）切换时保持常驻胶囊全程 `alpha = 1` 静止不动、彻底消除 ~12 帧淡出重建闪烁；仅在 `depth 1 ↔ depth 2` 边界随 `transitionCoordinator` 平滑淡入/淡出并支持侧滑返回中途取消复原。
