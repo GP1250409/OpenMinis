@@ -107,6 +107,14 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `3458649` · 2026-12-06 · 修复 CI 构建 #47655585356 的 `NagramSettingsChromeBridge` 方法名编译错误
+- **改动目的**：修复 `692ab86` 触发的 `build-ios.yml` Run `#47655585356`（Step #16 `MOD UIKit regression tests`）编译报错：`NagramSettingsChromeBridge.syncSearchState(on:)` 误调用了不存在的 `NagramSettingsNavRegistry.navigationBarDidLayout(_:)`，更正为实际存在的 `NagramSettingsNavRegistry.syncBarIfManaged(_:)`。
+- **涉及文件（1 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
+- **验证与 CI**：
+  - `swiftc -parse -swift-version 5` / `6` 通过，`nagram_optics_menu_regression.py` 全绿（`71` 项接线合约 / `1163` 项逻辑断言），复核其余 12 个业务页面 Swift 改动无跨类型/签名错误。
+  - 推送 `mod-nagram-clean-20261205` 并重新触发 `build-ios.yml`（`scope=incremental`、`baseline_sha=b7b26e0`、`runner=macos-latest`）。
+
 ### `692ab86` · 2026-12-06 · 全面对齐 Nagram 液态玻璃：44pt 搜索栏/圆形×取消/防重叠闪烁、全局 Picker/Menu 与 ActionSheet 玻璃化、全胶囊分段控件及输入框同款半透明主题会话卡片
 - **改动目的**：针对真机汇总的 13 项视觉与交互反馈（含 MCP 集成页 `+` 菜单截图），严格对照 `NextAlone/Nagram-iOS` 源码参数（`SearchBarNode.swift`、`NavigationBarSearchContentNode.swift`、`SearchBarPlaceholderNode.swift`、`ActionSheetControllerNode.swift`）统一落地，所有改动严格限定 iOS 16–25 液态玻璃开启态，iOS 26+ 保持 no-op，关闭液态玻璃即时还原：
   1. **全局 `.searchable` 搜索栏按 Nagram `SearchBarNode(.glass)` 重构（覆盖全部 9 个搜索页）**：
