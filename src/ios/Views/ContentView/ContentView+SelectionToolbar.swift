@@ -13,6 +13,7 @@ import SwiftUI
 extension ContentView {
     // MARK: - Selection Toolbar
 
+    @ViewBuilder
     var selectionToolbar: some View {
         let usesNagramFloatingCircles: Bool = {
             if #available(iOS 26.0, *) { return false }
