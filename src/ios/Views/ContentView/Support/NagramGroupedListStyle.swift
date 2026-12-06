@@ -2143,7 +2143,7 @@ enum AppThemeGroupedSurfaceStyler {
             return false
         }
         if let bgConfig = cell.backgroundConfiguration {
-            let resolved = bgConfig.resolvedBackgroundColor(for: cell.configurationState)
+            let resolved: UIColor = bgConfig.resolvedBackgroundColor(for: cell.tintColor ?? .tintColor)
             var alpha: CGFloat = 1.0
             if resolved.getWhite(nil, alpha: &alpha) || resolved.getRed(nil, green: nil, blue: nil, alpha: &alpha) {
                 if alpha < 0.01 { return false }
