@@ -100,6 +100,10 @@ def check_wiring_contracts():
     model_group_detail = read('Views/Providers/ModelGroupDetailView.swift')
     appearance_settings = read('Views/Settings/AppearanceSettingsView.swift')
     chat_msg_views = read('Views/Chat/ChatMessageViews.swift')
+    composer_controls = read('Views/Chat/AIChatView/AIChatView+ComposerControls.swift')
+    mic_button = read('Views/Chat/AIChatView/Composer/MicButton.swift')
+    send_button = read('Views/Chat/AIChatView/Composer/ChatSendButton.swift')
+    inline_voice = read('Views/Chat/Voice/InlineVoiceInputView.swift')
 
     checks = [
         # 1. Nagram Optics runtime & parameters
@@ -498,6 +502,25 @@ def check_wiring_contracts():
          and 'InteractivePopGestureDisabler' not in appearance_settings
          and 'hit is UISlider' in settings_chrome,
          'NagramGroupedListStyle keeps iOS 16 interSectionSpacing flush (0.0), themes per-section background decoration views, and AppearanceSettingsView allows edge swipe-back while yielding to UISlider drags'),
+        # 17. Composer/voice inner buttons wallpaper harmony, smooth glass toggle, and iOS 16 ChatTheme picker sync
+        ('enum ChatWallpaperControlColors' in wallpaper
+         and 'harmonizedControlSurfaceColor(isDark:' in wallpaper
+         and 'harmonizedMicFocalColor(isDark:' in wallpaper
+         and 'harmonizedSendDisabledColor(isDark:' in wallpaper
+         and 'ChatWallpaperControlColors.iconBg(' in composer_controls
+         and 'ChatWallpaperControlColors.iconBg(' in mic_button
+         and 'ChatWallpaperControlColors.sendDisabled(' in send_button
+         and 'ChatWallpaperControlColors.micFocalFill(' in inline_voice,
+         'Inner composer & inline voice controls (+, /, keyboard, mic, collapse, globe, disabled send) harmonize with active chat wallpaper hue'),
+        ('nagramGlassCornerTransition' in grouped_list
+         and 'isAnimatingToggleTransition' in grouped_list
+         and 'syncSwitchTint(' in grouped_list
+         and 'UIView.transition(' in settings_chrome
+         and 'Text("ChatGPT").tag(ChatTheme.chatgpt.id)' in appearance_settings
+         and 'ForEach(ChatTheme.custom)' not in appearance_settings
+         and '.transaction { $0.animation = nil }' in appearance_settings
+         and 'if Thread.isMainThread' in chat_colors,
+         'Liquid Glass toggle animates corners/nav smoothly, ChatTheme Picker uses homogeneous static tags + atomic synchronous select without iOS 16 ChatGPT label desync or jitter, and UISwitch syncs controlTint'),
     ]
 
     for ok, msg in checks:

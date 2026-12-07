@@ -254,17 +254,26 @@ enum ChatThemeStore {
             }
         }
     }()
-    /// Called by the settings picker right after writing the preference, so the
-    /// cache is already current when SwiftUI re-renders (the UserDefaults
-    /// notification alone can arrive after the first redraw).
+    /// Called by the settings picker right after selecting a theme. Updates
+    /// `cachedId` BEFORE writing `UserDefaults` so `observer` does not emit a
+    /// duplicate delayed async notification, and posts `.chatThemeChanged`
+    /// synchronously on the main thread so SwiftUI, AppThemeStore, and UIKit
+    /// commit in one single atomic frame with zero label jump or stutter.
     static func select(_ id: String) {
         _ = observer
-        UserDefaults.standard.set(id, forKey: key)
         lock.lock()
-        let changed = cachedId != id
+        let changed = (cachedId ?? "") != id
         cachedId = id
         lock.unlock()
-        if changed { NotificationCenter.default.post(name: .chatThemeChanged, object: nil) }
+        UserDefaults.standard.set(id, forKey: key)
+        guard changed else { return }
+        if Thread.isMainThread {
+            NotificationCenter.default.post(name: .chatThemeChanged, object: nil)
+        } else {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .chatThemeChanged, object: nil)
+            }
+        }
     }
     /// nil = "Default Theme" (original iOS semantic colours). Reads a cached id
     /// (refreshed on UserDefaults changes) so per-frame colour lookups never hit

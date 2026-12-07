@@ -173,6 +173,7 @@ struct NagramGroupedListEnvironmentModifier: ViewModifier {
                         ? .custom(NagramGroupedListMetrics.sectionSpacing)
                         : .default
                 )
+                .animation(.easeInOut(duration: 0.26), value: isLegacyGlassActive)
         } else {
             erased
                 .environment(
@@ -181,6 +182,7 @@ struct NagramGroupedListEnvironmentModifier: ViewModifier {
                         ? NagramGroupedListMetrics.minRowHeight
                         : NagramGroupedListMetrics.systemDefaultMinRowHeight
                 )
+                .animation(.easeInOut(duration: 0.26), value: isLegacyGlassActive)
         }
     }
 }
@@ -500,7 +502,7 @@ enum NagramGroupedListStyler {
             queue: .main
         ) { _ in
             MainActor.assumeIsolated {
-                refreshAllActiveCollectionViews()
+                refreshAllActiveCollectionViews(animated: !UIAccessibility.isReduceMotionEnabled)
             }
         }
         themeObserver = NotificationCenter.default.addObserver(
@@ -510,7 +512,7 @@ enum NagramGroupedListStyler {
         ) { _ in
             MainActor.assumeIsolated {
                 themedSearchCapsuleCache.removeAll()
-                refreshAllActiveCollectionViews()
+                refreshAllActiveCollectionViews(animated: false)
             }
         }
     }
@@ -798,6 +800,8 @@ enum NagramGroupedListStyler {
         }
     }
 
+    private static var isAnimatingToggleTransition = false
+
     private static func applyLayerSpec(
         _ spec: NagramGroupedListMetrics.RowCornerSpec,
         to view: UIView
@@ -807,6 +811,7 @@ enum NagramGroupedListStyler {
             objc_setAssociatedObject(view, &layerBackupKey, backup, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         }
         let layer = view.layer
+        let previousRadius = layer.cornerRadius
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.cornerRadius = spec.radius
@@ -814,6 +819,14 @@ enum NagramGroupedListStyler {
         layer.maskedCorners = spec.maskedCorners
         layer.masksToBounds = spec.clipsToBounds
         CATransaction.commit()
+        if isAnimatingToggleTransition && abs(previousRadius - spec.radius) > 0.5 {
+            let anim = CABasicAnimation(keyPath: "cornerRadius")
+            anim.fromValue = previousRadius
+            anim.toValue = spec.radius
+            anim.duration = 0.28
+            anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(anim, forKey: "nagramGlassCornerTransition")
+        }
     }
 
     private static func restoreCellBackgroundsIfNeeded(_ cell: UICollectionViewListCell) {
@@ -857,6 +870,8 @@ enum NagramGroupedListStyler {
             return
         }
         let layer = view.layer
+        let previousRadius = layer.cornerRadius
+        let targetRadius = nativeSpec?.radius ?? backup.cornerRadius
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let nativeSpec {
@@ -871,6 +886,14 @@ enum NagramGroupedListStyler {
             layer.masksToBounds = backup.masksToBounds
         }
         CATransaction.commit()
+        if isAnimatingToggleTransition && abs(previousRadius - targetRadius) > 0.5 {
+            let anim = CABasicAnimation(keyPath: "cornerRadius")
+            anim.fromValue = previousRadius
+            anim.toValue = targetRadius
+            anim.duration = 0.28
+            anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(anim, forKey: "nagramGlassCornerTransition")
+        }
         objc_setAssociatedObject(view, &layerBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
@@ -1073,15 +1096,32 @@ enum NagramGroupedListStyler {
         }
     }
 
-    static func refreshAllActiveCollectionViews() {
+    static func refreshAllActiveCollectionViews(animated: Bool = false) {
         if #available(iOS 26.0, *) { return }
         let enabled = LiquidGlassLegacySettings.isEnabledNow
-        for scene in UIApplication.shared.connectedScenes {
-            guard let windowScene = scene as? UIWindowScene else { continue }
-            for window in windowScene.windows {
-                refreshCollectionViews(in: window, enabled: enabled)
-                refreshPresentedSheets(from: window.rootViewController, enabled: enabled)
+        let applyRefresh = {
+            isAnimatingToggleTransition = animated
+            defer { isAnimatingToggleTransition = false }
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else { continue }
+                for window in windowScene.windows {
+                    refreshCollectionViews(in: window, enabled: enabled)
+                    refreshPresentedSheets(from: window.rootViewController, enabled: enabled)
+                    if animated {
+                        window.layoutIfNeeded()
+                    }
+                }
             }
+        }
+        if animated {
+            UIView.animate(
+                withDuration: 0.28,
+                delay: 0,
+                options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState],
+                animations: applyRefresh
+            )
+        } else {
+            applyRefresh()
         }
     }
 
@@ -2035,6 +2075,7 @@ enum AppThemeGroupedSurfaceStyler {
 
     nonisolated(unsafe) private static var bgBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var separatorBackupKey: UInt8 = 0
+    nonisolated(unsafe) private static var switchTintBackupKey: UInt8 = 0
 
     private final class BackgroundColorBackup: NSObject {
         let originalColor: UIColor?
@@ -2368,12 +2409,56 @@ enum AppThemeGroupedSurfaceStyler {
 
     // MARK: Live Window Refresh
 
-    static func refreshAllActiveSurfaces() {
-        for scene in UIApplication.shared.connectedScenes {
-            guard let windowScene = scene as? UIWindowScene else { continue }
-            for window in windowScene.windows {
-                refreshTree(window)
+    private static func syncSwitchTint(_ toggle: UISwitch) {
+        if NagramOpticsThemeBridge.isCustomThemeActive() {
+            if objc_getAssociatedObject(toggle, &switchTintBackupKey) == nil {
+                objc_setAssociatedObject(
+                    toggle,
+                    &switchTintBackupKey,
+                    SeparatorColorBackup(originalColor: toggle.onTintColor),
+                    .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+                )
             }
+            let target = NagramOpticsThemeBridge.controlTintColor()
+            if toggle.onTintColor != target {
+                toggle.onTintColor = target
+            }
+        } else if let backup = objc_getAssociatedObject(toggle, &switchTintBackupKey) as? SeparatorColorBackup {
+            if toggle.onTintColor != backup.originalColor {
+                toggle.onTintColor = backup.originalColor
+            }
+            objc_setAssociatedObject(toggle, &switchTintBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+
+    private static func hasRestorableBackgroundColor(in cell: UICollectionViewListCell) -> Bool {
+        for bg in NagramGroupedListStyler.resolveCellBackgroundViews(of: cell) {
+            if objc_getAssociatedObject(bg, &bgBackupKey) != nil { return true }
+            for sub in bg.subviews where objc_getAssociatedObject(sub, &bgBackupKey) != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func refreshAllActiveSurfaces() {
+        let work = {
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else { continue }
+                for window in windowScene.windows {
+                    refreshTree(window)
+                }
+            }
+        }
+        if UIAccessibility.isReduceMotionEnabled {
+            work()
+        } else {
+            UIView.animate(
+                withDuration: 0.20,
+                delay: 0,
+                options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState],
+                animations: work
+            )
         }
     }
 
@@ -2381,10 +2466,12 @@ enum AppThemeGroupedSurfaceStyler {
         if let collectionView = view as? UICollectionView,
            collectionView.collectionViewLayout is UICollectionViewCompositionalLayout {
             styleCollectionViewThemeIfNeeded(collectionView)
+            let isCustom = NagramOpticsThemeBridge.isCustomThemeActive()
             for cell in collectionView.visibleCells {
                 if let listCell = cell as? UICollectionViewListCell {
+                    let hadCustomBg = !isCustom && hasRestorableBackgroundColor(in: listCell)
                     styleListCellThemeIfNeeded(listCell)
-                    if !NagramOpticsThemeBridge.isCustomThemeActive() {
+                    if hadCustomBg {
                         listCell.setNeedsUpdateConfiguration()
                     }
                 }
@@ -2395,6 +2482,8 @@ enum AppThemeGroupedSurfaceStyler {
             for cell in tableView.visibleCells {
                 styleTableCellThemeIfNeeded(cell)
             }
+        } else if let toggle = view as? UISwitch {
+            syncSwitchTint(toggle)
         }
         for subview in view.subviews {
             refreshTree(subview)

@@ -826,6 +826,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private var hasSavedAppearance = false
     private var popGestureDelegate: NagramSettingsPopGestureDelegate?
     private var trackedControllers: [ObjectIdentifier: TrackedController] = [:]
+    private var lastAppliedThemeRevision: String? = nil
     private var isMutatingNavItems = false
     private nonisolated(unsafe) var observations: [NSKeyValueObservation] = []
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
@@ -873,8 +874,11 @@ private final class NagramSettingsNavBackdropAttachment {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                self?.apply(enabled: LiquidGlassLegacySettings.isEnabledNow)
+            MainActor.assumeIsolated {
+                self?.apply(
+                    enabled: LiquidGlassLegacySettings.isEnabledNow,
+                    animated: !UIAccessibility.isReduceMotionEnabled
+                )
             }
         }
         themeObserver = NotificationCenter.default.addObserver(
@@ -882,7 +886,7 @@ private final class NagramSettingsNavBackdropAttachment {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.syncThemeColors()
             }
         }
@@ -890,9 +894,16 @@ private final class NagramSettingsNavBackdropAttachment {
 
     private func syncThemeColors() {
         guard let nav else { return }
+        let revision = NagramOpticsThemeBridge.themeRevision()
+        guard lastAppliedThemeRevision != revision else { return }
+        lastAppliedThemeRevision = revision
+
         let bar = nav.navigationBar
         let isCustom = NagramOpticsThemeBridge.isCustomThemeActive()
-        bar.tintColor = isCustom ? NagramOpticsThemeBridge.controlTintColor() : nil
+        let targetTint: UIColor? = isCustom ? NagramOpticsThemeBridge.controlTintColor() : nil
+        if bar.tintColor != targetTint {
+            bar.tintColor = targetTint
+        }
         if let transparent = transparentAppearance {
             let titleAttrs: [NSAttributedString.Key: Any] = isCustom
                 ? [.foregroundColor: NagramOpticsThemeBridge.primaryTextColor()]
@@ -966,58 +977,93 @@ private final class NagramSettingsNavBackdropAttachment {
         }
     }
 
-    func apply(enabled: Bool) {
+    func apply(enabled: Bool, animated: Bool = false) {
+        let wasEnabled = self.enabled
         self.enabled = enabled
         guard let nav else { return }
         let bar = nav.navigationBar
+        let shouldAnimate = animated && (wasEnabled != enabled) && !UIAccessibility.isReduceMotionEnabled
 
-        if enabled {
-            if !hasSavedAppearance {
-                savedStandardAppearance = bar.standardAppearance
-                savedScrollEdgeAppearance = bar.scrollEdgeAppearance
-                savedCompactAppearance = bar.compactAppearance
-                savedCompactScrollEdgeAppearance = bar.compactScrollEdgeAppearance
-                hasSavedAppearance = true
-            }
-            ensureTransparentAppearance(on: bar)
-
-            if installsTopFeather {
-                if edgeEffectView == nil {
-                    let v = NagramEdgeEffectUIView()
-                    v.edge = .top
-                    v.featherHeight = 80
-                    v.blurEnabled = true
-                    v.usesChatWallpaper = false
-                    v.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
-                    edgeEffectView = v
+        let applyBarState = {
+            if enabled {
+                if !self.hasSavedAppearance {
+                    self.savedStandardAppearance = bar.standardAppearance
+                    self.savedScrollEdgeAppearance = bar.scrollEdgeAppearance
+                    self.savedCompactAppearance = bar.compactAppearance
+                    self.savedCompactScrollEdgeAppearance = bar.compactScrollEdgeAppearance
+                    self.hasSavedAppearance = true
                 }
-                if let v = edgeEffectView {
-                    if v.superview !== nav.view {
-                        nav.view.insertSubview(v, belowSubview: bar)
+                self.ensureTransparentAppearance(on: bar)
+
+                if self.installsTopFeather {
+                    if self.edgeEffectView == nil {
+                        let v = NagramEdgeEffectUIView()
+                        v.edge = .top
+                        v.featherHeight = 80
+                        v.blurEnabled = true
+                        v.usesChatWallpaper = false
+                        v.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
+                        self.edgeEffectView = v
                     }
-                    layoutBackdrop()
+                    if let v = self.edgeEffectView {
+                        if v.superview !== nav.view {
+                            nav.view.insertSubview(v, belowSubview: bar)
+                        }
+                        self.layoutBackdrop()
+                        if shouldAnimate {
+                            v.alpha = 0.0
+                            v.isHidden = false
+                            UIView.animate(withDuration: 0.24, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+                                v.alpha = 1.0
+                            }
+                        } else {
+                            v.alpha = 1.0
+                        }
+                    }
+                } else {
+                    self.edgeEffectView?.isHidden = true
                 }
+                self.installPopGestureDelegateIfNeeded(on: nav)
+                self.syncBackButtons()
+                self.layoutPersistentBackButton(in: nav)
+                self.syncNavBarGlassCapsules(on: bar, suppressLightShadow: true)
             } else {
-                edgeEffectView?.isHidden = true
+                if self.hasSavedAppearance {
+                    if let std = self.savedStandardAppearance { bar.standardAppearance = std }
+                    bar.scrollEdgeAppearance = self.savedScrollEdgeAppearance
+                    bar.compactAppearance = self.savedCompactAppearance
+                    bar.compactScrollEdgeAppearance = self.savedCompactScrollEdgeAppearance
+                }
+                if shouldAnimate, let v = self.edgeEffectView, !v.isHidden {
+                    UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+                        v.alpha = 0.0
+                    } completion: { _ in
+                        if !self.enabled {
+                            v.isHidden = true
+                            v.alpha = 1.0
+                        }
+                    }
+                } else {
+                    self.edgeEffectView?.isHidden = true
+                }
+                self.isAnimatingBackTransition = false
+                self.persistentBackButton?.removeFromSuperview()
+                self.persistentBackButton = nil
+                self.syncNavBarGlassCapsules(on: bar, suppressLightShadow: false)
+                self.restoreAllBackButtons()
+                self.restorePopGestureDelegate(on: nav)
             }
-            installPopGestureDelegateIfNeeded(on: nav)
-            syncBackButtons()
-            layoutPersistentBackButton(in: nav)
-            syncNavBarGlassCapsules(on: bar, suppressLightShadow: true)
+        }
+
+        if shouldAnimate {
+            UIView.transition(
+                with: bar,
+                duration: 0.24,
+                options: [.transitionCrossDissolve, .allowUserInteraction],
+                animations: applyBarState
+            )
         } else {
-            if hasSavedAppearance {
-                if let std = savedStandardAppearance { bar.standardAppearance = std }
-                bar.scrollEdgeAppearance = savedScrollEdgeAppearance
-                bar.compactAppearance = savedCompactAppearance
-                bar.compactScrollEdgeAppearance = savedCompactScrollEdgeAppearance
-            }
-            edgeEffectView?.isHidden = true
-            isAnimatingBackTransition = false
-            persistentBackButton?.removeFromSuperview()
-            persistentBackButton = nil
-            syncNavBarGlassCapsules(on: bar, suppressLightShadow: false)
-            restoreAllBackButtons()
-            restorePopGestureDelegate(on: nav)
+            applyBarState()
         }
     }
 

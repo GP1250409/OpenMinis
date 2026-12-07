@@ -107,6 +107,22 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-07 · 输入栏/语音面板内置按钮随壁纸配色、液态玻璃切换顺滑过渡、根治 iOS 16 ChatGPT 主题标签卡住与切换卡顿
+- **改动目的**：针对真机录屏与实测反馈的 4 项细节问题一次性集中修复：
+  1. **输入栏与语音输入面板内置圆钮同步壁纸色系**：
+     - `ChatWallpaper.swift` 新增 `harmonizedControlSurfaceColor`、`harmonizedControlBorderColor`、`harmonizedMicFocalColor`、`harmonizedSendDisabledColor` 及 `ChatWallpaperControlColors` 辅助层；
+     - `AIChatView+ComposerControls.swift`、`MicButton.swift`、`ChatSendButton.swift`、`InlineVoiceInputView.swift` 与 `AIChatView.swift` 接入壁纸控制色：`+`、`/`、`⌨`、`∨`、`🌐` 在开启壁纸时呈柔和同色半透明融底，核心大 `🎙` 保持柔和浅亮同色焦点，发送禁用态 `↑` 收拢为同色系低透明，关闭壁纸 100% 保持原貌。
+  2. **液态玻璃效果开关平滑过渡（消除一帧硬跳）**：
+     - `NagramGroupedListStyle.swift` 为液态玻璃开关切换路径增加 `0.28s` 圆角 `CABasicAnimation(keyPath: "cornerRadius")` + `UIView.animate` 布局过渡，并在 `NagramGroupedListEnvironmentModifier` 附带 `0.26s` 行高/组距缓动；
+     - `NagramSettingsChrome.swift` 切换开关时改为同步主线程响应并对导航栏外观、`edgeEffectView` 羽化层与 `<` 返回胶囊执行 `0.24s` 柔和交叉淡入淡出。
+  3. **根治 iOS 16 切换到 ChatGPT 主题时 Picker 标签仍卡在「默认主题」的故障**：
+     - 录屏实证切换至 `ChatGPT` 后底部开关已即时变翡翠绿且菜单勾选已移至 `✓ ChatGPT`，但按钮标签仍滞留在「默认主题」；根因是 iOS 16 SwiftUI `Picker(.menu)` 混写静态 `Text("Default Theme")` 与 `ForEach(ChatTheme.custom)` 触发 `UIPopUpButton` 标题不同步，且 `chatThemeBinding` 未同步写回 `@AppStorage`。
+     - 修复：将 `Picker("Chat Theme")` 改为与其他 5 个菜单选择器一致的 7 个纯静态 `Text(...).tag(...)` 选项，并在 `chatThemeBinding.set` 中同步写入 `chatThemeId = newId` + `ChatThemeStore.select(newId)`。
+  4. **消除主题切换名称跳动与多帧卡顿**：
+     - `ChatColors.swift` 改造 `ChatThemeStore.select(_:)` 先更新 `cachedId` 再写 `UserDefaults` 并同步在主线程发出单次 `.chatThemeChanged`；`NagramSettingsChrome` 移除冗余异步 `Task` 跳转并按 `themeRevision` 去重；`AppThemeGroupedSurfaceStyler` 增加 `0.20s` 平滑底色过渡、跳过无关 cell 的 `setNeedsUpdateConfiguration()` 并同步可见 `UISwitch.onTintColor`；`Picker("Chat Theme")` 挂载 `.transaction { $0.animation = nil }` 防止文字宽度跳动；`LiquidGlassPopoverMenu` 缩短收起至 `0.13s` 并在系统菜单回调中强持有 `sender` 防偶发丢点击。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `78` 项接线合约；全部本地源码回归通过，推送 `mod-global-theme-20261206` 并触发 `build-ios.yml` 增量构建。
+
 ### `mod-global-theme-20261206` · 2026-12-07 · 升级会话页三层同色系壁纸随色并根治浅色壁纸胶囊过曝发白
 - **改动目的**：真机复测发现浅色壁纸（如 `Aurora`）下用户气泡已正确呈现紫蓝随色，但顶部胶囊、输入框、底部工具条、提问卡与工具/思考胶囊仍接近纯白（实测 RGB `(249,249,249)`–`(255,255,255)`，色差 `0–8`）：
   1. **根因定位**：

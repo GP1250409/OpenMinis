@@ -149,6 +149,9 @@ final class CachedViewModel: ObservableObject {
 
 struct AIChatView: View {
     @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage(ChatWallpaperStore.selectionDefaultsKey) var chatWallpaperIdObserver: String = "none"
+    @AppStorage(ChatWallpaperStore.dimDefaultsKey) var chatWallpaperDimObserver: Int = 0
+    @Environment(\.colorScheme) var colorScheme
     var sessionId: String? = nil
     /// The draft ID from the parent (e.g. "__new__<UUID>") for notification correlation.
     var draftId: String? = nil

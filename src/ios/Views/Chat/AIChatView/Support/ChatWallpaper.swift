@@ -322,6 +322,75 @@ final class ChatWallpaperStore: ObservableObject {
         }
     }
 
+    /// Recessed translucent wallpaper-tinted fill for secondary circular controls
+    /// inside the composer and inline voice panel (`+`, `/`, `⌨`, `∨`, `🌐`).
+    func harmonizedControlSurfaceColor(isDark: Bool) -> UIColor? {
+        guard let tint = representativeTintColor(isDark: isDark) else { return nil }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard tint.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
+            return isDark
+                ? UIColor(white: 0.22, alpha: 0.68)
+                : UIColor(white: 0.90, alpha: 0.55)
+        }
+        if isDark {
+            let ctrlSat = s > 0.05 ? min(max(s * 0.85, 0.34), 0.50) : s
+            let ctrlBri = min(max(b + 0.08, 0.24), 0.32)
+            return UIColor(hue: h, saturation: ctrlSat, brightness: ctrlBri, alpha: 0.72)
+        } else {
+            let ctrlSat = s > 0.05 ? min(max(s * 1.15, 0.20), 0.28) : s
+            return UIColor(hue: h, saturation: ctrlSat, brightness: 0.89, alpha: 0.58)
+        }
+    }
+
+    /// Subtle hue-matched border for composer / voice circular controls.
+    func harmonizedControlBorderColor(isDark: Bool) -> UIColor? {
+        guard let tint = representativeTintColor(isDark: isDark) else { return nil }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard tint.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
+            return isDark ? UIColor(white: 1.0, alpha: 0.16) : UIColor(white: 0.0, alpha: 0.08)
+        }
+        if isDark {
+            let edgeSat = s > 0.05 ? min(max(s * 0.70, 0.22), 0.36) : s
+            return UIColor(hue: h, saturation: edgeSat, brightness: 0.65, alpha: 0.26)
+        } else {
+            let edgeSat = s > 0.05 ? min(max(s * 1.25, 0.24), 0.36) : s
+            return UIColor(hue: h, saturation: edgeSat, brightness: 0.72, alpha: 0.24)
+        }
+    }
+
+    /// Softly luminous focal disc for the center voice-input mic CTA button.
+    func harmonizedMicFocalColor(isDark: Bool) -> UIColor? {
+        guard let tint = representativeTintColor(isDark: isDark) else { return nil }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard tint.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
+            return isDark ? UIColor(white: 0.94, alpha: 0.96) : UIColor(white: 0.98, alpha: 0.96)
+        }
+        if isDark {
+            let focalSat = s > 0.05 ? min(max(s * 0.40, 0.14), 0.26) : 0
+            return UIColor(hue: h, saturation: focalSat, brightness: 0.94, alpha: 0.96)
+        } else {
+            let focalSat = s > 0.05 ? min(max(s * 0.55, 0.08), 0.14) : 0
+            return UIColor(hue: h, saturation: focalSat, brightness: 0.99, alpha: 0.96)
+        }
+    }
+
+    /// Cohesive disabled send button tone harmonized to the active wallpaper.
+    func harmonizedSendDisabledColor(isDark: Bool) -> UIColor? {
+        guard let tint = representativeTintColor(isDark: isDark) else { return nil }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard tint.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
+            return isDark ? UIColor(white: 0.28, alpha: 0.72) : UIColor(white: 0.84, alpha: 0.70)
+        }
+        if isDark {
+            let disSat = s > 0.05 ? min(max(s * 0.80, 0.30), 0.44) : s
+            let disBri = min(max(b + 0.10, 0.28), 0.36)
+            return UIColor(hue: h, saturation: disSat, brightness: disBri, alpha: 0.74)
+        } else {
+            let disSat = s > 0.05 ? min(max(s * 1.20, 0.22), 0.30) : s
+            return UIColor(hue: h, saturation: disSat, brightness: 0.84, alpha: 0.72)
+        }
+    }
+
     private static func averageColor(ofHexes hexes: [UInt32]) -> UIColor? {
         guard !hexes.isEmpty else { return nil }
         var rSum: CGFloat = 0
@@ -528,6 +597,39 @@ final class ChatWallpaperStore: ObservableObject {
             rawPattern.draw(in: drawRect, blendMode: isDark ? .plusLighter : .multiply, alpha: 1.0)
             UIGraphicsPopContext()
         }
+    }
+}
+
+/// Wallpaper-aware color helpers for inner composer and inline voice controls.
+/// Falls back pixel-identically to `ChatColors` when no wallpaper is active.
+@MainActor
+enum ChatWallpaperControlColors {
+    static func iconBg(isDark: Bool) -> Color {
+        if let c = ChatWallpaperStore.shared.harmonizedControlSurfaceColor(isDark: isDark) {
+            return Color(c)
+        }
+        return ChatColors.inputIconBg
+    }
+
+    static func iconBorder(isDark: Bool) -> Color {
+        if let c = ChatWallpaperStore.shared.harmonizedControlBorderColor(isDark: isDark) {
+            return Color(c)
+        }
+        return ChatColors.inputIconBorder
+    }
+
+    static func micFocalFill(isDark: Bool) -> Color {
+        if let c = ChatWallpaperStore.shared.harmonizedMicFocalColor(isDark: isDark) {
+            return Color(c)
+        }
+        return .white
+    }
+
+    static func sendDisabled(isDark: Bool) -> Color {
+        if let c = ChatWallpaperStore.shared.harmonizedSendDisabledColor(isDark: isDark) {
+            return Color(c)
+        }
+        return ChatColors.sendButtonDisabled
     }
 }
 

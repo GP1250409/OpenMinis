@@ -627,7 +627,7 @@ private final class NagramContextMenuOverlayView: UIView {
         isUserInteractionEnabled = false
         stopLiveTracking()
 
-        let animator = UIViewPropertyAnimator(duration: 0.18, curve: .easeOut) {
+        let animator = UIViewPropertyAnimator(duration: 0.13, curve: .easeOut) {
             self.dimScrimView.alpha = 0.0
             self.blurScrimView?.effect = nil
             self.menuShadowHost.alpha = 0.0
@@ -1873,7 +1873,7 @@ enum NagramSystemMenuInterceptor {
             isDestructive: leaf.attributes.contains(.destructive),
             isSelected: leaf.state == .on,
             isDisabled: leaf.attributes.contains(.disabled),
-            action: { [weak sender] in
+            action: { [sender] in
                 leaf.performWithSender(sender, target: nil)
             }
         )

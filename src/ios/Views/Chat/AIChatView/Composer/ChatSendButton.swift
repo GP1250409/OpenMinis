@@ -105,6 +105,16 @@ struct ChatSendButton: View {
         vm.isProcessing || hasRunningSubAgent || (vm.sessionId.map(tracker.isBusy) ?? false)
     }
 
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(ChatWallpaperStore.selectionDefaultsKey) private var wallpaperId: String = "none"
+    @AppStorage(ChatWallpaperStore.dimDefaultsKey) private var wallpaperDimPercent: Int = 0
+
+    private var resolvedSendDisabledColor: Color {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        return ChatWallpaperControlColors.sendDisabled(isDark: colorScheme == .dark)
+    }
+
     var body: some View {
         Group {
             // [T-voice-send-lock] First, before every other state: while the send
@@ -118,7 +128,7 @@ struct ChatSendButton: View {
                     Image(systemName: "circle.fill")
                         .font(.system(size: ComposerGeometry.buttonDiameter))
                         .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
-                        .foregroundStyle(ChatColors.sendButtonDisabled)
+                        .foregroundStyle(resolvedSendDisabledColor)
                     ProgressView()
                         .controlSize(.small)
                 }
@@ -211,7 +221,7 @@ struct ChatSendButton: View {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: ComposerGeometry.buttonDiameter))
                         .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
-                        .foregroundStyle(canSend ? ChatColors.sendButton : ChatColors.sendButtonDisabled)
+                        .foregroundStyle(canSend ? ChatColors.sendButton : resolvedSendDisabledColor)
                 }
                 .accessibilityLabel(Text("Send", comment: "VoiceOver label for the send button"))
             }

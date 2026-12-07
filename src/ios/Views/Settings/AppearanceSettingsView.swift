@@ -264,12 +264,16 @@ struct AppearanceMenuSettingsSections: View {
         Section {
             Picker("Chat Theme", selection: chatThemeBinding) {
                 Text("Default Theme").tag("")
-                ForEach(ChatTheme.custom) { t in
-                    Text(LocalizedStringKey(t.name)).tag(t.id)
-                }
+                Text("ChatGPT").tag(ChatTheme.chatgpt.id)
+                Text("Claude").tag(ChatTheme.claude.id)
+                Text("DeepSeek").tag(ChatTheme.deepseek.id)
+                Text("Telegram Day").tag(ChatTheme.nagramDay.id)
+                Text("Night Tinted").tag(ChatTheme.nagramNightTinted.id)
+                Text("Night Pure Black").tag(ChatTheme.nagramNightPureBlack.id)
             }
             .pickerStyle(.menu)
             .tint(Color(uiColor: .secondaryLabel))
+            .transaction { $0.animation = nil }
         } header: {
             Text("Chat Theme")
         } footer: {
@@ -333,8 +337,9 @@ struct AppearanceMenuSettingsSections: View {
         }
     }
 
-    /// Keeps Menu selection synchronized with `ChatThemeStore.select` so cache
-    /// and `.chatThemeChanged` observers update immediately.
+    /// Keeps Menu selection synchronized with `ChatThemeStore.select` so cache,
+    /// `@AppStorage`, and `.chatThemeChanged` observers update atomically in a
+    /// single main-thread transaction.
     private var chatThemeBinding: Binding<String> {
         Binding(
             get: {
@@ -345,6 +350,7 @@ struct AppearanceMenuSettingsSections: View {
             },
             set: { newId in
                 guard chatThemeId != newId else { return }
+                chatThemeId = newId
                 ChatThemeStore.select(newId)
             }
         )
@@ -467,7 +473,15 @@ struct AppearanceSettingsView: View {
                 Section {
                     Toggle(
                         Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "液态玻璃效果" : "Liquid Glass",
-                        isOn: $liquidGlassLegacyEnabled
+                        isOn: Binding(
+                            get: { liquidGlassLegacyEnabled },
+                            set: { newValue in
+                                guard liquidGlassLegacyEnabled != newValue else { return }
+                                withAnimation(.easeInOut(duration: 0.26)) {
+                                    liquidGlassLegacyEnabled = newValue
+                                }
+                            }
+                        )
                     )
                     .onChange(of: liquidGlassLegacyEnabled) { _ in
                         NotificationCenter.default.post(

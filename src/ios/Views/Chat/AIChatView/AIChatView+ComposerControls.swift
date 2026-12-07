@@ -54,6 +54,18 @@ extension AIChatView {
         }
     }
 
+    private var composerIconBg: Color {
+        _ = chatWallpaperIdObserver
+        _ = chatWallpaperDimObserver
+        return ChatWallpaperControlColors.iconBg(isDark: colorScheme == .dark)
+    }
+
+    private var composerIconBorder: Color {
+        _ = chatWallpaperIdObserver
+        _ = chatWallpaperDimObserver
+        return ChatWallpaperControlColors.iconBorder(isDark: colorScheme == .dark)
+    }
+
     private var attachmentMenuIcon: some View {
         // [T-ios-voiceover-labels] Labelled on the shared `icon` so all branches
         // announce the same thing; otherwise VoiceOver reads "plus".
@@ -62,9 +74,9 @@ extension AIChatView {
             .foregroundStyle(ChatColors.secondaryText)
             .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
             .accessibilityLabel(Text("Add attachment", comment: "VoiceOver label for the attachment button"))
-            .background(ChatColors.inputIconBg)
+            .background(composerIconBg)
             .clipShape(Circle())
-            .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
+            .overlay(Circle().stroke(composerIconBorder, lineWidth: 0.5))
     }
 
     private var attachmentNativeMenu: some View {
@@ -262,9 +274,9 @@ extension AIChatView {
                 .italic()
                 .foregroundStyle(ChatColors.secondaryText)
                 .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
-                .background(ChatColors.inputIconBg)
+                .background(composerIconBg)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
+                .overlay(Circle().stroke(composerIconBorder, lineWidth: 0.5))
         }
     }
 
@@ -278,9 +290,9 @@ extension AIChatView {
                 .foregroundStyle(ChatColors.secondaryText)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(ChatColors.inputIconBg)
+                .background(composerIconBg)
                 .clipShape(Capsule())
-                .overlay(Capsule().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
+                .overlay(Capsule().stroke(composerIconBorder, lineWidth: 0.5))
         }
     }
 
@@ -293,9 +305,9 @@ extension AIChatView {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(ChatColors.secondaryText)
                 .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
-                .background(ChatColors.inputIconBg)
+                .background(composerIconBg)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
+                .overlay(Circle().stroke(composerIconBorder, lineWidth: 0.5))
         }
     }
 
