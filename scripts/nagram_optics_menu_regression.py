@@ -470,23 +470,28 @@ def check_wiring_contracts():
          'AppearanceSettingsView, BackupAndRestoreView, and LogManagementView follow AppTheme without hardcoded .blue or systemGroupedBackground'),
         # 16. Plan 1: Chat wallpaper-adaptive glass tinting + seamless Settings inter-section canvas
         ('activeWallpaperTintColor' in optics
+         and 'activeWallpaperCardColor' in optics
          and 'activeWallpaperBubbleColor' in optics
          and 'isChatWallpaperVisibleInWindow' in optics
          and 'var chatWallpaperTintEnabled: Bool' in optics
          and 'var usesWallpaperTint: Bool = false' in optics
+         and '!isClearStyle && !hasWallpaperTint' in optics
          and 'representativeTintColor(isDark:' in wallpaper
+         and 'harmonizedChromeSurfaceColor(isDark:' in wallpaper
+         and 'harmonizedCardSurfaceColor(isDark:' in wallpaper
          and 'harmonizedBubbleColor(isDark:' in wallpaper
          and 'isVisibleWallpaperActive(in window:' in wallpaper
          and 'NagramOpticsThemeBridge.activeWallpaperTintColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.activeWallpaperCardColor =' in wallpaper
          and 'NagramOpticsThemeBridge.activeWallpaperBubbleColor =' in wallpaper
          and 'NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow =' in wallpaper
          and 'usesWallpaperTint: chatWallpaperTintEnabled' in surface
-         and 'NagramOpticsThemeBridge.activeWallpaperTintColor(' in surface
+         and 'NagramOpticsThemeBridge.activeWallpaperCardColor(' in surface
          and 'glassView.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(hostWindow)' in popover
          and '.environment(\\.chatWallpaperTintEnabled, true)' in ai_chat
          and 'disc.usesWallpaperTint = true' in toolbar_host
          and 'harmonizedBubbleColor(isDark:' in chat_msg_views,
-         'Chat chrome, tool/thinking pills, user bubbles, and chat-hosted popovers harmonize with active wallpaper hue while scoping Home/Settings untouched'),
+         'Chat chrome, tool/thinking pills, user bubbles, and chat-hosted popovers use 3-tier wallpaper tonal harmony without white-clipping colorMatrix while scoping Home/Settings untouched'),
         ('iOS16InterSectionSpacingDelta: CGFloat = 0.0' in grouped_list
          and 'isSectionBackgroundDecorationView(' in grouped_list
          and 'SectionBackground' in grouped_list

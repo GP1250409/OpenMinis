@@ -218,7 +218,7 @@ final class ChatWallpaperStore: ObservableObject {
         cacheRevision &+= 1
     }
 
-    /// Returns a representative hue-matched tint color for the currently active
+    /// Returns a representative hue-matched base color for the currently active
     /// chat wallpaper (cached per revision), or `nil` when no wallpaper is active.
     func representativeTintColor(isDark: Bool) -> UIColor? {
         guard hasActiveWallpaper else { return nil }
@@ -257,8 +257,52 @@ final class ChatWallpaperStore: ObservableObject {
         return tint
     }
 
-    /// Returns a Telegram-style user message bubble fill harmonized with the
-    /// active chat wallpaper's hue while preserving high text contrast.
+    /// Tier 1 (Floating Chrome: top capsules, composer input bar, floating tool
+    /// status bar, chat popovers): visibly hue-matched frosted surface slightly
+    /// brighter than inline cards so floating controls read cleanly above content.
+    func harmonizedChromeSurfaceColor(isDark: Bool) -> UIColor? {
+        guard let tint = representativeTintColor(isDark: isDark) else { return nil }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard tint.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
+            return isDark
+                ? NagramGlassUIView.blend(UIColor(white: 0.12, alpha: 1.0), with: tint, fraction: 0.65).withAlphaComponent(0.82)
+                : NagramGlassUIView.blend(.white, with: tint, fraction: 0.55).withAlphaComponent(0.80)
+        }
+        if isDark {
+            let chromeSat = s > 0.05 ? min(max(s * 0.80, 0.32), 0.48) : s
+            let chromeBri = min(max(b * 0.95, 0.16), 0.23)
+            return UIColor(hue: h, saturation: chromeSat, brightness: chromeBri, alpha: 0.82)
+        } else {
+            let chromeSat = s > 0.05 ? min(max(s * 0.95, 0.15), 0.22) : s
+            let chromeBri: CGFloat = 0.96
+            return UIColor(hue: h, saturation: chromeSat, brightness: chromeBri, alpha: 0.80)
+        }
+    }
+
+    /// Tier 2 (Inline Chat Cards: tool call pills, deep thinking pills, UserAsk
+    /// & sub-agent cards): calm hue-matched translucent fill one tonal step deeper
+    /// than floating chrome so inline pills blend naturally into the wallpaper.
+    func harmonizedCardSurfaceColor(isDark: Bool) -> UIColor? {
+        guard let tint = representativeTintColor(isDark: isDark) else { return nil }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard tint.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
+            return isDark
+                ? NagramGlassUIView.blend(UIColor(white: 0.14, alpha: 1.0), with: tint, fraction: 0.70).withAlphaComponent(0.82)
+                : NagramGlassUIView.blend(.white, with: tint, fraction: 0.65).withAlphaComponent(0.82)
+        }
+        if isDark {
+            let cardSat = s > 0.05 ? min(max(s * 0.85, 0.36), 0.50) : s
+            let cardBri = min(max(b + 0.05, 0.21), 0.28)
+            return UIColor(hue: h, saturation: cardSat, brightness: cardBri, alpha: 0.82)
+        } else {
+            let cardSat = s > 0.05 ? min(max(s * 1.10, 0.18), 0.26) : s
+            let cardBri: CGFloat = 0.94
+            return UIColor(hue: h, saturation: cardSat, brightness: cardBri, alpha: 0.82)
+        }
+    }
+
+    /// Tier 3 (User Message Bubble): richest hue-matched surface in the same
+    /// wallpaper family so outgoing user bubbles stand out clearly with >10:1 text contrast.
     func harmonizedBubbleColor(isDark: Bool) -> UIColor? {
         guard let tint = representativeTintColor(isDark: isDark) else { return nil }
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
@@ -268,12 +312,12 @@ final class ChatWallpaperStore: ObservableObject {
                 : NagramGlassUIView.blend(.white, with: tint, fraction: 0.32).withAlphaComponent(0.90)
         }
         if isDark {
-            let bubbleSat = s > 0.04 ? min(max(s * 0.85, 0.24), 0.48) : s
-            let bubbleBri = min(max(b + 0.11, 0.24), 0.34)
+            let bubbleSat = s > 0.05 ? min(max(s * 0.90, 0.40), 0.54) : s
+            let bubbleBri = min(max(b + 0.11, 0.26), 0.35)
             return UIColor(hue: h, saturation: bubbleSat, brightness: bubbleBri, alpha: 0.92)
         } else {
-            let bubbleSat = s > 0.04 ? min(max(s * 0.72, 0.14), 0.28) : s
-            let bubbleBri: CGFloat = 0.94
+            let bubbleSat = s > 0.05 ? min(max(s * 1.25, 0.22), 0.30) : s
+            let bubbleBri: CGFloat = 0.91
             return UIColor(hue: h, saturation: bubbleSat, brightness: bubbleBri, alpha: 0.90)
         }
     }
@@ -717,7 +761,10 @@ enum NagramOpticsBridgeInstaller {
             MainActor.assumeIsolated { ChatWallpaperStore.shared.renderedWallpaperImage(size: size, isDark: isDark) }
         }
         NagramOpticsThemeBridge.activeWallpaperTintColor = { isDark in
-            MainActor.assumeIsolated { ChatWallpaperStore.shared.representativeTintColor(isDark: isDark) }
+            MainActor.assumeIsolated { ChatWallpaperStore.shared.harmonizedChromeSurfaceColor(isDark: isDark) }
+        }
+        NagramOpticsThemeBridge.activeWallpaperCardColor = { isDark in
+            MainActor.assumeIsolated { ChatWallpaperStore.shared.harmonizedCardSurfaceColor(isDark: isDark) }
         }
         NagramOpticsThemeBridge.activeWallpaperBubbleColor = { isDark in
             MainActor.assumeIsolated { ChatWallpaperStore.shared.harmonizedBubbleColor(isDark: isDark) }

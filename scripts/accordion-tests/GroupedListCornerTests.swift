@@ -245,16 +245,17 @@ extension AccordionTestApp {
         pump(0.25)
 
         // Wallpaper tint scoping proof: chat-scoped NagramGlassUIView (usesWallpaperTint = true)
-        // harmonizes with the active wallpaper hue while non-chat glass stays neutral.
+        // preserves visible pastel wallpaper hue (Aurora lavender, never clipped to pure white)
+        // while non-chat glass stays neutral.
         let prevWpTint = NagramOpticsThemeBridge.activeWallpaperTintColor
         NagramOpticsThemeBridge.activeWallpaperTintColor = { isDark in
             isDark
-                ? UIColor(red: 0.08, green: 0.38, blue: 0.22, alpha: 1.0)
-                : UIColor(red: 0.45, green: 0.84, blue: 0.50, alpha: 1.0)
+                ? UIColor(red: 0.13, green: 0.12, blue: 0.22, alpha: 0.82)
+                : UIColor(red: 213.0 / 255.0, green: 214.0 / 255.0, blue: 245.0 / 255.0, alpha: 0.80)
         }
         let sampleStage = UIView(frame: CGRect(x: 0, y: 0, width: 160, height: 60))
         sampleStage.overrideUserInterfaceStyle = .light
-        sampleStage.backgroundColor = .white
+        sampleStage.backgroundColor = UIColor(red: 230.0 / 255.0, green: 228.0 / 255.0, blue: 252.0 / 255.0, alpha: 1.0)
         let chatGlass = NagramGlassUIView(frame: CGRect(x: 8, y: 8, width: 64, height: 44))
         chatGlass.overrideUserInterfaceStyle = .light
         chatGlass.usesWallpaperTint = true
@@ -273,10 +274,10 @@ extension AccordionTestApp {
         let homeGlassPx = samplePixel(glassImg, at: CGPoint(x: 120, y: 30))
         print("WALLPAPER_GLASS_SCOPE chat=\(chatGlassPx) home=\(homeGlassPx)")
         fflush(stdout)
-        check(chatGlassPx.1 > chatGlassPx.0 + 12,
-              "chat-scoped NagramGlassUIView adopts active green wallpaper tint (\(chatGlassPx))")
-        check(abs(homeGlassPx.1 - homeGlassPx.0) <= 6,
-              "non-chat NagramGlassUIView stays neutral even while chat wallpaper is active (\(homeGlassPx))")
+        check(chatGlassPx.2 > chatGlassPx.0 + 20,
+              "chat-scoped NagramGlassUIView visibly preserves pastel lavender wallpaper tint instead of clipping to white (\(chatGlassPx))")
+        check((homeGlassPx.2 - homeGlassPx.0) <= 10,
+              "non-chat NagramGlassUIView stays near-neutral white even over lavender backdrop (\(homeGlassPx))")
         NagramOpticsThemeBridge.activeWallpaperTintColor = prevWpTint
 
         print("GROUPED_LIST_CORNER_UIKIT_PASS radius=26"); fflush(stdout)

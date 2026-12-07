@@ -54,6 +54,7 @@ enum NagramOpticsThemeBridge {
     nonisolated(unsafe) static var activeWallpaperImage: (_ size: CGSize, _ isDark: Bool) -> UIImage? = { _, _ in nil }
     nonisolated(unsafe) static var hasActiveWallpaper: () -> Bool = { false }
     nonisolated(unsafe) static var activeWallpaperTintColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
+    nonisolated(unsafe) static var activeWallpaperCardColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var activeWallpaperBubbleColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var isChatWallpaperVisibleInWindow: (_ window: UIWindow) -> Bool = { _ in false }
     static let wallpaperDidChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
@@ -554,9 +555,14 @@ final class NagramGlassUIView: UIView {
             return
         }
         backdropLayer.isHidden = false
-        let blurRadius: Double = isClearStyle ? 3.0 : 2.0
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let hasWallpaperTint = usesWallpaperTint && (NagramOpticsThemeBridge.activeWallpaperTintColor(isDark) != nil)
+        // Skip Nagram's 1.50x brightness colorMatrix when harmonizing with a chat
+        // wallpaper so light pastel wallpapers are blurred naturally instead of
+        // clipping all RGB channels to pure white (#FFFFFF).
+        let blurRadius: Double = isClearStyle ? 3.0 : (hasWallpaperTint ? 6.0 : 2.0)
         if let blur = NagramBackdropRuntime.makeBlurFilter(radius: blurRadius) {
-            if !isClearStyle, let matrix = NagramBackdropRuntime.makeNagramColorMatrixFilter() {
+            if !isClearStyle && !hasWallpaperTint, let matrix = NagramBackdropRuntime.makeNagramColorMatrixFilter() {
                 backdropLayer.filters = [matrix, blur]
             } else {
                 backdropLayer.filters = [blur]
@@ -595,9 +601,7 @@ final class NagramGlassUIView: UIView {
             : nil
         if isClearStyle {
             if let wallpaperTint {
-                let clearBase = isDark ? UIColor(white: 0.08, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
-                baseFill = Self.blend(clearBase, with: wallpaperTint, fraction: isDark ? 0.40 : 0.30)
-                    .withAlphaComponent(isDark ? 0.34 : 0.24)
+                baseFill = wallpaperTint.withAlphaComponent(isDark ? 0.42 : 0.34)
             } else if let themeSurface {
                 let clearBase = isDark ? UIColor(white: 0.08, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
                 baseFill = Self.blend(clearBase, with: themeSurface, fraction: 0.24)
@@ -606,10 +610,15 @@ final class NagramGlassUIView: UIView {
                 baseFill = isDark ? UIColor(white: 0.08, alpha: 0.34) : UIColor(white: 1.0, alpha: 0.22)
             }
         } else if let wallpaperTint {
-            let nagramPanel = isDark ? UIColor(white: 0.11, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
-            let warmBase = themeSurface.map { Self.blend(nagramPanel, with: $0, fraction: 0.12) } ?? nagramPanel
-            baseFill = Self.blend(warmBase, with: wallpaperTint, fraction: isDark ? 0.46 : 0.30)
-                .withAlphaComponent(isDark ? 0.76 : 0.66)
+            // Tier-1 harmonized chrome fill directly derived from wallpaper hue
+            // (already normalized for readability in light & dark mode).
+            var wr: CGFloat = 0, wg: CGFloat = 0, wb: CGFloat = 0, wa: CGFloat = 1
+            if wallpaperTint.getRed(&wr, green: &wg, blue: &wb, alpha: &wa) {
+                let targetAlpha = (wa >= 0.99) ? (isDark ? 0.82 : 0.80) : wa
+                baseFill = UIColor(red: wr, green: wg, blue: wb, alpha: targetAlpha)
+            } else {
+                baseFill = wallpaperTint.withAlphaComponent(isDark ? 0.82 : 0.80)
+            }
         } else if let themeSurface {
             let nagramPanel = isDark ? UIColor(white: 0.11, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
             baseFill = Self.blend(nagramPanel, with: themeSurface, fraction: 0.34)
@@ -626,7 +635,7 @@ final class NagramGlassUIView: UIView {
             let tintedRGB = UIColor(red: tr, green: tg, blue: tb, alpha: 1.0)
             let mixFraction = min(max(ta, 0.18), 0.55)
             fillLayer.backgroundColor = Self.blend(baseFill, with: tintedRGB, fraction: mixFraction)
-                .withAlphaComponent(isDark ? 0.82 : 0.74).cgColor
+                .withAlphaComponent(isDark ? 0.82 : 0.78).cgColor
         } else {
             fillLayer.backgroundColor = baseFill.cgColor
         }
@@ -637,8 +646,8 @@ final class NagramGlassUIView: UIView {
         // when active so glass edges shimmer in the scene's natural hue.
         if let wallpaperTint {
             let rimBase = UIColor(white: 1.0, alpha: 1.0)
-            innerRimLayer.strokeColor = Self.blend(rimBase, with: wallpaperTint, fraction: 0.28)
-                .withAlphaComponent(isDark ? 0.24 : 0.64).cgColor
+            innerRimLayer.strokeColor = Self.blend(rimBase, with: wallpaperTint, fraction: 0.35)
+                .withAlphaComponent(isDark ? 0.28 : 0.62).cgColor
         } else if let themeSurface {
             let rimBase = UIColor(white: 1.0, alpha: 1.0)
             innerRimLayer.strokeColor = Self.blend(rimBase, with: themeSurface, fraction: isDark ? 0.25 : 0.20)
@@ -646,9 +655,14 @@ final class NagramGlassUIView: UIView {
         } else {
             innerRimLayer.strokeColor = UIColor(white: 1.0, alpha: isDark ? 0.15 : 0.60).cgColor
         }
-        outerHairlineLayer.strokeColor = isDark
-            ? UIColor.clear.cgColor
-            : NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection).withAlphaComponent(0.045).cgColor
+        if let wallpaperTint, !isDark {
+            outerHairlineLayer.strokeColor = Self.blend(.black, with: wallpaperTint, fraction: 0.55)
+                .withAlphaComponent(0.14).cgColor
+        } else {
+            outerHairlineLayer.strokeColor = isDark
+                ? UIColor.clear.cgColor
+                : NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection).withAlphaComponent(0.045).cgColor
+        }
     }
 
     private var navBarSuppressesShadowInLightMode: Bool = false

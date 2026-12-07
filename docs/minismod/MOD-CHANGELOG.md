@@ -107,6 +107,20 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-07 · 升级会话页三层同色系壁纸随色并根治浅色壁纸胶囊过曝发白
+- **改动目的**：真机复测发现浅色壁纸（如 `Aurora`）下用户气泡已正确呈现紫蓝随色，但顶部胶囊、输入框、底部工具条、提问卡与工具/思考胶囊仍接近纯白（实测 RGB `(249,249,249)`–`(255,255,255)`，色差 `0–8`）：
+  1. **根因定位**：
+     - `NagramGlassUIView.rebuildFilters()` 叠了 Nagram 的 `colorMatrix` 滤镜（三行系数和为 `1.50×` 亮度增益），把浅色柔和壁纸的实时底层直接截断过曝成 `#FFFFFF` 纯白；叠加 `70%` 纯白稀释后的底色导致顶部胶囊与输入框完全失色。
+     - `LiquidGlassChatCardSurface` 用 `66%` 纯白稀释低饱和壁纸均值并叠加 `.ultraThinMaterial` 与白色高光，导致工具/思考/提问卡同样接近白底。
+  2. **三层同色系和谐色板（`ChatWallpaper.swift` + `NagramOptics.swift` + `LiquidGlassSurface.swift`）**：
+     - 启用聊天壁纸时，`NagramGlassUIView` 跳过 `1.50×` 过曝色彩矩阵、改用自然柔和 `gaussianBlur(r=6.0)`，避免漂白底层壁纸（无壁纸/首页/设置页完全保留原矩阵）。
+     - `ChatWallpaperStore` 导出与壁纸同色相的三层和谐色阶（全支持日/夜模式与自定义相册壁纸，保持 >10:1 高对比度）：
+       - **Tier 1 悬浮玻璃 Chrome**（顶部胶囊 / 输入框 / 悬浮工具条 / 弹出菜单 / 回底圆钮，`harmonizedChromeSurfaceColor`）：日间 `S 15–22% · B 96% @ 0.80` / 夜间 `S 32–48% · B 16–23% @ 0.82`，搭配同色内外描边。
+       - **Tier 2 内嵌卡片/胶囊**（工具调用 / 深度思考 / UserAsk / 子代理卡，`harmonizedCardSurfaceColor`）：日间 `S 18–26% · B 94% @ 0.82` / 夜间 `S 36–50% · B 21–28% @ 0.82`，并大幅削减多余白色高光。
+       - **Tier 3 用户消息气泡**（`harmonizedBubbleColor`）：日间 `S 22–30% · B 91% @ 0.90` / 夜间 `S 40–54% · B 26–35% @ 0.92`，层次清晰统一。
+- **验证与 CI**：
+  - 更新 `nagram_optics_menu_regression.py` 接线合约与 `GroupedListCornerTests.swift` 淡紫 `Aurora` 真实像素断言（断言聊天气泡/胶囊蓝红通道色差 `> 20` 不再过曝发白，非聊天玻璃保持中性）。
+
 ### `mod-global-theme-20261206` · 2026-12-07 · 聊天页全元素壁纸随色（方案 1）与设置页分组间横向分割条根治
 - **改动目的**：针对真机实测的两项视觉反馈进行定向优化与根治：
   1. **聊天页全元素跟随壁纸色调（方案 1，仅限会话页作用域，零外泄至首页/设置）**：
