@@ -67,15 +67,13 @@ struct EnvironmentVariablesView: View {
         )
         .navigationTitle("Environment Variables")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showingAddSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
-                }
+        .nagramSettingsTrailingBar {
+            Button {
+                showingAddSheet = true
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
             }
         }
         .sheet(isPresented: $showingAddSheet, onDismiss: formDismissed) {

@@ -52,15 +52,13 @@ struct ProviderInstanceDetailView: View {
         }
         .navigationTitle(instance?.label ?? "Provider")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showExportShare = true
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 15, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
-                }
+        .nagramSettingsTrailingBar {
+            Button {
+                showExportShare = true
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 15, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
             }
         }
         .sheet(item: $quotaConsoleURL) { url in

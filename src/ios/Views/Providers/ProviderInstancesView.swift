@@ -125,95 +125,91 @@ struct ProviderInstancesView: View {
         }
         .navigationTitle("Providers")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .nagramSettingsTrailingBar {
             // Follow Nagram / iOS 26 navigation bar rule: keep ONLY the `<` back
             // capsule on the leading edge and place Edit as an independent glass
             // text pill beside the trailing `+` circle.
             if !store.instances.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        withAnimation {
-                            editMode = editMode.isEditing ? .inactive : .active
-                        }
-                    } label: {
-                        Text(editMode.isEditing ? "Done" : "Edit")
-                            .modifier(LiquidGlassNavBarPillChrome())
+                Button {
+                    withAnimation {
+                        editMode = editMode.isEditing ? .inactive : .active
                     }
+                } label: {
+                    Text(editMode.isEditing ? "Done" : "Edit")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                if #available(iOS 26.0, *) {
-                    Menu {
-                        Button {
-                            showAddProvider = true
-                        } label: {
-                            Label(AppLocalized("Add Provider"), systemImage: "plus")
-                        }
-                        Button {
-                            showImportFile = true
-                        } label: {
-                            Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
-                        }
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            Divider()
-                            Button {
-                                Task { await forceSyncProviders() }
-                            } label: {
-                                Label(AppLocalized("Force iCloud Sync"),
-                                      systemImage: "arrow.triangle.2.circlepath.icloud")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                } else if liquidGlassEnabled {
+            if #available(iOS 26.0, *) {
+                Menu {
                     Button {
-                        var primary: [LiquidGlassMenuItem] = [
-                            LiquidGlassMenuItem(title: AppLocalized("Add Provider"), systemImage: "plus") {
-                                showAddProvider = true
-                            },
-                            LiquidGlassMenuItem(title: AppLocalized("Import Provider"), systemImage: "square.and.arrow.down") {
-                                showImportFile = true
-                            },
-                        ]
-                        var sections = [LiquidGlassMenuSection(items: primary)]
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            sections.append(LiquidGlassMenuSection(items: [
-                                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
-                                    Task { await forceSyncProviders() }
-                                }
-                            ]))
-                        }
-                        LiquidGlassPopoverMenu.present(sections: sections)
+                        showAddProvider = true
                     } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                        Label(AppLocalized("Add Provider"), systemImage: "plus")
                     }
-                } else {
-                    Menu {
+                    Button {
+                        showImportFile = true
+                    } label: {
+                        Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
+                    }
+                    if #available(iOS 17.0, *), iCloudSyncEnabled {
+                        Divider()
                         Button {
+                            Task { await forceSyncProviders() }
+                        } label: {
+                            Label(AppLocalized("Force iCloud Sync"),
+                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+            } else if liquidGlassEnabled {
+                Button {
+                    let primary: [LiquidGlassMenuItem] = [
+                        LiquidGlassMenuItem(title: AppLocalized("Add Provider"), systemImage: "plus") {
                             showAddProvider = true
-                        } label: {
-                            Label(AppLocalized("Add Provider"), systemImage: "plus")
-                        }
-                        Button {
+                        },
+                        LiquidGlassMenuItem(title: AppLocalized("Import Provider"), systemImage: "square.and.arrow.down") {
                             showImportFile = true
-                        } label: {
-                            Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
-                        }
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            Divider()
-                            Button {
+                        },
+                    ]
+                    var sections = [LiquidGlassMenuSection(items: primary)]
+                    if #available(iOS 17.0, *), iCloudSyncEnabled {
+                        sections.append(LiquidGlassMenuSection(items: [
+                            LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
                                 Task { await forceSyncProviders() }
-                            } label: {
-                                Label(AppLocalized("Force iCloud Sync"),
-                                      systemImage: "arrow.triangle.2.circlepath.icloud")
                             }
-                        }
-                    } label: {
-                        Image(systemName: "plus")
+                        ]))
                     }
+                    LiquidGlassPopoverMenu.present(sections: sections)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
+                }
+            } else {
+                Menu {
+                    Button {
+                        showAddProvider = true
+                    } label: {
+                        Label(AppLocalized("Add Provider"), systemImage: "plus")
+                    }
+                    Button {
+                        showImportFile = true
+                    } label: {
+                        Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
+                    }
+                    if #available(iOS 17.0, *), iCloudSyncEnabled {
+                        Divider()
+                        Button {
+                            Task { await forceSyncProviders() }
+                        } label: {
+                            Label(AppLocalized("Force iCloud Sync"),
+                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "plus")
                 }
             }
         }

@@ -304,14 +304,12 @@ struct SettingsSheet: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Text("Done")
-                            .modifier(LiquidGlassNavBarPillChrome())
-                    }
+            .nagramSettingsTrailingBar {
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Done")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             }
             .navigationDestination(for: SettingsDestination.self) { dest in

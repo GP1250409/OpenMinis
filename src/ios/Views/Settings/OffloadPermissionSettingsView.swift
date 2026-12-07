@@ -74,21 +74,19 @@ struct OffloadPermissionSettingsView: View {
         }
         .navigationTitle("Permissions")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    manager.setAllBypass()
-                    // The minis-config master switch is a separate
-                    // store from OffloadPermissionManager (different
-                    // subsystem) so its own setAllBypass doesn't touch
-                    // it. Flip it on here so "Set All Bypass" really
-                    // does enable everything the user can see on this
-                    // screen.
-                    configGate.enabled = true
-                } label: {
-                    Text("Set All Bypass")
-                        .modifier(LiquidGlassNavBarPillChrome())
-                }
+        .nagramSettingsTrailingBar {
+            Button {
+                manager.setAllBypass()
+                // The minis-config master switch is a separate
+                // store from OffloadPermissionManager (different
+                // subsystem) so its own setAllBypass doesn't touch
+                // it. Flip it on here so "Set All Bypass" really
+                // does enable everything the user can see on this
+                // screen.
+                configGate.enabled = true
+            } label: {
+                Text("Set All Bypass")
+                    .modifier(LiquidGlassNavBarPillChrome())
             }
         }
     }

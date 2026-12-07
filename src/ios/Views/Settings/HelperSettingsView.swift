@@ -90,17 +90,15 @@ struct HelperSettingsView: View {
         }
         .navigationTitle(AppLocalized("Sub Agents"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .nagramSettingsTrailingBar {
             if roster.count > 1 {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        withAnimation {
-                            editMode = editMode.isEditing ? .inactive : .active
-                        }
-                    } label: {
-                        Text(editMode.isEditing ? "Done" : "Edit")
-                            .modifier(LiquidGlassNavBarPillChrome())
+                Button {
+                    withAnimation {
+                        editMode = editMode.isEditing ? .inactive : .active
                     }
+                } label: {
+                    Text(editMode.isEditing ? "Done" : "Edit")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             }
         }

@@ -544,6 +544,25 @@ def check_wiring_contracts():
          and '.animation(.easeInOut(duration: 0.26), value: isLegacyGlassActive)' not in grouped_list
          and 'window.layoutIfNeeded()' not in grouped_list,
          'Chat tool/thinking/user_ask/helper/user-bubble capsules share unified 20pt continuous radius, Settings trailing capsules sync with < on push/pop, Default Theme switch keeps 26pt corners locked, and Liquid Glass toggle animates in-place without bottom slide'),
+        # 20. Plan A: Nagram per-page trailing bar chrome (0ms push/pop, bypassing iOS 16 ToolbarBridge) + window snapshot cross-dissolve on Liquid Glass toggle
+        ('func nagramSettingsTrailingBar<' in settings_chrome
+         and 'final class NagramSettingsTrailingHostView: UIView' in settings_chrome
+         and 'shouldPassThroughNavBarHit(' in settings_chrome
+         and 'nagramSettings_hitTest(_:with:)' in settings_chrome
+         and 'perVCEdgeEffects:' in settings_chrome
+         and '.nagramSettingsTrailingBar {' in settings_sheet
+         and '.nagramSettingsTrailingBar {' in skills_mgmt
+         and '.nagramSettingsTrailingBar {' in env_vars
+         and '.nagramSettingsTrailingBar {' in provider_instances
+         and '.nagramSettingsTrailingBar {' in model_groups
+         and '.nagramSettingsTrailingBar {' in helper_settings
+         and '.nagramSettingsTrailingBar {' in mcp_integrations
+         and '.nagramSettingsTrailingBar {' in mounted_folders
+         and '.nagramSettingsTrailingBar {' in offload_perms
+         and '.nagramSettingsTrailingBar {' in log_mgmt
+         and 'performLiquidGlassCrossDissolve' in appearance_settings
+         and 'snapshotView(afterScreenUpdates: false)' in appearance_settings,
+         'Plan A per-page NagramSettingsTrailingHostView + per-VC edgeEffectView + hitTest pass-through eliminate iOS 16 ToolbarBridge trailing delay across Settings, and Liquid Glass toggle uses smooth window snapshot cross-dissolve'),
     ]
 
     for ok, msg in checks:

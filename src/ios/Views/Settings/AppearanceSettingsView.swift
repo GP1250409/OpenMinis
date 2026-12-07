@@ -412,6 +412,38 @@ struct AppearanceSettingsView: View {
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @State private var pickedWallpaperItem: PhotosPickerItem?
 
+    /// Nagram-style window snapshot cross-dissolve for Liquid Glass mode toggling:
+    /// captures the pre-toggle frame, applies row-height / margin / corner /
+    /// navigation-bar changes instantaneously behind the snapshot (preventing
+    /// any bottom-of-screen section slide), then dissolves smoothly over 0.26s.
+    private static func performLiquidGlassCrossDissolve(_ apply: () -> Void) {
+        guard !UIAccessibility.isReduceMotionEnabled,
+              let scene = UIApplication.shared.connectedScenes
+                  .compactMap({ $0 as? UIWindowScene })
+                  .first(where: { $0.activationState == .foregroundActive })
+                  ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let window = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first,
+              let snapshot = window.snapshotView(afterScreenUpdates: false) else {
+            apply()
+            return
+        }
+        snapshot.frame = window.bounds
+        snapshot.isUserInteractionEnabled = false
+        window.addSubview(snapshot)
+        apply()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+            UIView.animate(
+                withDuration: 0.26,
+                delay: 0.0,
+                options: [.curveEaseInOut, .allowUserInteraction]
+            ) {
+                snapshot.alpha = 0.0
+            } completion: { _ in
+                snapshot.removeFromSuperview()
+            }
+        }
+    }
+
     private var isZhLocale: Bool {
         if !appLanguage.isEmpty { return appLanguage.hasPrefix("zh") }
         return Locale.preferredLanguages.first?.hasPrefix("zh") == true
@@ -473,7 +505,15 @@ struct AppearanceSettingsView: View {
                 Section {
                     Toggle(
                         Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "液态玻璃效果" : "Liquid Glass",
-                        isOn: $liquidGlassLegacyEnabled
+                        isOn: Binding(
+                            get: { liquidGlassLegacyEnabled },
+                            set: { newValue in
+                                guard liquidGlassLegacyEnabled != newValue else { return }
+                                Self.performLiquidGlassCrossDissolve {
+                                    liquidGlassLegacyEnabled = newValue
+                                }
+                            }
+                        )
                     )
                     .onChange(of: liquidGlassLegacyEnabled) { _ in
                         NotificationCenter.default.post(

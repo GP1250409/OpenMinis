@@ -83,33 +83,31 @@ struct MCPIntegrationsView: View {
                 }
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if #available(iOS 26.0, *) {
-                    mcpAddMenu
-                } else if liquidGlassEnabled {
-                    LiquidGlassAnchorMenuButton(
-                        horizontalAnchor: .trailing,
-                        buildSections: {
-                            [
-                                LiquidGlassMenuSection(items: [
-                                    LiquidGlassMenuItem(title: AppLocalized("Add Server"), systemImage: "plus") {
-                                        showAddForm = true
-                                    },
-                                    LiquidGlassMenuItem(title: AppLocalized("Import JSON"), systemImage: "doc.text") {
-                                        showJSONImport = true
-                                    },
-                                ])
-                            ]
-                        }
-                    ) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+        .nagramSettingsTrailingBar {
+            if #available(iOS 26.0, *) {
+                mcpAddMenu
+            } else if liquidGlassEnabled {
+                LiquidGlassAnchorMenuButton(
+                    horizontalAnchor: .trailing,
+                    buildSections: {
+                        [
+                            LiquidGlassMenuSection(items: [
+                                LiquidGlassMenuItem(title: AppLocalized("Add Server"), systemImage: "plus") {
+                                    showAddForm = true
+                                },
+                                LiquidGlassMenuItem(title: AppLocalized("Import JSON"), systemImage: "doc.text") {
+                                    showJSONImport = true
+                                },
+                            ])
+                        ]
                     }
-                } else {
-                    mcpAddMenu
+                ) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
+            } else {
+                mcpAddMenu
             }
         }
         .sheet(isPresented: $showAddForm) {

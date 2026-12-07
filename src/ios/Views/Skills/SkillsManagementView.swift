@@ -120,76 +120,72 @@ struct SkillsManagementView: View {
         .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text(AppLocalized("Search skills")))
         .task { await store.reloadAsync() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if #available(iOS 26.0, *) {
-                    skillsSortMenu
-                } else if liquidGlassEnabled {
-                    LiquidGlassAnchorMenuButton(
-                        horizontalAnchor: .trailing,
-                        buildSections: {
-                            let sortItems = SkillSortKey.allCases.map { key in
-                                LiquidGlassMenuItem(
-                                    title: key.localizedTitle,
-                                    isSelected: sortKeyRaw == key.rawValue
-                                ) {
-                                    sortKeyRaw = key.rawValue
-                                }
-                            }
-                            let dirItem = LiquidGlassMenuItem(
-                                title: sortAscending ? AppLocalized("Ascending") : AppLocalized("Descending"),
-                                systemImage: sortAscending ? "arrow.up" : "arrow.down"
+        .nagramSettingsTrailingBar {
+            if #available(iOS 26.0, *) {
+                skillsSortMenu
+            } else if liquidGlassEnabled {
+                LiquidGlassAnchorMenuButton(
+                    horizontalAnchor: .trailing,
+                    buildSections: {
+                        let sortItems = SkillSortKey.allCases.map { key in
+                            LiquidGlassMenuItem(
+                                title: key.localizedTitle,
+                                isSelected: sortKeyRaw == key.rawValue
                             ) {
-                                sortAscending.toggle()
+                                sortKeyRaw = key.rawValue
                             }
-                            return [
-                                LiquidGlassMenuSection(headerTitle: AppLocalized("Sort By"), items: sortItems),
-                                LiquidGlassMenuSection(items: [dirItem]),
-                            ]
                         }
-                    ) {
-                        Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 15, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                        let dirItem = LiquidGlassMenuItem(
+                            title: sortAscending ? AppLocalized("Ascending") : AppLocalized("Descending"),
+                            systemImage: sortAscending ? "arrow.up" : "arrow.down"
+                        ) {
+                            sortAscending.toggle()
+                        }
+                        return [
+                            LiquidGlassMenuSection(headerTitle: AppLocalized("Sort By"), items: sortItems),
+                            LiquidGlassMenuSection(items: [dirItem]),
+                        ]
                     }
-                } else {
-                    skillsSortMenu
+                ) {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
+            } else {
+                skillsSortMenu
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                if #available(iOS 26.0, *) {
-                    skillsAddMenu
-                } else if liquidGlassEnabled {
-                    LiquidGlassAnchorMenuButton(
-                        horizontalAnchor: .trailing,
-                        buildSections: {
-                            var sections: [LiquidGlassMenuSection] = [
-                                LiquidGlassMenuSection(items: [
-                                    LiquidGlassMenuItem(title: AppLocalized("Import Skill"), systemImage: "square.and.arrow.down") {
-                                        showImportSheet = true
-                                    },
-                                    LiquidGlassMenuItem(title: AppLocalized("Minis Skills"), systemImage: "globe") {
-                                        showSkillsBrowser = true
-                                    },
-                                ])
-                            ]
-                            if #available(iOS 17.0, *), iCloudSyncEnabled {
-                                sections.append(LiquidGlassMenuSection(items: [
-                                    LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync All"), systemImage: "icloud.and.arrow.up") {
-                                        forceSyncAllSkills()
-                                    }
-                                ]))
-                            }
-                            return sections
+            if #available(iOS 26.0, *) {
+                skillsAddMenu
+            } else if liquidGlassEnabled {
+                LiquidGlassAnchorMenuButton(
+                    horizontalAnchor: .trailing,
+                    buildSections: {
+                        var sections: [LiquidGlassMenuSection] = [
+                            LiquidGlassMenuSection(items: [
+                                LiquidGlassMenuItem(title: AppLocalized("Import Skill"), systemImage: "square.and.arrow.down") {
+                                    showImportSheet = true
+                                },
+                                LiquidGlassMenuItem(title: AppLocalized("Minis Skills"), systemImage: "globe") {
+                                    showSkillsBrowser = true
+                                },
+                            ])
+                        ]
+                        if #available(iOS 17.0, *), iCloudSyncEnabled {
+                            sections.append(LiquidGlassMenuSection(items: [
+                                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync All"), systemImage: "icloud.and.arrow.up") {
+                                    forceSyncAllSkills()
+                                }
+                            ]))
                         }
-                    ) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                        return sections
                     }
-                } else {
-                    skillsAddMenu
+                ) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
+            } else {
+                skillsAddMenu
             }
         }
         .sheet(isPresented: $showImportSheet) {

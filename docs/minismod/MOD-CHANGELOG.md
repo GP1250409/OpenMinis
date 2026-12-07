@@ -107,6 +107,17 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-07 · 方案 A：设置页对齐 Nagram 页面自持有右上角胶囊（0ms 随页滑入滑出）+ 液态玻璃开关全窗口快照柔化过渡
+- **改动目的**：根治 iOS 16 `NavigationStack` 异步 `.toolbar` 桥接导致的设置页右上角胶囊进出二级页延迟，并解决液态玻璃开关切换在去滑落后偏生硬的问题：
+  1. **方案 A：设置页每页自持有顶栏羽化与右上角胶囊宿主（`NagramSettingsChrome.swift` + 14 个设置页）**：
+     - 定位本质原因：iOS 16 SwiftUI `NavigationStack` 的 `ToolbarBridge` 在 push/pop 转场结束（`didShowViewController`）后才异步回填/重建 `UINavigationItem.rightBarButtonItems`，而 Nagram（Telegram-iOS）每个控制器自己持有顶栏，按钮随页面第 0 帧直接滑入滑出。
+     - 架构落地：在 `NagramSettingsChrome.swift` 中将顶栏羽化层下沉为每页独立 `perVCEdgeEffects`，新增 `NagramSettingsTrailingHostView` 与 `.nagramSettingsTrailingBar { ... }`（iOS 16–25 液态玻璃开启时将右侧胶囊直接挂载在页面自身的 `vc.view` 顶部、位于每页羽化层之上并与 `<` 严格水平镜像对齐；iOS 26+ 或关闭液态玻璃时自动退回原生 `.toolbar`）；新增受管 `UINavigationBar.hitTest` 局部穿透（仅穿透至可见右侧胶囊区域，完全不影响 `<`、搜索栏及原生控件），并在 `prepareBeforePush` 同步预热挂载、搜索激活时同步淡隐避让 `×` 按钮。
+     - 全量接入 `SettingsSheet`、`SkillsManagementView`、`EnvironmentVariablesView`、`ProviderInstancesView`、`ProviderInstanceDetailView`、`ModelGroupsView`、`ModelGroupDetailView`、`HelperSettingsView`、`MemoryManagementView`、`MCPIntegrationsView`、`MountedFoldersSettingsView`、`OffloadPermissionSettingsView`、`LogManagementView`、`MountDetailView`、`BackupHistoryDetailView`、`CloudSyncSettingsView`。
+  2. **液态玻璃开关全窗口快照柔化过渡（`AppearanceSettingsView.swift`）**：
+     - 借鉴 Telegram/Nagram 主题切换机制，新增 `performLiquidGlassCrossDissolve`：开关翻转瞬间抓取 `window.snapshotView(afterScreenUpdates: false)` 覆盖顶层，在快照背后瞬时完成行高（`52pt ↔ 44pt`）、圆角（`26pt ↔ 10pt`）、边距与导航栏切换（彻底杜绝底部页面滑落），随后 `0.26s` 柔和淡出快照，呈现丝滑无跳变的原地渐融效果。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `81` 项接线合约；全部本地回归通过后推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建。
+
 ### `mod-global-theme-20261206` · 2026-12-07 · 统一聊天页胶囊/卡片 20pt 圆角、消除设置页右上角胶囊转场延迟、根治切回默认主题圆角跳变与关闭液态玻璃底部滑落
 - **改动目的**：针对实测截图与三段对比录屏反馈的 4 项精细打磨一次性落地：
   1. **聊天页五类胶囊/卡片统一 `20pt` `.continuous` 连续圆角**：

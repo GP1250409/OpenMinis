@@ -94,17 +94,15 @@ struct MountedFoldersSettingsView: View {
         }
         .navigationTitle("Mount External Folders")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    showingPicker = true
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
-                }
-                .disabled(model.isAtCapacity)
+        .nagramSettingsTrailingBar {
+            Button {
+                showingPicker = true
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
             }
+            .disabled(model.isAtCapacity)
         }
         .sheet(isPresented: $showingPicker) {
             FolderPicker { url in

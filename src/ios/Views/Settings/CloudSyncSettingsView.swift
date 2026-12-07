@@ -711,30 +711,26 @@ struct SyncLogView: View {
         }
         .navigationTitle("iCloud Sync Logs")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    let report = store.exportSanitizedReport()
-                    let tempURL = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("minis-sync-diagnostic.txt")
-                    try? report.write(to: tempURL, atomically: true, encoding: .utf8)
-                    shareItem = ShareFileItem(url: tempURL)
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 15, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
-                }
-                .disabled(store.entries.isEmpty)
+        .nagramSettingsTrailingBar {
+            Button {
+                let report = store.exportSanitizedReport()
+                let tempURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("minis-sync-diagnostic.txt")
+                try? report.write(to: tempURL, atomically: true, encoding: .utf8)
+                shareItem = ShareFileItem(url: tempURL)
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 15, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    store.clear()
-                } label: {
-                    Text("Clear")
-                        .modifier(LiquidGlassNavBarPillChrome(foregroundTint: .red))
-                }
-                .disabled(store.entries.isEmpty)
+            .disabled(store.entries.isEmpty)
+            Button {
+                store.clear()
+            } label: {
+                Text("Clear")
+                    .modifier(LiquidGlassNavBarPillChrome(foregroundTint: .red))
             }
+            .disabled(store.entries.isEmpty)
         }
         .sheet(item: $shareItem) { item in
             SyncLogShareSheet(url: item.url)

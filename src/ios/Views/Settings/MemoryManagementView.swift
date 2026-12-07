@@ -59,27 +59,25 @@ struct MemoryManagementView: View {
         }
         .navigationTitle("Memory")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .nagramSettingsTrailingBar {
             // The iOS 17 check lives in `showsForceSync`, not here: an
             // `if #available` inside a ToolbarContentBuilder needs
             // buildLimitedAvailability, which the Xcode 27.1 SDK marks iOS
             // 17.5+, so it no longer compiles for the 16.0 target.
             if showsForceSync {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            if #available(iOS 17.0, *) {
-                                Task { await forceSyncMemory() }
-                            }
-                        } label: {
-                            Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                Menu {
+                    Button {
+                        if #available(iOS 17.0, *) {
+                            Task { await forceSyncMemory() }
                         }
                     } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 15, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                        Label(AppLocalized("Force iCloud Sync"),
+                              systemImage: "arrow.triangle.2.circlepath.icloud")
                     }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
         }
@@ -260,7 +258,7 @@ private struct MemoryFileEditView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(fileName)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .nagramSettingsTrailingBar {
             // [T-global-memory-save-always-visible] Save is ALWAYS visible
             // once the editor is open. Previously it was gated on `hasChanges`,
             // which only flips via `onChange(of: content)`. On macOS a paste
@@ -269,13 +267,11 @@ private struct MemoryFileEditView: View {
             // user had to press Return to reveal it. Keeping it always present
             // sidesteps every input-source quirk. `save()` is a harmless
             // no-op rewrite when nothing changed.
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    save()
-                } label: {
-                    Text("Save")
-                        .modifier(LiquidGlassNavBarPillChrome())
-                }
+            Button {
+                save()
+            } label: {
+                Text("Save")
+                    .modifier(LiquidGlassNavBarPillChrome())
             }
         }
         .onAppear {

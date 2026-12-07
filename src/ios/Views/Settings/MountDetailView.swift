@@ -133,16 +133,14 @@ struct MountDetailView: View {
         }
         .navigationTitle(context.canRename ? AppLocalized("Edit Mount") : AppLocalized("Folder Details"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    save()
-                } label: {
-                    Text(AppLocalized("Save"))
-                        .modifier(LiquidGlassNavBarPillChrome())
-                }
-                .disabled(!canSave)
+        .nagramSettingsTrailingBar {
+            Button {
+                save()
+            } label: {
+                Text(AppLocalized("Save"))
+                    .modifier(LiquidGlassNavBarPillChrome())
             }
+            .disabled(!canSave)
         }
         .sheet(isPresented: $showingBrowser) {
             NavigationStack {

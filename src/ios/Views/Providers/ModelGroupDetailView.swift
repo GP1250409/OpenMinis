@@ -89,21 +89,19 @@ struct ModelGroupDetailView: View {
         }
         .navigationTitle(group?.name ?? "Group")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .nagramSettingsTrailingBar {
             if let group {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            UIPasteboard.general.string = "group:\(group.id)"
-                            MinisToast.show(AppLocalized("Copied: \(group.name)"))
-                        } label: {
-                            Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
-                        }
+                Menu {
+                    Button {
+                        UIPasteboard.general.string = "group:\(group.id)"
+                        MinisToast.show(AppLocalized("Copied: \(group.name)"))
                     } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 15, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                        Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
                     }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
         }

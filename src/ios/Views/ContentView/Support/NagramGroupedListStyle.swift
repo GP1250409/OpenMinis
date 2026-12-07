@@ -500,7 +500,7 @@ enum NagramGroupedListStyler {
             queue: .main
         ) { _ in
             MainActor.assumeIsolated {
-                refreshAllActiveCollectionViews(animated: !UIAccessibility.isReduceMotionEnabled)
+                refreshAllActiveCollectionViews(animated: false)
             }
         }
         themeObserver = NotificationCenter.default.addObserver(
