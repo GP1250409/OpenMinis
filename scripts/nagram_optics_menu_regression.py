@@ -563,6 +563,26 @@ def check_wiring_contracts():
          and 'performLiquidGlassCrossDissolve' in appearance_settings
          and 'snapshotView(afterScreenUpdates: false)' in appearance_settings,
          'Plan A per-page NagramSettingsTrailingHostView + per-VC edgeEffectView + hitTest pass-through eliminate iOS 16 ToolbarBridge trailing delay across Settings, and Liquid Glass toggle uses smooth window snapshot cross-dissolve'),
+        # 21. Full NextAlone/Nagram-iOS floating platter nav-bar transition (springs, ScalePulse, TranslationKick, CAKeyframeAnimation animateShape, GlassHold)
+        ('struct NagramNavigationSpring:' in optics
+         and 'enum NagramNavigationGlassSettings' in optics
+         and 'duration: 0.416, bounce: 0.25' in optics
+         and 'pulseDownHeightDelay: Double = 0.113' in optics
+         and 'pulseDownWidthDelay: Double = 0.142' in optics
+         and 'kickFactor: CGFloat = 6.0' in optics
+         and 'struct NagramSpringCurve:' in optics
+         and 'struct NagramGlassPulseCurve:' in optics
+         and 'struct NagramKickCurve:' in optics
+         and 'func animateShape(' in optics
+         and 'var nagramSuppressGlassSurface: Bool' in optics
+         and 'final class NagramSettingsGlassHold' in settings_chrome
+         and 'final class NagramSettingsPlatterTransitionView: UIView' in settings_chrome
+         and 'func beginTransition(isInteractive: Bool, toTop: Bool)' in settings_chrome
+         and 'func endInteraction(towardTop: Bool)' in settings_chrome
+         and 'func extractCapsuleSlots(' in settings_chrome
+         and 'notifyWhenInteractionChanges' in settings_chrome
+         and 'isHeldByTransition' in settings_chrome,
+         'Settings nav bar upgrades to full Nagram-iOS detached floating platter transition (analytical springs, ScalePulse, TranslationKick, keyframe animateShape, interactive swipe-back hold-until-release, and lingering GlassHold)'),
     ]
 
     for ok, msg in checks:

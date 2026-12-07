@@ -107,6 +107,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-07 · 完整复刻 NextAlone/Nagram-iOS 顶层浮层胶囊转场（解析弹簧 + 槽位配对原地变形 + 关键帧形变 + 滞留移交）
+- **改动目的**：基于 `NextAlone/Nagram-iOS` 最新 `main` 分支源码（`NavigationTransitionSpring.swift`、`NavigationBarGlassAnimation.swift`、`NavigationBarPlatterTransitionView.swift`、`NavigationBarGlassHold.swift`、`NavigationBarTransitionLayer.swift`、`GlassBackgroundComponent.swift`），在方案 A（每页脱离 SwiftUI `.toolbar` 的独立胶囊宿主）基础上升级为真正的顶层浮层胶囊转场，适配 iOS 16–25：
+  1. **解析解弹簧、脉冲/甩动曲线与 Render-Server 关键帧形变（`NagramOptics.swift`）**：
+     - 1:1 移植 `NagramNavigationSpring`（精确阻尼谐振解析解与 SwiftUI `Spring(duration:bounce:)` 映射）、`NagramNavigationGlassSettings`（`Spring(0.416, bounce: 0.25)`、`blurRadius = 10`、`matchScale = 0.2`、`ScalePulse` `1.2×` 峰值 + `0.113s / 0.142s` 双轴回落、`TranslationKick` `Δ / 6.0`、`matchedMinDelay = 0.083s`、`tintCrossFade response = 0.3`）、`NagramSpringCurve`（支持 `retargeted(at:)` 与 `rebased(by:)`）、`NagramGlassPulseCurve`、`NagramKickCurve` 及 120Hz `NagramKeyframeTiming`；
+     - 为 `NagramGlassUIView` 新增 `animateShape(sizes:cornerRadii:timing:)` 与 `clearShapeAnimations()`，同步为 `clipContainer`、`CABackdropLayer`、`fillLayer`、`innerRimLayer`、`outerHairlineLayer` 及 `shadowPath` 挂载 `CAKeyframeAnimation` 关键帧，形变全程运行于 Render Server 零撕裂；
+     - 新增 `@Environment(\.nagramSuppressGlassSurface)`，支持转场浮层以零快照、纯矢量方式复刻单个胶囊内部文字/图标切片，首帧无模糊、无 `afterScreenUpdates: true` 风险。
+  2. **顶层独立浮层配对变形与滞留移交状态机（`NagramSettingsChrome.swift`）**：
+     - `NagramSettingsTrailingHostView` 支持按外侧优先提取单个胶囊槽位（`extractCapsuleSlots`）与纯内容矢量切片（`NagramPlatterContentSliceView`），并与 `NagramSettingsBackCapsuleButton` 共同支持 `isHeldByTransition`（视觉隐藏但保持 `hitTest` 热区武装，用户触摸瞬间零丢点击打断交还）；
+     - 新增 `NagramSettingsPlatterTransitionView` 挂载于 `UINavigationController.view` 顶层，实现按 `.leading` / `.trailing(0)` / `.trailing(1)` 角色配对的三种 Nagram 过渡策略：**同槽位原地变形 + `ScalePulse` + `0.2×` 虚化交叉换字 + 着色淡变**、**右侧多出胶囊带 `0.083s` 延迟与 `Δ/6` 甩动缩入/长出相邻胶囊**、**无伙伴胶囊 `1.2×`（单轴上限 `+16pt`）+ `blur 10` 原地消融/显形**；
+     - 右滑返回交互期间保持当前页胶囊悬停待命，经 `coordinator.notifyWhenInteractionChanges` 在松手瞬间调用 `endInteraction(towardTop:)` 一次性切换；页面滑完后由 `NagramSettingsGlassHold` 滞留压住目标页真胶囊至回弹自然落稳（含触摸打断、布局变动打断与 `1.6s` 安全上限兜底）。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `82` 项接线合约；全部本地回归通过后推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建。
+
 ### `mod-global-theme-20261206` · 2026-12-07 · 方案 A：设置页对齐 Nagram 页面自持有右上角胶囊（0ms 随页滑入滑出）+ 液态玻璃开关全窗口快照柔化过渡
 - **改动目的**：根治 iOS 16 `NavigationStack` 异步 `.toolbar` 桥接导致的设置页右上角胶囊进出二级页延迟，并解决液态玻璃开关切换在去滑落后偏生硬的问题：
   1. **方案 A：设置页每页自持有顶栏羽化与右上角胶囊宿主（`NagramSettingsChrome.swift` + 14 个设置页）**：

@@ -186,21 +186,25 @@ private struct NagramSettingsTrailingBarModifier<Trailing: View>: ViewModifier {
     func body(content: Content) -> some View {
         let erased = AnyView(content)
         if usesPerPageTrailingHost {
-            let hosted = AnyView(
-                HStack(spacing: 8) {
-                    trailing()
-                }
-                .buttonStyle(.plain)
-                .environment(\.colorScheme, colorScheme)
-                .environment(\.appTheme, appTheme)
-                .environment(\.locale, locale)
-                .environment(\.layoutDirection, layoutDirection)
-                .fixedSize()
-                .ignoresSafeArea()
+            let base = HStack(spacing: 8) {
+                trailing()
+            }
+            .buttonStyle(.plain)
+            .environment(\.colorScheme, colorScheme)
+            .environment(\.appTheme, appTheme)
+            .environment(\.locale, locale)
+            .environment(\.layoutDirection, layoutDirection)
+            .fixedSize()
+            .ignoresSafeArea()
+            let hosted = AnyView(base)
+            let contentOnly = AnyView(
+                base
+                    .environment(\.nagramSuppressGlassSurface, true)
+                    .allowsHitTesting(false)
             )
             erased
                 .background(
-                    NagramSettingsTrailingHostProbe(content: hosted)
+                    NagramSettingsTrailingHostProbe(content: hosted, contentOnly: contentOnly)
                         .frame(width: 0, height: 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -218,15 +222,90 @@ private struct NagramSettingsTrailingBarModifier<Trailing: View>: ViewModifier {
     }
 }
 
+/// Lightweight wrapper retaining a content-only SwiftUI hosting controller
+/// clipped to one individual trailing capsule's bounds during a platter morph.
+@MainActor
+private final class NagramPlatterContentSliceView: UIView {
+    private let hostingController: UIHostingController<AnyView>
+
+    init(contentOnlyView: AnyView, hostSize: CGSize, sliceFrameInHost: CGRect) {
+        let hc = UIHostingController(rootView: contentOnlyView)
+        hc.view.backgroundColor = .clear
+        hc.view.isOpaque = false
+        hc.view.clipsToBounds = false
+        hc.view.isUserInteractionEnabled = false
+        if #available(iOS 16.4, *) {
+            hc.safeAreaRegions = []
+        }
+        self.hostingController = hc
+        super.init(frame: CGRect(origin: .zero, size: sliceFrameInHost.size))
+        backgroundColor = .clear
+        isOpaque = false
+        clipsToBounds = true
+        isUserInteractionEnabled = false
+
+        hc.view.frame = CGRect(
+            x: -sliceFrameInHost.minX,
+            y: -sliceFrameInHost.minY,
+            width: hostSize.width,
+            height: hostSize.height
+        )
+        addSubview(hc.view)
+        UIView.performWithoutAnimation {
+            hc.view.setNeedsLayout()
+            hc.view.layoutIfNeeded()
+        }
+        hideEmbeddedGlassViews(in: hc.view)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func hideEmbeddedGlassViews(in root: UIView) {
+        var queue: [UIView] = root.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if current is NagramGlassUIView {
+                current.isHidden = true
+                continue
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+    }
+}
+
 /// Pure-UIKit container mounted directly on a Settings page's `UIViewController.view`
 /// above its per-page `NagramEdgeEffectUIView`, hosting the page's trailing
-/// SwiftUI glass capsules so they slide natively with the page at 0ms delay.
+/// SwiftUI glass capsules so they slide natively with the page at 0ms delay and
+/// expose exact capsule slots to `NagramSettingsPlatterTransitionView`.
 @MainActor
 final class NagramSettingsTrailingHostView: UIView {
+    struct ExtractedCapsuleSlot {
+        let frameInNav: CGRect
+        let frameInHost: CGRect
+        let tintColor: UIColor?
+        let signature: String
+    }
+
     let hostingController: UIHostingController<AnyView>
+    private var contentOnlyView: AnyView
     private weak var ownerVC: UIViewController?
 
-    init(rootView: AnyView) {
+    /// While true, the real SwiftUI trailing capsules stay visually hidden
+    /// beneath `NagramSettingsPlatterTransitionView` while keeping `hitTest`
+    /// armed so a touch during the lingering settle phase interrupts the hold
+    /// atomically and delivers the tap straight to the real button.
+    var isHeldByTransition: Bool = false {
+        didSet {
+            guard oldValue != isHeldByTransition else { return }
+            hostingController.view.isHidden = isHeldByTransition
+        }
+    }
+    var onTouchDuringHold: (() -> Void)?
+
+    init(rootView: AnyView, contentOnlyView: AnyView) {
         let hc = UIHostingController(rootView: rootView)
         hc.view.backgroundColor = .clear
         hc.view.isOpaque = false
@@ -235,6 +314,7 @@ final class NagramSettingsTrailingHostView: UIView {
             hc.safeAreaRegions = []
         }
         self.hostingController = hc
+        self.contentOnlyView = contentOnlyView
         super.init(frame: .zero)
         backgroundColor = .clear
         isOpaque = false
@@ -246,9 +326,85 @@ final class NagramSettingsTrailingHostView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func update(rootView: AnyView) {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if isHeldByTransition, !isHidden, alpha > 0.01, self.point(inside: point, with: event) {
+            onTouchDuringHold?()
+        }
+        return super.hitTest(point, with: event)
+    }
+
+    func update(rootView: AnyView, contentOnlyView: AnyView) {
         hostingController.rootView = rootView
+        self.contentOnlyView = contentOnlyView
         syncGlassLightShadowSuppression()
+    }
+
+    /// Extracts each individual visible glass capsule inside this trailing host,
+    /// sorted from outermost trailing edge inward (`.trailing(0)`, `.trailing(1)`, ...)
+    /// in resting `nav.view` coordinates (immune to mid-transition parallax x-offset).
+    func extractCapsuleSlots(in vcView: UIView, navRestOriginY: CGFloat, ownerKey: String) -> [ExtractedCapsuleSlot] {
+        guard !isHidden, bounds.width > 1.0, bounds.height > 1.0 else { return [] }
+        let wasHidden = hostingController.view.isHidden
+        if wasHidden {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            hostingController.view.isHidden = false
+            CATransaction.commit()
+        }
+        UIView.performWithoutAnimation {
+            hostingController.view.frame = bounds
+            hostingController.view.layoutIfNeeded()
+        }
+        var found: [(glass: NagramGlassUIView, frameInHost: CGRect, frameInNav: CGRect)] = []
+        var queue: [UIView] = hostingController.view.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if let glass = current as? NagramGlassUIView {
+                if !glass.isHidden, glass.alpha > 0.01, glass.bounds.width > 10.0, glass.bounds.height > 10.0 {
+                    let frameInHost = glass.convert(glass.bounds, to: self)
+                    let frameInVC = glass.convert(glass.bounds, to: vcView)
+                    let frameInNav = frameInVC.offsetBy(dx: 0.0, dy: navRestOriginY)
+                    if frameInHost.width > 10.0 && frameInHost.height > 10.0 {
+                        found.append((glass, frameInHost, frameInNav))
+                    }
+                }
+                continue
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+        if wasHidden {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            hostingController.view.isHidden = true
+            CATransaction.commit()
+        }
+        let isRTL = vcView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        found.sort { lhs, rhs in
+            if isRTL {
+                return lhs.frameInNav.minX < rhs.frameInNav.minX
+            }
+            return lhs.frameInNav.maxX > rhs.frameInNav.maxX
+        }
+        return found.enumerated().map { index, item in
+            let wBucket = Int(round(item.frameInNav.width))
+            let hBucket = Int(round(item.frameInNav.height))
+            return ExtractedCapsuleSlot(
+                frameInNav: item.frameInNav,
+                frameInHost: item.frameInHost,
+                tintColor: item.glass.customTintColor,
+                signature: "\(ownerKey)#\(index)#\(wBucket)x\(hBucket)"
+            )
+        }
+    }
+
+    func makeContentSliceView(for frameInHost: CGRect) -> UIView {
+        NagramPlatterContentSliceView(
+            contentOnlyView: contentOnlyView,
+            hostSize: bounds.size,
+            sliceFrameInHost: frameInHost
+        )
     }
 
     func attach(to vc: UIViewController) {
@@ -336,6 +492,7 @@ final class NagramSettingsTrailingHostView: UIView {
 
 private struct NagramSettingsTrailingHostProbe: UIViewRepresentable {
     let content: AnyView
+    let contentOnly: AnyView
 
     final class ProbeView: UIView {
         var hostView: NagramSettingsTrailingHostView?
@@ -360,11 +517,11 @@ private struct NagramSettingsTrailingHostProbe: UIViewRepresentable {
             syncAttachment()
         }
 
-        func update(content: AnyView) {
+        func update(content: AnyView, contentOnly: AnyView) {
             if let hostView {
-                hostView.update(rootView: content)
+                hostView.update(rootView: content, contentOnlyView: contentOnly)
             } else {
-                hostView = NagramSettingsTrailingHostView(rootView: content)
+                hostView = NagramSettingsTrailingHostView(rootView: content, contentOnlyView: contentOnly)
             }
             syncAttachment()
         }
@@ -413,12 +570,12 @@ private struct NagramSettingsTrailingHostProbe: UIViewRepresentable {
         let v = ProbeView()
         v.isHidden = true
         v.isUserInteractionEnabled = false
-        v.update(content: content)
+        v.update(content: content, contentOnly: contentOnly)
         return v
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
-        uiView.update(content: content)
+        uiView.update(content: content, contentOnly: contentOnly)
     }
 
     static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
@@ -600,6 +757,39 @@ final class NagramSettingsBackCapsuleButton: UIControl {
     private var touchAnimator: NagramTouchAnimator?
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
     private let onTap: () -> Void
+
+    /// While true, the button's glass & chevron stay visually hidden beneath
+    /// `NagramSettingsPlatterTransitionView` while keeping `hitTest` active so
+    /// a touch during lingering settles immediately hands back control.
+    var isHeldByTransition: Bool = false {
+        didSet {
+            guard oldValue != isHeldByTransition else { return }
+            glassView.isHidden = isHeldByTransition
+            chevronView.isHidden = isHeldByTransition
+        }
+    }
+    var onTouchDuringHold: (() -> Void)?
+
+    static func makeBackChevronContentView(size: CGSize) -> UIView {
+        let container = UIView(frame: CGRect(origin: .zero, size: size))
+        container.backgroundColor = .clear
+        container.isUserInteractionEnabled = false
+        let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        let img = UIImageView(image: UIImage(systemName: "chevron.left", withConfiguration: cfg))
+        img.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+        img.contentMode = .center
+        img.isUserInteractionEnabled = false
+        img.frame = CGRect(x: -0.5, y: 0, width: size.width, height: size.height)
+        container.addSubview(img)
+        return container
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if isHeldByTransition, !isHidden, alpha > 0.01, self.point(inside: point, with: event) {
+            onTouchDuringHold?()
+        }
+        return super.hitTest(point, with: event)
+    }
 
     init(usesAutoLayoutSize: Bool = true, onTap: @escaping () -> Void) {
         self.onTap = onTap
@@ -1182,6 +1372,8 @@ private final class NagramSettingsNavBackdropAttachment {
     private var popGestureDelegate: NagramSettingsPopGestureDelegate?
     private var trackedControllers: [ObjectIdentifier: TrackedController] = [:]
     private var pendingOutgoingTrailingButtonIds: Set<ObjectIdentifier> = []
+    private var activePlatterView: NagramSettingsPlatterTransitionView?
+    private let glassHold = NagramSettingsGlassHold()
     private var lastAppliedThemeRevision: String? = nil
     private var isMutatingNavItems = false
     private nonisolated(unsafe) var observations: [NSKeyValueObservation] = []
@@ -1364,6 +1556,7 @@ private final class NagramSettingsNavBackdropAttachment {
                     bar.compactScrollEdgeAppearance = self.savedCompactScrollEdgeAppearance
                 }
                 self.removeAllPerVCEdgeEffects()
+                self.cancelActivePlatterTransition()
                 self.isAnimatingBackTransition = false
                 self.persistentBackButton?.removeFromSuperview()
                 self.persistentBackButton = nil
@@ -1386,6 +1579,7 @@ private final class NagramSettingsNavBackdropAttachment {
     }
 
     func teardown() {
+        cancelActivePlatterTransition()
         if let nav {
             NagramSettingsNavRegistry.unregister(for: nav)
         }
@@ -1719,6 +1913,9 @@ private final class NagramSettingsNavBackdropAttachment {
             contentAlpha = 1.0
         }
         let searchActive = isSearchActive(in: nav, bar: bar, contentFrame: contentFrame)
+        if searchActive && activePlatterView != nil {
+            cancelActivePlatterTransition()
+        }
         let shouldShow = hasBack && !barHidden && contentAlpha > 0.05 && !searchActive
         if button.isHidden != !shouldShow {
             button.isHidden = !shouldShow
@@ -1760,6 +1957,235 @@ private final class NagramSettingsNavBackdropAttachment {
         return false
     }
 
+    private func cancelActivePlatterTransition() {
+        isAnimatingBackTransition = false
+        glassHold.release()
+        if let platterView = activePlatterView {
+            platterView.stopAndClear()
+            platterView.removeFromSuperview()
+            activePlatterView = nil
+        }
+    }
+
+    private func buildPlatterSide(
+        for vc: UIViewController,
+        hasBackCapsule: Bool,
+        backFrameInNav: CGRect,
+        rowFrameInNav: CGRect,
+        in nav: UINavigationController
+    ) -> NagramSettingsPlatterTransitionView.Side {
+        let isDark = nav.traitCollection.userInterfaceStyle == .dark
+        var slots: [NagramSettingsPlatterTransitionView.Role: NagramSettingsPlatterTransitionView.SideSlot] = [:]
+
+        if hasBackCapsule, backFrameInNav.width > 1.0, backFrameInNav.height > 1.0 {
+            let chevron = NagramSettingsBackCapsuleButton.makeBackChevronContentView(size: backFrameInNav.size)
+            slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(
+                role: .leading,
+                frame: backFrameInNav,
+                contentView: chevron,
+                tintColor: nil,
+                signature: "nagram.back"
+            )
+        }
+
+        if let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc),
+           vc.isViewLoaded, let vcView = vc.view {
+            let navRestOriginY: CGFloat = (vcView.frame.height > 1.0 && vcView.frame.height < nav.view.bounds.height - 1.0)
+                ? vcView.frame.minY
+                : 0.0
+            let ownerKey = "\(ObjectIdentifier(vc).hashValue)"
+            let extracted = trailingHost.extractCapsuleSlots(
+                in: vcView,
+                navRestOriginY: navRestOriginY,
+                ownerKey: ownerKey
+            )
+            for (index, item) in extracted.enumerated() {
+                let role: NagramSettingsPlatterTransitionView.Role = .trailing(index)
+                let slice = trailingHost.makeContentSliceView(for: item.frameInHost)
+                slots[role] = NagramSettingsPlatterTransitionView.SideSlot(
+                    role: role,
+                    frame: item.frameInNav,
+                    contentView: slice,
+                    tintColor: item.tintColor,
+                    signature: item.signature
+                )
+            }
+        }
+
+        return NagramSettingsPlatterTransitionView.Side(
+            slots: slots,
+            rowFrame: rowFrameInNav,
+            isDark: isDark
+        )
+    }
+
+    private func startPlatterTransition(
+        on nav: UINavigationController,
+        coordinator: UIViewControllerTransitionCoordinator,
+        previousCount: Int,
+        newCount: Int
+    ) -> Bool {
+        guard let fromVC = coordinator.viewController(forKey: .from),
+              let toVC = coordinator.viewController(forKey: .to) else {
+            return false
+        }
+        let bar = nav.navigationBar
+        let contentView = findNavigationBarContentView(in: bar)
+        let contentFrame: CGRect
+        if let cv = contentView, cv.frame.height > 1.0 {
+            contentFrame = cv.frame
+        } else {
+            let fallbackHeight = min(max(bar.bounds.height, 44.0), 56.0)
+            contentFrame = CGRect(x: 0, y: 0, width: bar.bounds.width, height: fallbackHeight)
+        }
+        if isSearchActive(in: nav, bar: bar, contentFrame: contentFrame)
+            || fromVC.navigationItem.searchController?.isActive == true
+            || toVC.navigationItem.searchController?.isActive == true {
+            return false
+        }
+
+        // Ensure both endpoints have freshly laid-out per-VC trailing hosts.
+        syncPerVCChrome(for: fromVC, in: nav, isTop: false, searchActive: false)
+        syncPerVCChrome(for: toVC, in: nav, isTop: true, searchActive: false)
+
+        let button = ensurePersistentBackButton(on: bar, in: nav)
+        let d = NagramSettingsIconMetrics.backCapsuleDiameter
+        let isRTL = bar.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let rawMargin = contentView?.layoutMargins.left ?? bar.layoutMargins.left
+        let sideInset = max(16.0, min(20.0, rawMargin))
+        let backX = isRTL ? max(0.0, bar.bounds.width - sideInset - d) : sideInset
+        let backY = round((contentFrame.midY - d * 0.5) * 2.0) * 0.5
+        let backFrameInBar = CGRect(x: backX, y: backY, width: d, height: d)
+        let backFrameInNav = bar.convert(backFrameInBar, to: nav.view)
+        let rowFrameInNav = bar.convert(contentFrame, to: nav.view)
+
+        let isPush = newCount > previousCount
+        let fromHasBack = previousCount > 1
+        let toHasBack = newCount > 1
+
+        let fromSide = buildPlatterSide(
+            for: fromVC,
+            hasBackCapsule: fromHasBack,
+            backFrameInNav: backFrameInNav,
+            rowFrameInNav: rowFrameInNav,
+            in: nav
+        )
+        let toSide = buildPlatterSide(
+            for: toVC,
+            hasBackCapsule: toHasBack,
+            backFrameInNav: backFrameInNav,
+            rowFrameInNav: rowFrameInNav,
+            in: nav
+        )
+
+        if fromSide.slots.isEmpty && toSide.slots.isEmpty {
+            return false
+        }
+        // Fast path: depth >= 2 <-> depth >= 2 with neither side having trailing
+        // capsules only shows an identical stationary `<` — keep real `<` directly.
+        if previousCount >= 2 && newCount >= 2
+            && fromSide.slots.count == 1 && toSide.slots.count == 1
+            && fromSide.slots[.leading] != nil && toSide.slots[.leading] != nil {
+            return false
+        }
+
+        cancelActivePlatterTransition()
+
+        let bottomSide = isPush ? fromSide : toSide
+        let topSide = isPush ? toSide : fromSide
+
+        let platterView = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
+        platterView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        nav.view.addSubview(platterView)
+        nav.view.bringSubviewToFront(platterView)
+        activePlatterView = platterView
+
+        let fromHost = NagramSettingsNavRegistry.trailingHost(for: fromVC)
+        let toHost = NagramSettingsNavRegistry.trailingHost(for: toVC)
+        let heldHosts = [fromHost, toHost].compactMap { $0 }
+
+        isAnimatingBackTransition = true
+        button.layer.removeAllAnimations()
+        button.transform = .identity
+        button.isHidden = !(fromHasBack || toHasBack)
+        button.alpha = (fromHasBack || toHasBack) ? 1.0 : 0.0
+        button.isUserInteractionEnabled = (fromHasBack || toHasBack)
+
+        glassHold.hold(
+            backButton: button,
+            trailingHosts: heldHosts,
+            interrupted: { [weak self] in
+                guard let self else { return }
+                self.finishPlatterHandover()
+            }
+        )
+
+        platterView.onSettled = { [weak self] in
+            guard let self else { return }
+            if let nav = self.nav, nav.transitionCoordinator == nil {
+                self.finishPlatterHandover()
+            }
+        }
+
+        platterView.setSides(bottom: bottomSide, top: topSide)
+        platterView.beginTransition(isInteractive: coordinator.isInteractive, toTop: isPush)
+
+        if coordinator.isInteractive {
+            coordinator.notifyWhenInteractionChanges { [weak self, weak platterView] context in
+                let isCancelled = context.isCancelled
+                Task { @MainActor [weak self, weak platterView] in
+                    guard let self, let platterView, self.activePlatterView === platterView else { return }
+                    let towardTop = isPush ? !isCancelled : isCancelled
+                    platterView.endInteraction(towardTop: towardTop)
+                }
+            }
+        }
+
+        coordinator.animate(alongsideTransition: nil) { [weak self, weak platterView, weak fromVC, weak toVC] context in
+            let isCancelled = context.isCancelled
+            Task { @MainActor [weak self, weak platterView, weak fromVC, weak toVC] in
+                guard let self, let platterView, self.activePlatterView === platterView else { return }
+                let settledVC = isCancelled ? fromVC : toVC
+                let departedVC = isCancelled ? toVC : fromVC
+                if let departedVC,
+                   let departedHost = NagramSettingsNavRegistry.trailingHost(for: departedVC) {
+                    self.glassHold.releaseDepartedHost(departedHost)
+                }
+                let settledHost = settledVC.flatMap { NagramSettingsNavRegistry.trailingHost(for: $0) }
+                if let nav = self.nav {
+                    self.syncBackButtons()
+                    let settledHasBack = nav.viewControllers.count > 1
+                    self.persistentBackButton?.isHidden = !settledHasBack
+                    self.persistentBackButton?.alpha = settledHasBack ? 1.0 : 0.0
+                    self.persistentBackButton?.isUserInteractionEnabled = settledHasBack
+                }
+                self.glassHold.markSettled(host: settledHost)
+                if !platterView.isAnimating {
+                    self.finishPlatterHandover()
+                }
+            }
+        }
+
+        return true
+    }
+
+    private func finishPlatterHandover() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        isAnimatingBackTransition = false
+        glassHold.release()
+        if let platterView = activePlatterView {
+            platterView.stopAndClear()
+            platterView.removeFromSuperview()
+            activePlatterView = nil
+        }
+        if let nav {
+            persistentBackButton?.transform = .identity
+            layoutPersistentBackButton(in: nav)
+        }
+        CATransaction.commit()
+    }
+
     func handleStackTransition(
         on nav: UINavigationController,
         previousCount: Int,
@@ -1767,21 +2193,37 @@ private final class NagramSettingsNavBackdropAttachment {
     ) {
         syncBackButtons()
         layoutBackdrop()
-        guard enabled else { return }
+        guard enabled else {
+            cancelActivePlatterTransition()
+            return
+        }
         let bar = nav.navigationBar
         let button = ensurePersistentBackButton(on: bar, in: nav)
         let newCount = nav.viewControllers.count
         let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
 
-        // Mirror Nagram's parallel top-bar transitions for trailing capsules:
-        // cancel UIKit's delayed 50%→100% sequential fade on incoming right bar
-        // buttons and bloom them in lockstep with `<` at t = 0.
-        if animated, !barHidden, let coordinator = nav.transitionCoordinator,
+        // For non-per-page modal sheets using standard `.toolbar` trailing items,
+        // keep UIKit trailing bar acceleration active alongside our `<` platter.
+        if !installsTopFeather, animated, !barHidden, let coordinator = nav.transitionCoordinator,
            !coordinator.isInteractive, !UIAccessibility.isReduceMotionEnabled {
             accelerateTrailingBarTransition(on: nav, coordinator: coordinator)
         } else {
             pendingOutgoingTrailingButtonIds.removeAll()
         }
+
+        // Primary path: Nagram-iOS floating platter transition overlay
+        // (`NavigationBarPlatterTransitionView` + `NavigationBarGlassHold`).
+        if animated, !barHidden, let coordinator = nav.transitionCoordinator,
+           startPlatterTransition(
+               on: nav,
+               coordinator: coordinator,
+               previousCount: previousCount,
+               newCount: newCount
+           ) {
+            return
+        }
+
+        cancelActivePlatterTransition()
 
         // Depth >= 2 <-> Depth >= 2 (e.g. AI Providers <-> RNCPA): keep the
         // persistent `<` glass capsule completely stationary at alpha 1.0 with
@@ -1797,13 +2239,7 @@ private final class NagramSettingsNavBackdropAttachment {
             return
         }
 
-        // Depth 1 <-> Depth 2 boundary:
-        // - Non-interactive push/pop: front-loaded Nagram-style bloom/recede
-        //   (0.20s spring / 0.16s easeOut with subtle 0.86 ↔ 1.0 scale) so the
-        //   `<` glass capsule appears crisply as the push begins instead of
-        //   lagging behind until the end of UIKit's 0.35s cross-fade.
-        // - Interactive edge-swipe back: stay bound 1:1 to `transitionCoordinator`
-        //   so `<` tracks finger progress and restores cleanly on cancel.
+        // Fallback depth 1 <-> 2 bloom when coordinator is absent or search is active.
         if animated, !barHidden, let coordinator = nav.transitionCoordinator {
             let becomingVisible = newCount > 1
             isAnimatingBackTransition = true
@@ -2207,6 +2643,972 @@ private final class NagramSettingsNavBackdropAttachment {
         let topVC = nav.topViewController
         for vc in stack {
             syncPerVCChrome(for: vc, in: nav, isTop: vc === topVC, searchActive: searchActive)
+        }
+        if let topVC, glassHold.isHeld {
+            let settledHost = NagramSettingsNavRegistry.trailingHost(for: topVC)
+            glassHold.barLaidOut(settledHost: settledHost)
+        }
+        if let platterView = activePlatterView {
+            if nav.view.subviews.last !== platterView {
+                nav.view.bringSubviewToFront(platterView)
+            }
+        }
+    }
+}
+
+// MARK: - Nagram-iOS Floating Platter Transition & Lingering Glass Hold
+// Ported directly from NextAlone/Nagram-iOS:
+//   - `NavigationBarGlassHold.swift`: lingering hand-off after screen slide ends,
+//     instant touch/layout interruption, 1.6s safety cap
+//   - `NavigationBarPlatterTransitionView.swift`: role-based capsule pairing
+//     (`.leading` / `.trailing(0)` / `.trailing(1)`), In-place Morph + ScalePulse,
+//     Matched Morph + TranslationKick, Materialize/Dematerialize, interactive
+//     swipe-back hold-until-release, and Render-Server `CAKeyframeAnimation` baking.
+
+@MainActor
+private final class NagramSettingsGlassHold {
+    private final class WeakHostBox {
+        weak var host: NagramSettingsTrailingHostView?
+        init(_ host: NagramSettingsTrailingHostView) { self.host = host }
+    }
+
+    private(set) var isHeld: Bool = false
+    private var generation: Int = 0
+    private var interrupted: (() -> Void)?
+    private weak var heldBackButton: NagramSettingsBackCapsuleButton?
+    private var heldHosts: [ObjectIdentifier: WeakHostBox] = [:]
+    private var settledHostID: ObjectIdentifier?
+    private var heldSettledFrame: CGRect = .zero
+
+    func hold(
+        backButton: NagramSettingsBackCapsuleButton?,
+        trailingHosts: [NagramSettingsTrailingHostView],
+        interrupted: @escaping () -> Void
+    ) {
+        release()
+        generation &+= 1
+        let token = generation
+        isHeld = true
+        self.interrupted = interrupted
+        heldBackButton = backButton
+        settledHostID = nil
+        heldSettledFrame = .zero
+
+        if let backButton {
+            backButton.isHeldByTransition = true
+            backButton.onTouchDuringHold = { [weak self] in
+                self?.interrupt()
+            }
+        }
+        for host in trailingHosts {
+            let id = ObjectIdentifier(host)
+            heldHosts[id] = WeakHostBox(host)
+            host.isHeldByTransition = true
+            host.onTouchDuringHold = { [weak self] in
+                self?.interrupt()
+            }
+        }
+
+        // Matches Nagram-iOS `NavigationBarGlassHold.swift` L54 (1.6s safety cap).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isHeld, self.generation == token else { return }
+                self.interrupt()
+            }
+        }
+    }
+
+    func releaseDepartedHost(_ host: NagramSettingsTrailingHostView) {
+        let id = ObjectIdentifier(host)
+        heldHosts.removeValue(forKey: id)
+        host.onTouchDuringHold = nil
+        host.isHeldByTransition = false
+    }
+
+    func markSettled(host: NagramSettingsTrailingHostView?) {
+        guard isHeld else { return }
+        if let host {
+            settledHostID = ObjectIdentifier(host)
+            heldSettledFrame = host.frame
+        } else {
+            settledHostID = nil
+            heldSettledFrame = .zero
+        }
+    }
+
+    func barLaidOut(settledHost: NagramSettingsTrailingHostView?) {
+        guard isHeld, let settledHostID, let settledHost,
+              ObjectIdentifier(settledHost) == settledHostID,
+              heldSettledFrame.width > 0.5 else {
+            return
+        }
+        let current = settledHost.frame
+        if abs(current.minX - heldSettledFrame.minX) > 1.0
+            || abs(current.minY - heldSettledFrame.minY) > 1.0
+            || abs(current.width - heldSettledFrame.width) > 1.0
+            || abs(current.height - heldSettledFrame.height) > 1.0 {
+            interrupt()
+        }
+    }
+
+    func interrupt() {
+        guard isHeld else { return }
+        let callback = interrupted
+        interrupted = nil
+        release()
+        callback?()
+    }
+
+    func release() {
+        generation &+= 1
+        isHeld = false
+        interrupted = nil
+        settledHostID = nil
+        heldSettledFrame = .zero
+        if let back = heldBackButton {
+            back.onTouchDuringHold = nil
+            back.isHeldByTransition = false
+        }
+        heldBackButton = nil
+        for box in heldHosts.values {
+            box.host?.onTouchDuringHold = nil
+            box.host?.isHeldByTransition = false
+        }
+        heldHosts.removeAll()
+    }
+}
+
+@MainActor
+private final class NagramSettingsPlatterTransitionView: UIView {
+    enum Role: Hashable {
+        case leading
+        case trailing(Int)
+
+        var rightIndex: Int? {
+            if case let .trailing(idx) = self { return idx }
+            return nil
+        }
+
+        static func all(rightCount: Int) -> [Role] {
+            var roles: [Role] = [.leading]
+            if rightCount > 0 {
+                for idx in 0..<rightCount {
+                    roles.append(.trailing(idx))
+                }
+            }
+            return roles
+        }
+    }
+
+    enum SideKind {
+        case bottom
+        case top
+    }
+
+    struct SideSlot {
+        let role: Role
+        let frame: CGRect
+        let contentView: UIView
+        let tintColor: UIColor?
+        let signature: String
+    }
+
+    struct Side {
+        var slots: [Role: SideSlot]
+        var rowFrame: CGRect
+        var isDark: Bool
+    }
+
+    private struct Motion {
+        let reduce: Bool
+
+        var transition: NagramNavigationSpring {
+            reduce ? NagramNavigationGlassSettings.materialize : NagramNavigationGlassSettings.transition
+        }
+
+        var blurRadius: CGFloat {
+            reduce ? 0.0 : NagramNavigationGlassSettings.blurRadius
+        }
+
+        var matchScale: CGSize {
+            reduce
+                ? CGSize(width: 1.0, height: 1.0)
+                : CGSize(width: NagramNavigationGlassSettings.matchScale, height: NagramNavigationGlassSettings.matchScale)
+        }
+
+        func materializeScale(size: CGSize) -> CGSize {
+            reduce ? CGSize(width: 1.0, height: 1.0) : NagramNavigationGlassSettings.materializeScale(size: size)
+        }
+
+        func pulseCurve(size: CGSize, startTime: Double, anchor: CGPoint = CGPoint(x: 0.5, y: 0.5)) -> NagramGlassPulseCurve? {
+            reduce ? nil : NagramGlassPulseCurve(size: size, startTime: startTime, anchor: anchor)
+        }
+    }
+
+    private final class Items {
+        let side: SideKind
+        let view: UIView
+        let frame: CGRect
+        var appearance: NagramSpringCurve
+        var maxScale: CGSize
+        let blurRadius: CGFloat
+        var isLeaving: Bool = false
+
+        init(side: SideKind, view: UIView, frame: CGRect, appearance: CGFloat, motion: Motion) {
+            self.side = side
+            self.view = view
+            self.frame = frame
+            self.appearance = .constant(appearance, restThreshold: 0.001)
+            self.maxScale = motion.materializeScale(size: frame.size)
+            self.blurRadius = motion.blurRadius
+        }
+
+        func center(inPlatterAt platterFrame: CGRect) -> CGPoint {
+            CGPoint(x: frame.midX - platterFrame.minX, y: frame.midY - platterFrame.minY)
+        }
+    }
+
+    private final class Platter {
+        let role: Role
+        let container: UIView
+        let glass: NagramGlassUIView
+        var fadingContainer: UIView?
+        var fadingGlass: NagramGlassUIView?
+        var fadingTint: UIColor?
+        var tintFade: NagramSpringCurve = .constant(0.0, restThreshold: 0.001)
+        let itemsHost: UIView
+        var pulse: NagramGlassPulseCurve?
+        var x: NagramSpringCurve
+        var y: NagramSpringCurve
+        var width: NagramSpringCurve
+        var height: NagramSpringCurve
+        var dematerialization: NagramSpringCurve
+        var maxScale: CGSize = CGSize(width: 1.0, height: 1.0)
+        var blurRadius: CGFloat = NagramNavigationGlassSettings.blurRadius
+        var tintColor: UIColor?
+        var isDark: Bool
+        var items: [Items] = []
+        var isLeaving: Bool = false
+        var kick: NagramKickCurve?
+        var isMatched: Bool = false
+        var partner: Role?
+
+        init(role: Role, frame: CGRect, tintColor: UIColor?, isDark: Bool) {
+            self.role = role
+            let container = UIView()
+            container.backgroundColor = .clear
+            container.isUserInteractionEnabled = false
+            container.clipsToBounds = false
+            self.container = container
+
+            let glass = NagramGlassUIView()
+            glass.cornerMode = .capsule
+            glass.showsShadow = true
+            glass.suppressesShadowInLightMode = true
+            glass.overrideUserInterfaceStyle = isDark ? .dark : .light
+            glass.customTintColor = tintColor
+            glass.isUserInteractionEnabled = false
+            container.addSubview(glass)
+            self.glass = glass
+
+            let itemsHost = UIView()
+            itemsHost.backgroundColor = .clear
+            itemsHost.isUserInteractionEnabled = false
+            itemsHost.clipsToBounds = false
+            self.itemsHost = itemsHost
+
+            self.x = .constant(frame.minX, restThreshold: 0.01)
+            self.y = .constant(frame.minY, restThreshold: 0.01)
+            self.width = .constant(frame.width, restThreshold: 0.01)
+            self.height = .constant(frame.height, restThreshold: 0.01)
+            self.dematerialization = .constant(0.0, restThreshold: 0.001)
+            self.tintColor = tintColor
+            self.isDark = isDark
+        }
+
+        func frame(at time: Double) -> CGRect {
+            let k = kick?.translation(at: time) ?? .zero
+            return CGRect(
+                x: x.value(at: time) + k.width,
+                y: y.value(at: time) + k.height,
+                width: max(0.0, width.value(at: time)),
+                height: max(0.0, height.value(at: time))
+            )
+        }
+
+        func glassFrame(at time: Double) -> CGRect {
+            let f = frame(at: time)
+            let d = dematerialization.value(at: time)
+            let base = CGSize(
+                width: f.width * (1.0 + d * (maxScale.width - 1.0)),
+                height: f.height * (1.0 + d * (maxScale.height - 1.0))
+            )
+            let p = pulse?.scale(at: time) ?? CGSize(width: 1.0, height: 1.0)
+            let anchor = pulse?.anchor ?? CGPoint(x: 0.5, y: 0.5)
+            let size = CGSize(width: base.width * p.width, height: base.height * p.height)
+            let fixed = CGPoint(
+                x: f.midX + (anchor.x - 0.5) * base.width,
+                y: f.midY + (anchor.y - 0.5) * base.height
+            )
+            return CGRect(
+                x: fixed.x - anchor.x * size.width,
+                y: fixed.y - anchor.y * size.height,
+                width: size.width,
+                height: size.height
+            )
+        }
+
+        func drawingTransform(at time: Double) -> CGAffineTransform {
+            let f = frame(at: time)
+            let gf = glassFrame(at: time)
+            let sx = f.width > 0.01 ? gf.width / f.width : 1.0
+            let sy = f.height > 0.01 ? gf.height / f.height : 1.0
+            return CGAffineTransform(
+                a: sx, b: 0.0, c: 0.0, d: sy,
+                tx: gf.midX - f.midX, ty: gf.midY - f.midY
+            )
+        }
+
+        func animateFrame(to target: CGRect, spring: NagramNavigationSpring, at time: Double) {
+            x = x.retargeted(at: time, to: target.minX, spring: spring)
+            y = y.retargeted(at: time, to: target.minY, spring: spring)
+            width = width.retargeted(at: time, to: target.width, spring: spring)
+            height = height.retargeted(at: time, to: target.height, spring: spring)
+        }
+
+        var restTime: Double {
+            var result = max(x.restTime, y.restTime, width.restTime, height.restTime, dematerialization.restTime, tintFade.restTime)
+            if let pulse { result = max(result, pulse.restTime) }
+            if let kick { result = max(result, kick.restTime) }
+            for item in items {
+                result = max(result, item.appearance.restTime)
+            }
+            return result
+        }
+
+        func rebase(by offset: Double) {
+            x = x.rebased(by: offset)
+            y = y.rebased(by: offset)
+            width = width.rebased(by: offset)
+            height = height.rebased(by: offset)
+            dematerialization = dematerialization.rebased(by: offset)
+            tintFade = tintFade.rebased(by: offset)
+            pulse = pulse?.rebased(by: offset)
+            kick = kick?.rebased(by: offset)
+            for item in items {
+                item.appearance = item.appearance.rebased(by: offset)
+            }
+        }
+
+        func settle() {
+            x = .constant(x.target, restThreshold: x.restThreshold)
+            y = .constant(y.target, restThreshold: y.restThreshold)
+            width = .constant(width.target, restThreshold: width.restThreshold)
+            height = .constant(height.target, restThreshold: height.restThreshold)
+            dematerialization = .constant(dematerialization.target, restThreshold: dematerialization.restThreshold)
+            tintFade = .constant(tintFade.target, restThreshold: tintFade.restThreshold)
+            pulse = nil
+            kick = nil
+            for item in items {
+                item.appearance = .constant(item.appearance.target, restThreshold: item.appearance.restThreshold)
+            }
+        }
+
+        var views: [UIView] {
+            [container, fadingContainer, itemsHost].compactMap { $0 }
+        }
+
+        func clearAnimations() {
+            glass.clearShapeAnimations()
+            fadingGlass?.clearShapeAnimations()
+            for v in views {
+                v.layer.removeAllAnimations()
+            }
+            for item in items {
+                item.view.layer.removeAllAnimations()
+                item.view.layer.filters = nil
+            }
+            itemsHost.layer.filters = nil
+        }
+
+        func removeViews() {
+            clearAnimations()
+            for v in views {
+                v.removeFromSuperview()
+            }
+            glass.removeFromSuperview()
+        }
+    }
+
+    private static let keyPrefix = "nagramPlatter."
+
+    private var bottomSide = Side(slots: [:], rowFrame: .zero, isDark: false)
+    private var topSide = Side(slots: [:], rowFrame: .zero, isDark: false)
+    private var platters: [Role: Platter] = [:]
+    private var isInteractive: Bool = false
+    private var fromSideKind: SideKind = .bottom
+    private var toSideKind: SideKind = .top
+    private var time: Double = 0.0
+    private var bakeStartMediaTime: Double?
+    private var clockGeneration: Int = 0
+    private var hasReportedSettled: Bool = true
+    private(set) var isAnimating: Bool = false
+    var onSettled: (() -> Void)?
+
+    private var motion: Motion {
+        Motion(reduce: UIAccessibility.isReduceMotionEnabled)
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        clipsToBounds = false
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private var now: Double {
+        guard isAnimating, let start = bakeStartMediaTime else { return 0.0 }
+        return max(0.0, CACurrentMediaTime() - start)
+    }
+
+    private var rightRoleCount: Int {
+        let indices = bottomSide.slots.keys.compactMap(\.rightIndex)
+            + topSide.slots.keys.compactMap(\.rightIndex)
+            + platters.keys.compactMap(\.rightIndex)
+        return (indices.max() ?? -1) + 1
+    }
+
+    private func side(for kind: SideKind) -> Side {
+        kind == .bottom ? bottomSide : topSide
+    }
+
+    func setSides(bottom: Side, top: Side) {
+        bottomSide = bottom
+        topSide = top
+    }
+
+    func beginTransition(isInteractive: Bool, toTop: Bool) {
+        stopClock()
+        time = 0.0
+        self.isInteractive = isInteractive
+        fromSideKind = toTop ? .bottom : .top
+        toSideKind = toTop ? .top : .bottom
+        for platter in platters.values {
+            platter.removeViews()
+        }
+        platters.removeAll()
+
+        let from = side(for: fromSideKind)
+        for role in Role.all(rightCount: rightRoleCount) {
+            guard let slot = from.slots[role] else { continue }
+            let platter = Platter(role: role, frame: slot.frame, tintColor: slot.tintColor, isDark: from.isDark)
+            platter.items = [Items(side: fromSideKind, view: slot.contentView, frame: slot.frame, appearance: 0.0, motion: motion)]
+            platters[role] = platter
+            addViews(of: platter)
+        }
+
+        if !isInteractive {
+            switchTo(toSideKind)
+        }
+        rebake()
+    }
+
+    func endInteraction(towardTop: Bool) {
+        time = now
+        isInteractive = false
+        toSideKind = towardTop ? .top : .bottom
+        switchTo(toSideKind)
+        rebake()
+    }
+
+    func stopAndClear() {
+        stopClock()
+        onSettled = nil
+        for platter in platters.values {
+            platter.removeViews()
+        }
+        platters.removeAll()
+    }
+
+    private func stopClock() {
+        clockGeneration &+= 1
+        bakeStartMediaTime = nil
+        isAnimating = false
+    }
+
+    private static func tintsEqual(_ a: UIColor?, _ b: UIColor?, isDark: Bool) -> Bool {
+        if a == nil && b == nil { return true }
+        guard let a, let b else { return false }
+        let traits = UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
+        var r0: CGFloat = 0, g0: CGFloat = 0, b0: CGFloat = 0, a0: CGFloat = 0
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        a.resolvedColor(with: traits).getRed(&r0, green: &g0, blue: &b0, alpha: &a0)
+        b.resolvedColor(with: traits).getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        return abs(r0 - r1) < 0.01 && abs(g0 - g1) < 0.01 && abs(b0 - b1) < 0.01 && abs(a0 - a1) < 0.01
+    }
+
+    private func switchTo(_ targetKind: SideKind) {
+        let target = side(for: targetKind)
+        let other = side(for: targetKind == .bottom ? .top : .bottom)
+        let currentMotion = motion
+        let rowFrame = target.rowFrame.width > 1.0 ? target.rowFrame : bounds
+        let containerWidth = rowFrame.width
+
+        let oldRight: [(role: Role, platter: Platter)] = platters.compactMap { role, platter in
+            (role.rightIndex != nil && !platter.isLeaving) ? (role, platter) : nil
+        }
+        let targetRight: [(role: Role, frame: CGRect)] = target.slots.compactMap { role, slot in
+            role.rightIndex != nil ? (role, slot.frame) : nil
+        }
+
+        for role in Role.all(rightCount: rightRoleCount) {
+            let existing = platters[role]
+            if let slot = target.slots[role] {
+                if let platter = existing {
+                    // Strategy 1: Both sides have this role -> In-place Morph.
+                    platter.isLeaving = false
+                    platter.animateFrame(to: slot.frame, spring: currentMotion.transition, at: time)
+                    platter.dematerialization = platter.dematerialization.retargeted(at: time, to: 0.0, spring: currentMotion.transition)
+                    platter.isDark = target.isDark
+
+                    let currentItems = platter.items.first(where: { !$0.isLeaving })
+                    if currentItems?.side != targetKind {
+                        let otherSig = other.slots[role]?.signature
+                        if otherSig == slot.signature, let currentItems {
+                            currentItems.view.removeFromSuperview()
+                            platter.items.removeAll(where: { $0 === currentItems })
+                            platter.items.append(Items(side: targetKind, view: slot.contentView, frame: slot.frame, appearance: 0.0, motion: currentMotion))
+                        } else {
+                            for item in platter.items where !item.isLeaving {
+                                item.isLeaving = true
+                                item.maxScale = currentMotion.matchScale
+                                item.appearance = item.appearance.retargeted(at: time, to: 1.0, spring: currentMotion.transition)
+                            }
+                            if let returning = platter.items.first(where: { $0.side == targetKind }) {
+                                returning.isLeaving = false
+                                returning.maxScale = currentMotion.matchScale
+                                returning.appearance = returning.appearance.retargeted(at: time, to: 0.0, spring: currentMotion.transition)
+                            } else {
+                                let incoming = Items(side: targetKind, view: slot.contentView, frame: slot.frame, appearance: 1.0, motion: currentMotion)
+                                incoming.maxScale = currentMotion.matchScale
+                                incoming.appearance = incoming.appearance.retargeted(at: time, to: 0.0, spring: currentMotion.transition)
+                                platter.items.append(incoming)
+                            }
+                            platter.pulse = currentMotion.pulseCurve(size: slot.frame.size, startTime: time)
+                        }
+                    }
+                    if !Self.tintsEqual(platter.tintColor, slot.tintColor, isDark: target.isDark) {
+                        startTintFade(platter, from: platter.tintColor)
+                        platter.tintColor = slot.tintColor
+                    }
+                } else {
+                    // Only target side has this role: Matched Morph insertion OR Materialize in place.
+                    let platter = Platter(role: role, frame: slot.frame, tintColor: slot.tintColor, isDark: target.isDark)
+                    let oldPartners = oldRight.filter { ($0.role.rightIndex ?? 0) < (role.rightIndex ?? 0) }
+                    if role.rightIndex != nil, !currentMotion.reduce,
+                       let partnerIndex = NagramNavigationGlassSettings.nearestPartner(
+                           of: slot.frame,
+                           among: oldPartners.map { $0.platter.frame(at: time) }
+                       ) {
+                        let partner = oldPartners[partnerIndex]
+                        let partnerTarget = target.slots[partner.role]?.frame ?? partner.platter.frame(at: time)
+                        let start = startMatchedMorph(
+                            platter,
+                            source: partner.platter.frame(at: time),
+                            target: slot.frame,
+                            appearing: true,
+                            containerWidth: containerWidth
+                        )
+                        platter.partner = partner.role
+                        pulseMatchedPair(
+                            platter,
+                            ownSize: slot.frame.size,
+                            start: start,
+                            partner: partner.platter,
+                            partnerFrame: partnerTarget,
+                            rowFrame: rowFrame
+                        )
+                    } else {
+                        platter.maxScale = currentMotion.materializeScale(size: slot.frame.size)
+                        platter.blurRadius = currentMotion.blurRadius
+                        platter.dematerialization = NagramSpringCurve(
+                            startTime: time,
+                            from: 1.0,
+                            target: 0.0,
+                            spring: currentMotion.transition,
+                            restThreshold: 0.001
+                        )
+                    }
+                    platter.items = [Items(side: targetKind, view: slot.contentView, frame: slot.frame, appearance: 0.0, motion: currentMotion)]
+                    platters[role] = platter
+                    addViews(of: platter)
+                }
+            } else if let platter = existing, !platter.isLeaving {
+                // Only outgoing side had this role: Matched Morph removal OR Dematerialize in place.
+                let targetPartners = targetRight.filter { ($0.role.rightIndex ?? 0) < (role.rightIndex ?? 0) }
+                if role.rightIndex != nil, !currentMotion.reduce,
+                   let partnerIndex = NagramNavigationGlassSettings.nearestPartner(
+                       of: platter.frame(at: time),
+                       among: targetPartners.map(\.frame)
+                   ) {
+                    let partner = targetPartners[partnerIndex]
+                    let own = platter.frame(at: time)
+                    let start = startMatchedMorph(
+                        platter,
+                        source: own,
+                        target: partner.frame,
+                        appearing: false,
+                        containerWidth: containerWidth
+                    )
+                    platter.partner = partner.role
+                    if let partnerPlatter = platters[partner.role] {
+                        pulseMatchedPair(
+                            platter,
+                            ownSize: own.size,
+                            start: start,
+                            partner: partnerPlatter,
+                            partnerFrame: partner.frame,
+                            rowFrame: rowFrame
+                        )
+                    }
+                } else {
+                    platter.isMatched = false
+                    platter.partner = nil
+                    platter.isLeaving = true
+                    platter.maxScale = currentMotion.materializeScale(size: platter.frame(at: time).size)
+                    platter.blurRadius = currentMotion.blurRadius
+                    platter.dematerialization = platter.dematerialization.retargeted(at: time, to: 1.0, spring: currentMotion.transition)
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    private func startMatchedMorph(
+        _ platter: Platter,
+        source: CGRect,
+        target: CGRect,
+        appearing: Bool,
+        containerWidth: CGFloat
+    ) -> Double {
+        let currentMotion = motion
+        let own = appearing ? target : source
+        let partner = appearing ? source : target
+        let delta = CGSize(width: own.midX - partner.midX, height: own.midY - partner.midY)
+        let disjoint = !source.intersects(target)
+        let delay: Double = (disjoint && !appearing)
+            ? NagramNavigationGlassSettings.matchedDelay(offset: .zero, containerWidth: containerWidth)
+            : 0.0
+        let start = time + delay
+        func curve(_ from: CGFloat, _ to: CGFloat, rest: CGFloat) -> NagramSpringCurve {
+            NagramSpringCurve(startTime: start, from: from, target: to, spring: currentMotion.transition, restThreshold: rest)
+        }
+        platter.x = curve(source.minX, target.minX, rest: 0.01)
+        platter.y = curve(source.minY, target.minY, rest: 0.01)
+        platter.width = curve(source.width, target.width, rest: 0.01)
+        platter.height = curve(source.height, target.height, rest: 0.01)
+        platter.maxScale = currentMotion.matchScale
+        platter.blurRadius = currentMotion.blurRadius
+        let current = platter.dematerialization.value(at: time)
+        platter.dematerialization = curve(appearing ? 1.0 : current, appearing ? 0.0 : 1.0, rest: 0.001)
+        platter.isLeaving = !appearing
+        platter.isMatched = true
+        platter.kick = disjoint
+            ? NagramKickCurve(
+                offset: CGSize(
+                    width: delta.width / NagramNavigationGlassSettings.kickFactor,
+                    height: delta.height / NagramNavigationGlassSettings.kickFactor
+                ),
+                startTime: start
+            )
+            : nil
+        return start
+    }
+
+    private func pulseMatchedPair(
+        _ platter: Platter,
+        ownSize: CGSize,
+        start: Double,
+        partner: Platter,
+        partnerFrame: CGRect,
+        rowFrame: CGRect
+    ) {
+        let currentMotion = motion
+        let anchor = NagramNavigationGlassSettings.transitionAnchor(partner: partnerFrame, container: rowFrame)
+        partner.pulse = currentMotion.pulseCurve(size: partnerFrame.size, startTime: time, anchor: anchor)
+        platter.pulse = currentMotion.pulseCurve(size: ownSize, startTime: start, anchor: anchor)
+    }
+
+    private func startTintFade(_ platter: Platter, from oldTint: UIColor?) {
+        if platter.fadingContainer == nil {
+            let fc = UIView()
+            fc.backgroundColor = .clear
+            fc.isUserInteractionEnabled = false
+            fc.clipsToBounds = false
+            let fg = NagramGlassUIView()
+            fg.cornerMode = .capsule
+            fg.showsShadow = false
+            fg.suppressesShadowInLightMode = true
+            fg.overrideUserInterfaceStyle = platter.isDark ? .dark : .light
+            fg.isUserInteractionEnabled = false
+            fc.addSubview(fg)
+            platter.fadingContainer = fc
+            platter.fadingGlass = fg
+            insertSubview(fc, aboveSubview: platter.container)
+        }
+        platter.fadingTint = oldTint
+        platter.fadingGlass?.customTintColor = oldTint
+        platter.tintFade = NagramSpringCurve(
+            startTime: time,
+            from: 1.0,
+            target: 0.0,
+            spring: NagramNavigationGlassSettings.tintCrossFade,
+            restThreshold: 0.001
+        )
+    }
+
+    private func addViews(of platter: Platter) {
+        addSubview(platter.container)
+        addSubview(platter.itemsHost)
+    }
+
+    private func rebake() {
+        let rebaseTime = time
+        for platter in platters.values {
+            platter.rebase(by: rebaseTime)
+        }
+        time = 0.0
+        prune()
+
+        let duration = platters.values.map(\.restTime).max() ?? 0.0
+        guard duration > 0.004 else {
+            stopClock()
+            applyAll()
+            reportSettledIfNeeded()
+            return
+        }
+
+        hasReportedSettled = false
+        let timing = NagramKeyframeTiming(duration: duration)
+        for platter in platters.values {
+            bake(platter, timing: timing)
+        }
+
+        clockGeneration &+= 1
+        let token = clockGeneration
+        bakeStartMediaTime = CACurrentMediaTime()
+        isAnimating = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + timing.duration) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.clockGeneration == token else { return }
+                self.clockEnded()
+            }
+        }
+    }
+
+    private func clockEnded() {
+        isAnimating = false
+        bakeStartMediaTime = nil
+        for platter in platters.values {
+            platter.clearAnimations()
+            platter.settle()
+        }
+        time = 0.0
+        prune()
+        applyAll()
+        reportSettledIfNeeded()
+    }
+
+    private func reportSettledIfNeeded() {
+        if !isInteractive && !hasReportedSettled {
+            hasReportedSettled = true
+            onSettled?()
+        }
+    }
+
+    private func prune() {
+        for (role, platter) in platters {
+            if let pulse = platter.pulse, time >= pulse.restTime {
+                platter.pulse = nil
+            }
+            if platter.fadingContainer != nil && time >= platter.tintFade.restTime {
+                platter.fadingGlass?.clearShapeAnimations()
+                platter.fadingContainer?.removeFromSuperview()
+                platter.fadingContainer = nil
+                platter.fadingGlass = nil
+                platter.fadingTint = nil
+            }
+            for item in platter.items where item.isLeaving && time >= item.appearance.restTime {
+                item.view.layer.removeAllAnimations()
+                item.view.layer.filters = nil
+                item.view.removeFromSuperview()
+            }
+            platter.items.removeAll { $0.isLeaving && time >= $0.appearance.restTime }
+            if platter.isLeaving && time >= platter.dematerialization.restTime {
+                platter.removeViews()
+                platters.removeValue(forKey: role)
+            }
+        }
+    }
+
+    private func applyAll() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for platter in platters.values {
+            attachItems(platter)
+            apply(platter)
+        }
+        CATransaction.commit()
+    }
+
+    private func attachItems(_ platter: Platter) {
+        for item in platter.items where item.view.superview !== platter.itemsHost {
+            platter.itemsHost.addSubview(item.view)
+        }
+    }
+
+    private func apply(_ platter: Platter) {
+        let frame = platter.frame(at: time)
+        let d = max(0.0, min(1.0, platter.dematerialization.value(at: time)))
+        let bounds = CGRect(origin: .zero, size: frame.size)
+        let transform = platter.drawingTransform(at: time)
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+
+        for view in platter.views {
+            view.bounds = bounds
+            view.center = center
+            view.transform = transform
+        }
+
+        platter.container.layer.opacity = Float(1.0 - d)
+        platter.glass.overrideUserInterfaceStyle = platter.isDark ? .dark : .light
+        platter.glass.customTintColor = platter.tintColor
+        platter.glass.bounds = bounds
+        platter.glass.center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
+        platter.glass.setNeedsLayout()
+        platter.glass.layoutIfNeeded()
+
+        if let fc = platter.fadingContainer, let fg = platter.fadingGlass {
+            let fadeAlpha = max(0.0, min(1.0, platter.tintFade.value(at: time))) * (1.0 - d)
+            fc.layer.opacity = Float(fadeAlpha)
+            fg.overrideUserInterfaceStyle = platter.isDark ? .dark : .light
+            fg.customTintColor = platter.fadingTint
+            fg.bounds = bounds
+            fg.center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
+            fg.setNeedsLayout()
+            fg.layoutIfNeeded()
+        }
+
+        platter.itemsHost.layer.opacity = Float(1.0 - d)
+        if platter.blurRadius * d <= 0.01 {
+            platter.itemsHost.layer.filters = nil
+        }
+
+        for item in platter.items {
+            let rawA = item.appearance.value(at: time)
+            let a = max(0.0, min(1.0, rawA))
+            item.view.bounds = CGRect(origin: .zero, size: item.frame.size)
+            item.view.center = platter.isMatched
+                ? CGPoint(x: frame.width * 0.5, y: frame.height * 0.5)
+                : item.center(inPlatterAt: frame)
+            let sx = 1.0 + rawA * (item.maxScale.width - 1.0)
+            let sy = 1.0 + rawA * (item.maxScale.height - 1.0)
+            item.view.transform = CGAffineTransform(scaleX: sx, y: sy)
+            item.view.layer.opacity = Float(1.0 - a)
+            if item.blurRadius * a <= 0.01 {
+                item.view.layer.filters = nil
+            }
+        }
+    }
+
+    private func bake(_ platter: Platter, timing: NagramKeyframeTiming) {
+        let times = timing.sampleTimes
+        let savedTime = time
+        time = timing.duration
+        attachItems(platter)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        apply(platter)
+        CATransaction.commit()
+        time = savedTime
+
+        func add(_ layer: CALayer, _ keyPath: String, _ values: [Any]) {
+            nagramAddKeyframes(
+                to: layer,
+                key: Self.keyPrefix + keyPath,
+                keyPath: keyPath,
+                values: values,
+                timing: timing
+            )
+        }
+
+        let frames = times.map { platter.frame(at: $0) }
+        let demats = times.map { max(0.0, min(1.0, platter.dematerialization.value(at: $0))) }
+        let centers = frames.map { NSValue(cgPoint: CGPoint(x: $0.midX, y: $0.midY)) }
+        let boundsValues = frames.map { NSValue(cgRect: CGRect(origin: .zero, size: $0.size)) }
+        let glassCenters = frames.map { NSValue(cgPoint: CGPoint(x: $0.width * 0.5, y: $0.height * 0.5)) }
+        let transforms: [Any] = times.map { t in
+            NSValue(caTransform3D: CATransform3DMakeAffineTransform(platter.drawingTransform(at: t)))
+        }
+
+        for view in platter.views {
+            add(view.layer, "position", centers)
+            add(view.layer, "bounds", boundsValues)
+            add(view.layer, "transform", transforms)
+        }
+
+        let presence = demats.map { NSNumber(value: Float(1.0 - $0)) }
+        add(platter.container.layer, "opacity", presence)
+        add(platter.itemsHost.layer, "opacity", presence)
+        nagramAddBlurKeyframes(
+            to: platter.itemsHost.layer,
+            radii: demats.map { platter.blurRadius * $0 },
+            timing: timing,
+            keyPrefix: Self.keyPrefix
+        )
+
+        let sizes = frames.map { CGSize(width: max(0.5, $0.width), height: max(0.5, $0.height)) }
+        let radii = sizes.map { min($0.width, $0.height) * 0.5 }
+        add(platter.glass.layer, "position", glassCenters)
+        add(platter.glass.layer, "bounds", boundsValues)
+        platter.glass.animateShape(sizes: sizes, cornerRadii: radii, timing: timing)
+
+        if let fc = platter.fadingContainer, let fg = platter.fadingGlass {
+            let fadeOpacities = zip(times, demats).map { t, d in
+                NSNumber(value: Float(max(0.0, min(1.0, platter.tintFade.value(at: t))) * (1.0 - d)))
+            }
+            add(fc.layer, "opacity", fadeOpacities)
+            add(fg.layer, "position", glassCenters)
+            add(fg.layer, "bounds", boundsValues)
+            fg.animateShape(sizes: sizes, cornerRadii: radii, timing: timing)
+        }
+
+        for item in platter.items {
+            let rawApps = times.map { item.appearance.value(at: $0) }
+            let clampedApps = rawApps.map { max(0.0, min(1.0, $0)) }
+            let itemCenters = frames.map { f in
+                NSValue(cgPoint: platter.isMatched
+                    ? CGPoint(x: f.width * 0.5, y: f.height * 0.5)
+                    : item.center(inPlatterAt: f))
+            }
+            let itemTransforms: [Any] = rawApps.map { a in
+                let sx = 1.0 + a * (item.maxScale.width - 1.0)
+                let sy = 1.0 + a * (item.maxScale.height - 1.0)
+                return NSValue(caTransform3D: CATransform3DMakeScale(sx, sy, 1.0))
+            }
+            add(item.view.layer, "position", itemCenters)
+            add(item.view.layer, "transform", itemTransforms)
+            add(item.view.layer, "opacity", clampedApps.map { NSNumber(value: Float(1.0 - $0)) })
+            nagramAddBlurKeyframes(
+                to: item.view.layer,
+                radii: clampedApps.map { item.blurRadius * $0 },
+                timing: timing,
+                keyPrefix: Self.keyPrefix
+            )
         }
     }
 }

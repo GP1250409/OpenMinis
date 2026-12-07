@@ -232,6 +232,10 @@ private struct ChatWallpaperTintEnabledKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
+private struct NagramSuppressGlassSurfaceKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
 extension EnvironmentValues {
     var appTheme: AppTheme {
         get { self[AppThemeEnvironmentKey.self] }
@@ -244,6 +248,14 @@ extension EnvironmentValues {
     var chatWallpaperTintEnabled: Bool {
         get { self[ChatWallpaperTintEnabledKey.self] }
         set { self[ChatWallpaperTintEnabledKey.self] = newValue }
+    }
+
+    /// True inside a content-only platter clone hosted by
+    /// `NagramSettingsPlatterTransitionView`, hiding the SwiftUI glass backdrop
+    /// while preserving pixel-identical layout geometry for live vector content.
+    var nagramSuppressGlassSurface: Bool {
+        get { self[NagramSuppressGlassSurfaceKey.self] }
+        set { self[NagramSuppressGlassSurfaceKey.self] = newValue }
     }
 }
 
@@ -546,6 +558,110 @@ final class NagramGlassUIView: UIView {
         CATransaction.commit()
     }
 
+    /// Render-server keyframed shape animation ported from Nagram-iOS
+    /// `GlassBackgroundComponent.swift` (`GlassBackgroundView.animateShape`, L2286–2344).
+    /// Sets the final model geometry immediately and installs synchronized
+    /// `CAKeyframeAnimation`s on `clipContainer`, `backdropLayer`, `fillLayer`,
+    /// `innerRimLayer`, `outerHairlineLayer`, and `shadowPath` so live glass
+    /// morphs smoothly at 120Hz without per-frame UIKit layout thrashing.
+    func animateShape(
+        sizes: [CGSize],
+        cornerRadii: [CGFloat],
+        timing: NagramKeyframeTiming
+    ) {
+        guard let last = sizes.last, let lastRadius = cornerRadii.last,
+              sizes.count == cornerRadii.count, !sizes.isEmpty else {
+            return
+        }
+        let clampedLast = CGSize(width: max(0.5, last.width), height: max(0.5, last.height))
+        let lastRect = CGRect(origin: .zero, size: clampedLast)
+        let lastCenter = CGPoint(x: clampedLast.width * 0.5, y: clampedLast.height * 0.5)
+        let isCapsule = (cornerMode == .capsule) || abs(lastRadius - min(clampedLast.width, clampedLast.height) * 0.5) < 0.5
+        let curve: CALayerCornerCurve = isCapsule ? .circular : .continuous
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        clipContainer.bounds = lastRect
+        clipContainer.center = lastCenter
+        clipContainer.layer.cornerCurve = curve
+        clipContainer.layer.cornerRadius = lastRadius
+
+        backdropLayer?.bounds = lastRect
+        backdropLayer?.position = lastCenter
+        fallbackBlurView?.bounds = lastRect
+        fallbackBlurView?.center = lastCenter
+        fillLayer.bounds = lastRect
+        fillLayer.position = lastCenter
+
+        let rimWidth: CGFloat = isClearStyle ? 1.2 : 0.8
+        innerRimLayer.bounds = lastRect
+        innerRimLayer.position = lastCenter
+        innerRimLayer.cornerCurve = curve
+        innerRimLayer.cornerRadius = lastRadius
+        innerRimLayer.borderWidth = rimWidth
+
+        outerHairlineLayer.bounds = lastRect
+        outerHairlineLayer.position = lastCenter
+        outerHairlineLayer.cornerCurve = curve
+        outerHairlineLayer.cornerRadius = lastRadius
+
+        layer.shadowPath = UIBezierPath(
+            roundedRect: lastRect.insetBy(dx: 0.25, dy: 0.25),
+            cornerRadius: lastRadius
+        ).cgPath
+        CATransaction.commit()
+
+        let boundsValues: [NSValue] = sizes.map {
+            NSValue(cgRect: CGRect(origin: .zero, size: CGSize(width: max(0.5, $0.width), height: max(0.5, $0.height))))
+        }
+        let centerValues: [NSValue] = sizes.map {
+            NSValue(cgPoint: CGPoint(x: max(0.5, $0.width) * 0.5, y: max(0.5, $0.height) * 0.5))
+        }
+        let radiusValues: [NSNumber] = cornerRadii.map { NSNumber(value: Double(max(0.0, $0))) }
+
+        let shapeLayers: [CALayer] = [
+            clipContainer.layer,
+            backdropLayer,
+            fallbackBlurView?.layer,
+            fillLayer,
+            innerRimLayer,
+            outerHairlineLayer
+        ].compactMap { $0 }
+
+        for targetLayer in shapeLayers {
+            nagramAddKeyframes(to: targetLayer, key: "nagramGlass.bounds", keyPath: "bounds", values: boundsValues, timing: timing)
+            nagramAddKeyframes(to: targetLayer, key: "nagramGlass.position", keyPath: "position", values: centerValues, timing: timing)
+        }
+        for roundedLayer in [clipContainer.layer, innerRimLayer, outerHairlineLayer] {
+            nagramAddKeyframes(to: roundedLayer, key: "nagramGlass.cornerRadius", keyPath: "cornerRadius", values: radiusValues, timing: timing)
+        }
+        if layer.shadowOpacity > 0.001 {
+            let shadowPaths: [Any] = zip(sizes, cornerRadii).map { size, r in
+                let rect = CGRect(origin: .zero, size: CGSize(width: max(0.5, size.width), height: max(0.5, size.height)))
+                return UIBezierPath(roundedRect: rect.insetBy(dx: 0.25, dy: 0.25), cornerRadius: max(0.0, r)).cgPath
+            }
+            nagramAddKeyframes(to: layer, key: "nagramGlass.shadowPath", keyPath: "shadowPath", values: shadowPaths, timing: timing)
+        }
+    }
+
+    func clearShapeAnimations() {
+        let keys = ["nagramGlass.bounds", "nagramGlass.position", "nagramGlass.cornerRadius", "nagramGlass.shadowPath"]
+        let allLayers: [CALayer] = [
+            layer,
+            clipContainer.layer,
+            backdropLayer,
+            fallbackBlurView?.layer,
+            fillLayer,
+            innerRimLayer,
+            outerHairlineLayer
+        ].compactMap { $0 }
+        for targetLayer in allLayers {
+            for key in keys {
+                targetLayer.removeAnimation(forKey: key)
+            }
+        }
+    }
+
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
@@ -764,6 +880,7 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
         v.showsShadow = showsShadow
         v.isClearStyle = isClearStyle
         v.usesWallpaperTint = usesWallpaperTint
+        v.isHidden = context.environment.nagramSuppressGlassSurface
         return v
     }
 
@@ -780,6 +897,7 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
         uiView.showsShadow = showsShadow
         uiView.isClearStyle = isClearStyle
         uiView.usesWallpaperTint = usesWallpaperTint
+        uiView.isHidden = context.environment.nagramSuppressGlassSurface
         uiView.refreshTheme()
     }
 }
@@ -1334,4 +1452,439 @@ final class NagramEdgeEffectUIView: UIView {
         }
         setNeedsLayout()
     }
+}
+
+// MARK: - Nagram Navigation Transition Springs & Keyframe Baking
+// Ported directly from NextAlone/Nagram-iOS:
+//   - `NavigationTransitionSpring.swift` (analytical damped oscillator)
+//   - `NavigationBarGlassAnimation.swift` (SwiftUICore glass platter constants,
+//     ScalePulse, TranslationKick, matched delay, nearest-partner resolver)
+
+/// Analytical damped harmonic oscillator ported verbatim from Nagram-iOS
+/// `NavigationTransitionSpring.swift`.
+struct NagramNavigationSpring: Equatable, Sendable {
+    let dampingRatio: CGFloat
+    let response: CGFloat
+
+    init(dampingRatio: CGFloat, response: CGFloat) {
+        self.dampingRatio = dampingRatio
+        self.response = response
+    }
+
+    /// SwiftUI's `Spring(duration:bounce:)` mapping (`NavigationTransitionSpring.swift` L19–26).
+    init(duration: CGFloat, bounce: CGFloat) {
+        self.response = duration
+        if bounce >= 0.0 {
+            self.dampingRatio = bounce == 0.0 ? 1.0 : 1.0 - bounce
+        } else {
+            self.dampingRatio = 1.0 / (1.0 + bounce)
+        }
+    }
+
+    static let noninteractive = NagramNavigationSpring(dampingRatio: 1.0, response: 0.3)
+    static let interactive = NagramNavigationSpring(dampingRatio: 0.85, response: 0.3)
+    static let tracking = NagramNavigationSpring(dampingRatio: 0.85, response: 0.08)
+
+    func advance(value: CGFloat, velocity: CGFloat, target: CGFloat, time: CGFloat) -> (value: CGFloat, velocity: CGFloat) {
+        guard time > 0.0, response > 0.0001 else {
+            return (value, velocity)
+        }
+        let omega = 2.0 * CGFloat.pi / response
+        let x0 = value - target
+        if dampingRatio < 1.0 {
+            let zeta = dampingRatio
+            let omegaD = omega * max(0.0001, (1.0 - zeta * zeta)).squareRoot()
+            let decay = exp(-zeta * omega * time)
+            let a = x0
+            let b = (velocity + zeta * omega * x0) / omegaD
+            let cosine = cos(omegaD * time)
+            let sine = sin(omegaD * time)
+            let x = decay * (a * cosine + b * sine)
+            let v = decay * ((b * omegaD - zeta * omega * a) * cosine - (a * omegaD + zeta * omega * b) * sine)
+            return (target + x, v)
+        } else {
+            let decay = exp(-omega * time)
+            let a = x0
+            let b = velocity + omega * x0
+            return (target + (a + b * time) * decay, (b - omega * (a + b * time)) * decay)
+        }
+    }
+}
+
+/// Exact toolbar glass animation parameters from Nagram-iOS `NavigationBarGlassAnimation.swift`.
+enum NagramNavigationGlassSettings {
+    static let transition = NagramNavigationSpring(duration: 0.416, bounce: 0.25)
+    static let materialize = NagramNavigationSpring(duration: 0.416, bounce: 0.0)
+    static let blurRadius: CGFloat = 10.0
+    static let matchScale: CGFloat = 0.2
+    static let pulseUp = NagramNavigationSpring(duration: 0.292, bounce: 0.5)
+    static let pulseDownHeight = NagramNavigationSpring(duration: 0.416, bounce: 0.416)
+    static let pulseDownHeightDelay: Double = 0.113
+    static let pulseDownWidth = NagramNavigationSpring(duration: 0.416, bounce: 0.5)
+    static let pulseDownWidthDelay: Double = 0.142
+    static let pulseMaxScale: CGFloat = 1.2
+    static let tintCrossFade = NagramNavigationSpring(dampingRatio: 1.0, response: 0.3)
+    static let matchedMinDelay: Double = 0.083
+    static let matchedMaxDelay: Double = 0.166
+    static let matchedDelayFactor: Double = 0.33
+    static let platterContainerHeight: CGFloat = 54.0
+    static let kickFactor: CGFloat = 6.0
+    static let kickOffset = NagramNavigationSpring(duration: 0.25, bounce: 0.0)
+    static let kickOffsetDelay: Double = 0.05
+    static let kickReturn = NagramNavigationSpring(duration: 0.5, bounce: 0.166)
+    static let kickReturnDelay: Double = 0.15
+
+    static func materializeScale(size: CGSize) -> CGSize {
+        func axis(_ length: CGFloat) -> CGFloat {
+            guard length > 0.0 else { return 1.0 }
+            return min(1.2, (length + 16.0) / length)
+        }
+        return CGSize(width: axis(size.width), height: axis(size.height))
+    }
+
+    static func transitionAnchor(partner: CGRect, container: CGRect) -> CGPoint {
+        func axis(_ value: CGFloat, _ middle: CGFloat) -> CGFloat {
+            if abs(value - middle) < 0.001 { return 0.5 }
+            return value < middle ? 0.0 : 1.0
+        }
+        return CGPoint(x: axis(partner.midX, container.midX), y: axis(partner.midY, container.midY))
+    }
+
+    static func matchedDelay(offset: CGSize, containerWidth: CGFloat) -> Double {
+        let diagonal = Double(hypot(containerWidth, platterContainerHeight))
+        guard diagonal > 0.0 else { return matchedMinDelay }
+        let distance = Double(hypot(offset.width, offset.height))
+        return matchedMinDelay + min(matchedMaxDelay, distance / diagonal * matchedDelayFactor)
+    }
+
+    static func nearestPartner(of frame: CGRect, among candidates: [CGRect]) -> Int? {
+        func gap(_ a: CGRect, _ b: CGRect) -> CGFloat {
+            let dx = max(0.0, max(a.minX - b.maxX, b.minX - a.maxX))
+            let dy = max(0.0, max(a.minY - b.maxY, b.minY - a.maxY))
+            return (dx * dx + dy * dy).squareRoot()
+        }
+        func centres(_ a: CGRect, _ b: CGRect) -> CGFloat {
+            hypot(a.midX - b.midX, a.midY - b.midY)
+        }
+        return candidates.indices.min { lhs, rhs in
+            (gap(frame, candidates[lhs]), centres(frame, candidates[lhs]))
+                < (gap(frame, candidates[rhs]), centres(frame, candidates[rhs]))
+        }
+    }
+}
+
+/// Analytical spring curve supporting interruption (`retargeted(at:)`) and
+/// clock rebasing (`rebased(by:)`) without per-frame `CADisplayLink` mutation.
+struct NagramSpringCurve: Equatable, Sendable {
+    let startTime: Double
+    let from: CGFloat
+    let initialVelocity: CGFloat
+    let target: CGFloat
+    let spring: NagramNavigationSpring
+    let restThreshold: CGFloat
+    let restTime: Double
+
+    static func constant(_ value: CGFloat, restThreshold: CGFloat = 0.001) -> NagramSpringCurve {
+        NagramSpringCurve(
+            startTime: 0.0,
+            from: value,
+            velocity: 0.0,
+            target: value,
+            spring: NagramNavigationGlassSettings.transition,
+            restThreshold: restThreshold
+        )
+    }
+
+    init(
+        startTime: Double,
+        from: CGFloat,
+        velocity: CGFloat = 0.0,
+        target: CGFloat,
+        spring: NagramNavigationSpring,
+        restThreshold: CGFloat = 0.001
+    ) {
+        self.startTime = startTime
+        self.from = from
+        self.initialVelocity = velocity
+        self.target = target
+        self.spring = spring
+        self.restThreshold = restThreshold
+        self.restTime = Self.computeRestTime(
+            startTime: startTime,
+            from: from,
+            velocity: velocity,
+            target: target,
+            spring: spring,
+            restThreshold: restThreshold
+        )
+    }
+
+    private static func computeRestTime(
+        startTime: Double,
+        from: CGFloat,
+        velocity: CGFloat,
+        target: CGFloat,
+        spring: NagramNavigationSpring,
+        restThreshold: CGFloat
+    ) -> Double {
+        if abs(from - target) < restThreshold && abs(velocity) < restThreshold * 10.0 {
+            return startTime
+        }
+        let step: Double = 1.0 / 60.0
+        let maxDuration: Double = 1.4
+        var t: Double = step
+        var consecutiveAtRest = 0
+        while t <= maxDuration {
+            let state = spring.advance(value: from, velocity: velocity, target: target, time: CGFloat(t))
+            if abs(state.value - target) < restThreshold && abs(state.velocity) < restThreshold * 10.0 {
+                consecutiveAtRest += 1
+                if consecutiveAtRest >= 2 {
+                    return startTime + t
+                }
+            } else {
+                consecutiveAtRest = 0
+            }
+            t += step
+        }
+        return startTime + maxDuration
+    }
+
+    func value(at time: Double) -> CGFloat {
+        if time <= startTime { return from }
+        if time >= restTime { return target }
+        return spring.advance(value: from, velocity: initialVelocity, target: target, time: CGFloat(time - startTime)).value
+    }
+
+    func velocity(at time: Double) -> CGFloat {
+        if time <= startTime { return initialVelocity }
+        if time >= restTime { return 0.0 }
+        return spring.advance(value: from, velocity: initialVelocity, target: target, time: CGFloat(time - startTime)).velocity
+    }
+
+    func retargeted(at time: Double, to newTarget: CGFloat, spring newSpring: NagramNavigationSpring) -> NagramSpringCurve {
+        let v = value(at: time)
+        let vel = velocity(at: time)
+        return NagramSpringCurve(
+            startTime: time,
+            from: v,
+            velocity: vel,
+            target: newTarget,
+            spring: newSpring,
+            restThreshold: restThreshold
+        )
+    }
+
+    func rebased(by offset: Double) -> NagramSpringCurve {
+        guard offset > 0.0 else { return self }
+        if offset >= restTime {
+            return .constant(target, restThreshold: restThreshold)
+        }
+        if offset <= startTime {
+            return NagramSpringCurve(
+                startTime: startTime - offset,
+                from: from,
+                velocity: initialVelocity,
+                target: target,
+                spring: spring,
+                restThreshold: restThreshold
+            )
+        }
+        return NagramSpringCurve(
+            startTime: 0.0,
+            from: value(at: offset),
+            velocity: velocity(at: offset),
+            target: target,
+            spring: spring,
+            restThreshold: restThreshold
+        )
+    }
+}
+
+/// Port of `NavigationBarGlassPulseCurve` (`NavigationBarGlassAnimation.swift` L259–302).
+struct NagramGlassPulseCurve: Equatable, Sendable {
+    let m: CGSize
+    let rising: NagramSpringCurve
+    let fallingHeight: NagramSpringCurve
+    let fallingWidth: NagramSpringCurve
+    let anchor: CGPoint
+
+    init(size: CGSize, startTime: Double, anchor: CGPoint = CGPoint(x: 0.5, y: 0.5)) {
+        self.anchor = anchor
+        func factor(_ length: CGFloat) -> CGFloat {
+            length > 0.0 ? min((length + 16.0) / length, NagramNavigationGlassSettings.pulseMaxScale).squareRoot() : 1.0
+        }
+        self.m = CGSize(width: factor(size.width), height: factor(size.height))
+        self.rising = NagramSpringCurve(
+            startTime: startTime,
+            from: 0.0,
+            target: 1.0,
+            spring: NagramNavigationGlassSettings.pulseUp,
+            restThreshold: 0.001
+        )
+        self.fallingHeight = NagramSpringCurve(
+            startTime: startTime + NagramNavigationGlassSettings.pulseDownHeightDelay,
+            from: 1.0,
+            target: 0.0,
+            spring: NagramNavigationGlassSettings.pulseDownHeight,
+            restThreshold: 0.001
+        )
+        self.fallingWidth = NagramSpringCurve(
+            startTime: startTime + NagramNavigationGlassSettings.pulseDownWidthDelay,
+            from: 1.0,
+            target: 0.0,
+            spring: NagramNavigationGlassSettings.pulseDownWidth,
+            restThreshold: 0.001
+        )
+    }
+
+    private init(m: CGSize, rising: NagramSpringCurve, fallingHeight: NagramSpringCurve, fallingWidth: NagramSpringCurve, anchor: CGPoint) {
+        self.m = m
+        self.rising = rising
+        self.fallingHeight = fallingHeight
+        self.fallingWidth = fallingWidth
+        self.anchor = anchor
+    }
+
+    var restTime: Double {
+        max(rising.restTime, fallingHeight.restTime, fallingWidth.restTime)
+    }
+
+    func scale(at time: Double) -> CGSize {
+        func f(_ p: CGFloat, _ mVal: CGFloat) -> CGFloat {
+            1.0 / mVal + (mVal - 1.0 / mVal) * p
+        }
+        let r = rising.value(at: time)
+        return CGSize(
+            width: f(r, m.width) * f(fallingWidth.value(at: time), m.width),
+            height: f(r, m.height) * f(fallingHeight.value(at: time), m.height)
+        )
+    }
+
+    func rebased(by offset: Double) -> NagramGlassPulseCurve {
+        NagramGlassPulseCurve(
+            m: m,
+            rising: rising.rebased(by: offset),
+            fallingHeight: fallingHeight.rebased(by: offset),
+            fallingWidth: fallingWidth.rebased(by: offset),
+            anchor: anchor
+        )
+    }
+}
+
+/// Port of `NavigationBarKickCurve` (`NavigationBarGlassAnimation.swift` L135–167).
+struct NagramKickCurve: Equatable, Sendable {
+    let offset: CGSize
+    let out: NagramSpringCurve
+    let back: NagramSpringCurve
+
+    init(offset: CGSize, startTime: Double) {
+        let outCurve = NagramSpringCurve(
+            startTime: startTime + NagramNavigationGlassSettings.kickOffsetDelay,
+            from: 0.0,
+            target: 1.0,
+            spring: NagramNavigationGlassSettings.kickOffset,
+            restThreshold: 0.001
+        )
+        self.offset = offset
+        self.out = outCurve
+        self.back = outCurve.retargeted(
+            at: startTime + NagramNavigationGlassSettings.kickReturnDelay,
+            to: 0.0,
+            spring: NagramNavigationGlassSettings.kickReturn
+        )
+    }
+
+    private init(offset: CGSize, out: NagramSpringCurve, back: NagramSpringCurve) {
+        self.offset = offset
+        self.out = out
+        self.back = back
+    }
+
+    func translation(at time: Double) -> CGSize {
+        let progress = time < back.startTime ? out.value(at: time) : back.value(at: time)
+        return CGSize(width: offset.width * progress, height: offset.height * progress)
+    }
+
+    var restTime: Double { back.restTime }
+
+    func rebased(by offset: Double) -> NagramKickCurve {
+        NagramKickCurve(offset: self.offset, out: out.rebased(by: offset), back: back.rebased(by: offset))
+    }
+}
+
+/// Sampled keyframe timeline for Render-Server `CAKeyframeAnimation` baking.
+struct NagramKeyframeTiming {
+    let duration: Double
+    let sampleTimes: [Double]
+    let keyTimes: [NSNumber]
+
+    init(duration: Double, fps: Double = 120.0) {
+        let clamped = max(0.016, min(duration, 1.5))
+        self.duration = clamped
+        let count = max(2, min(180, Int(ceil(clamped * fps)) + 1))
+        var times: [Double] = []
+        var keys: [NSNumber] = []
+        times.reserveCapacity(count)
+        keys.reserveCapacity(count)
+        let denom = Double(count - 1)
+        for idx in 0..<count {
+            let frac = Double(idx) / denom
+            times.append(frac * clamped)
+            keys.append(NSNumber(value: frac))
+        }
+        self.sampleTimes = times
+        self.keyTimes = keys
+    }
+}
+
+@MainActor
+func nagramAddKeyframes(
+    to layer: CALayer,
+    key: String,
+    keyPath: String,
+    values: [Any],
+    timing: NagramKeyframeTiming
+) {
+    guard values.count == timing.keyTimes.count else { return }
+    let anim = CAKeyframeAnimation(keyPath: keyPath)
+    anim.values = values
+    anim.keyTimes = timing.keyTimes
+    anim.duration = timing.duration
+    anim.calculationMode = .linear
+    anim.isRemovedOnCompletion = true
+    anim.fillMode = .backwards
+    layer.add(anim, forKey: key)
+}
+
+@MainActor
+func nagramAddBlurKeyframes(
+    to layer: CALayer,
+    radii: [CGFloat],
+    timing: NagramKeyframeTiming,
+    keyPrefix: String = "nagramPlatter."
+) {
+    let key = keyPrefix + "blur"
+    guard radii.contains(where: { $0 > 0.01 }) else {
+        layer.removeAnimation(forKey: key)
+        if layer.filters != nil {
+            layer.filters = nil
+        }
+        return
+    }
+    let finalRadius = max(0.0, radii.last ?? 0.0)
+    if let existing = layer.filters,
+       existing.contains(where: { ($0 as? NSObject)?.description.contains("gaussianBlur") == true }) {
+        layer.setValue(finalRadius as NSNumber, forKeyPath: "filters.gaussianBlur.inputRadius")
+    } else if let filter = NagramBackdropRuntime.makeBlurFilter(radius: Double(finalRadius)) {
+        layer.filters = [filter]
+    } else {
+        return
+    }
+    nagramAddKeyframes(
+        to: layer,
+        key: key,
+        keyPath: "filters.gaussianBlur.inputRadius",
+        values: radii.map { NSNumber(value: Double(max(0.0, $0))) },
+        timing: timing
+    )
 }
