@@ -107,6 +107,18 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-07 · 聊天页全元素壁纸随色（方案 1）与设置页分组间横向分割条根治
+- **改动目的**：针对真机实测的两项视觉反馈进行定向优化与根治：
+  1. **聊天页全元素跟随壁纸色调（方案 1，仅限会话页作用域，零外泄至首页/设置）**：
+     - `ChatWallpaperStore`（`ChatWallpaper.swift`）新增缓存化壁纸代表主色提取 `representativeTintColor(isDark:)`（8 套预设壁纸取 4 色均值，自定义相册壁纸 `16×16` CPU 快速均值采样并按日/夜 HSB 安全域归一化，联动暗化百分比）与 Telegram 风格气泡色 `harmonizedBubbleColor(isDark:)`；`NagramWallpaperHostUIView` 维护弱引用注册表并提供 `isVisibleWallpaperActive(in:)` 精确判定当前窗口是否处于无弹窗遮挡的会话壁纸场景。
+     - `NagramOptics.swift` 扩展 `NagramOpticsThemeBridge`（`activeWallpaperTintColor` / `activeWallpaperBubbleColor` / `isChatWallpaperVisibleInWindow`）、新增 `@Environment(\.chatWallpaperTintEnabled)`，并让 `NagramGlassUIView` 在 `usesWallpaperTint == true` 时混入壁纸主色（日间 30% @ 0.66、夜间 46% @ 0.76 + 28% 同色内高光）且实时监听壁纸变更通知。
+     - `AIChatView.swift`、`ChatToolbarHost.swift`、`LiquidGlassSurface.swift`、`LiquidGlassPopoverMenu.swift` 与 `ChatMessageViews.swift` 全链路接线：顶部胶囊（返回 / 标题 / 更多）、用户消息气泡、工具调用胶囊、深度思考胶囊、子代理/提问卡、底部悬浮工具条、输入框、输入弹窗及聊天页弹出菜单全部随壁纸柔和着染（同时削减 `LiquidGlassChatCardSurface` 多余白雾高光），关闭壁纸时 100% 保持原貌；首页与设置页玻璃完全不受聊天壁纸染色干扰。
+  2. **根治 iOS 16 设置页分组间隙中的全宽淡色横向分割条**：
+     - 定位根因：`NagramGroupedListStyle.swift` 原先在 iOS 16 上将 `UICollectionViewCompositionalLayout.configuration.interSectionSpacing` 设为 `4.0pt`（`iOS16InterSectionSpacingDelta`），将 UIKit 每组自带的 `_UICollectionViewListLayoutSectionBackgroundColorDecorationView` 扯开了一条 `4pt` 宽缝，导致浅色下露出 `(239,238,243)` vs `(242,241,246)` 淡灰横条、深色自定义主题下露出 `#171717` vs `#000000` 横条。
+     - 修复：将 `iOS16InterSectionSpacingDelta` 归零保持无缝贴合；并在 `AppThemeGroupedSurfaceStyler.styleCollectionViewThemeIfNeeded(_:)` 同步着色与还原所有 `SectionBackground` 装饰视图，消除全部组间割裂线并使自定义主题底色完整覆盖整个分组画布。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 新增壁纸随色接线与无组间横条合约校验；`GroupedListCornerTests.swift` 新增真模拟器组间边距像素一致性、SectionBackground 主题染色及 `NagramGlassUIView` 聊天/首页作用域隔离像素断言。
+
 ### `mod-global-theme-20261206` · 2026-12-07 · 合入最新 `310f537` 并修复分组页 Header/Footer 误染卡片底色重叠问题（Phase 1 + Phase 2）
 - **改动目的**：基于最新 `mod-nagram-clean-20261205`（`310f537` / `1de2887`），落地全应用 Apple HIG 语义主题底座 + Nagram 标杆主题预设 + 全局分组/设置页/弹窗换肤，并根治真机反馈的设置项 Header/Footer 卡片重叠问题：
   1. **根治 iOS 16 分组列表 Section Header / Footer 误染卡片底色与误圆角重叠**：

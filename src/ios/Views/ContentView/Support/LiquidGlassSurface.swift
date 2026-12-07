@@ -98,7 +98,10 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
 
     private var usesNagramOptics: Bool {
         style != .bubble && !reduceTransparency && NagramBackdropRuntime.supportsGlassBackdrop
@@ -127,7 +130,8 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                     NagramGlassSwiftUIBackdrop(
                         cornerMode: nagramCornerMode,
                         tint: tint.map { UIColor($0) },
-                        showsShadow: showsShadow
+                        showsShadow: showsShadow,
+                        usesWallpaperTint: chatWallpaperTintEnabled
                     )
                 } else {
                     ZStack {
@@ -147,6 +151,9 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                             shape.fill(opaqueFallbackColor)
                         } else {
                             shape.fill(style.material)
+                            if let wallpaperFallbackTint {
+                                shape.fill(wallpaperFallbackTint)
+                            }
                         }
                         if let tint {
                             shape.fill(tint)
@@ -170,12 +177,27 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
 
     private var bubbleStaticFillColor: Color {
         _ = chatThemeId
-        if let themed = NagramOpticsThemeBridge.customThemeBubbleSurfaceColor(colorScheme == .dark) {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        let isDark = (colorScheme == .dark)
+        if let wallpaperBubble = NagramOpticsThemeBridge.activeWallpaperBubbleColor(isDark) {
+            return Color(wallpaperBubble)
+        }
+        if let themed = NagramOpticsThemeBridge.customThemeBubbleSurfaceColor(isDark) {
             return Color(themed).opacity(0.92)
         }
-        return colorScheme == .dark
+        return isDark
             ? Color(UIColor(red: 44/255.0, green: 44/255.0, blue: 46/255.0, alpha: 0.92))
             : Color(UIColor(red: 242/255.0, green: 242/255.0, blue: 247/255.0, alpha: 0.92))
+    }
+
+    private var wallpaperFallbackTint: Color? {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        guard chatWallpaperTintEnabled else { return nil }
+        let isDark = (colorScheme == .dark)
+        guard let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(isDark) else { return nil }
+        return Color(tint).opacity(isDark ? 0.34 : 0.24)
     }
 
     private var opaqueFallbackColor: Color {
@@ -620,6 +642,11 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
 /// specular gradient + masked Fresnel rim `CAGradientLayer` + outer drop shadow.
 final class LiquidGlassUIKitDiscView: UIView {
     private let glassView = NagramGlassUIView()
+
+    var usesWallpaperTint: Bool {
+        get { glassView.usesWallpaperTint }
+        set { glassView.usesWallpaperTint = newValue }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1245,6 +1272,8 @@ struct LiquidGlassChatCardSurface<S: InsettableShape>: ViewModifier {
 
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -1253,15 +1282,24 @@ struct LiquidGlassChatCardSurface<S: InsettableShape>: ViewModifier {
         return liquidGlassEnabled && !reduceTransparency
     }
 
+    private var activeWallpaperTint: UIColor? {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        return NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark)
+    }
+
     func body(content: Content) -> some View {
         let _ = chatThemeId
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
         if usesGlassCard {
+            let hasWallpaper = (activeWallpaperTint != nil)
             content
                 .background {
                     ZStack {
                         shape.fill(.ultraThinMaterial)
                         shape.fill(themedTranslucentFill)
-                        shape.fill(innerSpecularWash)
+                        shape.fill(innerSpecularWash(hasWallpaper: hasWallpaper))
                     }
                 }
                 .clipShape(shape)
@@ -1270,7 +1308,7 @@ struct LiquidGlassChatCardSurface<S: InsettableShape>: ViewModifier {
                         shape.strokeBorder(themedBorderStroke, lineWidth: accentBorder != nil ? 0.9 : 0.75)
                         if colorScheme == .light {
                             shape.strokeBorder(
-                                Color.white.opacity(0.45),
+                                Color.white.opacity(hasWallpaper ? 0.30 : 0.45),
                                 lineWidth: 0.5
                             )
                             .padding(0.5)
@@ -1288,7 +1326,14 @@ struct LiquidGlassChatCardSurface<S: InsettableShape>: ViewModifier {
 
     private var themedTranslucentFill: Color {
         let isDark = (colorScheme == .dark)
-        if let themeSurface = NagramOpticsThemeBridge.customThemeSurfaceColor(isDark) {
+        let themeSurface = NagramOpticsThemeBridge.customThemeSurfaceColor(isDark)
+        if let wallpaperTint = activeWallpaperTint {
+            let base = isDark ? UIColor(white: 0.13, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
+            let warmBase = themeSurface.map { NagramGlassUIView.blend(base, with: $0, fraction: 0.10) } ?? base
+            let tinted = NagramGlassUIView.blend(warmBase, with: wallpaperTint, fraction: isDark ? 0.50 : 0.34)
+            return Color(tinted).opacity(isDark ? 0.70 : 0.62)
+        }
+        if let themeSurface {
             return Color(themeSurface).opacity(isDark ? 0.74 : 0.72)
         }
         return isDark
@@ -1301,6 +1346,11 @@ struct LiquidGlassChatCardSurface<S: InsettableShape>: ViewModifier {
         if let accentBorder {
             return accentBorder.opacity(isDark ? 0.52 : 0.44)
         }
+        if let wallpaperTint = activeWallpaperTint {
+            let edgeAnchor: UIColor = isDark ? .white : .black
+            let tintedEdge = NagramGlassUIView.blend(edgeAnchor, with: wallpaperTint, fraction: isDark ? 0.45 : 0.55)
+            return Color(tintedEdge).opacity(isDark ? 0.24 : 0.22)
+        }
         if let themeBorder = NagramOpticsThemeBridge.customThemeInputBorderColor(isDark) {
             return Color(themeBorder).opacity(isDark ? 0.85 : 0.92)
         }
@@ -1309,23 +1359,29 @@ struct LiquidGlassChatCardSurface<S: InsettableShape>: ViewModifier {
             : Color.black.opacity(0.09)
     }
 
-    private var innerSpecularWash: LinearGradient {
+    private func innerSpecularWash(hasWallpaper: Bool) -> LinearGradient {
         if colorScheme == .dark {
+            let top: Double = hasWallpaper ? 0.08 : 0.10
+            let mid: Double = hasWallpaper ? 0.01 : 0.02
+            let bottom: Double = hasWallpaper ? 0.04 : 0.05
             return LinearGradient(
                 stops: [
-                    .init(color: .white.opacity(0.10), location: 0.0),
-                    .init(color: .white.opacity(0.02), location: 0.48),
-                    .init(color: .white.opacity(0.05), location: 1.0),
+                    .init(color: .white.opacity(top), location: 0.0),
+                    .init(color: .white.opacity(mid), location: 0.48),
+                    .init(color: .white.opacity(bottom), location: 1.0),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
         } else {
+            let top: Double = hasWallpaper ? 0.20 : 0.42
+            let mid: Double = hasWallpaper ? 0.04 : 0.12
+            let bottom: Double = hasWallpaper ? 0.10 : 0.22
             return LinearGradient(
                 stops: [
-                    .init(color: .white.opacity(0.42), location: 0.0),
-                    .init(color: .white.opacity(0.12), location: 0.50),
-                    .init(color: .white.opacity(0.22), location: 1.0),
+                    .init(color: .white.opacity(top), location: 0.0),
+                    .init(color: .white.opacity(mid), location: 0.50),
+                    .init(color: .white.opacity(bottom), location: 1.0),
                 ],
                 startPoint: .top,
                 endPoint: .bottom

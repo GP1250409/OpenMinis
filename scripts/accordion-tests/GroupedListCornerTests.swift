@@ -187,6 +187,9 @@ extension AccordionTestApp {
         cv.layoutIfNeeded()
         pump(0.35)
 
+        check(NagramGroupedListMetrics.iOS16InterSectionSpacingDelta == 0.0,
+              "iOS 16 keeps flush 0.0 interSectionSpacing so section decoration views never split with a horizontal stripe")
+
         let themedImage = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
             host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
         }
@@ -196,6 +199,29 @@ extension AccordionTestApp {
         fflush(stdout)
         check(themedCardPx.2 >= 95 && themedCardPx.2 > themedCardPx.0 + 40,
               "custom theme paints grouped data row card fill (\(themedCardPx))")
+
+        // Verify inter-section left gutter has zero horizontal stripe and reflects
+        // the themed groupedPageBackground seamlessly across the section boundary.
+        let s0r2Frame = s0r2.convert(s0r2.bounds, to: host.view)
+        let gapStartY = s0r2Frame.maxY + 1.0
+        let gapEndY = themedCardFrame.minY - 1.0
+        if gapEndY > gapStartY + 4.0 {
+            var minB = 255, maxB = 0
+            var minR = 255, maxR = 0
+            let steps = 6
+            for i in 0...steps {
+                let y = gapStartY + (gapEndY - gapStartY) * (CGFloat(i) / CGFloat(steps))
+                let px = samplePixel(themedImage, at: CGPoint(x: 6.0, y: y))
+                minR = min(minR, px.0); maxR = max(maxR, px.0)
+                minB = min(minB, px.2); maxB = max(maxB, px.2)
+            }
+            print("GROUPED_THEME_GAP_GUTTER r=[\(minR)..\(maxR)] b=[\(minB)..\(maxB)]")
+            fflush(stdout)
+            check((maxR - minR) <= 6 && (maxB - minB) <= 6,
+                  "inter-section gutter stays uniform with zero horizontal seam (r=[\(minR)..\(maxR)], b=[\(minB)..\(maxB)])")
+            check(minB >= 24 && minB > minR + 8,
+                  "section background decoration views adopt themed groupedPageBackground instead of native black (r=\(minR), b=\(minB))")
+        }
 
         let headers = cv.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader)
         let headerView: UIView? = headers.first ?? cv.subviews.first(where: {
@@ -217,6 +243,41 @@ extension AccordionTestApp {
         NagramOpticsThemeBridge.groupedCardBackground = prevGroupedCard
         NotificationCenter.default.post(name: NagramOpticsThemeBridge.themeDidChangeNotification, object: nil)
         pump(0.25)
+
+        // Wallpaper tint scoping proof: chat-scoped NagramGlassUIView (usesWallpaperTint = true)
+        // harmonizes with the active wallpaper hue while non-chat glass stays neutral.
+        let prevWpTint = NagramOpticsThemeBridge.activeWallpaperTintColor
+        NagramOpticsThemeBridge.activeWallpaperTintColor = { isDark in
+            isDark
+                ? UIColor(red: 0.08, green: 0.38, blue: 0.22, alpha: 1.0)
+                : UIColor(red: 0.45, green: 0.84, blue: 0.50, alpha: 1.0)
+        }
+        let sampleStage = UIView(frame: CGRect(x: 0, y: 0, width: 160, height: 60))
+        sampleStage.overrideUserInterfaceStyle = .light
+        sampleStage.backgroundColor = .white
+        let chatGlass = NagramGlassUIView(frame: CGRect(x: 8, y: 8, width: 64, height: 44))
+        chatGlass.overrideUserInterfaceStyle = .light
+        chatGlass.usesWallpaperTint = true
+        let homeGlass = NagramGlassUIView(frame: CGRect(x: 88, y: 8, width: 64, height: 44))
+        homeGlass.overrideUserInterfaceStyle = .light
+        homeGlass.usesWallpaperTint = false
+        sampleStage.addSubview(chatGlass)
+        sampleStage.addSubview(homeGlass)
+        chatGlass.refreshTheme()
+        homeGlass.refreshTheme()
+        sampleStage.layoutIfNeeded()
+        let glassImg = UIGraphicsImageRenderer(bounds: sampleStage.bounds).image { ctx in
+            sampleStage.layer.render(in: ctx.cgContext)
+        }
+        let chatGlassPx = samplePixel(glassImg, at: CGPoint(x: 40, y: 30))
+        let homeGlassPx = samplePixel(glassImg, at: CGPoint(x: 120, y: 30))
+        print("WALLPAPER_GLASS_SCOPE chat=\(chatGlassPx) home=\(homeGlassPx)")
+        fflush(stdout)
+        check(chatGlassPx.1 > chatGlassPx.0 + 12,
+              "chat-scoped NagramGlassUIView adopts active green wallpaper tint (\(chatGlassPx))")
+        check(abs(homeGlassPx.1 - homeGlassPx.0) <= 6,
+              "non-chat NagramGlassUIView stays neutral even while chat wallpaper is active (\(homeGlassPx))")
+        NagramOpticsThemeBridge.activeWallpaperTintColor = prevWpTint
 
         print("GROUPED_LIST_CORNER_UIKIT_PASS radius=26"); fflush(stdout)
         settingsBackCapsuleTest()

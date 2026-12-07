@@ -99,6 +99,7 @@ def check_wiring_contracts():
     thinking_rules = read('Views/Providers/ThinkingRulesSection.swift')
     model_group_detail = read('Views/Providers/ModelGroupDetailView.swift')
     appearance_settings = read('Views/Settings/AppearanceSettingsView.swift')
+    chat_msg_views = read('Views/Chat/ChatMessageViews.swift')
 
     checks = [
         # 1. Nagram Optics runtime & parameters
@@ -467,6 +468,29 @@ def check_wiring_contracts():
          and 'appTheme.groupedPageBg' in log_mgmt
          and '.foregroundStyle(.blue)' not in appearance_settings,
          'AppearanceSettingsView, BackupAndRestoreView, and LogManagementView follow AppTheme without hardcoded .blue or systemGroupedBackground'),
+        # 16. Plan 1: Chat wallpaper-adaptive glass tinting + seamless Settings inter-section canvas
+        ('activeWallpaperTintColor' in optics
+         and 'activeWallpaperBubbleColor' in optics
+         and 'isChatWallpaperVisibleInWindow' in optics
+         and 'var chatWallpaperTintEnabled: Bool' in optics
+         and 'var usesWallpaperTint: Bool = false' in optics
+         and 'representativeTintColor(isDark:' in wallpaper
+         and 'harmonizedBubbleColor(isDark:' in wallpaper
+         and 'isVisibleWallpaperActive(in window:' in wallpaper
+         and 'NagramOpticsThemeBridge.activeWallpaperTintColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.activeWallpaperBubbleColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow =' in wallpaper
+         and 'usesWallpaperTint: chatWallpaperTintEnabled' in surface
+         and 'NagramOpticsThemeBridge.activeWallpaperTintColor(' in surface
+         and 'glassView.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(hostWindow)' in popover
+         and '.environment(\\.chatWallpaperTintEnabled, true)' in ai_chat
+         and 'disc.usesWallpaperTint = true' in toolbar_host
+         and 'harmonizedBubbleColor(isDark:' in chat_msg_views,
+         'Chat chrome, tool/thinking pills, user bubbles, and chat-hosted popovers harmonize with active wallpaper hue while scoping Home/Settings untouched'),
+        ('iOS16InterSectionSpacingDelta: CGFloat = 0.0' in grouped_list
+         and 'isSectionBackgroundDecorationView(' in grouped_list
+         and 'SectionBackground' in grouped_list,
+         'NagramGroupedListStyle keeps iOS 16 interSectionSpacing flush (0.0) and themes per-section background decoration views to eliminate inter-section stripes'),
     ]
 
     for ok, msg in checks:

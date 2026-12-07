@@ -44,9 +44,12 @@ enum NagramGroupedListMetrics {
     static let legacySystemCornerRadius: CGFloat = 10.0
     /// Native iOS 16–18 default SwiftUI list row minimum height.
     static let systemDefaultMinRowHeight: CGFloat = 44.0
-    /// Additional inter-section spacing added on iOS 16 (where SwiftUI lacks
-    /// `.listSectionSpacing`) to bring the ~20pt default gap up to 24pt.
-    static let iOS16InterSectionSpacingDelta: CGFloat = 4.0
+    /// On iOS 16, `UICollectionViewCompositionalLayout` renders a per-section
+    /// `_UICollectionViewListLayoutSectionBackgroundColorDecorationView`.
+    /// Injecting a non-zero `interSectionSpacing` splits those decoration views
+    /// apart and exposes a faint horizontal stripe across every inter-section
+    /// gap. Keep `0.0` so grouped section canvases stay 100% seamless.
+    static let iOS16InterSectionSpacingDelta: CGFloat = 0.0
     /// Minimum symmetric horizontal gap (pt) distinguishing `.insetGrouped` from `.plain`.
     static let minInsetGroupedSideGap: CGFloat = 12.0
     /// Maximum tolerated left/right asymmetry (pt) for `.insetGrouped` identification.
@@ -602,7 +605,8 @@ enum NagramGroupedListStyler {
 
         if #available(iOS 17.0, *) {
             // iOS 17–25 section spacing is driven natively by `.listSectionSpacing(.custom(24))`.
-        } else if let compLayout = collectionView.collectionViewLayout as? UICollectionViewCompositionalLayout,
+        } else if NagramGroupedListMetrics.iOS16InterSectionSpacingDelta > 0.5,
+                  let compLayout = collectionView.collectionViewLayout as? UICollectionViewCompositionalLayout,
                   let origSpacing = backup.iOS16InterSectionSpacing,
                   origSpacing == 0.0 {
             let targetSpacing = NagramGroupedListMetrics.iOS16InterSectionSpacingDelta
@@ -2154,6 +2158,13 @@ enum AppThemeGroupedSurfaceStyler {
         return true
     }
 
+    private static func isSectionBackgroundDecorationView(_ view: UIView) -> Bool {
+        if view is UICollectionViewCell { return false }
+        let className = NSStringFromClass(type(of: view))
+        if className.contains("Hosting") { return false }
+        return className.contains("SectionBackground")
+    }
+
     static func styleCollectionViewThemeIfNeeded(_ collectionView: UICollectionView) {
         guard collectionView.collectionViewLayout is UICollectionViewCompositionalLayout else {
             return
@@ -2162,6 +2173,9 @@ enum AppThemeGroupedSurfaceStyler {
             restoreBackground(of: collectionView)
             if let bgView = collectionView.backgroundView {
                 restoreBackground(of: bgView)
+            }
+            for subview in collectionView.subviews where isSectionBackgroundDecorationView(subview) {
+                restoreBackground(of: subview)
             }
             return
         }
@@ -2173,6 +2187,9 @@ enum AppThemeGroupedSurfaceStyler {
         if let bgView = collectionView.backgroundView,
            !NSStringFromClass(type(of: bgView)).contains("Hosting") {
             applyBackground(targetBg, to: bgView, skipIfExplicitClear: true, skipIfNil: false)
+        }
+        for subview in collectionView.subviews where isSectionBackgroundDecorationView(subview) {
+            applyBackground(targetBg, to: subview, skipIfExplicitClear: true, skipIfNil: false)
         }
     }
 

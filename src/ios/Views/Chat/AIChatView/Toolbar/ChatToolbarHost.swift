@@ -717,6 +717,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             if #available(iOS 26.0, *) { return }
             guard glassDisc == nil else { return }
             let disc = LiquidGlassUIKitDiscView(frame: CGRect(x: 0, y: 0, width: Self.glassDiameter, height: Self.glassDiameter))
+            disc.usesWallpaperTint = true
             insertSubview(disc, at: 0)
             glassDisc = disc
             let touchRec = NagramHighlightGestureRecognizer(target: nil, action: nil)

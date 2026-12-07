@@ -341,6 +341,7 @@ private final class NagramContextMenuOverlayView: UIView {
         menuShadowHost.backgroundColor = .clear
         glassView.cornerMode = .fixed(22)
         glassView.showsShadow = true
+        glassView.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(hostWindow)
         menuShadowHost.addSubview(glassView)
 
         pageClipView.clipsToBounds = true

@@ -783,6 +783,7 @@ struct AIChatView: View {
             // Full-screen kernel boot overlay
             kernelBootOverlay
         })
+        .environment(\.chatWallpaperTintEnabled, true)
         .ignoresSafeArea(.container, edges: ComposerGeometry.usesDockConcentricGeometry ? .bottom : [])
         .background { ChatWallpaperBackdropView() }
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
@@ -818,6 +819,7 @@ struct AIChatView: View {
                 .equatable()
                 topBanners
             }
+            .environment(\.chatWallpaperTintEnabled, true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
             }
@@ -849,6 +851,7 @@ struct AIChatView: View {
                 trailingMenu
             })
             .equatable()
+            .environment(\.chatWallpaperTintEnabled, true)
         )
         // [T-ios-navbar-menu-baritem] Outside the equatable host on purpose:
         // its update pass is what refreshes the menu's action closures.

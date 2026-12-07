@@ -53,7 +53,12 @@ enum NagramOpticsThemeBridge {
     nonisolated(unsafe) static var borderColor: () -> UIColor = { .separator }
     nonisolated(unsafe) static var activeWallpaperImage: (_ size: CGSize, _ isDark: Bool) -> UIImage? = { _, _ in nil }
     nonisolated(unsafe) static var hasActiveWallpaper: () -> Bool = { false }
+    nonisolated(unsafe) static var activeWallpaperTintColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
+    nonisolated(unsafe) static var activeWallpaperBubbleColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
+    nonisolated(unsafe) static var isChatWallpaperVisibleInWindow: (_ window: UIWindow) -> Bool = { _ in false }
     static let wallpaperDidChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
+    static let wallpaperStorageKey = "nagramChatWallpaperId"
+    static let wallpaperDimStorageKey = "nagramChatWallpaperDimPercent"
     static let themeDidChangeNotification = Notification.Name("minis.chatThemeChanged")
     static let themeStorageKey = "chatThemeId"
 }
@@ -222,10 +227,22 @@ private struct AppThemeEnvironmentKey: EnvironmentKey {
     static let defaultValue: AppTheme = .systemDefault
 }
 
+private struct ChatWallpaperTintEnabledKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
 extension EnvironmentValues {
     var appTheme: AppTheme {
         get { self[AppThemeEnvironmentKey.self] }
         set { self[AppThemeEnvironmentKey.self] = newValue }
+    }
+
+    /// True inside the Chat screen (`AIChatView`) so floating glass chrome
+    /// harmonizes softly with the active chat wallpaper without tinting Home
+    /// or Settings surfaces.
+    var chatWallpaperTintEnabled: Bool {
+        get { self[ChatWallpaperTintEnabledKey.self] }
+        set { self[ChatWallpaperTintEnabledKey.self] = newValue }
     }
 }
 
@@ -385,6 +402,11 @@ final class NagramGlassUIView: UIView {
     var isClearStyle: Bool = false {
         didSet { if oldValue != isClearStyle { rebuildFilters(); applyColors() } }
     }
+    /// Blends the active chat wallpaper's representative hue into the glass
+    /// panel fill and rim (scoped to chat chrome & chat-hosted popovers only).
+    var usesWallpaperTint: Bool = false {
+        didSet { if oldValue != usesWallpaperTint { applyColors() } }
+    }
 
     private let clipContainer = UIView()
     private var backdropLayer: CALayer?
@@ -393,6 +415,7 @@ final class NagramGlassUIView: UIView {
     private let innerRimLayer = CAShapeLayer()
     private let outerHairlineLayer = CAShapeLayer()
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -439,6 +462,15 @@ final class NagramGlassUIView: UIView {
                 self?.applyColors()
             }
         }
+        wallpaperObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.wallpaperDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyColors()
+            }
+        }
     }
 
     /// Forces a synchronous theme-colour refresh (called from SwiftUI `updateUIView`
@@ -452,6 +484,7 @@ final class NagramGlassUIView: UIView {
 
     deinit {
         if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        if let wallpaperObserver { NotificationCenter.default.removeObserver(wallpaperObserver) }
     }
 
     private func resolvedRadius(for rect: CGRect) -> CGFloat {
@@ -550,18 +583,33 @@ final class NagramGlassUIView: UIView {
 
         // Exact Nagram GlassBackgroundView `.panel` fill (lines 942–949):
         // Dark: white 0.11 @ 0.85; Light: white 1.0 @ 0.70 (slightly firmer 0.72).
-        // When a custom ChatTheme is active, blend 34% of the theme's surface hue
-        // so warm/tinted themes (Claude, DeepSeek, ChatGPT) harmonize naturally.
+        // When a Chat Wallpaper is active on a chat-scoped surface, harmonize
+        // the glass fill and rim softly with the wallpaper's representative hue
+        // while keeping opacity airier so the pattern breathes through.
+        // Otherwise, when a custom ChatTheme is active, blend 34% of the theme's
+        // surface hue so warm/tinted themes harmonize naturally.
         let baseFill: UIColor
         let themeSurface = NagramOpticsThemeBridge.customThemeSurfaceColor(isDark)
+        let wallpaperTint: UIColor? = usesWallpaperTint
+            ? NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+            : nil
         if isClearStyle {
-            if let themeSurface {
+            if let wallpaperTint {
+                let clearBase = isDark ? UIColor(white: 0.08, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
+                baseFill = Self.blend(clearBase, with: wallpaperTint, fraction: isDark ? 0.40 : 0.30)
+                    .withAlphaComponent(isDark ? 0.34 : 0.24)
+            } else if let themeSurface {
                 let clearBase = isDark ? UIColor(white: 0.08, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
                 baseFill = Self.blend(clearBase, with: themeSurface, fraction: 0.24)
                     .withAlphaComponent(isDark ? 0.36 : 0.24)
             } else {
                 baseFill = isDark ? UIColor(white: 0.08, alpha: 0.34) : UIColor(white: 1.0, alpha: 0.22)
             }
+        } else if let wallpaperTint {
+            let nagramPanel = isDark ? UIColor(white: 0.11, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
+            let warmBase = themeSurface.map { Self.blend(nagramPanel, with: $0, fraction: 0.12) } ?? nagramPanel
+            baseFill = Self.blend(warmBase, with: wallpaperTint, fraction: isDark ? 0.46 : 0.30)
+                .withAlphaComponent(isDark ? 0.76 : 0.66)
         } else if let themeSurface {
             let nagramPanel = isDark ? UIColor(white: 0.11, alpha: 1.0) : UIColor(white: 1.0, alpha: 1.0)
             baseFill = Self.blend(nagramPanel, with: themeSurface, fraction: 0.34)
@@ -585,9 +633,13 @@ final class NagramGlassUIView: UIView {
 
         // Exact Nagram GlassBackgroundView inner rim (lines 1545–1565):
         // Dark: uniform white @ 0.15; Light: uniform white @ 0.60 + subtle 0.045 outer definition.
-        // Blend a subtle trace of the custom theme surface when active so warm themes
-        // (e.g. Claude paper) avoid a cold pure-white rim clash.
-        if let themeSurface {
+        // Blend a subtle trace of the wallpaper tint (or custom theme surface)
+        // when active so glass edges shimmer in the scene's natural hue.
+        if let wallpaperTint {
+            let rimBase = UIColor(white: 1.0, alpha: 1.0)
+            innerRimLayer.strokeColor = Self.blend(rimBase, with: wallpaperTint, fraction: 0.28)
+                .withAlphaComponent(isDark ? 0.24 : 0.64).cgColor
+        } else if let themeSurface {
             let rimBase = UIColor(white: 1.0, alpha: 1.0)
             innerRimLayer.strokeColor = Self.blend(rimBase, with: themeSurface, fraction: isDark ? 0.25 : 0.20)
                 .withAlphaComponent(isDark ? 0.18 : 0.62).cgColor
@@ -657,7 +709,7 @@ final class NagramGlassUIView: UIView {
         layer.shadowOffset = CGSize(width: 0, height: 2)
     }
 
-    static func blend(_ a: UIColor, with b: UIColor, fraction t: CGFloat) -> UIColor {
+    nonisolated static func blend(_ a: UIColor, with b: UIColor, fraction t: CGFloat) -> UIColor {
         var r0: CGFloat = 0, g0: CGFloat = 0, b0: CGFloat = 0, a0: CGFloat = 0
         var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
         a.getRed(&r0, green: &g0, blue: &b0, alpha: &a0)
@@ -677,7 +729,10 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
     var tint: UIColor? = nil
     var showsShadow: Bool = true
     var isClearStyle: Bool = false
+    var usesWallpaperTint: Bool = false
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
 
     func makeUIView(context: Context) -> NagramGlassUIView {
         let v = NagramGlassUIView()
@@ -686,11 +741,14 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
         v.customTintColor = tint
         v.showsShadow = showsShadow
         v.isClearStyle = isClearStyle
+        v.usesWallpaperTint = usesWallpaperTint
         return v
     }
 
     func updateUIView(_ uiView: NagramGlassUIView, context: Context) {
         _ = chatThemeId
+        _ = wallpaperId
+        _ = wallpaperDimPercent
         let targetStyle: UIUserInterfaceStyle = (context.environment.colorScheme == .dark) ? .dark : .light
         if uiView.overrideUserInterfaceStyle != targetStyle {
             uiView.overrideUserInterfaceStyle = targetStyle
@@ -699,6 +757,7 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
         uiView.customTintColor = tint
         uiView.showsShadow = showsShadow
         uiView.isClearStyle = isClearStyle
+        uiView.usesWallpaperTint = usesWallpaperTint
         uiView.refreshTheme()
     }
 }

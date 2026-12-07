@@ -182,6 +182,7 @@ private struct UserBubbleSurface: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(ChatWallpaperStore.selectionDefaultsKey) private var wallpaperId: String = "none"
+    @AppStorage(ChatWallpaperStore.dimDefaultsKey) private var wallpaperDimPercent: Int = 0
 
     /// Matches `.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18))`
     /// on the row exactly — including the default (non-`.continuous`) corner
@@ -192,6 +193,13 @@ private struct UserBubbleSurface: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        let isDark = (colorScheme == .dark)
+        let wallpaperBubbleColor: UIColor? = (!snapshotRendering && !wallpaperId.isEmpty && wallpaperId != "none")
+            ? ChatWallpaperStore.shared.harmonizedBubbleColor(isDark: isDark)
+            : nil
+
         if isQueued {
             // Provisional look, identical on every OS version.
             content
@@ -201,25 +209,36 @@ private struct UserBubbleSurface: ViewModifier {
                         .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
                         .foregroundStyle(ChatColors.secondaryText.opacity(0.5))
                 )
+        } else if let wallpaperBubbleColor {
+            // Active Chat Wallpaper: harmonize user bubble with wallpaper hue
+            // (Telegram-style pastel light / deep elevated dark tint) over
+            // frosted backing so text stays crisp without clashing with wallpaper.
+            let rimColor: Color = isDark
+                ? Color.white.opacity(0.20)
+                : Color.white.opacity(0.55)
+            let outerEdge: Color = isDark
+                ? Color.clear
+                : Color.black.opacity(0.06)
+            content
+                .background {
+                    ZStack {
+                        shape.fill(.thinMaterial)
+                        shape.fill(Color(wallpaperBubbleColor))
+                    }
+                }
+                .overlay {
+                    ZStack {
+                        shape.strokeBorder(rimColor, lineWidth: 0.75)
+                        if !isDark {
+                            shape.strokeBorder(outerEdge, lineWidth: 0.5)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
         } else if #available(iOS 26.0, *), !snapshotRendering, ChatThemeStore.current == nil {
             content.glassEffect(.regular, in: shape)
         } else if liquidGlassEnabled, !snapshotRendering, ChatThemeStore.current == nil {
             content.modifier(LiquidGlassSurface(shape: shape, style: .bubble))
-        } else if !wallpaperId.isEmpty && wallpaperId != "none" && !snapshotRendering {
-            // Classic mode over wallpaper: frosted backing so text stays crisp over patterns/photos.
-            content
-                .background {
-                    ZStack {
-                        shape.fill(.regularMaterial)
-                        shape.fill(ChatColors.userBubble)
-                    }
-                }
-                .overlay(
-                    shape.strokeBorder(
-                        ChatColors.primaryText.opacity(colorScheme == .dark ? 0.12 : 0.08),
-                        lineWidth: 0.6
-                    )
-                )
         } else {
             content.background(shape.fill(ChatColors.userBubble))
         }

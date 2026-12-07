@@ -137,6 +137,8 @@ final class ChatWallpaperStore: ObservableObject {
 
     private var cachedLight: (key: CacheKey, image: UIImage)?
     private var cachedDark: (key: CacheKey, image: UIImage)?
+    private var cachedTintLight: (revision: Int, color: UIColor)?
+    private var cachedTintDark: (revision: Int, color: UIColor)?
     private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     private init() {
@@ -211,7 +213,133 @@ final class ChatWallpaperStore: ObservableObject {
     private func invalidateRenderedCache() {
         cachedLight = nil
         cachedDark = nil
+        cachedTintLight = nil
+        cachedTintDark = nil
         cacheRevision &+= 1
+    }
+
+    /// Returns a representative hue-matched tint color for the currently active
+    /// chat wallpaper (cached per revision), or `nil` when no wallpaper is active.
+    func representativeTintColor(isDark: Bool) -> UIColor? {
+        guard hasActiveWallpaper else { return nil }
+        if isDark, let hit = cachedTintDark, hit.revision == cacheRevision {
+            return hit.color
+        }
+        if !isDark, let hit = cachedTintLight, hit.revision == cacheRevision {
+            return hit.color
+        }
+
+        let baseColor: UIColor?
+        if let preset = activePreset {
+            let hexes = isDark ? preset.darkColors : preset.lightColors
+            baseColor = Self.averageColor(ofHexes: hexes)
+        } else if isCustomActive, let photo = customImage {
+            baseColor = Self.normalizedPhotoTint(from: photo, isDark: isDark)
+        } else {
+            baseColor = nil
+        }
+
+        guard var tint = baseColor else { return nil }
+        if dimOpacityPercent > 0 {
+            let dimTarget: UIColor = isDark ? .black : .white
+            tint = NagramGlassUIView.blend(
+                tint,
+                with: dimTarget,
+                fraction: CGFloat(dimOpacityPercent) / 200.0
+            )
+        }
+
+        if isDark {
+            cachedTintDark = (cacheRevision, tint)
+        } else {
+            cachedTintLight = (cacheRevision, tint)
+        }
+        return tint
+    }
+
+    /// Returns a Telegram-style user message bubble fill harmonized with the
+    /// active chat wallpaper's hue while preserving high text contrast.
+    func harmonizedBubbleColor(isDark: Bool) -> UIColor? {
+        guard let tint = representativeTintColor(isDark: isDark) else { return nil }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard tint.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
+            return isDark
+                ? NagramGlassUIView.blend(UIColor(white: 0.16, alpha: 1.0), with: tint, fraction: 0.45).withAlphaComponent(0.92)
+                : NagramGlassUIView.blend(.white, with: tint, fraction: 0.32).withAlphaComponent(0.90)
+        }
+        if isDark {
+            let bubbleSat = s > 0.04 ? min(max(s * 0.85, 0.24), 0.48) : s
+            let bubbleBri = min(max(b + 0.11, 0.24), 0.34)
+            return UIColor(hue: h, saturation: bubbleSat, brightness: bubbleBri, alpha: 0.92)
+        } else {
+            let bubbleSat = s > 0.04 ? min(max(s * 0.72, 0.14), 0.28) : s
+            let bubbleBri: CGFloat = 0.94
+            return UIColor(hue: h, saturation: bubbleSat, brightness: bubbleBri, alpha: 0.90)
+        }
+    }
+
+    private static func averageColor(ofHexes hexes: [UInt32]) -> UIColor? {
+        guard !hexes.isEmpty else { return nil }
+        var rSum: CGFloat = 0
+        var gSum: CGFloat = 0
+        var bSum: CGFloat = 0
+        for hex in hexes {
+            rSum += CGFloat((hex >> 16) & 0xFF) / 255.0
+            gSum += CGFloat((hex >> 8) & 0xFF) / 255.0
+            bSum += CGFloat(hex & 0xFF) / 255.0
+        }
+        let count = CGFloat(hexes.count)
+        return UIColor(red: rSum / count, green: gSum / count, blue: bSum / count, alpha: 1.0)
+    }
+
+    private static func normalizedPhotoTint(from image: UIImage, isDark: Bool) -> UIColor? {
+        guard let cgImage = image.cgImage else { return nil }
+        let sampleSize = 16
+        var pixels = [UInt8](repeating: 0, count: sampleSize * sampleSize * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: sampleSize,
+            height: sampleSize,
+            bitsPerComponent: 8,
+            bytesPerRow: sampleSize * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        ctx.interpolationQuality = .low
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: sampleSize, height: sampleSize))
+
+        var rSum: CGFloat = 0
+        var gSum: CGFloat = 0
+        var bSum: CGFloat = 0
+        let total = sampleSize * sampleSize
+        for idx in 0..<total {
+            let offset = idx * 4
+            rSum += CGFloat(pixels[offset]) / 255.0
+            gSum += CGFloat(pixels[offset + 1]) / 255.0
+            bSum += CGFloat(pixels[offset + 2]) / 255.0
+        }
+        let raw = UIColor(
+            red: rSum / CGFloat(total),
+            green: gSum / CGFloat(total),
+            blue: bSum / CGFloat(total),
+            alpha: 1.0
+        )
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard raw.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
+            return raw
+        }
+        if isDark {
+            let normSat = min(s, 0.50)
+            let normBri = min(max(b * 0.55, 0.15), 0.32)
+            return UIColor(hue: h, saturation: normSat, brightness: normBri, alpha: 1.0)
+        } else {
+            let normSat = min(s, 0.52)
+            let normBri = min(max(b, 0.62), 0.88)
+            return UIColor(hue: h, saturation: normSat, brightness: normBri, alpha: 1.0)
+        }
     }
 
     private func notifyChange() {
@@ -361,6 +489,9 @@ final class ChatWallpaperStore: ObservableObject {
 
 /// Pure UIKit full-bleed wallpaper view aligned to window coordinates.
 final class NagramWallpaperHostUIView: UIView {
+    @MainActor
+    private static let liveHosts = NSHashTable<NagramWallpaperHostUIView>.weakObjects()
+
     private let imageView = UIImageView()
     private nonisolated(unsafe) var observer: NSObjectProtocol?
 
@@ -371,6 +502,7 @@ final class NagramWallpaperHostUIView: UIView {
         imageView.contentMode = .scaleToFill
         imageView.isUserInteractionEnabled = false
         addSubview(imageView)
+        Self.liveHosts.add(self)
 
         observer = NotificationCenter.default.addObserver(
             forName: ChatWallpaperStore.didChangeNotification,
@@ -381,6 +513,31 @@ final class NagramWallpaperHostUIView: UIView {
                 self?.refreshWallpaper()
             }
         }
+    }
+
+    @MainActor
+    static func isVisibleWallpaperActive(in window: UIWindow) -> Bool {
+        guard ChatWallpaperStore.shared.hasActiveWallpaper else { return false }
+        if window.rootViewController?.presentedViewController != nil {
+            return false
+        }
+        let winBounds = window.bounds
+        guard winBounds.width > 1, winBounds.height > 1 else { return false }
+        for host in liveHosts.allObjects {
+            guard host.window === window,
+                  !host.isHidden,
+                  host.alpha > 0.05,
+                  !host.imageView.isHidden,
+                  host.imageView.image != nil else {
+                continue
+            }
+            let frameInWindow = host.convert(host.bounds, to: window)
+            let intersection = frameInWindow.intersection(winBounds)
+            if intersection.width >= winBounds.width * 0.45 && intersection.height >= winBounds.height * 0.45 {
+                return true
+            }
+        }
+        return false
     }
 
     @available(*, unavailable)
@@ -558,6 +715,15 @@ enum NagramOpticsBridgeInstaller {
         }
         NagramOpticsThemeBridge.activeWallpaperImage = { size, isDark in
             MainActor.assumeIsolated { ChatWallpaperStore.shared.renderedWallpaperImage(size: size, isDark: isDark) }
+        }
+        NagramOpticsThemeBridge.activeWallpaperTintColor = { isDark in
+            MainActor.assumeIsolated { ChatWallpaperStore.shared.representativeTintColor(isDark: isDark) }
+        }
+        NagramOpticsThemeBridge.activeWallpaperBubbleColor = { isDark in
+            MainActor.assumeIsolated { ChatWallpaperStore.shared.harmonizedBubbleColor(isDark: isDark) }
+        }
+        NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow = { window in
+            MainActor.assumeIsolated { NagramWallpaperHostUIView.isVisibleWallpaperActive(in: window) }
         }
 
         syncAppThemeStore()
