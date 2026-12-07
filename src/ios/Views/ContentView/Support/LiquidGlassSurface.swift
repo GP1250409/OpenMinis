@@ -119,7 +119,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
         case .popup, .menu:
             return .fixed(20)
         case .bubble:
-            return .fixed(18)
+            return .fixed(LiquidGlassPopupMetrics.cornerRadius)
         }
     }
 

@@ -523,6 +523,15 @@ private enum NagramSettingsNavRegistry {
         objc_setAssociatedObject(navItem, &managedNavItemKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
+    static func snapshotTrailingButtonsBeforeTransition(on nav: UINavigationController) {
+        if #available(iOS 26.0, *) { return }
+        guard let box = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
+              let attachment = box.attachment else {
+            return
+        }
+        attachment.snapshotTrailingButtonsBeforeTransition(in: nav)
+    }
+
     static func prepareBeforePush(_ viewController: UIViewController, on nav: UINavigationController) {
         if #available(iOS 26.0, *) { return }
         guard let box = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
@@ -702,6 +711,7 @@ private extension UINavigationController {
 
     @objc func nagramSettings_popViewController(animated: Bool) -> UIViewController? {
         let previousCount = viewControllers.count
+        NagramSettingsNavRegistry.snapshotTrailingButtonsBeforeTransition(on: self)
         let popped = self.nagramSettings_popViewController(animated: animated)
         NagramSettingsNavRegistry.handleStackTransition(on: self, previousCount: previousCount, animated: animated)
         return popped
@@ -709,6 +719,7 @@ private extension UINavigationController {
 
     @objc func nagramSettings_popToViewController(_ viewController: UIViewController, animated: Bool) -> [UIViewController]? {
         let previousCount = viewControllers.count
+        NagramSettingsNavRegistry.snapshotTrailingButtonsBeforeTransition(on: self)
         let popped = self.nagramSettings_popToViewController(viewController, animated: animated)
         NagramSettingsNavRegistry.handleStackTransition(on: self, previousCount: previousCount, animated: animated)
         return popped
@@ -716,6 +727,7 @@ private extension UINavigationController {
 
     @objc func nagramSettings_popToRootViewController(animated: Bool) -> [UIViewController]? {
         let previousCount = viewControllers.count
+        NagramSettingsNavRegistry.snapshotTrailingButtonsBeforeTransition(on: self)
         let popped = self.nagramSettings_popToRootViewController(animated: animated)
         NagramSettingsNavRegistry.handleStackTransition(on: self, previousCount: previousCount, animated: animated)
         return popped
@@ -723,6 +735,7 @@ private extension UINavigationController {
 
     @objc func nagramSettings_setViewControllers(_ viewControllers: [UIViewController], animated: Bool) {
         let previousCount = self.viewControllers.count
+        NagramSettingsNavRegistry.snapshotTrailingButtonsBeforeTransition(on: self)
         NagramSettingsNavRegistry.prepareBeforeSetViewControllers(viewControllers, on: self)
         self.nagramSettings_setViewControllers(viewControllers, animated: animated)
         NagramSettingsNavRegistry.handleStackTransition(on: self, previousCount: previousCount, animated: animated)
@@ -827,6 +840,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private var hasSavedAppearance = false
     private var popGestureDelegate: NagramSettingsPopGestureDelegate?
     private var trackedControllers: [ObjectIdentifier: TrackedController] = [:]
+    private var pendingOutgoingTrailingButtonIds: Set<ObjectIdentifier> = []
     private var lastAppliedThemeRevision: String? = nil
     private var isMutatingNavItems = false
     private nonisolated(unsafe) var observations: [NSKeyValueObservation] = []
@@ -1111,9 +1125,32 @@ private final class NagramSettingsNavBackdropAttachment {
         popGestureDelegate = nil
     }
 
+    func snapshotTrailingButtonsBeforeTransition(in nav: UINavigationController) {
+        guard enabled else {
+            pendingOutgoingTrailingButtonIds.removeAll()
+            return
+        }
+        let buttons = collectTrailingBarButtonViews(in: nav.navigationBar)
+        pendingOutgoingTrailingButtonIds = Set(buttons.map { ObjectIdentifier($0) })
+    }
+
     func prepareBeforePush(_ viewController: UIViewController, in nav: UINavigationController) {
         guard enabled, !nav.viewControllers.isEmpty, nav.viewControllers.first !== viewController else {
             return
+        }
+        snapshotTrailingButtonsBeforeTransition(in: nav)
+        // Pre-warm SwiftUI's destination hosting controller synchronously before
+        // `pushViewController` starts so `.toolbar { ToolbarItem(.topBarTrailing) }`
+        // populates `rightBarButtonItems` on frame 0 instead of arriving mid/post-push.
+        if viewController.navigationItem.rightBarButtonItems?.isEmpty ?? true {
+            UIView.performWithoutAnimation {
+                viewController.loadViewIfNeeded()
+                if viewController.view.bounds.width < 1 || viewController.view.bounds.height < 1 {
+                    viewController.view.frame = nav.view.bounds
+                }
+                viewController.view.setNeedsLayout()
+                viewController.view.layoutIfNeeded()
+            }
         }
         ensureBackCapsule(on: viewController, in: nav)
     }
@@ -1424,6 +1461,16 @@ private final class NagramSettingsNavBackdropAttachment {
         let newCount = nav.viewControllers.count
         let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
 
+        // Mirror Nagram's parallel top-bar transitions for trailing capsules:
+        // cancel UIKit's delayed 50%→100% sequential fade on incoming right bar
+        // buttons and bloom them in lockstep with `<` at t = 0.
+        if animated, !barHidden, let coordinator = nav.transitionCoordinator,
+           !coordinator.isInteractive, !UIAccessibility.isReduceMotionEnabled {
+            accelerateTrailingBarTransition(on: nav, coordinator: coordinator)
+        } else {
+            pendingOutgoingTrailingButtonIds.removeAll()
+        }
+
         // Depth >= 2 <-> Depth >= 2 (e.g. AI Providers <-> RNCPA): keep the
         // persistent `<` glass capsule completely stationary at alpha 1.0 with
         // zero cross-fade or recreation flicker (matches Nagram).
@@ -1511,6 +1558,110 @@ private final class NagramSettingsNavBackdropAttachment {
         isAnimatingBackTransition = false
         button.transform = .identity
         layoutPersistentBackButton(in: nav)
+    }
+
+    private func collectTrailingBarButtonViews(in bar: UINavigationBar) -> [UIView] {
+        guard bar.bounds.width > 1 else { return [] }
+        let isRTL = bar.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let midX = bar.bounds.midX
+        var result: [UIView] = []
+        var queue: [UIView] = bar.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if current === persistentBackButton { continue }
+            let className = NSStringFromClass(type(of: current))
+            if className.contains("ButtonBarButton") {
+                if current.bounds.width > 1 && current.bounds.height > 1 {
+                    let frameInBar = current.convert(current.bounds, to: bar)
+                    let isTrailing = isRTL ? (frameInBar.midX < midX) : (frameInBar.midX > midX)
+                    if isTrailing {
+                        result.append(current)
+                    }
+                }
+                continue
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+        return result
+    }
+
+    private func accelerateTrailingBarTransition(
+        on nav: UINavigationController,
+        coordinator: UIViewControllerTransitionCoordinator
+    ) {
+        let outgoingIds = pendingOutgoingTrailingButtonIds
+        pendingOutgoingTrailingButtonIds.removeAll()
+
+        DispatchQueue.main.async { [weak self, weak nav] in
+            guard let self, self.enabled, let nav else { return }
+            let bar = nav.navigationBar
+            self.syncNavBarGlassCapsulesIfEnabled(on: bar)
+            let allTrailing = self.collectTrailingBarButtonViews(in: bar)
+            guard !allTrailing.isEmpty else { return }
+
+            let outgoing = allTrailing.filter { outgoingIds.contains(ObjectIdentifier($0)) }
+            let incoming = allTrailing.filter { !outgoingIds.contains(ObjectIdentifier($0)) }
+
+            for view in outgoing {
+                view.layer.removeAnimation(forKey: "opacity")
+                UIView.animate(
+                    withDuration: 0.11,
+                    delay: 0.0,
+                    options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]
+                ) {
+                    view.alpha = 0.0
+                }
+            }
+
+            for view in incoming {
+                // Release UIKit's 0%→50% opacity hold on the enclosing trailing
+                // button stack so incoming capsules bloom immediately at t = 0.
+                var ancestor = view.superview
+                while let parent = ancestor, parent !== bar {
+                    let name = NSStringFromClass(type(of: parent))
+                    if name.contains("ButtonBarStackView") || name.contains("NavigationBarContentView") {
+                        parent.layer.removeAnimation(forKey: "opacity")
+                        if parent.alpha < 0.99 {
+                            parent.alpha = 1.0
+                        }
+                    }
+                    ancestor = parent.superview
+                }
+                view.layer.removeAnimation(forKey: "opacity")
+                view.layer.removeAnimation(forKey: "transform")
+                UIView.performWithoutAnimation {
+                    view.alpha = 0.0
+                    view.transform = CGAffineTransform(scaleX: 0.88, y: 0.88)
+                    view.layoutIfNeeded()
+                }
+                UIView.animate(
+                    withDuration: 0.20,
+                    delay: 0.0,
+                    usingSpringWithDamping: 0.88,
+                    initialSpringVelocity: 0.3,
+                    options: [.allowUserInteraction, .beginFromCurrentState]
+                ) {
+                    view.alpha = 1.0
+                    view.transform = .identity
+                }
+            }
+        }
+
+        coordinator.animate(alongsideTransition: nil) { [weak self, weak nav] _ in
+            Task { @MainActor [weak self, weak nav] in
+                guard let self, let nav else { return }
+                let bar = nav.navigationBar
+                self.syncNavBarGlassCapsulesIfEnabled(on: bar)
+                for view in self.collectTrailingBarButtonViews(in: bar) {
+                    view.transform = .identity
+                    if !view.isHidden {
+                        view.alpha = 1.0
+                    }
+                }
+            }
+        }
     }
 
     func syncNavBarGlassCapsulesIfEnabled(on bar: UINavigationBar) {

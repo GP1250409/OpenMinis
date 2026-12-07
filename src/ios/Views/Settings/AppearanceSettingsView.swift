@@ -473,15 +473,7 @@ struct AppearanceSettingsView: View {
                 Section {
                     Toggle(
                         Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "液态玻璃效果" : "Liquid Glass",
-                        isOn: Binding(
-                            get: { liquidGlassLegacyEnabled },
-                            set: { newValue in
-                                guard liquidGlassLegacyEnabled != newValue else { return }
-                                withAnimation(.easeInOut(duration: 0.26)) {
-                                    liquidGlassLegacyEnabled = newValue
-                                }
-                            }
-                        )
+                        isOn: $liquidGlassLegacyEnabled
                     )
                     .onChange(of: liquidGlassLegacyEnabled) { _ in
                         NotificationCenter.default.post(

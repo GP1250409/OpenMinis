@@ -123,7 +123,7 @@ private struct ContextMenuPreviewSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 18)
+        RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
     }
 
     func body(content: Content) -> some View {
@@ -189,7 +189,7 @@ private struct UserBubbleSurface: ViewModifier {
     /// style. A `.continuous` bubble against a circular-arc preview clip would
     /// show the corners subtly change shape as the long-press lift begins.
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 18)
+        RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
     }
 
     func body(content: Content) -> some View {
@@ -520,7 +520,7 @@ struct ChatMessageRow: View {
             // otherwise the lifted preview shows square corners while the bubble
             // is RoundedRectangle(cornerRadius: 18). iOS 16+ lets us specify the
             // preview clip shape independently from the interaction shape.
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18))
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
             .contextMenu {
                 Button {
                     UIPasteboard.general.string = message.content

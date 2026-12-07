@@ -546,12 +546,12 @@ struct HelperBlockView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .modifier(LiquidGlassChatCardSurface(
-            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
             fallbackFill: HelperAccent.color.opacity(0.07),
             fallbackBorder: HelperAccent.color.opacity(0.35),
             fallbackBorderWidth: 0.8
         ))
-        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .contentShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
         .onTapGesture { detailBlock = block }
         .onAppear { pulse = true }
         .accessibilityIdentifier("assistantDelegateBlock")

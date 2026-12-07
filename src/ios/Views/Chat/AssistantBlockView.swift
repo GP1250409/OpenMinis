@@ -464,7 +464,7 @@ struct ToolCapsuleView: View {
             .padding(.horizontal, 12)
             .frame(height: 36)
             .modifier(LiquidGlassChatCardSurface(
-                shape: Capsule(),
+                shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
                 fallbackFill: ChatColors.toolPillBg,
                 fallbackBorder: ChatColors.toolBorder,
                 fallbackBorderWidth: 0.5
@@ -473,12 +473,12 @@ struct ToolCapsuleView: View {
                 Group {
                     if isActive {
                         ShimmerOverlay()
-                            .clipShape(Capsule())
+                            .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
                             .allowsHitTesting(false)
                     }
                 }
             )
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
             .onTapGesture {
                 detailBlock = block
             }
@@ -1270,7 +1270,7 @@ struct ThinkingBlockView: View {
         // shorter content in the old expanded cell during that hand-off.
         .frame(maxHeight: .infinity, alignment: .top)
         .modifier(LiquidGlassChatCardSurface(
-            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
             fallbackFill: ChatColors.thinkingBg,
             fallbackBorder: ChatColors.thinkingBorder,
             fallbackBorderWidth: 0.5

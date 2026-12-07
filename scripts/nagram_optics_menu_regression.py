@@ -532,6 +532,18 @@ def check_wiring_contracts():
          and 'usingSpringWithDamping: 0.88' in settings_chrome
          and 'syncNavBarGlassCapsulesIfEnabled(' in settings_chrome,
          'NagramGlassUIView uses continuous CALayer borders (no circular corner arcs), ChatWallpaperBackdropView extends into bottom safe area (no bottom white band), EnvironmentVariablesView pins search bar without push flash, and Settings nav capsules bloom cleanly on push'),
+        # 19. Unified 20pt continuous chat capsules/cards, synchronized trailing nav capsule transitions, zero Default-Theme corner bounce, and zero Liquid Glass bottom slide
+        ('shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in assistant_block
+         and 'shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in user_ask
+         and 'shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in helper_block
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in chat_msg_views
+         and 'return .fixed(LiquidGlassPopupMetrics.cornerRadius)' in surface
+         and 'accelerateTrailingBarTransition(' in settings_chrome
+         and 'snapshotTrailingButtonsBeforeTransition(' in settings_chrome
+         and 'restoreNeedsConfigUpdate(' in grouped_list
+         and '.animation(.easeInOut(duration: 0.26), value: isLegacyGlassActive)' not in grouped_list
+         and 'window.layoutIfNeeded()' not in grouped_list,
+         'Chat tool/thinking/user_ask/helper/user-bubble capsules share unified 20pt continuous radius, Settings trailing capsules sync with < on push/pop, Default Theme switch keeps 26pt corners locked, and Liquid Glass toggle animates in-place without bottom slide'),
     ]
 
     for ok, msg in checks:

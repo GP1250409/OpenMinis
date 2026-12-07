@@ -107,6 +107,20 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-07 · 统一聊天页胶囊/卡片 20pt 圆角、消除设置页右上角胶囊转场延迟、根治切回默认主题圆角跳变与关闭液态玻璃底部滑落
+- **改动目的**：针对实测截图与三段对比录屏反馈的 4 项精细打磨一次性落地：
+  1. **聊天页五类胶囊/卡片统一 `20pt` `.continuous` 连续圆角**：
+     - 将工具调用胶囊（`AssistantBlockView.swift` `ToolCapsuleView`）、深度思考条（`ThinkingBlockView`）、提问卡片四态（`UserAskCardView.swift`）、子代理卡片（`HelperBlockView.swift`）及用户消息气泡与长按预览（`ChatMessageViews.swift` + `LiquidGlassSurface.swift` `.bubble`）全部对齐底部悬浮工具条与输入弹窗的 `LiquidGlassPopupMetrics.cornerRadius`（`20pt` 连续超椭圆圆角）。
+  2. **设置页进出二级页右上角胶囊与左上角 `<` 同步显形、零延迟（`NagramSettingsChrome.swift`）**：
+     - 推入前在 `prepareBeforePush` 中对目标 `UIHostingController` 同步预热布局，确保 SwiftUI `.toolbar { ToolbarItem(.topBarTrailing) }` 在第 0 帧即写入 `rightBarButtonItems`；
+     - 新增 `snapshotTrailingButtonsBeforeTransition` 与 `accelerateTrailingBarTransition`，在非交互 push/pop 时解除 UIKit `_UINavigationBarTransitionContext` 对右侧按钮 `0%–50%` 的串行等待，旧按钮 `0.11s` 利落淡出、新按钮与 `<` 同步在 `t = 0` 执行 `0.20s` 弹性微缩放（`0.88 → 1.0`）入场（左滑手势仍保持 1:1 跟手）。
+  3. **根治从自定义主题切回「默认主题」时的分组卡片 `26pt → 10pt → 26pt` 圆角跳变（`NagramGroupedListStyle.swift`）**：
+     - `AppThemeGroupedSurfaceStyler` 切回默认主题时直接按备份颜色平滑过渡底色，不再在 `0.20s` 动画期间无条件触发 `listCell.setNeedsUpdateConfiguration()`；仅对极少数原色为 `nil` 的单元格通过 `restoreNeedsConfigUpdate` 在 `CATransaction.setDisableActions(true)` + `UIView.performWithoutAnimation` 中原子重建并立即重锁 `26pt` 圆角。
+  4. **消除关闭「液态玻璃效果」时页面底部滑落一层内容的错位（`NagramGroupedListStyle.swift` + `AppearanceSettingsView.swift`）**：
+     - 移除 `NagramGroupedListEnvironmentModifier`（App 根节点）与开关绑定上的全局 `0.26s` 布局/安全区隐式动画，移除 `refreshAllActiveCollectionViews` 内的 `UIView.animate` + `window.layoutIfNeeded()`，将液态玻璃开关过渡严格收敛为原地圆角 `CABasicAnimation` + 导航栏 `transitionCrossDissolve`。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `80` 项接线合约；全部本地回归通过后推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建。
+
 ### `mod-global-theme-20261206` · 2026-12-07 · 根治输入框四角弧线、底部安全区白条、环境变量搜索闪跳与设置页顶栏胶囊入场延迟
 - **改动目的**：针对真机截图与录屏反馈的 4 项视觉/动效问题集中根治：
   1. **消除大圆角输入框 4 个角的双重圆弧线（`NagramOptics.swift`）**：

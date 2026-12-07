@@ -502,7 +502,7 @@ struct UserAskCardView: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .modifier(LiquidGlassChatCardSurface(
-            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
             fallbackFill: ChatColors.toolBg,
             fallbackBorder: ChatColors.toolBorder,
             fallbackBorderWidth: 0.8
@@ -559,7 +559,7 @@ struct UserAskCardView: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .modifier(LiquidGlassChatCardSurface(
-            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
             fallbackFill: ChatColors.tint.opacity(0.07),
             fallbackBorder: ChatColors.tint.opacity(0.35),
             fallbackBorderWidth: 0.8
@@ -657,7 +657,7 @@ private struct UserAskPendingCard: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .modifier(LiquidGlassChatCardSurface(
-            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
             fallbackFill: tint.opacity(0.07),
             fallbackBorder: tint.opacity(0.45),
             fallbackBorderWidth: 1,
@@ -1215,7 +1215,7 @@ private struct UserAskResolvedCard: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .modifier(LiquidGlassChatCardSurface(
-            shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
             fallbackFill: tint.opacity(0.07),
             fallbackBorder: tint.opacity(0.35),
             fallbackBorderWidth: 0.8,

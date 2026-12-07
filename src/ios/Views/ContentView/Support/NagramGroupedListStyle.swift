@@ -173,7 +173,6 @@ struct NagramGroupedListEnvironmentModifier: ViewModifier {
                         ? .custom(NagramGroupedListMetrics.sectionSpacing)
                         : .default
                 )
-                .animation(.easeInOut(duration: 0.26), value: isLegacyGlassActive)
         } else {
             erased
                 .environment(
@@ -182,7 +181,6 @@ struct NagramGroupedListEnvironmentModifier: ViewModifier {
                         ? NagramGroupedListMetrics.minRowHeight
                         : NagramGroupedListMetrics.systemDefaultMinRowHeight
                 )
-                .animation(.easeInOut(duration: 0.26), value: isLegacyGlassActive)
         }
     }
 }
@@ -1099,29 +1097,20 @@ enum NagramGroupedListStyler {
     static func refreshAllActiveCollectionViews(animated: Bool = false) {
         if #available(iOS 26.0, *) { return }
         let enabled = LiquidGlassLegacySettings.isEnabledNow
-        let applyRefresh = {
-            isAnimatingToggleTransition = animated
-            defer { isAnimatingToggleTransition = false }
+        // Animate ONLY the in-place `cornerRadius` CABasicAnimation on grouped
+        // cards rather than wrapping window-wide layout passes in a UIView
+        // animation (which slides shrinking list sections & safe-area layers
+        // downward at the bottom of the screen when toggling Liquid Glass off).
+        isAnimatingToggleTransition = animated
+        defer { isAnimatingToggleTransition = false }
+        UIView.performWithoutAnimation {
             for scene in UIApplication.shared.connectedScenes {
                 guard let windowScene = scene as? UIWindowScene else { continue }
                 for window in windowScene.windows {
                     refreshCollectionViews(in: window, enabled: enabled)
                     refreshPresentedSheets(from: window.rootViewController, enabled: enabled)
-                    if animated {
-                        window.layoutIfNeeded()
-                    }
                 }
             }
-        }
-        if animated {
-            UIView.animate(
-                withDuration: 0.28,
-                delay: 0,
-                options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState],
-                animations: applyRefresh
-            )
-        } else {
-            applyRefresh()
         }
     }
 
@@ -1945,7 +1934,6 @@ enum NagramGroupedListStyler {
                 for cell in collectionView.visibleCells {
                     if let listCell = cell as? UICollectionViewListCell {
                         restoreCellBackgroundsIfNeeded(listCell)
-                        listCell.setNeedsUpdateConfiguration()
                     }
                 }
             }
@@ -2431,11 +2419,17 @@ enum AppThemeGroupedSurfaceStyler {
         }
     }
 
-    private static func hasRestorableBackgroundColor(in cell: UICollectionViewListCell) -> Bool {
+    private static func restoreNeedsConfigUpdate(in cell: UICollectionViewListCell) -> Bool {
         for bg in NagramGroupedListStyler.resolveCellBackgroundViews(of: cell) {
-            if objc_getAssociatedObject(bg, &bgBackupKey) != nil { return true }
-            for sub in bg.subviews where objc_getAssociatedObject(sub, &bgBackupKey) != nil {
+            if let backup = objc_getAssociatedObject(bg, &bgBackupKey) as? BackgroundColorBackup,
+               backup.originalColor == nil {
                 return true
+            }
+            for sub in bg.subviews {
+                if let backup = objc_getAssociatedObject(sub, &bgBackupKey) as? BackgroundColorBackup,
+                   backup.originalColor == nil {
+                    return true
+                }
             }
         }
         return false
@@ -2469,10 +2463,21 @@ enum AppThemeGroupedSurfaceStyler {
             let isCustom = NagramOpticsThemeBridge.isCustomThemeActive()
             for cell in collectionView.visibleCells {
                 if let listCell = cell as? UICollectionViewListCell {
-                    let hadCustomBg = !isCustom && hasRestorableBackgroundColor(in: listCell)
+                    let needsConfigFallback = !isCustom && restoreNeedsConfigUpdate(in: listCell)
                     styleListCellThemeIfNeeded(listCell)
-                    if hadCustomBg {
-                        listCell.setNeedsUpdateConfiguration()
+                    if needsConfigFallback {
+                        // Run fallback configuration refresh atomically with
+                        // actions disabled and immediately re-assert Nagram
+                        // 26pt corners so Default Theme switch never flashes
+                        // 26pt -> 10pt -> 26pt.
+                        CATransaction.begin()
+                        CATransaction.setDisableActions(true)
+                        UIView.performWithoutAnimation {
+                            listCell.setNeedsUpdateConfiguration()
+                            listCell.layoutIfNeeded()
+                            NagramGroupedListStyler.styleListCellIfNeeded(listCell)
+                        }
+                        CATransaction.commit()
                     }
                 }
             }
