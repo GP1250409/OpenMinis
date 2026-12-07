@@ -30,11 +30,11 @@ import UIKit
 
 // BEGIN NagramGroupedListMetrics
 enum NagramGroupedListMetrics {
-    /// Nagram `PresentationResourcesItemList.cornersImage(..., glass: true)` &
-    /// `ListSectionComponent(.glass)` corner radius.
-    static let cornerRadius: CGFloat = 26.0
-    /// Single-row capsule height (`156px @3x = 52pt = 2 * 26pt`).
-    static let minRowHeight: CGFloat = 52.0
+    /// Unified 20pt continuous card corner radius matching chat cards, tool bar,
+    /// and input/context menus across Minis-mod.
+    static let cornerRadius: CGFloat = 20.0
+    /// Roomy grouped-list minimum row height (`56pt`).
+    static let minRowHeight: CGFloat = 56.0
     /// Horizontal outer card inset (`48px @3x = 16pt`).
     static let horizontalInset: CGFloat = 16.0
     /// Inter-section vertical spacing (`72px @3x = 24pt`).

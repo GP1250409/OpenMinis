@@ -337,16 +337,16 @@ private final class NagramContextMenuOverlayView: UIView {
             previewImageView = iv
         }
 
-        // 3. Glass menu host
+        // 3. Glass menu host (unified 20pt continuous corner radius)
         menuShadowHost.backgroundColor = .clear
-        glassView.cornerMode = .fixed(22)
+        glassView.cornerMode = .fixed(20)
         glassView.showsShadow = true
         glassView.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(hostWindow)
         menuShadowHost.addSubview(glassView)
 
         pageClipView.clipsToBounds = true
         pageClipView.layer.cornerCurve = .continuous
-        pageClipView.layer.cornerRadius = 22
+        pageClipView.layer.cornerRadius = 20
         menuShadowHost.addSubview(pageClipView)
         addSubview(menuShadowHost)
 
@@ -2027,7 +2027,7 @@ enum NagramGlassActionSheetInterceptor {
     static func shouldStyle(_ alert: UIAlertController) -> Bool {
         if #available(iOS 26.0, *) { return false }
         guard LiquidGlassLegacySettings.isEnabledNow else { return false }
-        guard alert.preferredStyle == .actionSheet else { return false }
+        guard alert.preferredStyle == .actionSheet || alert.preferredStyle == .alert else { return false }
         guard (alert.textFields ?? []).isEmpty else { return false }
         guard !alert.actions.isEmpty else { return false }
         // Safety gate: only take over if every action was captured through our factory hook.
@@ -2043,11 +2043,13 @@ enum NagramGlassActionSheetInterceptor {
 
         guard let containerView = alert.presentationController?.containerView else { return }
 
-        let host: NagramGlassActionSheetHostView
-        if let existing = objc_getAssociatedObject(alert, &hostViewKey) as? NagramGlassActionSheetHostView {
+        let host: UIView & NagramGlassAlertPresentable
+        if let existing = objc_getAssociatedObject(alert, &hostViewKey) as? (UIView & NagramGlassAlertPresentable) {
             host = existing
         } else {
-            let created = NagramGlassActionSheetHostView(alertController: alert)
+            let created: UIView & NagramGlassAlertPresentable = (alert.preferredStyle == .alert)
+                ? NagramGlassAlertHostView(alertController: alert)
+                : NagramGlassActionSheetHostView(alertController: alert)
             objc_setAssociatedObject(alert, &hostViewKey, created, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             host = created
         }
@@ -2077,7 +2079,12 @@ enum NagramGlassActionSheetInterceptor {
 }
 
 @MainActor
-private final class NagramGlassActionSheetHostView: UIView {
+private protocol NagramGlassAlertPresentable: AnyObject {
+    func presentAnimated()
+}
+
+@MainActor
+private final class NagramGlassActionSheetHostView: UIView, NagramGlassAlertPresentable {
     private weak var alertController: UIAlertController?
     private let backdropButton = UIButton(type: .custom)
     private let stackContainer = UIView()
@@ -2097,7 +2104,7 @@ private final class NagramGlassActionSheetHostView: UIView {
     private var didPresent = false
     private var didDismiss = false
 
-    private let cardRadius: CGFloat = 26.0
+    private let cardRadius: CGFloat = 20.0
     private let rowHeight: CGFloat = 54.0
     private let cardGap: CGFloat = 8.0
 
@@ -2275,6 +2282,16 @@ private final class NagramGlassActionSheetHostView: UIView {
         cancelButton?.syncColors(traitCollection: traitCollection)
         primaryCard.applyColors()
         cancelCard?.applyColors()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if let window {
+            let usesWallpaper = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(window)
+            primaryCard.usesWallpaperTint = usesWallpaper
+            cancelCard?.usesWallpaperTint = usesWallpaper
+            syncColors()
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -2472,6 +2489,304 @@ private final class NagramGlassActionSheetHostView: UIView {
                 baseColor = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection)
             }
             label.textColor = isEnabled ? baseColor : baseColor.withAlphaComponent(0.4)
+        }
+
+        @objc private func handleTap() {
+            guard isEnabled else { return }
+            onTap()
+        }
+    }
+}
+
+/// Centered Liquid Glass + wallpaper/theme-harmonized alert host replacing
+/// stock iOS 16 `UIAlertController(preferredStyle: .alert)` boxes (e.g.
+/// "Stop this task?") with a 20pt continuous glass surface and capsule action pills.
+@MainActor
+private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentable {
+    private weak var alertController: UIAlertController?
+    private let backdropView = UIView()
+    private let cardContainer = UIView()
+    private let glassCard = NagramGlassUIView()
+    private let clipView = UIView()
+    private let titleLabel = UILabel()
+    private let messageLabel = UILabel()
+    private var actionButtons: [AlertPillButton] = []
+    private let actions: [UIAlertAction]
+    private var didPresent = false
+    private var didDismiss = false
+
+    private let cardRadius: CGFloat = 20.0
+    private let buttonHeight: CGFloat = 44.0
+    private let buttonSpacing: CGFloat = 10.0
+
+    init(alertController: UIAlertController) {
+        self.alertController = alertController
+        self.actions = alertController.actions
+        super.init(frame: .zero)
+        backgroundColor = .clear
+
+        backdropView.backgroundColor = .clear
+        backdropView.alpha = 0.0
+        addSubview(backdropView)
+
+        cardContainer.backgroundColor = .clear
+        cardContainer.clipsToBounds = false
+        cardContainer.alpha = 0.0
+        addSubview(cardContainer)
+
+        glassCard.cornerMode = .fixed(cardRadius)
+        glassCard.isClearStyle = false
+        glassCard.showsShadow = true
+        glassCard.isUserInteractionEnabled = false
+        cardContainer.addSubview(glassCard)
+
+        clipView.backgroundColor = .clear
+        clipView.clipsToBounds = true
+        clipView.layer.cornerRadius = cardRadius
+        clipView.layer.cornerCurve = .continuous
+        cardContainer.addSubview(clipView)
+
+        let rawTitle = alertController.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawMessage = alertController.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let rawTitle, !rawTitle.isEmpty {
+            titleLabel.text = rawTitle
+            titleLabel.font = .systemFont(ofSize: 17.0, weight: .semibold)
+            titleLabel.textAlignment = .center
+            titleLabel.numberOfLines = 0
+            clipView.addSubview(titleLabel)
+        }
+        if let rawMessage, !rawMessage.isEmpty {
+            messageLabel.text = rawMessage
+            messageLabel.font = .systemFont(ofSize: 14.0, weight: .regular)
+            messageLabel.textAlignment = .center
+            messageLabel.numberOfLines = 0
+            clipView.addSubview(messageLabel)
+        }
+
+        for action in actions {
+            let btn = AlertPillButton(
+                title: action.title ?? "",
+                style: action.style,
+                isEnabled: action.isEnabled
+            ) { [weak self] in
+                self?.dismissAndInvoke(action)
+            }
+            clipView.addSubview(btn)
+            actionButtons.append(btn)
+        }
+
+        syncColors()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if let window {
+            glassCard.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(window)
+            syncColors()
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            syncColors()
+        }
+    }
+
+    private func syncColors() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        backdropView.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.46 : 0.28)
+        titleLabel.textColor = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection)
+        messageLabel.textColor = NagramOpticsThemeBridge.secondaryTextColor().resolvedColor(with: traitCollection)
+        for btn in actionButtons {
+            btn.syncColors(traitCollection: traitCollection)
+        }
+        glassCard.applyColors()
+    }
+
+    private var usesSideBySideButtons: Bool {
+        guard actions.count == 2 else { return false }
+        return actions.allSatisfy { ($0.title ?? "").count <= 14 }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        backdropView.frame = bounds
+
+        let cardWidth = min(max(264.0, bounds.width - 64.0), 308.0)
+        let textPadX: CGFloat = 20.0
+        let textW = cardWidth - textPadX * 2.0
+        var y: CGFloat = 20.0
+
+        if titleLabel.superview != nil {
+            let sz = titleLabel.sizeThatFits(CGSize(width: textW, height: 160.0))
+            titleLabel.frame = CGRect(x: textPadX, y: y, width: textW, height: ceil(sz.height))
+            y = titleLabel.frame.maxY + (messageLabel.superview != nil ? 8.0 : 0.0)
+        }
+        if messageLabel.superview != nil {
+            let sz = messageLabel.sizeThatFits(CGSize(width: textW, height: 240.0))
+            messageLabel.frame = CGRect(x: textPadX, y: y, width: textW, height: ceil(sz.height))
+            y = messageLabel.frame.maxY
+        }
+
+        y += 20.0
+        let btnPadX: CGFloat = 16.0
+        let btnAreaW = cardWidth - btnPadX * 2.0
+
+        if usesSideBySideButtons {
+            let eachW = floor((btnAreaW - buttonSpacing) * 0.5)
+            actionButtons[0].frame = CGRect(x: btnPadX, y: y, width: eachW, height: buttonHeight)
+            actionButtons[1].frame = CGRect(x: cardWidth - btnPadX - eachW, y: y, width: eachW, height: buttonHeight)
+            y += buttonHeight
+        } else {
+            for (idx, btn) in actionButtons.enumerated() {
+                btn.frame = CGRect(x: btnPadX, y: y, width: btnAreaW, height: buttonHeight)
+                y += buttonHeight + (idx < actionButtons.count - 1 ? 8.0 : 0.0)
+            }
+        }
+
+        let cardHeight = y + 16.0
+        let cardX = floor((bounds.width - cardWidth) * 0.5)
+        let cardY = floor((bounds.height - cardHeight) * 0.5)
+
+        let savedTransform = cardContainer.transform
+        cardContainer.transform = .identity
+        cardContainer.frame = CGRect(x: cardX, y: cardY, width: cardWidth, height: cardHeight)
+        glassCard.frame = cardContainer.bounds
+        clipView.frame = cardContainer.bounds
+        cardContainer.transform = savedTransform
+    }
+
+    func presentAnimated() {
+        guard !didPresent else { return }
+        didPresent = true
+        layoutIfNeeded()
+        backdropView.alpha = 0.0
+        cardContainer.alpha = 0.0
+        cardContainer.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
+        UIView.animate(
+            withDuration: 0.30,
+            delay: 0.0,
+            usingSpringWithDamping: 0.84,
+            initialSpringVelocity: 0.25,
+            options: [.allowUserInteraction, .beginFromCurrentState]
+        ) {
+            self.backdropView.alpha = 1.0
+            self.cardContainer.alpha = 1.0
+            self.cardContainer.transform = .identity
+        }
+    }
+
+    private func dismissAndInvoke(_ action: UIAlertAction) {
+        guard !didDismiss else { return }
+        didDismiss = true
+        let haptic = UIImpactFeedbackGenerator(style: .light)
+        haptic.impactOccurred()
+
+        let capturedHandler = NagramGlassActionSheetInterceptor.capturedHandler(for: action)
+        let alert = self.alertController
+
+        UIView.animate(
+            withDuration: 0.15,
+            delay: 0.0,
+            options: [.curveEaseIn, .beginFromCurrentState]
+        ) {
+            self.backdropView.alpha = 0.0
+            self.cardContainer.alpha = 0.0
+            self.cardContainer.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
+        } completion: { _ in
+            self.removeFromSuperview()
+            if let alert {
+                alert.dismiss(animated: false) {
+                    capturedHandler?(action)
+                }
+            } else {
+                capturedHandler?(action)
+            }
+        }
+    }
+
+    @MainActor
+    private final class AlertPillButton: UIControl {
+        private let fillView = UIView()
+        private let label = UILabel()
+        private let style: UIAlertAction.Style
+        private let onTap: () -> Void
+
+        init(title: String, style: UIAlertAction.Style, isEnabled: Bool, onTap: @escaping () -> Void) {
+            self.style = style
+            self.onTap = onTap
+            super.init(frame: .zero)
+            self.isEnabled = isEnabled
+            backgroundColor = .clear
+            clipsToBounds = false
+
+            fillView.isUserInteractionEnabled = false
+            fillView.clipsToBounds = true
+            fillView.layer.cornerCurve = .continuous
+            addSubview(fillView)
+
+            label.text = title
+            label.font = .systemFont(ofSize: 16.0, weight: .semibold)
+            label.textAlignment = .center
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.82
+            label.lineBreakMode = .byTruncatingTail
+            label.isUserInteractionEnabled = false
+            addSubview(label)
+
+            accessibilityTraits = isEnabled ? .button : [.button, .notEnabled]
+            accessibilityLabel = title
+            addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override var isHighlighted: Bool {
+            didSet {
+                UIView.animate(
+                    withDuration: isHighlighted ? 0.08 : 0.20,
+                    delay: 0.0,
+                    options: [.allowUserInteraction, .beginFromCurrentState]
+                ) {
+                    self.transform = self.isHighlighted
+                        ? CGAffineTransform(scaleX: 0.96, y: 0.96)
+                        : .identity
+                    self.alpha = self.isHighlighted ? 0.80 : 1.0
+                }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            fillView.frame = bounds
+            fillView.layer.cornerRadius = bounds.height * 0.5
+            label.frame = bounds.insetBy(dx: 12.0, dy: 0)
+        }
+
+        func syncColors(traitCollection: UITraitCollection) {
+            let isDark = traitCollection.userInterfaceStyle == .dark
+            switch style {
+            case .destructive:
+                let danger = NagramOpticsThemeBridge.dangerColor().resolvedColor(with: traitCollection)
+                fillView.backgroundColor = danger.withAlphaComponent(isDark ? 0.18 : 0.12)
+                label.textColor = isEnabled ? danger : danger.withAlphaComponent(0.4)
+            case .cancel:
+                let ink = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection)
+                fillView.backgroundColor = isDark
+                    ? UIColor.white.withAlphaComponent(0.11)
+                    : UIColor.black.withAlphaComponent(0.06)
+                label.textColor = isEnabled ? ink : ink.withAlphaComponent(0.4)
+            default:
+                let tint = NagramOpticsThemeBridge.controlTintColor().resolvedColor(with: traitCollection)
+                fillView.backgroundColor = tint.withAlphaComponent(isDark ? 0.18 : 0.12)
+                label.textColor = isEnabled ? tint : tint.withAlphaComponent(0.4)
+            }
         }
 
         @objc private func handleTap() {

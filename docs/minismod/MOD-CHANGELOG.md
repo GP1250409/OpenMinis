@@ -107,6 +107,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-08 · 全站卡片与菜单面板统一 `20pt` 圆角（设置页 `20pt / 56pt`）+ 全局 `UIAlertController(.alert)` 液态玻璃与壁纸/主题随色适配
+- **改动目的**：按真机体验反馈收齐所有非圆形卡片、弹出菜单、底部操作表与居中确认弹窗的圆角、行高与玻璃随色体验：
+  1. **设置页分组卡片统一为 `20pt` 连续圆角 / `56pt` 行高（`NagramGroupedListStyle.swift`）**：
+     - 将 `NagramGroupedListMetrics.cornerRadius` 由 `26.0pt` 调整为 `20.0pt`，`minRowHeight` 由 `52.0pt` 调整为 `56.0pt`，与聊天页思考/工具/提问卡片、工具展示栏及输入弹窗视觉曲率 100% 统一。
+  2. **弹出菜单与操作表统一对齐 `20pt` 圆角 + 壁纸随色（`LiquidGlassPopoverMenu.swift`）**：
+     - 将 `NagramContextMenuOverlayView`（`+` 菜单与顶栏下拉菜单）圆角由 `22pt` 收齐至 `20pt`；
+     - 将 `NagramGlassActionSheetHostView` 圆角同步对齐至 `20pt` 并接入 `isChatWallpaperVisibleInWindow` 壁纸随色。
+  3. **全局 `UIAlertController(.alert)` 液态玻璃与壁纸/主题随色适配（`LiquidGlassPopoverMenu.swift`）**：
+     - 扩展 `NagramGlassActionSheetInterceptor` 同步接管无输入框的 `.alert` 居中确认弹窗（覆盖聊天页「停止此任务？」及全站确认面板，含输入框的 alert 安全保留原生）；
+     - 新增 `NagramGlassAlertHostView`：`20pt` `.continuous` 实时 `NagramGlassUIView` 玻璃卡片（聊天页开启壁纸时自动和谐随色、非壁纸/设置页跟随 `AppTheme`）+ `44pt` 全圆角语义胶囊按钮（取消为中性半透明主色文字、危险操作为 `dangerColor` 柔和着色胶囊、默认操作为 `controlTintColor` 胶囊，彻底告别原生灰底与系统蓝），配弹性入场/收起动效。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `83` 项接线合约并同步更新 `20pt / 56pt` Swift 单元测试用例；推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建（`baseline_sha=58e76b4`）。
+
 ### `mod-global-theme-20261206` · 2026-12-08 · 根治设置首页「设置/完成」消失、1:1 复刻 Nagram-iOS `TouchEffect` 按压液态膨胀与高光、对齐单层固定羽化与实时按压交接
 - **改动目的**：针对实机录屏（`RPReplay_Final1796661698.mp4`）反馈的三项核心问题一次性 1:1 补齐至 `NextAlone/Nagram-iOS` 同源标准：
   1. **根治进入/返回设置首页时「设置」标题与「完成」胶囊消失（`NagramSettingsChrome.swift`）**：
