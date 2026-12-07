@@ -1413,16 +1413,22 @@ private struct VoiceDeleteButton: View {
 
     @StateObject private var state = DeleteButtonState()
     @State private var pressing = false
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(ChatWallpaperStore.selectionDefaultsKey) private var wallpaperId: String = "none"
+    @AppStorage(ChatWallpaperStore.dimDefaultsKey) private var wallpaperDimPercent: Int = 0
     /// Diameter of the delete button.
     private static let diameter: CGFloat = 47
 
     var body: some View {
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        let isDark = (colorScheme == .dark)
         Image(systemName: "delete.left.fill")
             .font(.system(size: 21, weight: .medium))
             .foregroundStyle(ChatColors.secondaryText)
             .frame(width: Self.diameter, height: Self.diameter)
-            .background(Circle().fill(voiceIconBg))
-            .overlay(Circle().strokeBorder(voiceIconBorder, lineWidth: 0.5))
+            .background(Circle().fill(ChatWallpaperControlColors.iconBg(isDark: isDark)))
+            .overlay(Circle().strokeBorder(ChatWallpaperControlColors.iconBorder(isDark: isDark), lineWidth: 0.5))
             .scaleEffect(pressing ? 0.9 : 1.0)
             .overlay(
                 DeletePressOverlay(
