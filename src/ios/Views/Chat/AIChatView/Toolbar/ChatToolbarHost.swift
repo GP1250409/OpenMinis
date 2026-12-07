@@ -721,7 +721,8 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             insertSubview(disc, at: 0)
             glassDisc = disc
             let touchRec = NagramHighlightGestureRecognizer(target: nil, action: nil)
-            touchRec.pressedScale = 1.08
+            touchRec.touchEffectView = self
+            touchRec.glassView = disc.backingGlassView
             addGestureRecognizer(touchRec)
             addTarget(self, action: #selector(handleLegacyGlassTap), for: .touchUpInside)
             updateGlassVisibility()

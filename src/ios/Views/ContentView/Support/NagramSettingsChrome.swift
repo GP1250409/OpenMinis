@@ -183,8 +183,8 @@ private struct NagramSettingsTrailingBarModifier<Trailing: View>: ViewModifier {
         return liquidGlassEnabled && chromeActive
     }
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        let erased = AnyView(content)
         if usesPerPageTrailingHost {
             let base = HStack(spacing: 8) {
                 trailing()
@@ -202,7 +202,7 @@ private struct NagramSettingsTrailingBarModifier<Trailing: View>: ViewModifier {
                     .environment(\.nagramSuppressGlassSurface, true)
                     .allowsHitTesting(false)
             )
-            erased
+            content
                 .background(
                     NagramSettingsTrailingHostProbe(content: hosted, contentOnly: contentOnly)
                         .frame(width: 0, height: 0)
@@ -210,7 +210,7 @@ private struct NagramSettingsTrailingBarModifier<Trailing: View>: ViewModifier {
                         .accessibilityHidden(true)
                 )
         } else {
-            erased
+            content
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         HStack(spacing: 8) {
@@ -286,12 +286,15 @@ final class NagramSettingsTrailingHostView: UIView {
         let frameInNav: CGRect
         let frameInHost: CGRect
         let tintColor: UIColor?
+        let pressScale: CGFloat
+        let pressGlow: CGFloat
         let signature: String
     }
 
     let hostingController: UIHostingController<AnyView>
     private var contentOnlyView: AnyView
     private weak var ownerVC: UIViewController?
+    private(set) var hasVisibleCapsules: Bool = false
 
     /// While true, the real SwiftUI trailing capsules stay visually hidden
     /// beneath `NagramSettingsPlatterTransitionView` while keeping `hitTest`
@@ -341,13 +344,15 @@ final class NagramSettingsTrailingHostView: UIView {
 
     /// Extracts each individual visible glass capsule inside this trailing host,
     /// sorted from outermost trailing edge inward (`.trailing(0)`, `.trailing(1)`, ...)
-    /// in resting `nav.view` coordinates (immune to mid-transition parallax x-offset).
-    func extractCapsuleSlots(in vcView: UIView, navRestOriginY: CGFloat, ownerKey: String) -> [ExtractedCapsuleSlot] {
-        guard !isHidden, bounds.width > 1.0, bounds.height > 1.0 else { return [] }
-        let wasHidden = hostingController.view.isHidden
-        if wasHidden {
+    /// in resting `nav.view` coordinates.
+    func extractCapsuleSlots(in navView: UIView, ownerKey: String) -> [ExtractedCapsuleSlot] {
+        guard hasVisibleCapsules, bounds.width > 1.0, bounds.height > 1.0 else { return [] }
+        let wasSelfHidden = isHidden
+        let wasContentHidden = hostingController.view.isHidden
+        if wasSelfHidden || wasContentHidden {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            isHidden = false
             hostingController.view.isHidden = false
             CATransaction.commit()
         }
@@ -364,8 +369,15 @@ final class NagramSettingsTrailingHostView: UIView {
             if let glass = current as? NagramGlassUIView {
                 if !glass.isHidden, glass.alpha > 0.01, glass.bounds.width > 10.0, glass.bounds.height > 10.0 {
                     let frameInHost = glass.convert(glass.bounds, to: self)
-                    let frameInVC = glass.convert(glass.bounds, to: vcView)
-                    let frameInNav = frameInVC.offsetBy(dx: 0.0, dy: navRestOriginY)
+                    // Host is laid out directly in `navView`'s coordinate frame
+                    // (even if temporarily hosted in `vc.view` pre-push, `self.frame`
+                    // stores exact resting `(x, y, w, h)` in `navView`).
+                    let frameInNav = CGRect(
+                        x: frame.minX + frameInHost.minX,
+                        y: frame.minY + frameInHost.minY,
+                        width: frameInHost.width,
+                        height: frameInHost.height
+                    )
                     if frameInHost.width > 10.0 && frameInHost.height > 10.0 {
                         found.append((glass, frameInHost, frameInNav))
                     }
@@ -374,13 +386,14 @@ final class NagramSettingsTrailingHostView: UIView {
             }
             queue.append(contentsOf: current.subviews)
         }
-        if wasHidden {
+        if wasSelfHidden || wasContentHidden {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            hostingController.view.isHidden = true
+            isHidden = wasSelfHidden
+            hostingController.view.isHidden = wasContentHidden
             CATransaction.commit()
         }
-        let isRTL = vcView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let isRTL = navView.effectiveUserInterfaceLayoutDirection == .rightToLeft
         found.sort { lhs, rhs in
             if isRTL {
                 return lhs.frameInNav.minX < rhs.frameInNav.minX
@@ -390,10 +403,13 @@ final class NagramSettingsTrailingHostView: UIView {
         return found.enumerated().map { index, item in
             let wBucket = Int(round(item.frameInNav.width))
             let hBucket = Int(round(item.frameInNav.height))
+            let press = item.glass.activePressStateForTransition()
             return ExtractedCapsuleSlot(
                 frameInNav: item.frameInNav,
                 frameInHost: item.frameInHost,
                 tintColor: item.glass.customTintColor,
+                pressScale: press.scale,
+                pressGlow: press.glow,
                 signature: "\(ownerKey)#\(index)#\(wBucket)x\(hBucket)"
             )
         }
@@ -412,10 +428,12 @@ final class NagramSettingsTrailingHostView: UIView {
             detach()
             ownerVC = vc
             vc.addChild(hostingController)
-            vc.view.addSubview(self)
+            if vc.navigationController == nil {
+                vc.view.addSubview(self)
+            }
             hostingController.didMove(toParent: vc)
             NagramSettingsNavRegistry.registerTrailingHost(self, for: vc)
-        } else if superview !== vc.view {
+        } else if superview == nil && vc.navigationController == nil {
             vc.view.addSubview(self)
         }
         syncGlassLightShadowSuppression()
@@ -435,17 +453,19 @@ final class NagramSettingsTrailingHostView: UIView {
         ownerVC = nil
     }
 
-    func layout(in containerView: UIView, navBarMidYInContainer: CGFloat, sideInset: CGFloat) {
+    func layout(in containerView: UIView, navBarMidYInContainer: CGFloat, sideInset: CGFloat, visible: Bool) {
         let containerWidth = containerView.bounds.width
         guard containerWidth > 1 else { return }
         let maxW = max(44.0, containerWidth * 0.55)
         let d = NagramSettingsIconMetrics.backCapsuleDiameter
         let fitted = hostingController.sizeThatFits(in: CGSize(width: maxW, height: d))
-        let hasVisibleContent = fitted.width > 1.0 && fitted.height > 1.0
-        if isHidden != !hasVisibleContent {
-            isHidden = !hasVisibleContent
+        let hasContent = fitted.width > 1.0 && fitted.height > 1.0
+        hasVisibleCapsules = hasContent
+        let shouldBeHidden = !hasContent || !visible
+        if isHidden != shouldBeHidden {
+            isHidden = shouldBeHidden
         }
-        guard hasVisibleContent else { return }
+        guard hasContent else { return }
         let w = min(maxW, max(d, ceil(fitted.width)))
         let h = max(d, ceil(fitted.height))
         let isRTL = containerView.effectiveUserInterfaceLayoutDirection == .rightToLeft
@@ -531,10 +551,10 @@ private struct NagramSettingsTrailingHostProbe: UIViewRepresentable {
             attachedVC = vc
             hostView.attach(to: vc)
             if let nav = vc.navigationController {
-                NagramSettingsNavRegistry.syncIfManaged(nav)
+                NagramSettingsNavRegistry.trailingHostDidUpdate(hostView, for: vc, in: nav)
             } else {
                 let topInset = vc.view.safeAreaInsets.top > 0 ? vc.view.safeAreaInsets.top : (window?.safeAreaInsets.top ?? 47.0)
-                hostView.layout(in: vc.view, navBarMidYInContainer: topInset + 22.0, sideInset: 16.0)
+                hostView.layout(in: vc.view, navBarMidYInContainer: topInset + 22.0, sideInset: 16.0, visible: true)
                 vc.view.bringSubviewToFront(hostView)
             }
         }
@@ -754,9 +774,18 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
 final class NagramSettingsBackCapsuleButton: UIControl {
     private let glassView = NagramGlassUIView()
     private let chevronView = UIImageView()
-    private var touchAnimator: NagramTouchAnimator?
+    private var highlightRecognizer: NagramHighlightGestureRecognizer?
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
     private let onTap: () -> Void
+
+    /// Live press expansion & glow read at the moment a tap triggers Pop so
+    /// `NagramSettingsPlatterTransitionView` releases the press on Nagram's
+    /// `pressRelease = Spring(dampingRatio: 0.375, response: 0.4)`.
+    var currentPressStateForTransition: (scale: CGFloat, glow: CGFloat) {
+        let recScale = highlightRecognizer?.currentPresentationScale ?? 1.0
+        let glassState = glassView.activePressStateForTransition()
+        return (max(recScale, glassState.scale), glassState.glow)
+    }
 
     /// While true, the button's glass & chevron stay visually hidden beneath
     /// `NagramSettingsPlatterTransitionView` while keeping `hitTest` active so
@@ -835,7 +864,12 @@ final class NagramSettingsBackCapsuleButton: UIControl {
         accessibilityTraits = [.button]
         accessibilityLabel = AppLocalized("Back")
 
-        touchAnimator = NagramTouchAnimator(targetView: self, pressedScale: 1.08)
+        let rec = NagramHighlightGestureRecognizer(target: nil, action: nil)
+        rec.touchEffectView = self
+        rec.glassView = glassView
+        rec.sizeIncrease = NagramTouchPhysics.defaultSizeIncrease
+        addGestureRecognizer(rec)
+        highlightRecognizer = rec
         addTarget(self, action: #selector(handleTap), for: .touchUpInside)
     }
 
@@ -871,12 +905,9 @@ final class NagramSettingsBackCapsuleButton: UIControl {
 
     override var isHighlighted: Bool {
         didSet {
-            guard oldValue != isHighlighted else { return }
-            touchAnimator?.updateTracking(isHighlighted, animated: true)
-            let targetAlpha: CGFloat = isHighlighted ? 0.6 : 1.0
-            UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-                self.chevronView.alpha = targetAlpha
-            }
+            // Press scale, rubber stretch & radial touch sheen are driven 1:1
+            // by `NagramHighlightGestureRecognizer` (`TouchEffect.swift`).
+            _ = oldValue
         }
     }
 
@@ -1099,6 +1130,19 @@ private enum NagramSettingsNavRegistry {
         }
         attachment.syncBackButtons()
         attachment.layoutBackdrop()
+    }
+
+    static func trailingHostDidUpdate(
+        _ host: NagramSettingsTrailingHostView,
+        for vc: UIViewController,
+        in nav: UINavigationController
+    ) {
+        if #available(iOS 26.0, *) { return }
+        guard let box = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
+              let attachment = box.attachment else {
+            return
+        }
+        attachment.handleTrailingHostUpdate(host, for: vc, in: nav)
     }
 
     static func syncBarIfManaged(_ bar: UINavigationBar) {
@@ -1360,7 +1404,7 @@ private final class NagramSettingsNavBackdropAttachment {
     weak var nav: UINavigationController?
     private let installsTopFeather: Bool
     private var enabled: Bool = false
-    private var perVCEdgeEffects: [ObjectIdentifier: NagramEdgeEffectUIView] = [:]
+    private var edgeEffectView: NagramEdgeEffectUIView?
     private var persistentBackButton: NagramSettingsBackCapsuleButton?
     private var isAnimatingBackTransition = false
     private var transparentAppearance: UINavigationBarAppearance?
@@ -1373,6 +1417,12 @@ private final class NagramSettingsNavBackdropAttachment {
     private var trackedControllers: [ObjectIdentifier: TrackedController] = [:]
     private var pendingOutgoingTrailingButtonIds: Set<ObjectIdentifier> = []
     private var activePlatterView: NagramSettingsPlatterTransitionView?
+    private weak var activeBottomVC: UIViewController?
+    private weak var activeTopVC: UIViewController?
+    private var activeBottomHasBack: Bool = false
+    private var activeTopHasBack: Bool = false
+    private var activeBackFrameInNav: CGRect = .zero
+    private var activeRowFrameInNav: CGRect = .zero
     private let glassHold = NagramSettingsGlassHold()
     private var lastAppliedThemeRevision: String? = nil
     private var isMutatingNavItems = false
@@ -1465,9 +1515,7 @@ private final class NagramSettingsNavBackdropAttachment {
                 bar.compactScrollEdgeAppearance = transparent
             }
         }
-        for veil in perVCEdgeEffects.values {
-            veil.refresh()
-        }
+        edgeEffectView?.refresh()
     }
 
     private static let emptyBackIndicatorImage: UIImage = {
@@ -1555,7 +1603,7 @@ private final class NagramSettingsNavBackdropAttachment {
                     bar.compactAppearance = self.savedCompactAppearance
                     bar.compactScrollEdgeAppearance = self.savedCompactScrollEdgeAppearance
                 }
-                self.removeAllPerVCEdgeEffects()
+                self.removeStationaryEdgeEffect()
                 self.cancelActivePlatterTransition()
                 self.isAnimatingBackTransition = false
                 self.persistentBackButton?.removeFromSuperview()
@@ -1584,7 +1632,7 @@ private final class NagramSettingsNavBackdropAttachment {
             NagramSettingsNavRegistry.unregister(for: nav)
         }
         apply(enabled: false)
-        removeAllPerVCEdgeEffects()
+        removeStationaryEdgeEffect()
         persistentBackButton?.removeFromSuperview()
         persistentBackButton = nil
         observations.forEach { $0.invalidate() }
@@ -1928,12 +1976,15 @@ private final class NagramSettingsNavBackdropAttachment {
 
         if let topVC = nav.topViewController,
            let trailingHost = NagramSettingsNavRegistry.trailingHost(for: topVC) {
-            let hideTrailing = barHidden || searchActive || contentAlpha <= 0.05
-            let trailingAlpha: CGFloat = hideTrailing ? 0.0 : contentAlpha
+            // Never hide `trailingHost` based on `_UINavigationBarContentView.alpha`:
+            // root screens without native toolbar items can report `contentAlpha == 0`
+            // on iOS 16 even while the bar is visible, which previously hid "Done".
+            let hideTrailing = barHidden || searchActive
+            let trailingAlpha: CGFloat = hideTrailing ? 0.0 : 1.0
             if abs(trailingHost.alpha - trailingAlpha) > 0.01 {
                 trailingHost.alpha = trailingAlpha
             }
-            trailingHost.isUserInteractionEnabled = !hideTrailing && contentAlpha > 0.5
+            trailingHost.isUserInteractionEnabled = !hideTrailing
         }
     }
 
@@ -1959,12 +2010,36 @@ private final class NagramSettingsNavBackdropAttachment {
 
     private func cancelActivePlatterTransition() {
         isAnimatingBackTransition = false
+        activeBottomVC = nil
+        activeTopVC = nil
         glassHold.release()
         if let platterView = activePlatterView {
             platterView.stopAndClear()
             platterView.removeFromSuperview()
             activePlatterView = nil
         }
+    }
+
+    func handleTrailingHostUpdate(
+        _ host: NagramSettingsTrailingHostView,
+        for vc: UIViewController,
+        in nav: UINavigationController
+    ) {
+        syncBackButtons()
+        layoutBackdrop()
+        guard enabled, let platterView = activePlatterView else { return }
+        let isTopMatch = (vc === activeTopVC)
+        let isBottomMatch = (vc === activeBottomVC)
+        guard isTopMatch || isBottomMatch else { return }
+        glassHold.holdAdditionalHost(host)
+        let updatedSide = buildPlatterSide(
+            for: vc,
+            hasBackCapsule: isTopMatch ? activeTopHasBack : activeBottomHasBack,
+            backFrameInNav: activeBackFrameInNav,
+            rowFrameInNav: activeRowFrameInNav,
+            in: nav
+        )
+        platterView.updateSide(isTop: isTopMatch, side: updatedSide)
     }
 
     private func buildPlatterSide(
@@ -1979,24 +2054,22 @@ private final class NagramSettingsNavBackdropAttachment {
 
         if hasBackCapsule, backFrameInNav.width > 1.0, backFrameInNav.height > 1.0 {
             let chevron = NagramSettingsBackCapsuleButton.makeBackChevronContentView(size: backFrameInNav.size)
+            let backPress = persistentBackButton?.currentPressStateForTransition ?? (1.0, 0.0)
             slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(
                 role: .leading,
                 frame: backFrameInNav,
                 contentView: chevron,
                 tintColor: nil,
+                pressScale: backPress.scale,
+                pressGlow: backPress.glow,
                 signature: "nagram.back"
             )
         }
 
-        if let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc),
-           vc.isViewLoaded, let vcView = vc.view {
-            let navRestOriginY: CGFloat = (vcView.frame.height > 1.0 && vcView.frame.height < nav.view.bounds.height - 1.0)
-                ? vcView.frame.minY
-                : 0.0
+        if let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc) {
             let ownerKey = "\(ObjectIdentifier(vc).hashValue)"
             let extracted = trailingHost.extractCapsuleSlots(
-                in: vcView,
-                navRestOriginY: navRestOriginY,
+                in: nav.view,
                 ownerKey: ownerKey
             )
             for (index, item) in extracted.enumerated() {
@@ -2007,6 +2080,8 @@ private final class NagramSettingsNavBackdropAttachment {
                     frame: item.frameInNav,
                     contentView: slice,
                     tintColor: item.tintColor,
+                    pressScale: item.pressScale,
+                    pressGlow: item.pressGlow,
                     signature: item.signature
                 )
             }
@@ -2044,7 +2119,14 @@ private final class NagramSettingsNavBackdropAttachment {
             return false
         }
 
-        // Ensure both endpoints have freshly laid-out per-VC trailing hosts.
+        // Now that `toVC` is mounted inside `nav`'s hierarchy with full SwiftUI
+        // environment, force one synchronous layout pass so its trailing host
+        // mounts & measures before frame 0 of the platter morph.
+        UIView.performWithoutAnimation {
+            toVC.loadViewIfNeeded()
+            toVC.view.setNeedsLayout()
+            toVC.view.layoutIfNeeded()
+        }
         syncPerVCChrome(for: fromVC, in: nav, isTop: false, searchActive: false)
         syncPerVCChrome(for: toVC, in: nav, isTop: true, searchActive: false)
 
@@ -2081,18 +2163,17 @@ private final class NagramSettingsNavBackdropAttachment {
         if fromSide.slots.isEmpty && toSide.slots.isEmpty {
             return false
         }
-        // Fast path: depth >= 2 <-> depth >= 2 with neither side having trailing
-        // capsules only shows an identical stationary `<` — keep real `<` directly.
-        if previousCount >= 2 && newCount >= 2
-            && fromSide.slots.count == 1 && toSide.slots.count == 1
-            && fromSide.slots[.leading] != nil && toSide.slots[.leading] != nil {
-            return false
-        }
 
         cancelActivePlatterTransition()
 
         let bottomSide = isPush ? fromSide : toSide
         let topSide = isPush ? toSide : fromSide
+        activeBottomVC = isPush ? fromVC : toVC
+        activeTopVC = isPush ? toVC : fromVC
+        activeBottomHasBack = isPush ? fromHasBack : toHasBack
+        activeTopHasBack = isPush ? toHasBack : fromHasBack
+        activeBackFrameInNav = backFrameInNav
+        activeRowFrameInNav = rowFrameInNav
 
         let platterView = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
         platterView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -2173,6 +2254,8 @@ private final class NagramSettingsNavBackdropAttachment {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         isAnimatingBackTransition = false
+        activeBottomVC = nil
+        activeTopVC = nil
         glassHold.release()
         if let platterView = activePlatterView {
             platterView.stopAndClear()
@@ -2181,7 +2264,7 @@ private final class NagramSettingsNavBackdropAttachment {
         }
         if let nav {
             persistentBackButton?.transform = .identity
-            layoutPersistentBackButton(in: nav)
+            layoutBackdrop()
         }
         CATransaction.commit()
     }
@@ -2454,21 +2537,81 @@ private final class NagramSettingsNavBackdropAttachment {
         return nil
     }
 
-    private func removeAllPerVCEdgeEffects() {
-        for veil in perVCEdgeEffects.values {
-            veil.removeFromSuperview()
-        }
-        perVCEdgeEffects.removeAll()
+    private func removeStationaryEdgeEffect() {
+        edgeEffectView?.removeFromSuperview()
+        edgeEffectView = nil
     }
 
-    private func makePerVCEdgeEffectView() -> NagramEdgeEffectUIView {
+    private func ensureStationaryEdgeEffect() -> NagramEdgeEffectUIView {
+        if let existing = edgeEffectView {
+            return existing
+        }
         let v = NagramEdgeEffectUIView()
         v.edge = .top
         v.featherHeight = 80
         v.blurEnabled = true
         v.usesChatWallpaper = false
         v.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
+        edgeEffectView = v
         return v
+    }
+
+    private func layoutStationaryEdgeEffect(in nav: UINavigationController) {
+        guard installsTopFeather else { return }
+        let bar = nav.navigationBar
+        let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
+        let veil = ensureStationaryEdgeEffect()
+        if veil.isHidden != barHidden {
+            veil.isHidden = barHidden
+        }
+        guard !barHidden else { return }
+        let width = nav.view.bounds.width
+        guard width > 1 else { return }
+        let contentView = findNavigationBarContentView(in: bar)
+        let contentFrame: CGRect
+        if let cv = contentView, cv.frame.height > 1.0 {
+            contentFrame = cv.frame
+        } else {
+            let fallbackHeight = min(max(bar.bounds.height, 44.0), 56.0)
+            contentFrame = CGRect(x: 0, y: 0, width: bar.bounds.width, height: fallbackHeight)
+        }
+        let barMinY = bar.frame.maxY > 1 ? bar.frame.minY : (nav.view.safeAreaInsets.top > 0 ? nav.view.safeAreaInsets.top : 47.0)
+        let activeSearchBar = visibleSearchBar(in: bar)
+        let showingSearchBar = activeSearchBar != nil
+        var barBottom = bar.frame.maxY > 1 ? bar.frame.maxY : (barMinY + max(44.0, contentFrame.height))
+        if let activeSearchBar {
+            let fieldFrameInNav = activeSearchBar.searchTextField.convert(
+                activeSearchBar.searchTextField.bounds,
+                to: nav.view
+            )
+            if fieldFrameInNav.height > 10 && activeSearchBar.searchTextField.alpha > 0.1 {
+                barBottom = max(barBottom, fieldFrameInNav.maxY + 2.0)
+            }
+        }
+        let targetFeather: CGFloat = showingSearchBar ? 24 : 80
+        let targetExtend: CGFloat = showingSearchBar ? 10 : 24
+        if abs(veil.featherHeight - targetFeather) > 0.5 {
+            veil.featherHeight = targetFeather
+        }
+        if veil.solidTopAlphaOverride != nil {
+            veil.solidTopAlphaOverride = nil
+        }
+        let targetFrame = CGRect(x: 0, y: 0, width: width, height: barBottom + targetExtend)
+        if abs(veil.frame.width - targetFrame.width) > 0.5
+            || abs(veil.frame.height - targetFrame.height) > 0.5
+            || abs(veil.frame.minY - targetFrame.minY) > 0.5 {
+            UIView.performWithoutAnimation {
+                veil.frame = targetFrame
+            }
+        }
+        if veil.superview !== nav.view {
+            nav.view.insertSubview(veil, belowSubview: bar)
+        } else if let vIdx = nav.view.subviews.firstIndex(of: veil),
+                  let bIdx = nav.view.subviews.firstIndex(of: bar),
+                  vIdx > bIdx {
+            nav.view.insertSubview(veil, belowSubview: bar)
+        }
+        veil.refresh()
     }
 
     /// Passes taps on the empty trailing area of `UINavigationBar` straight
@@ -2514,10 +2657,6 @@ private final class NagramSettingsNavBackdropAttachment {
         isTop: Bool,
         searchActive: Bool
     ) {
-        guard vc.isViewLoaded, let vcView = vc.view else { return }
-        let width = vcView.bounds.width > 1 ? vcView.bounds.width : nav.view.bounds.width
-        guard width > 1 else { return }
-
         let bar = nav.navigationBar
         let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
         let contentView = findNavigationBarContentView(in: bar)
@@ -2528,109 +2667,54 @@ private final class NagramSettingsNavBackdropAttachment {
             let fallbackHeight = min(max(bar.bounds.height, 44.0), 56.0)
             contentFrame = CGRect(x: 0, y: 0, width: bar.bounds.width, height: fallbackHeight)
         }
-        let barMinY = bar.frame.maxY > 1 ? bar.frame.minY : (nav.view.safeAreaInsets.top > 0 ? nav.view.safeAreaInsets.top : (vcView.safeAreaInsets.top > 0 ? vcView.safeAreaInsets.top : 47.0))
-        let navBarMidYInVC = barMinY + contentFrame.midY
+        let barMinY = bar.frame.maxY > 1 ? bar.frame.minY : (nav.view.safeAreaInsets.top > 0 ? nav.view.safeAreaInsets.top : 47.0)
+        let navBarMidYInNav = barMinY + contentFrame.midY
         let rawMargin = contentView?.layoutMargins.left ?? bar.layoutMargins.left
         let sideInset = max(16.0, min(20.0, rawMargin))
 
-        let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc)
+        guard let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc) else { return }
 
-        if installsTopFeather {
-            let id = ObjectIdentifier(vc)
-            let veil = perVCEdgeEffects[id] ?? {
-                let v = makePerVCEdgeEffectView()
-                perVCEdgeEffects[id] = v
-                return v
-            }()
-            if veil.isHidden != barHidden {
-                veil.isHidden = barHidden
-            }
-            if !barHidden {
-                let activeSearchBar = isTop ? visibleSearchBar(in: bar) : nil
-                let showingSearchBar = activeSearchBar != nil
-                var barBottom = isTop && bar.frame.maxY > 1
-                    ? bar.frame.maxY
-                    : (barMinY + max(44.0, contentFrame.height))
-                if let activeSearchBar {
-                    let fieldFrameInNav = activeSearchBar.searchTextField.convert(
-                        activeSearchBar.searchTextField.bounds,
-                        to: nav.view
-                    )
-                    if fieldFrameInNav.height > 10 && activeSearchBar.searchTextField.alpha > 0.1 {
-                        barBottom = max(barBottom, fieldFrameInNav.maxY + 2.0)
-                    }
-                }
-                let targetFeather: CGFloat = showingSearchBar ? 24 : 80
-                let targetAlphaOverride: CGFloat? = nil
-                let targetExtend: CGFloat = showingSearchBar ? 10 : 24
-                if abs(veil.featherHeight - targetFeather) > 0.5 {
-                    veil.featherHeight = targetFeather
-                }
-                if veil.solidTopAlphaOverride != targetAlphaOverride {
-                    veil.solidTopAlphaOverride = targetAlphaOverride
-                }
-                let targetFrame = CGRect(x: 0, y: 0, width: width, height: barBottom + targetExtend)
-                if abs(veil.frame.width - targetFrame.width) > 0.5
-                    || abs(veil.frame.height - targetFrame.height) > 0.5
-                    || abs(veil.frame.minY - targetFrame.minY) > 0.5 {
-                    UIView.performWithoutAnimation {
-                        veil.frame = targetFrame
-                    }
-                }
-                if let trailingHost, trailingHost.superview === vcView {
-                    if veil.superview !== vcView {
-                        vcView.insertSubview(veil, belowSubview: trailingHost)
-                    } else if let tIdx = vcView.subviews.firstIndex(of: trailingHost),
-                              let vIdx = vcView.subviews.firstIndex(of: veil),
-                              vIdx > tIdx {
-                        vcView.insertSubview(veil, belowSubview: trailingHost)
-                    }
-                } else if veil.superview !== vcView {
-                    vcView.addSubview(veil)
-                } else if vcView.subviews.last !== veil {
-                    vcView.bringSubviewToFront(veil)
-                }
-                veil.refresh()
-            }
+        // Mount rest-state trailing host directly on `nav.view` right ABOVE
+        // `nav.navigationBar` (and above the stationary top feather veil) so it
+        // never slides horizontally fighting `NagramSettingsPlatterTransitionView`
+        // and never gets blurred/dimmed by the top feather veil.
+        if trailingHost.superview !== nav.view {
+            nav.view.insertSubview(trailingHost, aboveSubview: bar)
+        } else if let tIdx = nav.view.subviews.firstIndex(of: trailingHost),
+                  let bIdx = nav.view.subviews.firstIndex(of: bar),
+                  tIdx < bIdx {
+            nav.view.insertSubview(trailingHost, aboveSubview: bar)
         }
-
-        if let trailingHost {
-            if trailingHost.superview !== vcView {
-                vcView.addSubview(trailingHost)
-            }
-            if vcView.subviews.last !== trailingHost {
-                vcView.bringSubviewToFront(trailingHost)
-            }
-            trailingHost.layout(in: vcView, navBarMidYInContainer: navBarMidYInVC, sideInset: sideInset)
-            let shouldHideTrailing = barHidden || (isTop && searchActive)
-            let targetAlpha: CGFloat = shouldHideTrailing ? 0.0 : 1.0
-            if abs(trailingHost.alpha - targetAlpha) > 0.01 {
-                if searchActive || trailingHost.alpha < 0.99 {
-                    UIView.animate(withDuration: 0.16, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
-                        trailingHost.alpha = targetAlpha
-                    }
-                } else {
+        let showInRest = isTop && !barHidden
+        trailingHost.layout(
+            in: nav.view,
+            navBarMidYInContainer: navBarMidYInNav,
+            sideInset: sideInset,
+            visible: showInRest
+        )
+        let shouldHideTrailing = !isTop || barHidden || searchActive
+        let targetAlpha: CGFloat = shouldHideTrailing ? 0.0 : 1.0
+        if abs(trailingHost.alpha - targetAlpha) > 0.01 {
+            if searchActive && isTop {
+                UIView.animate(withDuration: 0.16, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
                     trailingHost.alpha = targetAlpha
                 }
+            } else {
+                trailingHost.alpha = targetAlpha
             }
-            trailingHost.isUserInteractionEnabled = !shouldHideTrailing
         }
+        trailingHost.isUserInteractionEnabled = !shouldHideTrailing
     }
 
     func layoutBackdrop() {
         guard enabled, let nav else { return }
         let bar = nav.navigationBar
         ensureTransparentAppearance(on: bar)
+        layoutStationaryEdgeEffect(in: nav)
         layoutPersistentBackButton(in: nav)
         syncNavBarGlassCapsules(on: bar, suppressLightShadow: true)
 
         let stack = nav.viewControllers
-        let activeIDs = Set(stack.map { ObjectIdentifier($0) })
-        for (id, veil) in perVCEdgeEffects where !activeIDs.contains(id) {
-            veil.removeFromSuperview()
-            perVCEdgeEffects.removeValue(forKey: id)
-        }
-
         let contentView = findNavigationBarContentView(in: bar)
         let contentFrame: CGRect
         if let cv = contentView, cv.frame.height > 1.0 {
@@ -2641,6 +2725,17 @@ private final class NagramSettingsNavBackdropAttachment {
         }
         let searchActive = isSearchActive(in: nav, bar: bar, contentFrame: contentFrame)
         let topVC = nav.topViewController
+        let activeHostIDs = Set(
+            stack.compactMap { NagramSettingsNavRegistry.trailingHost(for: $0) }.map { ObjectIdentifier($0) }
+        )
+        for subview in nav.view.subviews {
+            if let orphanHost = subview as? NagramSettingsTrailingHostView,
+               !activeHostIDs.contains(ObjectIdentifier(orphanHost)) {
+                orphanHost.isHidden = true
+                orphanHost.alpha = 0.0
+                orphanHost.isUserInteractionEnabled = false
+            }
+        }
         for vc in stack {
             syncPerVCChrome(for: vc, in: nav, isTop: vc === topVC, searchActive: searchActive)
         }
@@ -2673,6 +2768,7 @@ private final class NagramSettingsGlassHold {
     }
 
     private(set) var isHeld: Bool = false
+    private var isSettledLingering: Bool = false
     private var generation: Int = 0
     private var interrupted: (() -> Void)?
     private weak var heldBackButton: NagramSettingsBackCapsuleButton?
@@ -2689,6 +2785,7 @@ private final class NagramSettingsGlassHold {
         generation &+= 1
         let token = generation
         isHeld = true
+        isSettledLingering = false
         self.interrupted = interrupted
         heldBackButton = backButton
         settledHostID = nil
@@ -2701,12 +2798,7 @@ private final class NagramSettingsGlassHold {
             }
         }
         for host in trailingHosts {
-            let id = ObjectIdentifier(host)
-            heldHosts[id] = WeakHostBox(host)
-            host.isHeldByTransition = true
-            host.onTouchDuringHold = { [weak self] in
-                self?.interrupt()
-            }
+            holdAdditionalHost(host)
         }
 
         // Matches Nagram-iOS `NavigationBarGlassHold.swift` L54 (1.6s safety cap).
@@ -2715,6 +2807,16 @@ private final class NagramSettingsGlassHold {
                 guard let self, self.isHeld, self.generation == token else { return }
                 self.interrupt()
             }
+        }
+    }
+
+    func holdAdditionalHost(_ host: NagramSettingsTrailingHostView) {
+        guard isHeld else { return }
+        let id = ObjectIdentifier(host)
+        heldHosts[id] = WeakHostBox(host)
+        host.isHeldByTransition = true
+        host.onTouchDuringHold = { [weak self] in
+            self?.interrupt()
         }
     }
 
@@ -2727,6 +2829,7 @@ private final class NagramSettingsGlassHold {
 
     func markSettled(host: NagramSettingsTrailingHostView?) {
         guard isHeld else { return }
+        isSettledLingering = true
         if let host {
             settledHostID = ObjectIdentifier(host)
             heldSettledFrame = host.frame
@@ -2737,7 +2840,7 @@ private final class NagramSettingsGlassHold {
     }
 
     func barLaidOut(settledHost: NagramSettingsTrailingHostView?) {
-        guard isHeld, let settledHostID, let settledHost,
+        guard isHeld, isSettledLingering, let settledHostID, let settledHost,
               ObjectIdentifier(settledHost) == settledHostID,
               heldSettledFrame.width > 0.5 else {
             return
@@ -2762,6 +2865,7 @@ private final class NagramSettingsGlassHold {
     func release() {
         generation &+= 1
         isHeld = false
+        isSettledLingering = false
         interrupted = nil
         settledHostID = nil
         heldSettledFrame = .zero
@@ -2810,6 +2914,8 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         let frame: CGRect
         let contentView: UIView
         let tintColor: UIColor?
+        let pressScale: CGFloat
+        let pressGlow: CGFloat
         let signature: String
     }
 
@@ -2878,6 +2984,9 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         var tintFade: NagramSpringCurve = .constant(0.0, restThreshold: 0.001)
         let itemsHost: UIView
         var pulse: NagramGlassPulseCurve?
+        /// Live press scale inherited from the tapped capsule, releasing on
+        /// `NagramNavigationGlassSettings.pressRelease` (damping 0.375, response 0.4).
+        var press: NagramSpringCurve = .constant(1.0, restThreshold: 0.0005)
         var x: NagramSpringCurve
         var y: NagramSpringCurve
         var width: NagramSpringCurve
@@ -2939,9 +3048,10 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         func glassFrame(at time: Double) -> CGRect {
             let f = frame(at: time)
             let d = dematerialization.value(at: time)
+            let pressScale = press.value(at: time)
             let base = CGSize(
-                width: f.width * (1.0 + d * (maxScale.width - 1.0)),
-                height: f.height * (1.0 + d * (maxScale.height - 1.0))
+                width: f.width * (1.0 + d * (maxScale.width - 1.0)) * pressScale,
+                height: f.height * (1.0 + d * (maxScale.height - 1.0)) * pressScale
             )
             let p = pulse?.scale(at: time) ?? CGSize(width: 1.0, height: 1.0)
             let anchor = pulse?.anchor ?? CGPoint(x: 0.5, y: 0.5)
@@ -2977,7 +3087,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         }
 
         var restTime: Double {
-            var result = max(x.restTime, y.restTime, width.restTime, height.restTime, dematerialization.restTime, tintFade.restTime)
+            var result = max(x.restTime, y.restTime, width.restTime, height.restTime, dematerialization.restTime, press.restTime, tintFade.restTime)
             if let pulse { result = max(result, pulse.restTime) }
             if let kick { result = max(result, kick.restTime) }
             for item in items {
@@ -2992,6 +3102,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
             width = width.rebased(by: offset)
             height = height.rebased(by: offset)
             dematerialization = dematerialization.rebased(by: offset)
+            press = press.rebased(by: offset)
             tintFade = tintFade.rebased(by: offset)
             pulse = pulse?.rebased(by: offset)
             kick = kick?.rebased(by: offset)
@@ -3006,6 +3117,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
             width = .constant(width.target, restThreshold: width.restThreshold)
             height = .constant(height.target, restThreshold: height.restThreshold)
             dematerialization = .constant(dematerialization.target, restThreshold: dematerialization.restThreshold)
+            press = .constant(press.target, restThreshold: press.restThreshold)
             tintFade = .constant(tintFade.target, restThreshold: tintFade.restThreshold)
             pulse = nil
             kick = nil
@@ -3091,6 +3203,33 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         topSide = top
     }
 
+    /// Updates one bar's capsules mid-transition (e.g. when a newly pushed SwiftUI
+    /// page mounts its `.nagramSettingsTrailingBar` 1 tick after push begins) and
+    /// seamlessly retargets in-flight platters on `Spring(0.416, bounce: 0.25)`.
+    func updateSide(isTop: Bool, side newSide: Side) {
+        let existingSide = isTop ? topSide : bottomSide
+        let sameSignatures = existingSide.slots.count == newSide.slots.count
+            && existingSide.slots.allSatisfy { role, slot in
+                guard let next = newSide.slots[role] else { return false }
+                return next.signature == slot.signature
+                    && abs(next.frame.minX - slot.frame.minX) < 1.0
+                    && abs(next.frame.width - slot.frame.width) < 1.0
+            }
+        if sameSignatures { return }
+
+        if isTop {
+            topSide = newSide
+        } else {
+            bottomSide = newSide
+        }
+        guard !isInteractive else { return }
+        let targetKind: SideKind = isTop ? .top : .bottom
+        guard targetKind == toSideKind else { return }
+        time = now
+        switchTo(toSideKind)
+        rebake()
+    }
+
     func beginTransition(isInteractive: Bool, toTop: Bool) {
         stopClock()
         time = 0.0
@@ -3106,6 +3245,15 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         for role in Role.all(rightCount: rightRoleCount) {
             guard let slot = from.slots[role] else { continue }
             let platter = Platter(role: role, frame: slot.frame, tintColor: slot.tintColor, isDark: from.isDark)
+            if abs(slot.pressScale - 1.0) > 0.005 {
+                platter.press = NagramSpringCurve(
+                    startTime: 0.0,
+                    from: slot.pressScale,
+                    target: 1.0,
+                    spring: NagramNavigationGlassSettings.pressRelease,
+                    restThreshold: 0.0005
+                )
+            }
             platter.items = [Items(side: fromSideKind, view: slot.contentView, frame: slot.frame, appearance: 0.0, motion: motion)]
             platters[role] = platter
             addViews(of: platter)

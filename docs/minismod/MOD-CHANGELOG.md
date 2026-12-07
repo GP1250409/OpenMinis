@@ -107,6 +107,20 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-08 · 根治设置首页「设置/完成」消失、1:1 复刻 Nagram-iOS `TouchEffect` 按压液态膨胀与高光、对齐单层固定羽化与实时按压交接
+- **改动目的**：针对实机录屏（`RPReplay_Final1796661698.mp4`）反馈的三项核心问题一次性 1:1 补齐至 `NextAlone/Nagram-iOS` 同源标准：
+  1. **根治进入/返回设置首页时「设置」标题与「完成」胶囊消失（`NagramSettingsChrome.swift`）**：
+     - 根因：`NagramSettingsTrailingBarModifier` 用 `AnyView(content)` 包裹了根页视图导致 iOS 16 `NavigationStack` 吞掉根页 `.navigationTitle("Settings")` 与 `_UINavigationBarContentView.alpha` 归零，进而触发 `layoutPersistentBackButton` 将 `trailingHost.alpha` 置 `0`；
+     - 修复：改用 `@ViewBuilder` 彻底移除 `AnyView(content)`，并在 `layoutPersistentBackButton` 中不再依据 `contentAlpha <= 0.05` 隐藏 `trailingHost`，恢复根页「设置」标题与「完成」胶囊首帧与返回后 100% 稳定可见。
+  2. **1:1 复刻 `NextAlone/Nagram-iOS/TouchEffect.swift` 全站胶囊按压膨胀、方向橡皮拉伸与径向光晕（`NagramOptics.swift`、`LiquidGlassSurface.swift`、`ContentView+FAB.swift`、`ChatToolbarHost.swift`、`NagramSettingsChrome.swift`）**：
+     - 定位原 `.nagramTouchEffect` 失效根因：旧版把 `UIGestureRecognizer` 挂在 `.background(...allowsHitTesting(false))` 的禁用 `PlatformViewHost` 上，触摸完全不触发且只缩放空包装视图，同时 `pressedScale` 被锁死在微弱的 `1.05–1.08`；
+     - 完整重写为 `NagramTouchPhysics`（逐行复刻 `TouchEffect.swift`：`liftOn` `1.36/568/39.7`、`liftOff` `2.0/460/21.8`、`pressedSizeIncrease = 20.0pt` → `44pt` 圆胶囊自然胀至 `~1.45×`、`72pt` 药丸 `~1.28×`、方向橡皮拉伸 `maxOffset = 24pt`）+ `NagramGlassUIView.updateRadialTouchHighlight`（8-stop 三次贝塞尔 300pt 径向白光随手指移动、`0.12s/0.22s` 淡入淡出）+ 挂载于最近可交互祖先视图且按 bounds 精准命中的非阻塞 `NagramHitScopedTouchRecognizer`；同时为 UIKit `<` 返回钮与聊天 `...` 钮接入同款 `TouchEffect`。
+  3. **打磨 1:1 Nagram-iOS 顶层浮层转场连贯度（`NagramSettingsChrome.swift`、`NagramOptics.swift`）**：
+     - 将顶部羽化层收束为 `nav.view` 下位于 `UINavigationBar` 之下的**单层固定 `edgeEffectView`**（消除双页滑移中缝），静息态右侧胶囊宿主直接挂在 `nav.view` 之上与浮层同坐标系（彻底杜绝真宿主横移与浮层打架），并增加退栈孤儿宿主清理；
+     - 为浮层补齐 **`pressRelease` 实时按压缩放无缝交接**（`Spring(dampingRatio: 0.375, response: 0.4)`）、**推入首帧后抵达按钮实时中途接管 `updateSide(isTop:side:)`**、`NagramSettingsGlassHold.isSettledLingering` 防转场中误打断，以及前景内容高斯模糊 `normalizeEdges: false`（消除矩形亮边）。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 82 项契约与括号静态检查全通过；推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建（`baseline_sha=58e76b4`）。
+
 ### `mod-global-theme-20261206` · 2026-12-07 · 完整复刻 NextAlone/Nagram-iOS 顶层浮层胶囊转场（解析弹簧 + 槽位配对原地变形 + 关键帧形变 + 滞留移交）
 - **改动目的**：基于 `NextAlone/Nagram-iOS` 最新 `main` 分支源码（`NavigationTransitionSpring.swift`、`NavigationBarGlassAnimation.swift`、`NavigationBarPlatterTransitionView.swift`、`NavigationBarGlassHold.swift`、`NavigationBarTransitionLayer.swift`、`GlassBackgroundComponent.swift`），在方案 A（每页脱离 SwiftUI `.toolbar` 的独立胶囊宿主）基础上升级为真正的顶层浮层胶囊转场，适配 iOS 16–25：
   1. **解析解弹簧、脉冲/甩动曲线与 Render-Server 关键帧形变（`NagramOptics.swift`）**：

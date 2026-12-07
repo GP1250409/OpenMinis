@@ -335,10 +335,10 @@ enum NagramBackdropRuntime {
         return unmanaged.takeUnretainedValue() as? NSObject
     }
 
-    static func makeBlurFilter(radius: Double) -> NSObject? {
+    static func makeBlurFilter(radius: Double, normalizeEdges: Bool = true) -> NSObject? {
         guard let filter = makeRawFilter(type: "gaussianBlur") else { return nil }
         filter.setValue(radius as NSNumber, forKey: "inputRadius")
-        filter.setValue(true as NSNumber, forKey: "inputNormalizeEdges")
+        filter.setValue(normalizeEdges as NSNumber, forKey: "inputNormalizeEdges")
         return filter
     }
 
@@ -427,8 +427,106 @@ final class NagramGlassUIView: UIView {
     private let fillLayer = CALayer()
     private let innerRimLayer = CALayer()
     private let outerHairlineLayer = CALayer()
+    private var radialTouchHighlightLayer: CAGradientLayer?
+    private(set) var livePressScale: CGFloat = 1.0
+    private(set) var livePressGlow: CGFloat = 0.0
+    private var livePressUpdatedAt: CFTimeInterval = 0.0
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
     private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
+
+    var highlightClipContainer: UIView { clipContainer }
+
+    /// Records the live press expansion & glow from `NagramTouchAnimator` /
+    /// `NagramTouchEffectModifier` so a navigation transition triggered by
+    /// releasing this capsule inherits its live press state 1:1 (matching
+    /// `NavigationBarPlatterTransitionView.swift` L623–648).
+    func recordLivePressState(scale: CGFloat, glow: CGFloat) {
+        livePressScale = max(1.0, scale)
+        livePressGlow = max(0.0, min(1.0, glow))
+        livePressUpdatedAt = CACurrentMediaTime()
+    }
+
+    func activePressStateForTransition() -> (scale: CGFloat, glow: CGFloat) {
+        let age = CACurrentMediaTime() - livePressUpdatedAt
+        guard age >= 0.0 && age < 0.22 else { return (1.0, 0.0) }
+        return (livePressScale, livePressGlow)
+    }
+
+    /// 1:1 port of Nagram-iOS `TouchEffect.swift` radial touch sheen (L160–197,
+    /// L291–315): 8-stop cubic-bezier radial gradient (300×300pt) clipped inside
+    /// `clipContainer`, following the finger with 0.12s easeOut in / 0.22s out.
+    func updateRadialTouchHighlight(isTracking: Bool, location: CGPoint?, animated: Bool) {
+        let layer: CAGradientLayer
+        if let existing = radialTouchHighlightLayer {
+            layer = existing
+        } else {
+            let grad = Self.makeRadialTouchHighlightLayer()
+            clipContainer.layer.addSublayer(grad)
+            radialTouchHighlightLayer = grad
+            layer = grad
+        }
+        let targetOpacity: Float = isTracking ? 0.12 : 0.0
+        let size = CGSize(width: 300.0, height: 300.0)
+        if let location {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.bounds = CGRect(origin: .zero, size: size)
+            layer.position = location
+            CATransaction.commit()
+        }
+        if animated {
+            let anim = CABasicAnimation(keyPath: "opacity")
+            anim.fromValue = layer.presentation()?.opacity ?? layer.opacity
+            layer.opacity = targetOpacity
+            anim.toValue = targetOpacity
+            anim.duration = isTracking ? 0.12 : 0.22
+            anim.timingFunction = CAMediaTimingFunction(name: isTracking ? .easeOut : .easeInEaseOut)
+            layer.add(anim, forKey: "opacity")
+        } else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.opacity = targetOpacity
+            CATransaction.commit()
+        }
+    }
+
+    private static func makeRadialTouchHighlightLayer() -> CAGradientLayer {
+        func bezierEaseInOut(_ t: CGFloat) -> CGFloat {
+            // Cubic bezier (0.42, 0.0, 0.58, 1.0) matching TouchEffect.swift L173
+            let u = 1.0 - t
+            return 3.0 * u * u * t * 0.0 + 3.0 * u * t * t * 1.0 + t * t * t
+        }
+        let layer = CAGradientLayer()
+        layer.type = .radial
+        let baseAlpha: CGFloat = 0.5
+        let numSteps = 8
+        let firstStep = 1
+        let firstLocation: CGFloat = 0.5
+        var colors: [CGColor] = []
+        var locations: [NSNumber] = []
+        for i in 0..<numSteps {
+            if i < firstStep {
+                colors.append(UIColor(white: 1.0, alpha: 1.0).cgColor)
+                locations.append(0.0)
+            } else {
+                let step = CGFloat(i - firstStep) / CGFloat(numSteps - firstStep - 1)
+                let value = 1.0 - bezierEaseInOut(step)
+                colors.append(UIColor(white: 1.0, alpha: baseAlpha * value).cgColor)
+                locations.append(NSNumber(value: Double(firstLocation + (1.0 - firstLocation) * step)))
+            }
+        }
+        layer.colors = colors
+        layer.locations = locations
+        layer.startPoint = CGPoint(x: 0.5, y: 0.5)
+        layer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        layer.opacity = 0.0
+        layer.actions = [
+            "position": NSNull(),
+            "bounds": NSNull(),
+            "opacity": NSNull()
+        ]
+        return layer
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -902,47 +1000,174 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
     }
 }
 
-// MARK: - Nagram TouchEffect (Ported from TouchEffect.swift)
+// MARK: - Nagram TouchEffect (1:1 Port of NextAlone/Nagram-iOS TouchEffect.swift)
 
-final class NagramTouchAnimator {
+enum NagramTouchPhysics {
     struct Spring {
         let mass: CGFloat
         let stiffness: CGFloat
         let damping: CGFloat
     }
 
-    // Verbatim Nagram-iOS TouchEffect.Parameters (lines 125–138)
+    // Verbatim Nagram-iOS TouchEffect.Parameters (TouchEffect.swift L141–156)
     static let liftOn = Spring(mass: 1.36, stiffness: 568.0, damping: 39.7)
     static let liftOff = Spring(mass: 2.0, stiffness: 460.0, damping: 21.8)
+    static let defaultSizeIncrease: CGFloat = 20.0
+
+    struct EvaluatedTransform: Equatable {
+        var scaleX: CGFloat = 1.0
+        var scaleY: CGFloat = 1.0
+        var offsetX: CGFloat = 0.0
+        var offsetY: CGFloat = 0.0
+
+        var transform3D: CATransform3D {
+            var t = CATransform3DIdentity
+            t.m11 = scaleX
+            t.m22 = scaleY
+            t.m41 = offsetX
+            t.m42 = offsetY
+            return t
+        }
+    }
+
+    /// Exact 1:1 port of `TouchEffect.currentTransform(for:view:)` (TouchEffect.swift L216–278).
+    static func evaluate(
+        isTracking: Bool,
+        size: CGSize,
+        stretchVector: CGPoint,
+        pressedScale: CGFloat? = nil,
+        sizeIncrease: CGFloat = defaultSizeIncrease
+    ) -> EvaluatedTransform {
+        guard isTracking else { return EvaluatedTransform() }
+        let viewWidth = max(1.0, size.width)
+        let viewHeight = max(1.0, size.height)
+        let aspectRatio = viewWidth / viewHeight
+
+        let baseScaleX: CGFloat
+        let baseScaleY: CGFloat
+        if let explicit = pressedScale {
+            baseScaleX = explicit
+            baseScaleY = explicit
+        } else if viewWidth < viewHeight {
+            let s = 1.0 + sizeIncrease / viewHeight
+            baseScaleX = s
+            baseScaleY = s
+        } else {
+            let s = 1.0 + sizeIncrease / viewWidth
+            baseScaleX = s
+            baseScaleY = s
+        }
+
+        let adjustedX = stretchVector.x / aspectRatio
+        let length = hypot(adjustedX, stretchVector.y)
+        guard length > 0.001 else {
+            return EvaluatedTransform(scaleX: baseScaleX, scaleY: baseScaleY, offsetX: 0.0, offsetY: 0.0)
+        }
+
+        let nx = adjustedX / length
+        let ny = stretchVector.y / length
+        let k: CGFloat = -1.0 / ((length / viewHeight) / (5.0 * aspectRatio) + 1.0) + 1.0
+        let additionalMaxScale = (viewHeight + 16.0 / aspectRatio) / viewHeight - 1.0
+        let t = additionalMaxScale * k * aspectRatio
+        let maxOffset: CGFloat = 24.0
+
+        if abs(nx) > abs(ny) {
+            let diff = abs(nx) - abs(ny)
+            return EvaluatedTransform(
+                scaleX: baseScaleX * (1.0 + t * diff),
+                scaleY: baseScaleY / (1.0 + t * diff),
+                offsetX: nx * maxOffset * k,
+                offsetY: ny * maxOffset * k
+            )
+        } else {
+            let diff = abs(ny) - abs(nx)
+            return EvaluatedTransform(
+                scaleX: baseScaleX / (1.0 + t * diff),
+                scaleY: baseScaleY * (1.0 + t * diff),
+                offsetX: nx * maxOffset * k,
+                offsetY: ny * maxOffset * k
+            )
+        }
+    }
+}
+
+final class NagramTouchAnimator {
+    static let liftOn = NagramTouchPhysics.liftOn
+    static let liftOff = NagramTouchPhysics.liftOff
 
     private weak var targetView: UIView?
+    private weak var glassView: NagramGlassUIView?
     private let pressedScaleOverride: CGFloat?
     private let sizeIncrease: CGFloat
     private var isTracking = false
     private var stretchVector: CGPoint = .zero
+    private var touchLocation: CGPoint?
 
-    init(targetView: UIView, pressedScale: CGFloat? = nil, sizeIncrease: CGFloat = 6.0) {
+    init(
+        targetView: UIView,
+        glassView: NagramGlassUIView? = nil,
+        pressedScale: CGFloat? = nil,
+        sizeIncrease: CGFloat = NagramTouchPhysics.defaultSizeIncrease
+    ) {
         self.targetView = targetView
+        self.glassView = glassView
         self.pressedScaleOverride = pressedScale
         self.sizeIncrease = sizeIncrease
     }
 
-    func updateTracking(_ tracking: Bool, stretch: CGPoint = .zero, animated: Bool = true) {
+    var currentPresentationScale: CGFloat {
+        guard let view = targetView else { return 1.0 }
+        let t = view.layer.presentation()?.sublayerTransform ?? view.layer.sublayerTransform
+        let sx = hypot(t.m11, t.m12)
+        let sy = hypot(t.m21, t.m22)
+        let s = max(sx, sy)
+        return s.isFinite && s > 0.01 ? s : 1.0
+    }
+
+    func updateTracking(
+        _ tracking: Bool,
+        stretch: CGPoint = .zero,
+        touchLocation: CGPoint? = nil,
+        animated: Bool = true
+    ) {
         let wasTracking = isTracking
         isTracking = tracking
         stretchVector = tracking ? stretch : .zero
+        if let touchLocation {
+            self.touchLocation = touchLocation
+        }
         guard let view = targetView, !UIAccessibility.isReduceMotionEnabled else { return }
 
-        let target = computeTransform(for: view)
+        let evaluated = NagramTouchPhysics.evaluate(
+            isTracking: isTracking,
+            size: view.bounds.size,
+            stretchVector: stretchVector,
+            pressedScale: pressedScaleOverride,
+            sizeIncrease: sizeIncrease
+        )
+        let target = evaluated.transform3D
+
+        if tracking {
+            glassView?.recordLivePressState(scale: max(evaluated.scaleX, evaluated.scaleY), glow: 1.0)
+        } else {
+            let liveScale = currentPresentationScale
+            glassView?.recordLivePressState(scale: liveScale, glow: liveScale > 1.02 ? 0.8 : 0.0)
+        }
+        glassView?.updateRadialTouchHighlight(
+            isTracking: isTracking,
+            location: self.touchLocation,
+            animated: animated
+        )
+
         if !animated {
             view.layer.removeAnimation(forKey: "nagramTouchTransform")
-            view.layer.transform = target
+            view.layer.sublayerTransform = target
             return
         }
 
         let spring = (!wasTracking && tracking) ? Self.liftOn : Self.liftOff
-        let current = view.layer.presentation()?.transform ?? view.layer.transform
-        let anim = CASpringAnimation(keyPath: "transform")
+        let current = view.layer.presentation()?.sublayerTransform ?? view.layer.sublayerTransform
+        let anim = CASpringAnimation(keyPath: "sublayerTransform")
         anim.fromValue = NSValue(caTransform3D: current)
         anim.toValue = NSValue(caTransform3D: target)
         anim.mass = spring.mass
@@ -950,58 +1175,23 @@ final class NagramTouchAnimator {
         anim.damping = spring.damping
         anim.initialVelocity = 0.0
         anim.duration = anim.settlingDuration
-        view.layer.transform = target
+        view.layer.sublayerTransform = target
         view.layer.add(anim, forKey: "nagramTouchTransform")
-    }
-
-    private func computeTransform(for view: UIView) -> CATransform3D {
-        guard isTracking else { return CATransform3DIdentity }
-        let w = max(1.0, view.bounds.width)
-        let h = max(1.0, view.bounds.height)
-        let aspect = w / h
-
-        let baseScale: CGFloat
-        if let explicit = pressedScaleOverride {
-            baseScale = explicit
-        } else {
-            let maxSide = max(w, h)
-            baseScale = min(1.09, 1.0 + sizeIncrease / maxSide)
-        }
-
-        let adjustedX = stretchVector.x / aspect
-        let length = hypot(adjustedX, stretchVector.y)
-        guard length > 0.5 else {
-            return CATransform3DMakeScale(baseScale, baseScale, 1.0)
-        }
-
-        let nx = adjustedX / length
-        let ny = stretchVector.y / length
-        let k = -1.0 / ((length / h) / (5.0 * aspect) + 1.0) + 1.0
-        let maxStretch = min(0.06, ((h + 8.0 / aspect) / h - 1.0) * k * aspect)
-        let maxOffset: CGFloat = 10.0
-
-        var t = CATransform3DIdentity
-        if abs(nx) > abs(ny) {
-            let diff = abs(nx) - abs(ny)
-            t.m11 = baseScale * (1.0 + maxStretch * diff)
-            t.m22 = baseScale / (1.0 + maxStretch * diff)
-        } else {
-            let diff = abs(ny) - abs(nx)
-            t.m11 = baseScale / (1.0 + maxStretch * diff)
-            t.m22 = baseScale * (1.0 + maxStretch * diff)
-        }
-        t.m41 = nx * maxOffset * k
-        t.m42 = ny * maxOffset * k
-        return t
     }
 }
 
 /// Non-cancelling simultaneous touch recognizer matching Nagram's `GlassHighlightGestureRecognizer`.
 final class NagramHighlightGestureRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
     var pressedScale: CGFloat? = nil
-    var sizeIncrease: CGFloat = 6.0
+    var sizeIncrease: CGFloat = NagramTouchPhysics.defaultSizeIncrease
+    weak var touchEffectView: UIView?
+    weak var glassView: NagramGlassUIView?
     private var animator: NagramTouchAnimator?
     private var initialPoint: CGPoint?
+
+    var currentPresentationScale: CGFloat {
+        animator?.currentPresentationScale ?? 1.0
+    }
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -1028,8 +1218,7 @@ final class NagramHighlightGestureRecognizer: UIGestureRecognizer, UIGestureReco
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard let host = view, let touch = touches.first else { return }
-        // Ignore touches while an ancestor scroll view is actively scrolling.
+        guard let host = touchEffectView ?? view, let touch = touches.first else { return }
         var cur = host.superview
         while let v = cur {
             if let sv = v as? UIScrollView, (sv.isDragging || sv.isDecelerating) {
@@ -1040,16 +1229,23 @@ final class NagramHighlightGestureRecognizer: UIGestureRecognizer, UIGestureReco
         }
         let pt = touch.location(in: host)
         initialPoint = pt
-        let anim = NagramTouchAnimator(targetView: host, pressedScale: pressedScale, sizeIncrease: sizeIncrease)
+        let anim = NagramTouchAnimator(
+            targetView: host,
+            glassView: glassView,
+            pressedScale: pressedScale,
+            sizeIncrease: sizeIncrease
+        )
         animator = anim
-        anim.updateTracking(true, stretch: .zero, animated: true)
+        let glassPt = glassView.map { touch.location(in: $0) } ?? pt
+        anim.updateTracking(true, stretch: .zero, touchLocation: glassPt, animated: true)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard let host = view, let touch = touches.first, let start = initialPoint else { return }
+        guard let host = touchEffectView ?? view, let touch = touches.first, let start = initialPoint else { return }
         let pt = touch.location(in: host)
         let delta = CGPoint(x: pt.x - start.x, y: pt.y - start.y)
-        animator?.updateTracking(true, stretch: delta, animated: false)
+        let glassPt = glassView.map { touch.location(in: $0) } ?? pt
+        animator?.updateTracking(true, stretch: delta, touchLocation: glassPt, animated: false)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -1065,15 +1261,162 @@ final class NagramHighlightGestureRecognizer: UIGestureRecognizer, UIGestureReco
     }
 }
 
+/// Live reactive transform state bridging a real UIKit `NagramHitScopedTouchRecognizer`
+/// to SwiftUI glass capsules so BOTH glass backdrop AND SwiftUI icon/text swell,
+/// stretch, and glow as one unified liquid body without blocking `Button` or `Menu`.
+@MainActor
+private final class NagramSwiftUITouchEffectState: ObservableObject {
+    @Published var isTracking: Bool = false
+    @Published var scaleX: CGFloat = 1.0
+    @Published var scaleY: CGFloat = 1.0
+    @Published var offsetX: CGFloat = 0.0
+    @Published var offsetY: CGFloat = 0.0
+    @Published var animationToken: Int = 0
+    @Published var animateTransition: Bool = true
+
+    func apply(_ evaluated: NagramTouchPhysics.EvaluatedTransform, tracking: Bool, animated: Bool) {
+        let changed = (isTracking != tracking)
+            || abs(scaleX - evaluated.scaleX) > 0.0005
+            || abs(scaleY - evaluated.scaleY) > 0.0005
+            || abs(offsetX - evaluated.offsetX) > 0.1
+            || abs(offsetY - evaluated.offsetY) > 0.1
+        guard changed else { return }
+        isTracking = tracking
+        scaleX = evaluated.scaleX
+        scaleY = evaluated.scaleY
+        offsetX = evaluated.offsetX
+        offsetY = evaluated.offsetY
+        animateTransition = animated
+        animationToken &+= 1
+    }
+}
+
+/// Non-blocking UIKit recognizer mounted on the nearest interactive ancestor
+/// (`_UIHostingView` / `NagramSettingsTrailingHostView` / `UIControl`) and
+/// hit-scoped strictly to `probeView.bounds`, solving the iOS 16 SwiftUI bug
+/// where `.background(...allowsHitTesting(false))` prevented recognizers on
+/// disabled `PlatformViewHost` wrappers from ever receiving touch events.
+private final class NagramHitScopedTouchRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    weak var probeView: UIView?
+    var pressedScale: CGFloat?
+    var sizeIncrease: CGFloat = NagramTouchPhysics.defaultSizeIncrease
+    var onUpdate: ((NagramTouchPhysics.EvaluatedTransform, Bool, Bool, CGPoint?) -> Void)?
+    private var isTrackingHit: Bool = false
+    private var initialPoint: CGPoint?
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        delegate = self
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        requiresExclusiveTouchType = false
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool { true }
+
+    override func reset() {
+        super.reset()
+        if isTrackingHit {
+            isTrackingHit = false
+            initialPoint = nil
+            onUpdate?(NagramTouchPhysics.EvaluatedTransform(), false, true, nil)
+        }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let probe = probeView,
+              probe.window != nil,
+              !probe.isHidden,
+              probe.bounds.width > 1.0,
+              probe.bounds.height > 1.0,
+              let touch = touches.first else {
+            state = .failed
+            return
+        }
+        // Check ancestor visibility and skip if an enclosing scroll view is actively scrolling.
+        var cur = probe.superview
+        while let v = cur {
+            if v.isHidden || v.alpha <= 0.01 {
+                state = .failed
+                return
+            }
+            if let sv = v as? UIScrollView, (sv.isDragging || sv.isDecelerating) {
+                state = .failed
+                return
+            }
+            cur = v.superview
+        }
+        let localPt = touch.location(in: probe)
+        guard probe.bounds.insetBy(dx: -4.0, dy: -4.0).contains(localPt) else {
+            state = .failed
+            return
+        }
+        isTrackingHit = true
+        initialPoint = localPt
+        let evaluated = NagramTouchPhysics.evaluate(
+            isTracking: true,
+            size: probe.bounds.size,
+            stretchVector: .zero,
+            pressedScale: pressedScale,
+            sizeIncrease: sizeIncrease
+        )
+        onUpdate?(evaluated, true, true, localPt)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard isTrackingHit, let probe = probeView, let start = initialPoint, let touch = touches.first else {
+            return
+        }
+        let localPt = touch.location(in: probe)
+        let delta = CGPoint(x: localPt.x - start.x, y: localPt.y - start.y)
+        let evaluated = NagramTouchPhysics.evaluate(
+            isTracking: true,
+            size: probe.bounds.size,
+            stretchVector: delta,
+            pressedScale: pressedScale,
+            sizeIncrease: sizeIncrease
+        )
+        onUpdate?(evaluated, true, false, localPt)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if isTrackingHit {
+            isTrackingHit = false
+            initialPoint = nil
+            onUpdate?(NagramTouchPhysics.EvaluatedTransform(), false, true, nil)
+        }
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        if isTrackingHit {
+            isTrackingHit = false
+            initialPoint = nil
+            onUpdate?(NagramTouchPhysics.EvaluatedTransform(), false, true, nil)
+        }
+        state = .cancelled
+    }
+}
+
 private struct NagramTouchAttachmentBridge: UIViewRepresentable {
+    let state: NagramSwiftUITouchEffectState
     let pressedScale: CGFloat?
     let sizeIncrease: CGFloat
 
     final class ProbeView: UIView {
+        weak var state: NagramSwiftUITouchEffectState?
         var pressedScale: CGFloat?
-        var sizeIncrease: CGFloat = 6.0
+        var sizeIncrease: CGFloat = NagramTouchPhysics.defaultSizeIncrease
         private weak var attachedHost: UIView?
-        private var recognizer: NagramHighlightGestureRecognizer?
+        private weak var cachedGlassView: NagramGlassUIView?
+        private var recognizer: NagramHitScopedTouchRecognizer?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -1084,17 +1427,83 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
             }
         }
 
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if window != nil && attachedHost == nil {
+                attachIfNeeded()
+            }
+        }
+
+        private func resolveInteractiveHost() -> UIView? {
+            var cur = superview
+            var depth = 0
+            while let v = cur, depth < 12 {
+                if v.isUserInteractionEnabled && v.bounds.width > 1.0 && v.bounds.height > 1.0 {
+                    return v
+                }
+                cur = v.superview
+                depth += 1
+            }
+            return superview
+        }
+
+        private func resolveMatchingGlassView(in host: UIView) -> NagramGlassUIView? {
+            if let cached = cachedGlassView, cached.window != nil, cached.isDescendant(of: host) {
+                return cached
+            }
+            guard bounds.width > 1.0, bounds.height > 1.0 else { return nil }
+            let probeFrame = convert(bounds, to: host)
+            let probeCenter = CGPoint(x: probeFrame.midX, y: probeFrame.midY)
+            var best: NagramGlassUIView?
+            var bestDist = CGFloat.greatestFiniteMagnitude
+            var queue: [UIView] = host.subviews
+            var idx = 0
+            while idx < queue.count {
+                let current = queue[idx]
+                idx += 1
+                if let glass = current as? NagramGlassUIView, !glass.isHidden, glass.bounds.width > 1.0 {
+                    let gf = glass.convert(glass.bounds, to: host)
+                    let dist = hypot(gf.midX - probeCenter.x, gf.midY - probeCenter.y)
+                    if dist < 12.0 && abs(gf.width - probeFrame.width) < 12.0 && dist < bestDist {
+                        best = glass
+                        bestDist = dist
+                    }
+                    continue
+                }
+                queue.append(contentsOf: current.subviews)
+            }
+            cachedGlassView = best
+            return best
+        }
+
         func attachIfNeeded() {
-            guard let host = superview else { return }
+            guard let host = resolveInteractiveHost() else { return }
             if attachedHost === host, let rec = recognizer {
                 rec.pressedScale = pressedScale
                 rec.sizeIncrease = sizeIncrease
                 return
             }
             detach()
-            let rec = NagramHighlightGestureRecognizer(target: nil, action: nil)
+            let rec = NagramHitScopedTouchRecognizer(target: nil, action: nil)
+            rec.probeView = self
             rec.pressedScale = pressedScale
             rec.sizeIncrease = sizeIncrease
+            rec.onUpdate = { [weak self] evaluated, tracking, animated, localPt in
+                guard let self, !UIAccessibility.isReduceMotionEnabled else { return }
+                self.state?.apply(evaluated, tracking: tracking, animated: animated)
+                if let host = self.attachedHost,
+                   let glass = self.resolveMatchingGlassView(in: host) {
+                    let scale = max(evaluated.scaleX, evaluated.scaleY)
+                    if tracking {
+                        glass.recordLivePressState(scale: scale, glow: 1.0)
+                    } else {
+                        let prev = glass.livePressScale
+                        glass.recordLivePressState(scale: prev, glow: prev > 1.02 ? 0.8 : 0.0)
+                    }
+                    let glassPt = localPt.map { self.convert($0, to: glass) }
+                    glass.updateRadialTouchHighlight(isTracking: tracking, location: glassPt, animated: animated)
+                }
+            }
             host.addGestureRecognizer(rec)
             attachedHost = host
             recognizer = rec
@@ -1106,19 +1515,23 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
             }
             recognizer = nil
             attachedHost = nil
+            cachedGlassView = nil
         }
     }
 
     func makeUIView(context: Context) -> ProbeView {
         let v = ProbeView()
-        v.isHidden = true
+        v.backgroundColor = .clear
+        v.isOpaque = false
         v.isUserInteractionEnabled = false
+        v.state = state
         v.pressedScale = pressedScale
         v.sizeIncrease = sizeIncrease
         return v
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
+        uiView.state = state
         uiView.pressedScale = pressedScale
         uiView.sizeIncrease = sizeIncrease
         if uiView.window != nil {
@@ -1131,18 +1544,58 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
     }
 }
 
+private struct NagramTouchEffectModifier: ViewModifier {
+    let pressedScale: CGFloat?
+    let sizeIncrease: CGFloat
+    @StateObject private var state = NagramSwiftUITouchEffectState()
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                NagramTouchAttachmentBridge(
+                    state: state,
+                    pressedScale: pressedScale,
+                    sizeIncrease: sizeIncrease
+                )
+                .allowsHitTesting(false)
+            )
+            .scaleEffect(x: state.scaleX, y: state.scaleY, anchor: .center)
+            .offset(x: state.offsetX, y: state.offsetY)
+            .animation(
+                state.animateTransition
+                    ? (state.isTracking
+                        ? .interpolatingSpring(
+                            mass: NagramTouchPhysics.liftOn.mass,
+                            stiffness: NagramTouchPhysics.liftOn.stiffness,
+                            damping: NagramTouchPhysics.liftOn.damping,
+                            initialVelocity: 0.0
+                        )
+                        : .interpolatingSpring(
+                            mass: NagramTouchPhysics.liftOff.mass,
+                            stiffness: NagramTouchPhysics.liftOff.stiffness,
+                            damping: NagramTouchPhysics.liftOff.damping,
+                            initialVelocity: 0.0
+                        ))
+                    : nil,
+                value: state.animationToken
+            )
+    }
+}
+
 extension View {
-    /// Attaches Nagram's non-blocking liquid lift + directional stretch spring
+    /// Attaches Nagram-iOS's 1:1 liquid press expansion (`pressedSizeIncrease = 20pt`),
+    /// directional rubber stretch, and 300pt radial touch highlight (`TouchEffect.swift`)
     /// to an interactive glass button or capsule on iOS < 26.
     @ViewBuilder
-    func nagramTouchEffect(pressedScale: CGFloat? = nil, sizeIncrease: CGFloat = 6.0, enabled: Bool = true) -> some View {
+    func nagramTouchEffect(
+        pressedScale: CGFloat? = nil,
+        sizeIncrease: CGFloat = NagramTouchPhysics.defaultSizeIncrease,
+        enabled: Bool = true
+    ) -> some View {
         if #available(iOS 26.0, *) {
             self
         } else if enabled {
-            self.background(
-                NagramTouchAttachmentBridge(pressedScale: pressedScale, sizeIncrease: sizeIncrease)
-                    .allowsHitTesting(false)
-            )
+            self.modifier(NagramTouchEffectModifier(pressedScale: pressedScale, sizeIncrease: sizeIncrease))
         } else {
             self
         }
@@ -1523,6 +1976,8 @@ enum NagramNavigationGlassSettings {
     static let pulseDownWidth = NagramNavigationSpring(duration: 0.416, bounce: 0.5)
     static let pulseDownWidthDelay: Double = 0.142
     static let pulseMaxScale: CGFloat = 1.2
+    static let pressRelease = NagramNavigationSpring(dampingRatio: 0.375, response: 0.4)
+    static let pressGlowRelease = NagramNavigationSpring(dampingRatio: 1.0, response: 0.5)
     static let tintCrossFade = NagramNavigationSpring(dampingRatio: 1.0, response: 0.3)
     static let matchedMinDelay: Double = 0.083
     static let matchedMaxDelay: Double = 0.166
@@ -1875,7 +2330,7 @@ func nagramAddBlurKeyframes(
     if let existing = layer.filters,
        existing.contains(where: { ($0 as? NSObject)?.description.contains("gaussianBlur") == true }) {
         layer.setValue(finalRadius as NSNumber, forKeyPath: "filters.gaussianBlur.inputRadius")
-    } else if let filter = NagramBackdropRuntime.makeBlurFilter(radius: Double(finalRadius)) {
+    } else if let filter = NagramBackdropRuntime.makeBlurFilter(radius: Double(finalRadius), normalizeEdges: false) {
         layer.filters = [filter]
     } else {
         return

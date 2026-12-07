@@ -524,7 +524,7 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
                                            showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
                 .contentShape(Circle())
-                .nagramTouchEffect(pressedScale: 1.08, enabled: isEnabled)
+                .nagramTouchEffect(enabled: isEnabled)
         } else {
             erased
         }
@@ -560,7 +560,7 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
                     showsShadow: shadowPolicy.showsShadow(in: colorScheme)
                 ))
                 .contentShape(Capsule())
-                .nagramTouchEffect(pressedScale: 1.05, enabled: isEnabled)
+                .nagramTouchEffect(enabled: isEnabled)
         } else {
             erased
         }
@@ -626,7 +626,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
                     .accessibilityHidden(true)
             }
             .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
-            .nagramTouchEffect(pressedScale: 1.035)
+            .nagramTouchEffect()
         } else {
             erased
                 .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : legacyTopPadding)
@@ -642,6 +642,8 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
 /// specular gradient + masked Fresnel rim `CAGradientLayer` + outer drop shadow.
 final class LiquidGlassUIKitDiscView: UIView {
     private let glassView = NagramGlassUIView()
+
+    var backingGlassView: NagramGlassUIView { glassView }
 
     var usesWallpaperTint: Bool {
         get { glassView.usesWallpaperTint }
@@ -1131,7 +1133,7 @@ struct LiquidGlassFloatingActionCircle: View {
             )
             .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
             .contentShape(Circle())
-            .nagramTouchEffect(pressedScale: 1.08, enabled: !isDisabled)
+            .nagramTouchEffect(enabled: !isDisabled)
             .opacity(isDisabled ? 0.5 : 1.0)
     }
 }

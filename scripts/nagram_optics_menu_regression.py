@@ -544,12 +544,13 @@ def check_wiring_contracts():
          and '.animation(.easeInOut(duration: 0.26), value: isLegacyGlassActive)' not in grouped_list
          and 'window.layoutIfNeeded()' not in grouped_list,
          'Chat tool/thinking/user_ask/helper/user-bubble capsules share unified 20pt continuous radius, Settings trailing capsules sync with < on push/pop, Default Theme switch keeps 26pt corners locked, and Liquid Glass toggle animates in-place without bottom slide'),
-        # 20. Plan A: Nagram per-page trailing bar chrome (0ms push/pop, bypassing iOS 16 ToolbarBridge) + window snapshot cross-dissolve on Liquid Glass toggle
+        # 20. Plan A: Nagram trailing bar host (0ms push/pop, bypassing iOS 16 ToolbarBridge) + window snapshot cross-dissolve on Liquid Glass toggle
         ('func nagramSettingsTrailingBar<' in settings_chrome
          and 'final class NagramSettingsTrailingHostView: UIView' in settings_chrome
          and 'shouldPassThroughNavBarHit(' in settings_chrome
          and 'nagramSettings_hitTest(_:with:)' in settings_chrome
-         and 'perVCEdgeEffects:' in settings_chrome
+         and 'edgeEffectView: NagramEdgeEffectUIView?' in settings_chrome
+         and 'let erased = AnyView(content)' not in slice_between(settings_chrome, 'struct NagramSettingsTrailingBarModifier', 'private final class NagramPlatterContentSliceView', 'NagramSettingsTrailingBarModifier')
          and '.nagramSettingsTrailingBar {' in settings_sheet
          and '.nagramSettingsTrailingBar {' in skills_mgmt
          and '.nagramSettingsTrailingBar {' in env_vars
@@ -562,14 +563,19 @@ def check_wiring_contracts():
          and '.nagramSettingsTrailingBar {' in log_mgmt
          and 'performLiquidGlassCrossDissolve' in appearance_settings
          and 'snapshotView(afterScreenUpdates: false)' in appearance_settings,
-         'Plan A per-page NagramSettingsTrailingHostView + per-VC edgeEffectView + hitTest pass-through eliminate iOS 16 ToolbarBridge trailing delay across Settings, and Liquid Glass toggle uses smooth window snapshot cross-dissolve'),
-        # 21. Full NextAlone/Nagram-iOS floating platter nav-bar transition (springs, ScalePulse, TranslationKick, CAKeyframeAnimation animateShape, GlassHold)
+         'NagramSettingsTrailingHostView + stationary edgeEffectView + AnyView-free trailing modifier eliminate iOS 16 ToolbarBridge delay & root Done/title loss across Settings, and Liquid Glass toggle uses smooth window snapshot cross-dissolve'),
+        # 21. Full 1:1 NextAlone/Nagram-iOS TouchEffect press expansion & floating platter nav-bar transition
         ('struct NagramNavigationSpring:' in optics
          and 'enum NagramNavigationGlassSettings' in optics
          and 'duration: 0.416, bounce: 0.25' in optics
          and 'pulseDownHeightDelay: Double = 0.113' in optics
          and 'pulseDownWidthDelay: Double = 0.142' in optics
          and 'kickFactor: CGFloat = 6.0' in optics
+         and 'pressRelease = NagramNavigationSpring(dampingRatio: 0.375, response: 0.4)' in optics
+         and 'defaultSizeIncrease: CGFloat = 20.0' in optics
+         and 'updateRadialTouchHighlight(' in optics
+         and 'NagramHitScopedTouchRecognizer' in optics
+         and 'normalizeEdges: false' in optics
          and 'struct NagramSpringCurve:' in optics
          and 'struct NagramGlassPulseCurve:' in optics
          and 'struct NagramKickCurve:' in optics
@@ -579,10 +585,12 @@ def check_wiring_contracts():
          and 'final class NagramSettingsPlatterTransitionView: UIView' in settings_chrome
          and 'func beginTransition(isInteractive: Bool, toTop: Bool)' in settings_chrome
          and 'func endInteraction(towardTop: Bool)' in settings_chrome
+         and 'func updateSide(isTop: Bool, side newSide: Side)' in settings_chrome
          and 'func extractCapsuleSlots(' in settings_chrome
          and 'notifyWhenInteractionChanges' in settings_chrome
-         and 'isHeldByTransition' in settings_chrome,
-         'Settings nav bar upgrades to full Nagram-iOS detached floating platter transition (analytical springs, ScalePulse, TranslationKick, keyframe animateShape, interactive swipe-back hold-until-release, and lingering GlassHold)'),
+         and 'isHeldByTransition' in settings_chrome
+         and 'isSettledLingering' in settings_chrome,
+         'Settings nav bar and all interactive glass capsules implement 1:1 NextAlone/Nagram-iOS TouchEffect (20pt swell, radial sheen, rubber stretch, pressRelease handoff) and detached floating platter transitions'),
     ]
 
     for ok, msg in checks:

@@ -145,7 +145,7 @@ extension ContentView {
                     .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton, tint: tint))
                     .contentShape(Circle())
                     .contentShape(.contextMenuPreview, Circle())
-                    .nagramTouchEffect(pressedScale: 1.07)
+                    .nagramTouchEffect()
             } else {
                 Circle()
                     .fill(fallbackFill)
