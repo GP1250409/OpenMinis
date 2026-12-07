@@ -521,6 +521,17 @@ def check_wiring_contracts():
          and '.transaction { $0.animation = nil }' in appearance_settings
          and 'if Thread.isMainThread' in chat_colors,
          'Liquid Glass toggle animates corners/nav smoothly, ChatTheme Picker uses homogeneous static tags + atomic synchronous select without iOS 16 ChatGPT label desync or jitter, and UISwitch syncs controlTint'),
+        # 18. Continuous squircle glass borders, full-bleed bottom safe-area wallpaper, stable EnvVars search bar, and Nagram-snappy settings nav capsule push
+        ('private let innerRimLayer = CALayer()' in optics
+         and 'private let outerHairlineLayer = CALayer()' in optics
+         and 'innerRimLayer.cornerCurve = curve' in optics
+         and 'outerHairlineLayer.cornerCurve = curve' in optics
+         and 'ChatWallpaperBackdropView()' in ai_chat
+         and re.search(r'ChatWallpaperBackdropView\(\)\s*\.ignoresSafeArea\(\)', ai_chat) is not None
+         and 'placement: .navigationBarDrawer(displayMode: .always)' in env_vars
+         and 'usingSpringWithDamping: 0.88' in settings_chrome
+         and 'syncNavBarGlassCapsulesIfEnabled(' in settings_chrome,
+         'NagramGlassUIView uses continuous CALayer borders (no circular corner arcs), ChatWallpaperBackdropView extends into bottom safe area (no bottom white band), EnvironmentVariablesView pins search bar without push flash, and Settings nav capsules bloom cleanly on push'),
     ]
 
     for ok, msg in checks:

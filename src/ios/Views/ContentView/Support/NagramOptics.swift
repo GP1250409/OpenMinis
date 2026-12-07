@@ -413,8 +413,8 @@ final class NagramGlassUIView: UIView {
     private var backdropLayer: CALayer?
     private var fallbackBlurView: UIVisualEffectView?
     private let fillLayer = CALayer()
-    private let innerRimLayer = CAShapeLayer()
-    private let outerHairlineLayer = CAShapeLayer()
+    private let innerRimLayer = CALayer()
+    private let outerHairlineLayer = CALayer()
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
     private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
 
@@ -430,10 +430,10 @@ final class NagramGlassUIView: UIView {
 
         fillLayer.delegate = NagramNullActionLayerDelegate.shared
         innerRimLayer.delegate = NagramNullActionLayerDelegate.shared
-        innerRimLayer.fillColor = UIColor.clear.cgColor
+        innerRimLayer.backgroundColor = UIColor.clear.cgColor
         outerHairlineLayer.delegate = NagramNullActionLayerDelegate.shared
-        outerHairlineLayer.fillColor = UIColor.clear.cgColor
-        outerHairlineLayer.lineWidth = 1.0 / max(UIScreen.main.scale, 2.0)
+        outerHairlineLayer.backgroundColor = UIColor.clear.cgColor
+        outerHairlineLayer.borderWidth = 1.0 / max(UIScreen.main.scale, 2.0)
 
         if NagramBackdropRuntime.supportsGlassBackdrop,
            let bd = NagramBackdropRuntime.makeBackdropLayer(scale: 1.0) {
@@ -502,6 +502,10 @@ final class NagramGlassUIView: UIView {
         super.didMoveToWindow()
         if window != nil {
             unclipNavigationBarAncestorsIfNeeded()
+            if bounds.width > 0.5 && bounds.height > 0.5 {
+                setNeedsLayout()
+                layoutIfNeeded()
+            }
         }
     }
 
@@ -512,27 +516,31 @@ final class NagramGlassUIView: UIView {
         guard b.width > 0.5, b.height > 0.5 else { return }
         let radius = resolvedRadius(for: b)
         let isCapsule = (cornerMode == .capsule) || abs(radius - min(b.width, b.height) * 0.5) < 0.5
+        let curve: CALayerCornerCurve = isCapsule ? .circular : .continuous
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
         clipContainer.frame = b
-        clipContainer.layer.cornerCurve = isCapsule ? .circular : .continuous
+        clipContainer.layer.cornerCurve = curve
         clipContainer.layer.cornerRadius = radius
 
         backdropLayer?.frame = b
         fallbackBlurView?.frame = b
         fillLayer.frame = b
 
+        // Native CALayer border follows the exact `.continuous` squircle curve
+        // of `clipContainer` (unlike `UIBezierPath(roundedRect:cornerRadius:)`,
+        // which draws circular arcs that visibly cut across large 38pt corners).
         let rimWidth: CGFloat = isClearStyle ? 1.2 : 0.8
-        innerRimLayer.lineWidth = rimWidth
         innerRimLayer.frame = b
-        let rimInsetRect = b.insetBy(dx: rimWidth * 0.5, dy: rimWidth * 0.5)
-        let rimPath = UIBezierPath(roundedRect: rimInsetRect, cornerRadius: max(0, radius - rimWidth * 0.5))
-        innerRimLayer.path = rimPath.cgPath
+        innerRimLayer.cornerCurve = curve
+        innerRimLayer.cornerRadius = radius
+        innerRimLayer.borderWidth = rimWidth
 
         outerHairlineLayer.frame = b
-        outerHairlineLayer.path = UIBezierPath(roundedRect: b, cornerRadius: radius).cgPath
+        outerHairlineLayer.cornerCurve = curve
+        outerHairlineLayer.cornerRadius = radius
 
         layer.shadowPath = UIBezierPath(roundedRect: b.insetBy(dx: 0.25, dy: 0.25), cornerRadius: radius).cgPath
         CATransaction.commit()
@@ -582,8 +590,8 @@ final class NagramGlassUIView: UIView {
 
         if reduce {
             fillLayer.backgroundColor = NagramOpticsThemeBridge.fallbackInputBackground().resolvedColor(with: traitCollection).cgColor
-            innerRimLayer.strokeColor = NagramOpticsThemeBridge.borderColor().resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
-            outerHairlineLayer.strokeColor = UIColor.clear.cgColor
+            innerRimLayer.borderColor = NagramOpticsThemeBridge.borderColor().resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
+            outerHairlineLayer.borderColor = UIColor.clear.cgColor
             return
         }
 
@@ -646,22 +654,22 @@ final class NagramGlassUIView: UIView {
         // when active so glass edges shimmer in the scene's natural hue.
         if let wallpaperTint {
             let rimBase = UIColor(white: 1.0, alpha: 1.0)
-            innerRimLayer.strokeColor = Self.blend(rimBase, with: wallpaperTint, fraction: 0.35)
+            innerRimLayer.borderColor = Self.blend(rimBase, with: wallpaperTint, fraction: 0.35)
                 .withAlphaComponent(isDark ? 0.28 : 0.62).cgColor
         } else if let themeSurface {
             let rimBase = UIColor(white: 1.0, alpha: 1.0)
-            innerRimLayer.strokeColor = Self.blend(rimBase, with: themeSurface, fraction: isDark ? 0.25 : 0.20)
+            innerRimLayer.borderColor = Self.blend(rimBase, with: themeSurface, fraction: isDark ? 0.25 : 0.20)
                 .withAlphaComponent(isDark ? 0.18 : 0.62).cgColor
         } else {
-            innerRimLayer.strokeColor = UIColor(white: 1.0, alpha: isDark ? 0.15 : 0.60).cgColor
+            innerRimLayer.borderColor = UIColor(white: 1.0, alpha: isDark ? 0.15 : 0.60).cgColor
         }
         if let wallpaperTint, !isDark {
-            outerHairlineLayer.strokeColor = Self.blend(.black, with: wallpaperTint, fraction: 0.55)
+            outerHairlineLayer.borderColor = Self.blend(.black, with: wallpaperTint, fraction: 0.55)
                 .withAlphaComponent(0.14).cgColor
         } else {
-            outerHairlineLayer.strokeColor = isDark
+            outerHairlineLayer.borderColor = isDark
                 ? UIColor.clear.cgColor
-                : NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection).withAlphaComponent(0.045).cgColor
+                : NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection).withAlphaComponent(0.06).cgColor
         }
     }
 

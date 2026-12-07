@@ -107,6 +107,23 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-07 · 根治输入框四角弧线、底部安全区白条、环境变量搜索闪跳与设置页顶栏胶囊入场延迟
+- **改动目的**：针对真机截图与录屏反馈的 4 项视觉/动效问题集中根治：
+  1. **消除大圆角输入框 4 个角的双重圆弧线（`NagramOptics.swift`）**：
+     - 根因：`NagramGlassUIView` 裁切容器使用 `.continuous` 超椭圆曲线（Dock 38pt 大圆角），但原先 `innerRimLayer`/`outerHairlineLayer` 用 `CAShapeLayer` + `UIBezierPath(roundedRect:cornerRadius:)`（永远为 `.circular` 圆弧），在 38pt 处曲率明显偏离超椭圆并从四角内侧切过。
+     - 修复：将 `innerRimLayer` 与 `outerHairlineLayer` 改为原生 `CALayer`（共用 `cornerCurve = isCapsule ? .circular : .continuous` 与 `borderWidth`/`borderColor`），实现与超椭圆外框 0px 偏差贴合，并在 `didMoveToWindow()` 预排版消除首帧延迟。
+  2. **消除聊天页输入框下方 34pt 横向白条（`AIChatView.swift`）**：
+     - 根因：`.background { ChatWallpaperBackdropView() }` 位于 `.ignoresSafeArea(.container, edges: .bottom)` 外层，SwiftUI 闭包背景默认遵守安全区导致全屏壁纸在底边 34pt 处被截断，露出纯白底层叠加 75% 底部羽化层。
+     - 修复：在 `ChatWallpaperBackdropView()` 上附加 `.ignoresSafeArea()`，使壁纸无接缝延伸至物理屏幕最底边。
+  3. **消除「环境变量」进入瞬间的搜索胶囊/隐私模式闪跳（`EnvironmentVariablesView.swift`）**：
+     - 根因：`.searchable` 缺省 `placement: .automatic` 在 iOS 16 `.inline` 标题页推入第 0 帧先展开搜索栏、推入结束又自动收起。
+     - 修复：与其他全部可搜索页面（技能/MCP/模型选择器）对齐，显式指定 `placement: .navigationBarDrawer(displayMode: .always)`，从首帧稳定常驻零跳动。
+  4. **优化设置页顶栏左右胶囊进入子页的响应速度与顺滑度（`NagramSettingsChrome.swift` + `NagramOptics.swift`）**：
+     - 非交互点击 push/pop 时，`<` 返回胶囊采用前置弹簧显形（`0.20s`、`0.86 → 1.0` 缩放 + `0 → 1` 渐现，收起 `0.16s`），不再拖满 0.35s 推入尾声才看清（左滑返回手势仍保持 1:1 跟随 `transitionCoordinator` 且支持取消回弹）；
+     - `syncBarIfManaged` 同步触发 `syncNavBarGlassCapsulesIfEnabled` 并在 `NagramGlassUIView` 首次入窗立即排版，微调浅色外细边至 `0.06` 提升入场可读性。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `79` 项接线合约；全部本地回归通过后推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建。
+
 ### `mod-global-theme-20261206` · 2026-12-07 · 输入栏/语音面板内置按钮随壁纸配色、液态玻璃切换顺滑过渡、根治 iOS 16 ChatGPT 主题标签卡住与切换卡顿
 - **改动目的**：针对真机录屏与实测反馈的 4 项细节问题一次性集中修复：
   1. **输入栏与语音输入面板内置圆钮同步壁纸色系**：

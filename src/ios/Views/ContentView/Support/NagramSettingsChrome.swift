@@ -583,6 +583,7 @@ private enum NagramSettingsNavRegistry {
             return
         }
         attachment.layoutPersistentBackButton(in: nav)
+        attachment.syncNavBarGlassCapsulesIfEnabled(on: bar)
     }
 
     static func handleStackTransition(
@@ -1355,12 +1356,16 @@ private final class NagramSettingsNavBackdropAttachment {
         let x = isRTL ? max(0.0, bar.bounds.width - sideInset - d) : sideInset
         let y = round((contentFrame.midY - d * 0.5) * 2.0) * 0.5
         let targetFrame = CGRect(x: x, y: y, width: d, height: d)
-        if abs(button.frame.origin.x - targetFrame.origin.x) > 0.25
-            || abs(button.frame.origin.y - targetFrame.origin.y) > 0.25
-            || abs(button.frame.width - targetFrame.width) > 0.25
-            || abs(button.frame.height - targetFrame.height) > 0.25 {
+        let targetCenter = CGPoint(x: targetFrame.midX, y: targetFrame.midY)
+        let targetBounds = CGRect(origin: .zero, size: targetFrame.size)
+        if abs(button.center.x - targetCenter.x) > 0.25
+            || abs(button.center.y - targetCenter.y) > 0.25
+            || abs(button.bounds.width - targetBounds.width) > 0.25
+            || abs(button.bounds.height - targetBounds.height) > 0.25 {
             UIView.performWithoutAnimation {
-                button.frame = targetFrame
+                button.bounds = targetBounds
+                button.center = targetCenter
+                button.layoutIfNeeded()
             }
         }
 
@@ -1424,6 +1429,8 @@ private final class NagramSettingsNavBackdropAttachment {
         // zero cross-fade or recreation flicker (matches Nagram).
         if previousCount >= 2 && newCount >= 2 {
             isAnimatingBackTransition = false
+            button.layer.removeAllAnimations()
+            button.transform = .identity
             button.isHidden = barHidden
             button.alpha = barHidden ? 0.0 : 1.0
             button.isUserInteractionEnabled = !barHidden
@@ -1431,23 +1438,70 @@ private final class NagramSettingsNavBackdropAttachment {
             return
         }
 
-        // Depth 1 <-> Depth 2 boundary: fade `<` smoothly alongside UIKit's
-        // transition coordinator (including interactive edge-swipe back, and
-        // cleanly restoring `<` if the user cancels the swipe-back gesture).
+        // Depth 1 <-> Depth 2 boundary:
+        // - Non-interactive push/pop: front-loaded Nagram-style bloom/recede
+        //   (0.20s spring / 0.16s easeOut with subtle 0.86 ↔ 1.0 scale) so the
+        //   `<` glass capsule appears crisply as the push begins instead of
+        //   lagging behind until the end of UIKit's 0.35s cross-fade.
+        // - Interactive edge-swipe back: stay bound 1:1 to `transitionCoordinator`
+        //   so `<` tracks finger progress and restores cleanly on cancel.
         if animated, !barHidden, let coordinator = nav.transitionCoordinator {
             let becomingVisible = newCount > 1
             isAnimatingBackTransition = true
+            button.layer.removeAllAnimations()
             button.isHidden = false
-            button.alpha = becomingVisible ? 0.0 : 1.0
             button.isUserInteractionEnabled = becomingVisible
-            coordinator.animate(alongsideTransition: { _ in
-                button.alpha = becomingVisible ? 1.0 : 0.0
-            }) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.isAnimatingBackTransition = false
-                    if let nav = self.nav {
-                        self.layoutPersistentBackButton(in: nav)
+            button.layoutIfNeeded()
+
+            if !coordinator.isInteractive && !UIAccessibility.isReduceMotionEnabled {
+                if becomingVisible {
+                    button.alpha = 0.0
+                    button.transform = CGAffineTransform(scaleX: 0.86, y: 0.86)
+                    UIView.animate(
+                        withDuration: 0.20,
+                        delay: 0.0,
+                        usingSpringWithDamping: 0.88,
+                        initialSpringVelocity: 0.3,
+                        options: [.allowUserInteraction, .beginFromCurrentState]
+                    ) {
+                        button.alpha = 1.0
+                        button.transform = .identity
+                    }
+                } else {
+                    button.alpha = 1.0
+                    button.transform = .identity
+                    UIView.animate(
+                        withDuration: 0.16,
+                        delay: 0.0,
+                        options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]
+                    ) {
+                        button.alpha = 0.0
+                        button.transform = CGAffineTransform(scaleX: 0.86, y: 0.86)
+                    }
+                }
+                coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.isAnimatingBackTransition = false
+                        self.persistentBackButton?.transform = .identity
+                        if let nav = self.nav {
+                            self.layoutPersistentBackButton(in: nav)
+                        }
+                    }
+                }
+            } else {
+                button.transform = .identity
+                button.alpha = becomingVisible ? 0.0 : 1.0
+                coordinator.animate(alongsideTransition: { _ in
+                    button.alpha = becomingVisible ? 1.0 : 0.0
+                }) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.isAnimatingBackTransition = false
+                        self.persistentBackButton?.transform = .identity
+                        if let nav = self.nav {
+                            self.layoutPersistentBackButton(in: nav)
+                        }
                     }
                 }
             }
@@ -1455,7 +1509,13 @@ private final class NagramSettingsNavBackdropAttachment {
         }
 
         isAnimatingBackTransition = false
+        button.transform = .identity
         layoutPersistentBackButton(in: nav)
+    }
+
+    func syncNavBarGlassCapsulesIfEnabled(on bar: UINavigationBar) {
+        guard enabled else { return }
+        syncNavBarGlassCapsules(on: bar, suppressLightShadow: true)
     }
 
     private func syncNavBarGlassCapsules(on bar: UINavigationBar, suppressLightShadow: Bool) {
@@ -1468,6 +1528,9 @@ private final class NagramSettingsNavBackdropAttachment {
             if let glass = current as? NagramGlassUIView {
                 if glass.suppressesShadowInLightMode != suppressLightShadow {
                     glass.suppressesShadowInLightMode = suppressLightShadow
+                }
+                if glass.bounds.width > 0.5 && glass.bounds.height > 0.5 {
+                    glass.layoutIfNeeded()
                 }
                 continue
             }

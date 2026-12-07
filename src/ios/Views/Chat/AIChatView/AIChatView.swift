@@ -788,7 +788,10 @@ struct AIChatView: View {
         })
         .environment(\.chatWallpaperTintEnabled, true)
         .ignoresSafeArea(.container, edges: ComposerGeometry.usesDockConcentricGeometry ? .bottom : [])
-        .background { ChatWallpaperBackdropView() }
+        .background {
+            ChatWallpaperBackdropView()
+                .ignoresSafeArea()
+        }
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
             handleDropProviders(providers)
             return true
