@@ -839,7 +839,6 @@ struct AppearanceSettingsView: View {
         }
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
-        .background(InteractivePopGestureDisabler())
     }
 
     @ViewBuilder
@@ -860,38 +859,6 @@ struct AppearanceSettingsView: View {
             get: { UserDefaults.standard.bool(forKey: "autoGroupingEnabled") },
             set: { UserDefaults.standard.set($0, forKey: "autoGroupingEnabled") }
         )
-    }
-}
-
-/// Disables the navigation controller's interactive pop gesture on the hosting page
-/// to prevent conflict with horizontal Slider drag.
-private struct InteractivePopGestureDisabler: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView {
-        let view = GestureDisablerView()
-        return view
-    }
-    func updateUIView(_ uiView: UIView, context: Context) {}
-
-    private class GestureDisablerView: UIView {
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            setPopGesture(enabled: false)
-        }
-        override func willMove(toWindow newWindow: UIWindow?) {
-            super.willMove(toWindow: newWindow)
-            if newWindow == nil { setPopGesture(enabled: true) }
-        }
-        private func setPopGesture(enabled: Bool) {
-            // Walk the responder chain to find the UINavigationController
-            var responder: UIResponder? = self
-            while let r = responder {
-                if let nav = r as? UINavigationController {
-                    nav.interactivePopGestureRecognizer?.isEnabled = enabled
-                    return
-                }
-                responder = r.next
-            }
-        }
     }
 }
 

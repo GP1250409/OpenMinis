@@ -116,6 +116,9 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
   2. **根治 iOS 16 设置页分组间隙中的全宽淡色横向分割条**：
      - 定位根因：`NagramGroupedListStyle.swift` 原先在 iOS 16 上将 `UICollectionViewCompositionalLayout.configuration.interSectionSpacing` 设为 `4.0pt`（`iOS16InterSectionSpacingDelta`），将 UIKit 每组自带的 `_UICollectionViewListLayoutSectionBackgroundColorDecorationView` 扯开了一条 `4pt` 宽缝，导致浅色下露出 `(239,238,243)` vs `(242,241,246)` 淡灰横条、深色自定义主题下露出 `#171717` vs `#000000` 横条。
      - 修复：将 `iOS16InterSectionSpacingDelta` 归零保持无缝贴合；并在 `AppThemeGroupedSurfaceStyler.styleCollectionViewThemeIfNeeded(_:)` 同步着色与还原所有 `SectionBackground` 装饰视图，消除全部组间割裂线并使自定义主题底色完整覆盖整个分组画布。
+  3. **恢复「外观」二级设置页左侧边缘右滑返回手势（`AppearanceSettingsView.swift` + `NagramSettingsChrome.swift`）**：
+     - 定位根因：`AppearanceSettingsView` 底部挂载了历史遗留的 `InteractivePopGestureDisabler()`，进入页面时直接将 `nav.interactivePopGestureRecognizer?.isEnabled = false`，导致整个外观页无法像其他二级设置页一样从左边缘右滑返回。
+     - 修复：移除整页禁用器 `InteractivePopGestureDisabler`，并在 `NagramSettingsPopGestureDelegate.gestureRecognizerShouldBegin` 中增加 `hit is UISlider` 局部让权，既保留滑块拖动顺畅又完整恢复原生左边缘右滑返回。
 - **验证与 CI**：
   - `nagram_optics_menu_regression.py` 新增壁纸随色接线与无组间横条合约校验；`GroupedListCornerTests.swift` 新增真模拟器组间边距像素一致性、SectionBackground 主题染色及 `NagramGlassUIView` 聊天/首页作用域隔离像素断言。
 

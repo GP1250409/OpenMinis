@@ -489,8 +489,10 @@ def check_wiring_contracts():
          'Chat chrome, tool/thinking pills, user bubbles, and chat-hosted popovers harmonize with active wallpaper hue while scoping Home/Settings untouched'),
         ('iOS16InterSectionSpacingDelta: CGFloat = 0.0' in grouped_list
          and 'isSectionBackgroundDecorationView(' in grouped_list
-         and 'SectionBackground' in grouped_list,
-         'NagramGroupedListStyle keeps iOS 16 interSectionSpacing flush (0.0) and themes per-section background decoration views to eliminate inter-section stripes'),
+         and 'SectionBackground' in grouped_list
+         and 'InteractivePopGestureDisabler' not in appearance_settings
+         and 'hit is UISlider' in settings_chrome,
+         'NagramGroupedListStyle keeps iOS 16 interSectionSpacing flush (0.0), themes per-section background decoration views, and AppearanceSettingsView allows edge swipe-back while yielding to UISlider drags'),
     ]
 
     for ok, msg in checks:

@@ -430,8 +430,7 @@ final class NagramSettingsBackSpacerView: UIView {
 
 /// Keeps `UINavigationController.interactivePopGestureRecognizer` working when
 /// pushed settings controllers hide the system back button in favor of
-/// `NagramSettingsBackCapsuleButton`, while respecting explicit pop-gesture
-/// locks (such as `AppearanceSettingsView`'s slider/preview lock).
+/// `NagramSettingsBackCapsuleButton`, while yielding to direct `UISlider` drags.
 @MainActor
 private final class NagramSettingsPopGestureDelegate: NSObject, UIGestureRecognizerDelegate {
     weak var nav: UINavigationController?
@@ -448,6 +447,12 @@ private final class NagramSettingsPopGestureDelegate: NSObject, UIGestureRecogni
         guard gestureRecognizer.isEnabled else { return false }
         guard nav.viewControllers.count > 1 else { return false }
         guard nav.transitionCoordinator == nil else { return false }
+        if let navView = nav.view {
+            let pt = gestureRecognizer.location(in: navView)
+            if let hit = navView.hitTest(pt, with: nil), hit is UISlider {
+                return false
+            }
+        }
         return true
     }
 }
