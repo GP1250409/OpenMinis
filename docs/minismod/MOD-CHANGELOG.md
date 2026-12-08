@@ -112,13 +112,18 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
   1. **修复深色/浅色切回「跟随系统（System）」需重启才生效（FB8385094）**：
      - 在 `ChatColors.swift`（零依赖共享基础层，兼容 `settings_menu_regression.py` 等独立夹具编译）新增 `@MainActor enum AppAppearanceSync`，直接通过 `UIWindow.overrideUserInterfaceStyle` 驱动全部 `UIWindowScene` 窗口外观（显式跳过常亮黑屏 `AlwaysOnWindow`），监听 `UIWindow.didBecomeVisibleNotification` / `UIWindow.didBecomeKeyNotification` 并刷新状态栏。
      - `MinisApp.swift` 启动安装并监听 `appearanceMode`；`AppearanceSettingsView.swift` / `DebugRPCProviderChat.swift` 统一走 `AppAppearanceSync.apply(mode:)`；移除 `MinisApp.swift`、`SettingsSheet.swift`、`MinisMediaViews.swift`、`WebPreviewSheet.swift` 共 5 处黏滞 `.preferredColorScheme(appearanceMode == ...)`（终端 `.preferredColorScheme(.dark)` 保持不动）。
-  2. **修复 Default 浅色代码块双重压暗 & 统一代码块/表格圆角与边框（20pt `.continuous`）**：
+  2. **修复 Default 浅色代码块双重压暗 & 优化代码块/表格圆角与边框**：
      - `ChatColors.swift`：修复 `ChatMarkdownColors.resolvedCodeBackground`（Default 浅色改为 `clampHSB(..., maxSat: 0.40, minBri: 0.20, maxBri: 0.72)` @ `10%` 混入 `.black`，避免 `#040504` 双重压暗；非 Default 浅色补 `minBri: 0.84`），并新增 `ChatMarkdownColors.resolvedCodeBorder` 动态细边色。
-     - `MarkdownTheme.swift` / `CodeBlockAttachment.swift` / `TableAttachment.swift`：`codeBlockCornerRadius` 与 `tableCornerRadius` 统一指向 `LiquidGlassPopupMetrics.cornerRadius`（`20pt`，与会话气泡/工具/思考胶囊一致），启用 `.continuous` 连续曲率与安全高度钳位 `min(radius, height / 2)`；代码块容器升级为支持 `traitCollectionDidChange` 的 `CodeBlockContainerView`（`0.5pt` 动态细边，左右内边距微调至 `12pt`/语言标签 `14pt` 适配 20pt 曲率）；表格「复制为图片」同步圆角裁切与 20pt 边框。
+     - `MarkdownTheme.swift` / `CodeBlockAttachment.swift` / `TableAttachment.swift`：代码块圆角统一为 `LiquidGlassPopupMetrics.cornerRadius`（`20pt` `.continuous`，配 `0.5pt` 动态细边 `CodeBlockContainerView` 及适配内边距）；Markdown 表格圆角由原 `8pt` 调整为 `14pt` `.continuous`（避免 `20pt` 吃掉 36pt 表头高度，兼顾圆润感与表头留白），实时视图与「复制为图片」同步圆角裁切与高度钳位。
   3. **会话内文件/Markdown/文本/网页预览与文件浏览器顶栏升级为半透明羽化效果**：
      - `LiquidGlassSurface.swift` / `NagramSettingsChrome.swift`：`LiquidGlassSheetChrome` 与 `NagramSettingsChrome` 新增 `usesPageBackgroundFeather: Bool = false`，为普通页面底色（`fallbackPageBackground`）提供无色差的可变模糊 + 渐变羽化顶栏。
-     - `MinisMediaViews.swift`（`MinisMarkdownPreviewView`、`MinisTextPreviewView`、`MinisHTMLPreviewView` 同步升级 `NavigationStack`）、`WebPreviewSheet.swift`（`MinisLinkPreviewView` 去除生硬 `.toolbarBackground(.visible)` 实心块）、`FileBrowserView.swift`（`FilePreviewSheet`）与 `AIChatView.swift`（三处 `FileBrowserView` 弹窗）统一挂载 `LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)`，滚动内容从半透明羽化顶栏下方自然滑过。
-  4. **回归合约**：`scripts/nagram_optics_menu_regression.py` 新增合约 #28（总计 91 项）。
+     - `MinisMediaViews.swift`（`MinisMarkdownPreviewView`、`MinisTextPreviewView`、`MinisHTMLPreviewView` 同步升级 `NavigationStack`；`MinisTextPreviewView` 背景统一 `ChatColors.background` 并通过 `.ignoresSafeArea(.container, edges: [.top, .bottom])` + `MinisPreviewTextView` 自适应顶栏 `contentInset`，使 `.csv`/纯文本内容真正滚入半透明羽化顶栏后方而非在导航栏下沿硬裁切）、`WebPreviewSheet.swift`（`MinisLinkPreviewView` 去除生硬 `.toolbarBackground(.visible)` 实心块）、`FileBrowserView.swift`（`FilePreviewSheet` 及 `HTMLFilePreview` 延展至安全区上下沿）与 `AIChatView.swift`（三处 `FileBrowserView` 弹窗）统一挂载 `LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)`，滚动内容从半透明羽化顶栏下方自然滑过。
+  4. **修复弹窗关闭后会话顶栏左右胶囊（`<` / `...`）偶发点击无响应**：
+     - **根因**：`MessageListViewController` 内挂载的子 `UIHostingController`（`SheetOverlayView`）无条件写了 `.toolbar(.visible, for: .navigationBar)`。在 iOS 16–25 液态玻璃会话页（使用自定义 `ChatLegacyGlassNavBar` 并隐藏原生 `UINavigationBar`）关闭弹窗后，SwiftUI 导航栏状态桥接会被 `SheetOverlayView` 覆写为 `.visible`，唤出一个全透明的原生 `UINavigationBar` 覆盖在 `<` 和 `...` 正上方拦截所有点击（切后台回前台触发 `AIChatView` 重绘后才重新隐藏恢复）。
+     - **修复**：`CollectionViewMessageListV3` / `SheetOverlayView` 透传 `usesCustomLegacyGlassBar`（`AIChatView+MessagesArea.swift` 置 `true`，`HelperTranscriptPage` 保持 `false` 不破坏 `[T-agent-transcript-navbar-lost]`），在液态玻璃会话页统一桥接 `.hidden`；同时在 `LiquidGlassInteractivePopRestorer` 中为处于栈顶静息态的会话页增加 `navigationBar.isHidden` KVO 兜底重藏（严格排除转场与弹窗期，不影响返回首页与手势右滑）。
+  5. **首页分组标题左缘垂直对齐设置齿轮图标**：
+     - `ContentView+NativeAccordion.swift` / `ContentView+SessionList.swift`：将「置顶 / 最近 / 分组 / 今天 / …」等首页分组标题左边距由 `16pt` 调整至 `27pt`（与左上角 `44pt` 设置圆形按钮内的齿轮图标左缘垂直对齐，右边距保持 `16pt`）。
+  6. **回归合约**：`scripts/nagram_optics_menu_regression.py` 新增合约 #28（总计 92 项）。
 
 ### `mod-global-theme-20261206` · 2026-12-08 · 会话「选择模型」及带搜索框弹窗启用同款顶部羽化渐隐遮罩
 - **改动目的**：修复会话页点击标题胶囊弹出「选择模型」弹窗下滑列表时，顶栏标题（「选择模型」/「完成」）与搜索框（「🔍 搜索模型」）因全透明导致与下方白色模型卡片叠字难辨的问题，对齐「环境变量」页的顶部羽化层次：

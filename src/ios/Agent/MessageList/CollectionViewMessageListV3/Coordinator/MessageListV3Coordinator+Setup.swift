@@ -97,7 +97,11 @@ extension CollectionViewMessageListV3.Coordinator {
 
             // Install sheet overlay (outside UIHostingConfiguration cell tree)
             if sheetOverlayHost == nil {
-                let overlay = SheetOverlayView(toolPresenter: sheetPresenter, compactPresenter: compactSummaryPresenter)
+                let overlay = SheetOverlayView(
+                    toolPresenter: sheetPresenter,
+                    compactPresenter: compactSummaryPresenter,
+                    usesCustomLegacyGlassBar: usesCustomLegacyGlassBar
+                )
                 let host = UIHostingController(rootView: overlay)
                 host.view.backgroundColor = .clear
                 host.view.isUserInteractionEnabled = true

@@ -54,6 +54,16 @@ final class CompactSummaryPresenter: ObservableObject {
 struct SheetOverlayView: View {
     @ObservedObject var toolPresenter: ToolSheetPresenter
     @ObservedObject var compactPresenter: CompactSummaryPresenter
+    /// True when hosted inside `AIChatView` where compact iOS 16–25 Liquid Glass
+    /// replaces the system `UINavigationBar` with `ChatLegacyGlassNavBar`.
+    var usesCustomLegacyGlassBar: Bool = false
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var hidesNavigationBar: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return usesCustomLegacyGlassBar && liquidGlassEnabled && horizontalSizeClass == .compact
+    }
 
     var body: some View {
         Color.clear
@@ -63,12 +73,12 @@ struct SheetOverlayView: View {
             // SwiftUI bridges ITS navigation-bar state to that controller. Its
             // root has no title and no toolbar, so that state computes as
             // "automatic -> hidden", and it is re-applied on presentation
-            // events -- i.e. exactly when the tool sheet dismisses. When the
-            // containing page is a NavigationStack ROOT (the agent transcript
-            // page) that hides the page's bar for good. Pin visible so the
-            // bridged state can never be "hidden"; a no-op where the bar is
-            // already shown.
-            .toolbar(.visible, for: .navigationBar)
+            // events -- i.e. exactly when a sheet dismisses. On pages using
+            // the native navigation bar (e.g. HelperTranscriptPage), pin
+            // `.visible`; on `AIChatView` with `ChatLegacyGlassNavBar`, pin
+            // `.hidden` so post-dismissal bridging never resurfaces a ghost
+            // transparent UINavigationBar that blocks `<` and `...` taps.
+            .toolbar(hidesNavigationBar ? .hidden : .visible, for: .navigationBar)
             .sheet(item: $toolPresenter.sheetData) { data in
                 // [T-agent-tool-sheet-unified] Every tool block — the agent
                 // block included — opens the same live sheet (this is the

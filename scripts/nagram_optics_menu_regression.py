@@ -103,6 +103,8 @@ def check_wiring_contracts():
     layout_mgr = read('Views/Chat/Markdown/TextKit/MinisLayoutManager.swift')
     table_cell_views = read('Views/Chat/Markdown/Attachments/Table/TableCellViews.swift')
     v3_bindings = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Bindings.swift')
+    v3_sheets = read('Agent/MessageList/CollectionViewMessageListV3/Sheets/MessageListV3SheetPresenters.swift')
+    ai_chat_messages = read('Views/Chat/AIChatView/AIChatView+MessagesArea.swift')
     move_sheet = read('Views/Chat/AIChatView/Sheets/MoveToSessionSheet.swift')
     skills_mgmt = read('Views/Skills/SkillsManagementView.swift')
     session_skills = read('Views/Chat/SessionSkillsView.swift')
@@ -696,18 +698,25 @@ def check_wiring_contracts():
          and 'minBri: 0.20, maxBri: 0.72' in chat_colors
          and 'static let resolvedCodeBorder: UIColor' in chat_colors
          and 'let codeBlockCornerRadius: CGFloat = LiquidGlassPopupMetrics.cornerRadius' in markdown_theme
-         and 'let tableCornerRadius: CGFloat = LiquidGlassPopupMetrics.cornerRadius' in markdown_theme
+         and 'let tableCornerRadius: CGFloat = 14' in markdown_theme
          and 'private final class CodeBlockContainerView: UIView' in code_block_att
          and 'container.layer.cornerCurve = .continuous' in code_block_att
          and 'container.layer.borderWidth = 0.5' in code_block_att
          and 'scrollView.layer.cornerRadius = min(theme.tableCornerRadius, stackHeight / 2)' in table_att
-         and 'scrollView.layer.cornerCurve = .continuous' in table_att,
-         'Code blocks avoid Default-light double-darkening and share unified 20pt continuous capsule corners + dynamic 0.5pt hairline borders with Markdown tables and chat cards'),
+         and 'scrollView.layer.cornerCurve = .continuous' in table_att
+         and '.padding(.leading, 27)' in native_accordion,
+         'Code blocks avoid Default-light double-darkening and use 20pt continuous capsule corners + dynamic 0.5pt hairline borders, Markdown tables use 14pt continuous corners, and home section labels align vertically with the Settings gear icon'),
         (minis_media.count('LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)') >= 3
+         and 'private final class MinisPreviewTextView: UITextView' in minis_media
+         and 'MinisTextView(text: text)\n                        .ignoresSafeArea(.container, edges: [.top, .bottom])' in minis_media
          and 'LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)' in web_preview
          and 'LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)' in file_browser
          and ai_chat.count('LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)') >= 3,
          'In-chat Markdown/Text/HTML/Link preview sheets and FileBrowserView sheets mount translucent page-background feathered top veil matching browser chrome'),
+        ('.toolbar(hidesNavigationBar ? .hidden : .visible, for: .navigationBar)' in v3_sheets
+         and 'usesCustomLegacyGlassBar: true' in ai_chat_messages
+         and 'enforceHiddenNavBarIfRestingTop()' in surface,
+         'SheetOverlayView and LiquidGlassInteractivePopRestorer keep system UINavigationBar hidden on custom-glass AIChatView so dismissed sheets cannot resurface a transparent bar blocking < and ... taps'),
     ]
 
     for ok, msg in checks:

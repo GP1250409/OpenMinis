@@ -461,6 +461,7 @@ private struct FilePreviewSheet: View {
             MarkdownFilePreview(url: resolved, item: item)
         case .html:
             HTMLFilePreview(url: resolved)
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
         case .text:
             TextFilePreview(url: resolved, item: item)
         case .quickLook:

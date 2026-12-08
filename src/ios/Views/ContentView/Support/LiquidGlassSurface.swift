@@ -680,30 +680,97 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         weak var navController: UINavigationController?
+        weak var owningVC: UIViewController?
         weak var previousDelegate: UIGestureRecognizerDelegate?
+        private var barHiddenObservation: NSKeyValueObservation?
+        private var barHiddenRehideScheduled = false
+
+        private static func pushedController(for vc: UIViewController, in nav: UINavigationController) -> UIViewController {
+            var cursor: UIViewController? = vc
+            while let current = cursor {
+                if nav.viewControllers.contains(where: { $0 === current }) {
+                    return current
+                }
+                cursor = current.parent
+            }
+            return vc
+        }
 
         func attach(to view: UIView) {
             var responder: UIResponder? = view.next
             while let r = responder {
                 if let vc = r as? UIViewController, let nav = vc.navigationController {
-                    guard navController !== nav else { return }
-                    navController = nav
-                    if let pop = nav.interactivePopGestureRecognizer {
-                        previousDelegate = pop.delegate
-                        pop.delegate = self
-                        pop.isEnabled = true
+                    let pushed = Self.pushedController(for: vc, in: nav)
+                    owningVC = pushed
+                    if navController !== nav {
+                        detachObservations()
+                        navController = nav
+                        if let pop = nav.interactivePopGestureRecognizer {
+                            previousDelegate = pop.delegate
+                            pop.delegate = self
+                            pop.isEnabled = true
+                        }
+                        // Defense-in-depth: if any child hosting controller or
+                        // sheet dismissal resurfaces the hidden UINavigationBar
+                        // while this custom-glass chat page is resting at the
+                        // top of the stack, re-hide it so the transparent bar
+                        // can never swallow `<` / `...` touches.
+                        barHiddenObservation = nav.navigationBar.observe(\.isHidden, options: [.new]) { [weak self] _, _ in
+                            DispatchQueue.main.async {
+                                MainActor.assumeIsolated {
+                                    self?.enforceHiddenNavBarIfRestingTop()
+                                }
+                            }
+                        }
                     }
+                    enforceHiddenNavBarIfRestingTop()
                     return
                 }
                 responder = r.next
             }
         }
 
+        private func enforceHiddenNavBarIfRestingTop() {
+            guard !barHiddenRehideScheduled,
+                  let nav = navController,
+                  let owner = owningVC,
+                  nav.transitionCoordinator == nil,
+                  nav.topViewController === owner,
+                  owner.presentedViewController == nil,
+                  nav.presentedViewController == nil,
+                  (!nav.isNavigationBarHidden || !nav.navigationBar.isHidden) else {
+                return
+            }
+            barHiddenRehideScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.barHiddenRehideScheduled = false
+                guard let nav = self.navController,
+                      let owner = self.owningVC,
+                      nav.transitionCoordinator == nil,
+                      nav.topViewController === owner,
+                      owner.presentedViewController == nil,
+                      nav.presentedViewController == nil,
+                      (!nav.isNavigationBarHidden || !nav.navigationBar.isHidden) else {
+                    return
+                }
+                nav.setNavigationBarHidden(true, animated: false)
+            }
+        }
+
+        private func detachObservations() {
+            barHiddenObservation?.invalidate()
+            barHiddenObservation = nil
+            barHiddenRehideScheduled = false
+        }
+
         func detach() {
+            detachObservations()
             if let pop = navController?.interactivePopGestureRecognizer, pop.delegate === self {
                 pop.delegate = previousDelegate
             }
             navController = nil
+            owningVC = nil
             previousDelegate = nil
         }
 

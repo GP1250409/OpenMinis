@@ -62,7 +62,8 @@ extension ContentView {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 16)
+                .padding(.leading, 27)
+                .padding(.trailing, 16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .background(StickySectionLabelBackdrop())
             )

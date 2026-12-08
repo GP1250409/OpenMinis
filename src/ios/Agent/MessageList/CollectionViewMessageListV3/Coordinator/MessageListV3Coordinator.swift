@@ -416,6 +416,8 @@ extension CollectionViewMessageListV3 {
         var baseBottomInset: CGFloat = 0
         /// See `CollectionViewMessageListV3.ignoresBottomSafeArea`.
         var ignoresBottomSafeArea: Bool = false
+        /// See `CollectionViewMessageListV3.usesCustomLegacyGlassBar`.
+        var usesCustomLegacyGlassBar: Bool = false
         /// Last `cv.safeAreaInsets.bottom` folded into `cv.contentInset.bottom`
         /// so `handleSafeAreaInsetsChanged` preserves any active sub-viewport
         /// inflation across keyboard open/close transitions.

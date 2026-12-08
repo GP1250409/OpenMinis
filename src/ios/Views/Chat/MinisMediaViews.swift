@@ -914,11 +914,12 @@ struct MinisTextPreviewView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                ChatColors.secondaryBg.ignoresSafeArea()
+                ChatColors.background.ignoresSafeArea()
                 if isLoading {
                     ProgressView()
                 } else {
                     MinisTextView(text: text)
+                        .ignoresSafeArea(.container, edges: [.top, .bottom])
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -983,14 +984,70 @@ struct MinisTextPreviewView: View {
 
 // MARK: - UITextView wrapper (TextKit 2 lazy layout)
 
+private final class MinisPreviewTextView: UITextView {
+    private var hasAlignedInitialOffset = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        syncOverlayInsetsIfNeeded()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        syncOverlayInsetsIfNeeded()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        syncOverlayInsetsIfNeeded()
+    }
+
+    private func findEnclosingNavigationController() -> UINavigationController? {
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let nav = current as? UINavigationController { return nav }
+            if let vc = current as? UIViewController, let nav = vc.navigationController { return nav }
+            responder = current.next
+        }
+        return nil
+    }
+
+    private func syncOverlayInsetsIfNeeded() {
+        guard let window else { return }
+        var neededTop: CGFloat = 0
+        if let nav = findEnclosingNavigationController(),
+           !nav.isNavigationBarHidden,
+           nav.navigationBar.frame.maxY > 1 {
+            let barBottomInSelf = convert(CGPoint(x: 0, y: nav.navigationBar.frame.maxY), from: nav.view).y
+            neededTop = max(0, barBottomInSelf - safeAreaInsets.top)
+        }
+        let neededBottom = max(0, window.safeAreaInsets.bottom - safeAreaInsets.bottom)
+        let wasAtTop = !hasAlignedInitialOffset || contentOffset.y <= -adjustedContentInset.top + 1.0
+        if abs(contentInset.top - neededTop) > 0.5 || abs(contentInset.bottom - neededBottom) > 0.5 {
+            contentInset.top = neededTop
+            contentInset.bottom = neededBottom
+            verticalScrollIndicatorInsets.top = neededTop
+            verticalScrollIndicatorInsets.bottom = neededBottom
+        }
+        if wasAtTop, bounds.height > 1 {
+            let targetOffsetY = -adjustedContentInset.top
+            if abs(contentOffset.y - targetOffsetY) > 0.5 {
+                contentOffset = CGPoint(x: contentOffset.x, y: targetOffsetY)
+            }
+            hasAlignedInitialOffset = true
+        }
+    }
+}
+
 private struct MinisTextView: UIViewRepresentable {
     let text: String
 
     func makeUIView(context: Context) -> UITextView {
-        let textView = UITextView(usingTextLayoutManager: true)
+        let textView = MinisPreviewTextView(usingTextLayoutManager: true)
         textView.isEditable = false
         textView.isSelectable = true
         textView.backgroundColor = .clear
+        textView.contentInsetAdjustmentBehavior = .automatic
         textView.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .regular)
         textView.textColor = .label
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)

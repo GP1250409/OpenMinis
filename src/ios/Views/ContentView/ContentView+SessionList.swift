@@ -452,11 +452,13 @@ extension ContentView {
                     // group only — the "Groups" divider label.
                     if group.folderId == nil || isSelecting {
                         sectionHeader(index: index, group: group)
+                            .padding(.leading, isSelecting ? 0 : 7)
                     } else if group.showsGroupsHeader {
                         Text("Groups")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
                             .textCase(nil)
+                            .padding(.leading, 7)
                     }
                 }
                 .listSectionSeparator(.hidden)

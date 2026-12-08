@@ -48,7 +48,7 @@ let minisInlineCodeBackgroundColor = ChatMarkdownColors.resolvedInlineCodeBackgr
 struct SelectableMarkdownTheme {
     let baseFontSize: CGFloat
     let codeBlockCornerRadius: CGFloat = LiquidGlassPopupMetrics.cornerRadius
-    let tableCornerRadius: CGFloat = LiquidGlassPopupMetrics.cornerRadius
+    let tableCornerRadius: CGFloat = 14
     let inlineCodeCornerRadius: CGFloat = 5
 
     init(baseFontSize: CGFloat? = nil) {

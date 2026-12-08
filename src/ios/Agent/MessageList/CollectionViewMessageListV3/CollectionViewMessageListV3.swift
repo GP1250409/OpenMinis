@@ -135,9 +135,14 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     /// synchronously to keep `adjustedContentInset.bottom` invariant during
     /// keyboard presentation/dismissal.
     var ignoresBottomSafeArea: Bool = false
+    /// True only on `AIChatView`, matching `NavBarStyleModifier.usesCustomLegacyGlassBar`
+    /// so `SheetOverlayView` never resurfaces the hidden system `UINavigationBar`
+    /// over `ChatLegacyGlassNavBar` after sheet dismissal.
+    var usesCustomLegacyGlassBar: Bool = false
 
     func makeUIViewController(context: Context) -> MessageListViewController {
         let vc = MessageListViewController()
+        context.coordinator.usesCustomLegacyGlassBar = usesCustomLegacyGlassBar
         context.coordinator.attach(to: vc, vm: vm)
         // Drops are handled exclusively by the SwiftUI `.onDrop` on the chat
         // root view. Previously a UIDropInteraction here intercepted drops on
@@ -186,6 +191,14 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         coord.onShareMessages = onShareMessages
         coord.maxContentWidth = maxContentWidth
         coord.ignoresBottomSafeArea = ignoresBottomSafeArea
+        if coord.usesCustomLegacyGlassBar != usesCustomLegacyGlassBar {
+            coord.usesCustomLegacyGlassBar = usesCustomLegacyGlassBar
+            coord.sheetOverlayHost?.rootView = SheetOverlayView(
+                toolPresenter: coord.sheetPresenter,
+                compactPresenter: coord.compactSummaryPresenter,
+                usesCustomLegacyGlassBar: usesCustomLegacyGlassBar
+            )
+        }
         vc.onSafeAreaInsetsChanged = { [weak coord] in coord?.handleSafeAreaInsetsChanged() }
 
         // Bottom inset base = input bar + tool bar overlay height + breathing room.
