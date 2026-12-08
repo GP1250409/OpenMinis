@@ -261,6 +261,9 @@ struct BridgedAssistantFooterV3: View {
 
     private func usageSummary(_ u: TokenUsage) -> String {
         var parts: [String] = []
+        if let dur = u.responseDurationSeconds, let durText = fmtResponseDuration(dur) {
+            parts.append("\(durText) ·")
+        }
         if u.latestContextTokens > 0 { parts.append("ctx:\(fmtTok(u.latestContextTokens))") }
         parts.append("in:\(fmtTok(u.inputTokens))")
         parts.append("out:\(fmtTok(u.outputTokens))")
@@ -270,5 +273,20 @@ struct BridgedAssistantFooterV3: View {
     }
     private func fmtTok(_ c: Int) -> String {
         c >= 1000 ? (c >= 10000 ? "\(c/1000)k" : String(format: "%.1fk", Double(c)/1000)) : "\(c)"
+    }
+    private func fmtResponseDuration(_ seconds: Double) -> String? {
+        guard seconds.isFinite, seconds >= 0.05 else { return nil }
+        if seconds < 60.0 {
+            return String(format: "%.1fs", seconds)
+        }
+        let totalSecs = Int(seconds.rounded())
+        if totalSecs < 3600 {
+            let mins = totalSecs / 60
+            let secs = totalSecs % 60
+            return secs > 0 ? "\(mins)m \(secs)s" : "\(mins)m"
+        }
+        let hrs = totalSecs / 3600
+        let mins = (totalSecs % 3600) / 60
+        return mins > 0 ? "\(hrs)h \(mins)m" : "\(hrs)h"
     }
 }

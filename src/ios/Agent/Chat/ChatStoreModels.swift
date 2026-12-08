@@ -389,6 +389,10 @@ struct StoredTokenUsage: Codable, Hashable {
     /// JSON string (messages.token_usage, SyncedMessage.tokenUsageJson, backup),
     /// so it needs no column, no sync field and no backup change.
     var estimatorVersion: Int? = nil
+    /// [MOD] End-to-end active response wall-clock duration in seconds for this
+    /// assistant turn (thinking + tool calls + streaming). Optional so older
+    /// rows decode as nil and older builds ignore the JSON key cleanly.
+    var responseDurationSeconds: Double? = nil
 }
 
 /// A single message in the conversation (one "turn").

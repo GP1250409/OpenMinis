@@ -107,6 +107,17 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-appearance-corners-20261208` · 2026-12-08 · 发送消息点按时间戳（1A）+ 整轮回复总耗时统计（方案 B）
+- **改动目的**（基于 `8bf1ade`）：
+  1. **发送消息时间戳（方案 1A：点按用户气泡显隐，与回复消息样式完全一致）**：
+     - `ChatModels.swift` + `RawMessage+Conversion.swift`：`ChatMessage` 构造函数新增 `timestamp: Date = Date()` 并在历史会话加载时还原数据库已持久化的 `RawMessage.createdAt`，确保历史发送消息显示真实发送时间而非打开会话时刻。
+     - `ChatMessageViews.swift` + `BridgedWholeMessageV3.swift` + `MessageListV3Coordinator+FooterHeight.swift` + `MessageListV3Coordinator+Bindings.swift`：点击非排队状态的用户气泡平滑显隐右对齐时间戳胶囊（复用 `CompletionStampParts(message.timestamp)`，当天 `HH:mm`、跨天 `MM/dd EEE HH:mm`、`10pt monospaced` + `userBubble.opacity(0.6)`），并通过 `reconfigureItems([.wholeMessage(messageId)])` 精准重算单条 Cell 高度，不裁切且保持长按预览仅抬起气泡本身。
+  2. **整轮回复总耗时（方案 B：显示于左侧 Usage 统计胶囊首部，右侧保持纯时间戳对称）**：
+     - `ChatModels.swift` + `ChatStoreModels.swift` + `AIChatViewModel+Persistence.swift` + `RawMessage+Conversion.swift`：在 `TokenUsage` / `StoredTokenUsage` JSON 新增可选字段 `responseDurationSeconds: Double? = nil`（零数据库表迁移，兼容旧记录及跨端备份）。
+     - `AIChatViewModel+AgentLoop.swift`：在 `runAgentLoopCore` 记录整轮活跃起点并在所有结束/持久化路径打点总耗时（涵盖思考 + 工具调用 + 流式输出 + 网络往返；Resume 续传自动累加前期活跃耗时；队列切入新回复时自动重置计时器）。
+     - `BridgedAssistantFooterV3.swift` + `ChatMessageViews.swift` + `scripts/accordion-tests/UsageStampTests.swift`：在左侧统计胶囊内以 `18.4s · ctx:...` / `2m 10s · ctx:...` 展示整轮耗时，窄屏保持原单行截断及点击展开交互。
+- **涉及文件**：`ChatModels.swift`、`ChatStoreModels.swift`、`RawMessage+Conversion.swift`、`AIChatViewModel+Persistence.swift`、`AIChatViewModel+AgentLoop.swift`、`ChatMessageViews.swift`、`BridgedWholeMessageV3.swift`、`BridgedAssistantFooterV3.swift`、`MessageListV3Coordinator+FooterHeight.swift`、`MessageListV3Coordinator+Bindings.swift`、`scripts/accordion-tests/UsageStampTests.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-appearance-corners-20261208` · 2026-12-08 · 首页 Nagram 顶部折叠搜索栏开关 + 全量胶囊 Nagram 按压/过渡动效统一
 - **改动目的**（基于 `31ad514`）：
   1. **外观设置新增「首页顶部搜索栏」开关（默认关闭，位于液态玻璃开关后）**：

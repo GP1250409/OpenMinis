@@ -39,7 +39,10 @@ struct BridgedWholeMessageV3: View {
             onShareMessages: bridge.onShareMessages,
             onShowCompactSummary: bridge.onShowCompactSummary,
             browserPool: nil,
-            toolSnapshots: []
+            toolSnapshots: [],
+            externalShowUserTimestamp: message.role == .user ? bridge.showUsage : nil,
+            externalUserTimestampVisible: message.role == .user ? bridge.usageContentVisible : nil,
+            onToggleUserTimestamp: message.role == .user ? { toggleUserTimestamp() } : nil
         )
         // [T-ios-wholemessage-leading] `alignment: .leading`, like every other
         // bridged wrapper (header :291, block :344, footer :517). Without it the
@@ -69,5 +72,31 @@ struct BridgedWholeMessageV3: View {
         // search highlights use stronger colours to stay visible.
         .environment(\.chatSearchDimmed, message.isCompactedHistory)
         .accessibilityIdentifier(message.role == .user ? "userMessage" : "wholeMessage")
+    }
+
+    private func toggleUserTimestamp() {
+        guard message.role == .user, !message.isQueued else { return }
+        let userInfo: [AnyHashable: Any] = ["messageId": message.id]
+        if bridge.showUsage {
+            withAnimation(.easeInOut(duration: 0.15)) { bridge.usageContentVisible = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                bridge.showUsage = false
+                NotificationCenter.default.post(
+                    name: .messageListNeedsResnapshot,
+                    object: MessageListItem.usageToggleSender,
+                    userInfo: userInfo
+                )
+            }
+        } else {
+            bridge.showUsage = true
+            NotificationCenter.default.post(
+                name: .messageListNeedsResnapshot,
+                object: MessageListItem.usageToggleSender,
+                userInfo: userInfo
+            )
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                withAnimation(.easeInOut(duration: 0.2)) { bridge.usageContentVisible = true }
+            }
+        }
     }
 }

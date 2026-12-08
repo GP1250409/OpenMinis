@@ -328,6 +328,19 @@ extension AIChatViewModel {
             self.prevCommittedBlockCount = 0
         }
         var turnUsage = TokenUsage()
+        var turnStartedAt = Date()
+        var accumulatedPriorDuration: TimeInterval = {
+            if let existingMsgIdx, messages.indices.contains(existingMsgIdx) {
+                return messages[existingMsgIdx].usage?.responseDurationSeconds ?? 0
+            }
+            return 0
+        }()
+        let stampTurnDuration: () -> Void = {
+            let elapsed = max(0, Date().timeIntervalSince(turnStartedAt)) + accumulatedPriorDuration
+            if elapsed >= 0.05 {
+                turnUsage.responseDurationSeconds = elapsed
+            }
+        }
 
         // Log context baseline for offload diagnostics
         let estimatedTokens = estimateContextTokens()
@@ -1834,6 +1847,7 @@ extension AIChatViewModel {
                 // it names the backup model when one took over. Passing it here
                 // (rather than letting the persist layer look up the session) is
                 // what keeps attribution correct across a silent switch.
+                stampTurnDuration()
                 if let persistedId = await persistAgentMessage(assistantMessage, tokenUsage: turnUsage, thoughtSignatures: sigMap, streamInterruptCount: interruptCount, modelEntryId: activeEntryId),
                    assistantAgentIdx < agentHistory.count {
                     agentHistory[assistantAgentIdx].dbMessageId = persistedId
@@ -1875,6 +1889,8 @@ extension AIChatViewModel {
                     if msgIdx < messages.count { runMsgId = messages[msgIdx].id }
                     canResume = false
                     turnUsage = TokenUsage()
+                    turnStartedAt = Date()
+                    accumulatedPriorDuration = 0
                     continue
                 }
                 // [T-scheduled-preempt] A scheduled fire was inserted at a tool gap
@@ -2226,6 +2242,7 @@ extension AIChatViewModel {
                 self.prevCommittedBlockCount = self.committedBlockCount
                 committedBlockCount = messages[msgIdx].blocks.count
                 self.committedBlockCount = committedBlockCount
+                stampTurnDuration()
                 messages[msgIdx].usage = turnUsage
                 publishContextUsage()
                 // [T-usage-capsule-time] A stopped turn is finished too — the
@@ -2271,6 +2288,7 @@ extension AIChatViewModel {
                 // assistant blocks, and starts a fresh assistant message. We then
                 // `continue` so the next iteration produces a dedicated response to
                 // the queued prompt — abandoning the rest of the running plan.
+                stampTurnDuration()
                 let gapInjection = await injectQueuedPromptsAsNewTurn(
                     msgIdx: &msgIdx,
                     committedBlockCount: &committedBlockCount,
@@ -2284,6 +2302,8 @@ extension AIChatViewModel {
                     if msgIdx < messages.count { runMsgId = messages[msgIdx].id }
                     canResume = false
                     turnUsage = TokenUsage()
+                    turnStartedAt = Date()
+                    accumulatedPriorDuration = 0
                     continue
                 }
             }
@@ -2348,6 +2368,9 @@ extension AIChatViewModel {
         // Store accumulated usage on the assistant message
         guard msgIdx < messages.count else { return }
         messages[msgIdx].isAwaitingModelResponse = false
+        if turnUsage.responseDurationSeconds == nil {
+            stampTurnDuration()
+        }
         messages[msgIdx].usage = turnUsage
         publishContextUsage()
         // [T-usage-capsule-time] The ordinary end of a turn — see the field's

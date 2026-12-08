@@ -114,8 +114,14 @@ extension CollectionViewMessageListV3.Coordinator {
                   let ds = dataSource else { return }
             let items = ds.snapshot().itemIdentifiers
             for (i, item) in items.enumerated() {
-                guard case .assistantFooter(let mid) = item else { continue }
-                if let messageId, mid != messageId { continue }
+                switch item {
+                case .assistantFooter(let mid):
+                    if let messageId, mid != messageId { continue }
+                case .wholeMessage(let mid):
+                    guard let messageId, mid == messageId else { continue }
+                default:
+                    continue
+                }
                 let ip = IndexPath(item: i, section: 0)
                 let cellForFooter = cv.cellForItem(at: ip) as? SelfSizingCell
 

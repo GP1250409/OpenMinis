@@ -125,6 +125,13 @@ def check_wiring_contracts():
     content_layout = read('Views/ContentView/ContentView+Layout.swift')
     sidebar_toolbar = read('Views/ContentView/ContentView+SidebarToolbar.swift')
     audio_playback = read('Views/Chat/Media/AudioPlayback.swift')
+    chat_models = read('Agent/Chat/ChatModels.swift')
+    chat_store_models = read('Agent/Chat/ChatStoreModels.swift')
+    raw_conv = read('Agent/Chat/RawMessage+Conversion.swift')
+    agent_loop = read('Agent/Chat/AIChatViewModel+AgentLoop.swift')
+    vm_persist = read('Agent/Chat/AIChatViewModel+Persistence.swift')
+    whole_msg_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedWholeMessageV3.swift')
+    footer_height_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+FooterHeight.swift')
 
     checks = [
         # 1. Nagram Optics runtime & parameters
@@ -758,6 +765,22 @@ def check_wiring_contracts():
          and '.accessibilityIdentifier("home.nav.settings")' in sidebar_toolbar
          and '.accessibilityIdentifier("home.nav.tools")' in sidebar_toolbar,
          'Home <-> Chat NavigationStack runs NagramSettingsPlatterTransitionView for leading/trailing morphing and center title materialize/dematerialize without altering hidden nav bar invariants'),
+        # 32. Tap-to-reveal user message timestamp (1A, restored from RawMessage.createdAt) + end-to-end assistant response duration in usage capsule (Plan B)
+        ('timestamp: Date = Date()' in chat_models
+         and 'var responseDurationSeconds: Double? = nil' in chat_models
+         and 'var responseDurationSeconds: Double? = nil' in chat_store_models
+         and 'timestamp: createdAt' in raw_conv
+         and 'responseDurationSeconds: usage.responseDurationSeconds' in raw_conv
+         and 'responseDurationSeconds: ($0.responseDurationSeconds ?? 0) >= 0.05' in vm_persist
+         and 'let stampTurnDuration: () -> Void =' in agent_loop
+         and 'externalShowUserTimestamp:' in whole_msg_v3
+         and 'toggleUserTimestamp()' in whole_msg_v3
+         and 'CompletionStampParts(message.timestamp).singleLine' in chat_msg_views
+         and 'case .wholeMessage(let mid):' in footer_height_v3
+         and 'snap.reconfigureItems([wholeItem])' in v3_bindings
+         and 'fmtResponseDuration(' in footer_v3
+         and 'parts.append("\\(durText) ·")' in footer_v3,
+         'User bubbles restore persisted createdAt and toggle matching CompletionStampParts timestamp on tap with V3 cell height reconfigure, and assistant turns measure/persist end-to-end responseDurationSeconds shown in the left usage capsule (Plan B)'),
     ]
 
     for ok, msg in checks:

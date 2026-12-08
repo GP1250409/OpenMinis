@@ -286,7 +286,15 @@ struct ChatMessageRow: View {
     var onRevertCompact: (() -> Void)?
     var browserPool: BrowserTabPool?
     var toolSnapshots: [ToolSnapshotItem] = []
+    /// Optional external state owned by `BridgedWholeMessageV3` (`CellStateBridgeV2`)
+    /// so user-bubble tap-to-reveal timestamp survives V3 cell reuse and triggers
+    /// exact cell height re-measurement.
+    var externalShowUserTimestamp: Bool? = nil
+    var externalUserTimestampVisible: Bool? = nil
+    var onToggleUserTimestamp: (() -> Void)? = nil
     @State private var showUsage = false
+    @State private var showUserTimestamp = false
+    @State private var userTimestampContentVisible = false
     @State private var showCompactSummary = false
     /// [T-ios-delete-from-message] Confirmation gate for the suffix delete.
     @State private var showDeleteFromConfirm = false
@@ -477,110 +485,142 @@ struct ChatMessageRow: View {
     }
 
     private var userRow: some View {
+        let showsTimestamp = !message.isQueued && (externalShowUserTimestamp ?? showUserTimestamp)
+        let timestampVisible = externalUserTimestampVisible ?? userTimestampContentVisible
         HStack {
             Spacer(minLength: 60)
 
-            VStack(alignment: .trailing, spacing: 6) {
-                // User-attached files above the text bubble
-                if !message.attachments.isEmpty {
-                    UserAttachmentList(attachments: message.attachments, searchMessageId: message.id)
-                } else if !message.inputAttachments.isEmpty {
-                    // Queued message: show previews from cache before queue drain
-                    QueuedAttachmentPreview(attachments: message.inputAttachments)
-                }
+            VStack(alignment: .trailing, spacing: 4) {
+                VStack(alignment: .trailing, spacing: 6) {
+                    // User-attached files above the text bubble
+                    if !message.attachments.isEmpty {
+                        UserAttachmentList(attachments: message.attachments, searchMessageId: message.id)
+                    } else if !message.inputAttachments.isEmpty {
+                        // Queued message: show previews from cache before queue drain
+                        QueuedAttachmentPreview(attachments: message.inputAttachments)
+                    }
 
-                if !userDisplayText.isEmpty {
-                    HStack(spacing: 6) {
-                        SearchHighlightText(userDisplayText, key: searchKey())
-                            .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
-                            .foregroundStyle(message.isQueued ? ChatColors.secondaryText : ChatColors.primaryText)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .modifier(UserBubbleSurface(isQueued: message.isQueued))
+                    if !userDisplayText.isEmpty {
+                        HStack(spacing: 6) {
+                            SearchHighlightText(userDisplayText, key: searchKey())
+                                .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
+                                .foregroundStyle(message.isQueued ? ChatColors.secondaryText : ChatColors.primaryText)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .modifier(UserBubbleSurface(isQueued: message.isQueued))
 
-                        if message.isQueued {
-                            if let onWithdraw {
-                                Button {
-                                    onWithdraw()
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 22))
-                                        .foregroundStyle(ChatColors.danger)
+                            if message.isQueued {
+                                if let onWithdraw {
+                                    Button {
+                                        onWithdraw()
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 22))
+                                            .foregroundStyle(ChatColors.danger)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            .modifier(MinisOpenURLHandler())
-            .contentShape(Rectangle())
-            // [T-ios-usermsg-contextmenu-preview-shape] The hit-test shape above
-            // stays a full Rectangle (so the whole row is long-pressable), but
-            // the context-menu PREVIEW must clip to the bubble's rounded shape —
-            // otherwise the lifted preview shows square corners while the bubble
-            // is RoundedRectangle(cornerRadius: 18). iOS 16+ lets us specify the
-            // preview clip shape independently from the interaction shape.
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = message.content
-                } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
+                .modifier(MinisOpenURLHandler())
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !message.isQueued else { return }
+                    if let onToggleUserTimestamp {
+                        onToggleUserTimestamp()
+                    } else {
+                        toggleLocalUserTimestamp()
+                    }
                 }
-                if let onEdit {
+                // [T-ios-usermsg-contextmenu-preview-shape] The hit-test shape above
+                // stays a full Rectangle (so the whole row is long-pressable), but
+                // the context-menu PREVIEW must clip to the bubble's rounded shape —
+                // otherwise the lifted preview shows square corners while the bubble
+                // is RoundedRectangle(cornerRadius: 18). iOS 16+ lets us specify the
+                // preview clip shape independently from the interaction shape.
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
+                .contextMenu {
                     Button {
-                        onEdit()
+                        UIPasteboard.general.string = message.content
                     } label: {
-                        Label("Edit", systemImage: "square.and.pencil")
+                        Label("Copy", systemImage: "doc.on.doc")
                     }
-                }
-                if let onRetry {
-                    Button {
-                        onRetry()
-                    } label: {
-                        Label("Retry", systemImage: "arrow.counterclockwise")
+                    if let onEdit {
+                        Button {
+                            onEdit()
+                        } label: {
+                            Label("Edit", systemImage: "square.and.pencil")
+                        }
                     }
-                }
-                // [T-multi-select-share] Copy / Edit / Retry, a divider, then Share
-                // Chat… on its own; the destructive items stay last.
-                if let onShareMessages {
-                    Divider()
-                    Button {
-                        onShareMessages()
-                    } label: {
-                        Label(AppLocalized("Share Chat…"), systemImage: "square.and.arrow.up")
+                    if let onRetry {
+                        Button {
+                            onRetry()
+                        } label: {
+                            Label("Retry", systemImage: "arrow.counterclockwise")
+                        }
                     }
-                }
-                // [T-in-chat-search]
-                if let open = searchHighlights?.openSearch {
-                    if onShareMessages == nil { Divider() }
-                    Button {
-                        open(nil)
-                    } label: {
-                        Label(AppLocalized("Search in Chat"), systemImage: "magnifyingglass")
+                    // [T-multi-select-share] Copy / Edit / Retry, a divider, then Share
+                    // Chat… on its own; the destructive items stay last.
+                    if let onShareMessages {
+                        Divider()
+                        Button {
+                            onShareMessages()
+                        } label: {
+                            Label(AppLocalized("Share Chat…"), systemImage: "square.and.arrow.up")
+                        }
                     }
-                }
-                if onDeleteFrom != nil || onCompact != nil {
-                    Divider()
-                }
-                if onDeleteFrom != nil {
-                    Button(role: .destructive) {
-                        showDeleteFromConfirm = true
-                    } label: {
-                        Label("Delete From Here", systemImage: "trash")
+                    // [T-in-chat-search]
+                    if let open = searchHighlights?.openSearch {
+                        if onShareMessages == nil { Divider() }
+                        Button {
+                            open(nil)
+                        } label: {
+                            Label(AppLocalized("Search in Chat"), systemImage: "magnifyingglass")
+                        }
                     }
-                }
-                if let onCompact {
-                    Button(role: .destructive) {
-                        onCompact()
-                    } label: {
-                        Label("Compact Above", systemImage: "arrow.down.right.and.arrow.up.left")
+                    if onDeleteFrom != nil || onCompact != nil {
+                        Divider()
                     }
+                    if onDeleteFrom != nil {
+                        Button(role: .destructive) {
+                            showDeleteFromConfirm = true
+                        } label: {
+                            Label("Delete From Here", systemImage: "trash")
+                        }
+                    }
+                    if let onCompact {
+                        Button(role: .destructive) {
+                            onCompact()
+                        } label: {
+                            Label("Compact Above", systemImage: "arrow.down.right.and.arrow.up.left")
+                        }
+                    }
+                } preview: {
+                    // [T-ios-longpress-menu-preview-background] Opaque card so the
+                    // long-press preview isn't transparent (see MessageContextMenuPreview).
+                    MessageContextMenuPreview(text: message.content)
                 }
-            } preview: {
-                // [T-ios-longpress-menu-preview-background] Opaque card so the
-                // long-press preview isn't transparent (see MessageContextMenuPreview).
-                MessageContextMenuPreview(text: message.content)
+
+                if showsTimestamp {
+                    Text(CompletionStampParts(message.timestamp).singleLine)
+                        .lineLimit(1)
+                        .font(.system(size: 10, design: .monospaced))
+                        .fixedSize()
+                        .foregroundStyle(ChatColors.tertiaryText)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(ChatColors.userBubble.opacity(0.6))
+                        .clipShape(Capsule())
+                        .opacity(timestampVisible ? 1 : 0)
+                        .onTapGesture {
+                            if let onToggleUserTimestamp {
+                                onToggleUserTimestamp()
+                            } else {
+                                toggleLocalUserTimestamp()
+                            }
+                        }
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -595,6 +635,20 @@ struct ChatMessageRow: View {
             }
         } message: {
             Text("This message and all messages after it will be deleted. This cannot be undone.")
+        }
+    }
+
+    private func toggleLocalUserTimestamp() {
+        if showUserTimestamp {
+            withAnimation(.easeInOut(duration: 0.15)) { userTimestampContentVisible = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                showUserTimestamp = false
+            }
+        } else {
+            showUserTimestamp = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                withAnimation(.easeInOut(duration: 0.2)) { userTimestampContentVisible = true }
+            }
         }
     }
 
@@ -849,6 +903,9 @@ struct ChatMessageRow: View {
 
     private func usageSummary(_ u: TokenUsage) -> String {
         var parts: [String] = []
+        if let dur = u.responseDurationSeconds, let durText = Self.formatResponseDuration(dur) {
+            parts.append("\(durText) ·")
+        }
         if u.latestContextTokens > 0 {
             parts.append("ctx:\(formatTokenCount(u.latestContextTokens))")
         }
@@ -861,6 +918,22 @@ struct ChatMessageRow: View {
             parts.append("+cache:\(formatTokenCount(u.cacheCreationTokens))")
         }
         return parts.joined(separator: " ")
+    }
+
+    private static func formatResponseDuration(_ seconds: Double) -> String? {
+        guard seconds.isFinite, seconds >= 0.05 else { return nil }
+        if seconds < 60.0 {
+            return String(format: "%.1fs", seconds)
+        }
+        let totalSecs = Int(seconds.rounded())
+        if totalSecs < 3600 {
+            let mins = totalSecs / 60
+            let secs = totalSecs % 60
+            return secs > 0 ? "\(mins)m \(secs)s" : "\(mins)m"
+        }
+        let hrs = totalSecs / 3600
+        let mins = (totalSecs % 3600) / 60
+        return mins > 0 ? "\(hrs)h \(mins)m" : "\(hrs)h"
     }
 
     /// [T-ios-context-usage-hint] Shared with the composer usage line; see

@@ -335,7 +335,7 @@ extension RawMessage {
             blocks.insert(AssistantBlock(kind: .thinking, content: rc), at: 0)
         }
 
-        let msg = ChatMessage(role: uiRole, content: textContent, blocks: blocks)
+        let msg = ChatMessage(role: uiRole, content: textContent, blocks: blocks, timestamp: createdAt)
         // Deduplicate attachments by path
         var seenPaths = Set<String>()
         msg.attachments = userAttachments.filter { seenPaths.insert($0.path).inserted }
@@ -349,7 +349,8 @@ extension RawMessage {
                 estimatedRequestTokens: usage.estimatedRequestTokens ?? 0,
                 estimatedFixedTokens: usage.estimatedFixedTokens ?? 0,
                 calibrationModelId: usage.calibrationModelId,
-                estimatorVersion: usage.estimatorVersion ?? 0
+                estimatorVersion: usage.estimatorVersion ?? 0,
+                responseDurationSeconds: usage.responseDurationSeconds
             )
             // [T-usage-capsule-time] Restore the completion clock from the row
             // rather than stamping Date() here — this runs on RELOAD, so a

@@ -716,7 +716,22 @@ extension CollectionViewMessageListV3.Coordinator {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] note in
                     guard let self, let vm = self.vm else { return }
-                    self.invalidateFooterHeightCaches()
+                    let targetMsgId = note.userInfo?["messageId"] as? UUID
+                    self.invalidateFooterHeightCaches(messageId: targetMsgId)
+                    // When a user message toggles its tap-to-reveal timestamp
+                    // capsule, the `.wholeMessage` item identifier is unchanged,
+                    // so explicitly reconfigure that single item so UIKit
+                    // re-measures its height immediately without cropping.
+                    if let targetMsgId,
+                       let ds = self.dataSource {
+                        var snap = ds.snapshot()
+                        let wholeItem = MessageListItem.wholeMessage(messageId: targetMsgId)
+                        if snap.indexOfItem(wholeItem) != nil {
+                            snap.reconfigureItems([wholeItem])
+                            ds.apply(snap, animatingDifferences: false)
+                            return
+                        }
+                    }
                     // This notification has THREE senders: the two usage-toggle
                     // posts below and AppearanceSettingsView's font/appearance
                     // re-snapshot. Only the toggle is a pure row insert/delete
