@@ -70,7 +70,7 @@ struct AgentLoopModelsSection: View {
         HStack(spacing: 10) {
             Image(systemName: "square.stack.3d.up.fill")
                 .font(.caption)
-                .foregroundStyle(.blue)
+                .foregroundStyle(Color(NagramOpticsThemeBridge.controlTintColor()))
                 .frame(width: 16)
 
             VStack(alignment: .leading, spacing: 1) {

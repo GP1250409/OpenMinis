@@ -890,6 +890,7 @@ enum NagramOpticsBridgeInstaller {
     @MainActor
     static func syncAppThemeStore() {
         guard let theme = ChatThemeStore.current else {
+            NagramOpticsThemeBridge.themeRevision = { "" }
             AppThemeStore.shared.apply(.systemDefault)
             return
         }
@@ -916,6 +917,8 @@ enum NagramOpticsBridgeInstaller {
             danger: theme.danger.uiColor,
             caution: theme.caution.uiColor
         )
+        let rev = snapshot.revision
+        NagramOpticsThemeBridge.themeRevision = { rev }
         AppThemeStore.shared.apply(snapshot)
     }
 }

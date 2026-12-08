@@ -171,7 +171,7 @@ extension ContentView {
                     .font(.system(size: 14, weight: .medium))
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(Color(NagramOpticsThemeBridge.controlTintColor()))
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .contentShape(Rectangle())
@@ -340,7 +340,7 @@ extension ContentView {
                     } else if group.showsGroupsHeader {
                         Text("Groups")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                            .foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
                             .textCase(nil)
                     }
                 }
@@ -455,7 +455,7 @@ extension ContentView {
                     } else if group.showsGroupsHeader {
                         Text("Groups")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                            .foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
                             .textCase(nil)
                     }
                 }

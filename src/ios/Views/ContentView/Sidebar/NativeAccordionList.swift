@@ -275,6 +275,12 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         if collection.backgroundColor != bg {
             collection.backgroundColor = bg
         }
+        let edge = NagramOpticsThemeBridge.sidebarCardEdgeColor()
+            .resolvedColor(with: collection.traitCollection)
+        liveBottomCapLayer.strokeColor = edge.cgColor
+        miniBarCache = nil
+        updateMiniBar()
+        refreshVisible()
     }
 
     /// One reveal motion for a foldable DATE bucket (Pinned / Recent),
@@ -602,11 +608,8 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             liveBottomCapView.frame = CGRect(x: 0, y: 0, width: width, height: max(collection.bounds.height, accordionLayout.collectionViewContentSize.height))
-            let stroke = UIColor { traits in
-                traits.userInterfaceStyle == .dark
-                    ? UIColor(white: 1, alpha: 0.30)
-                    : UIColor(white: 0, alpha: 0.08)
-            }.resolvedColor(with: collection.traitCollection)
+            let stroke = NagramOpticsThemeBridge.sidebarCardEdgeColor()
+                .resolvedColor(with: collection.traitCollection)
             liveBottomCapLayer.strokeColor = stroke.cgColor
             liveBottomCapLayer.path = capPath.cgPath
             liveBottomCapView.isHidden = false
@@ -726,6 +729,7 @@ private struct AccordionMiniBarView: View {
     let onReveal: () -> Void
     let onCollapse: () -> Void
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         HStack(spacing: 8) {
@@ -734,7 +738,7 @@ private struct AccordionMiniBarView: View {
                     FolderComposedIcon(glyphs: glyphs, diameter: 30)
                     Text(title)
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color(UIColor.label))
+                        .foregroundStyle(appTheme.textPrimary)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -745,9 +749,9 @@ private struct AccordionMiniBarView: View {
             Button(action: onCollapse) {
                 Image(systemName: "chevron.up")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(UIColor.secondaryLabel))
+                    .foregroundStyle(appTheme.textSecondary)
                     .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color(UIColor.tertiarySystemFill)))
+                    .background(Circle().fill(appTheme.controlFill))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(AppLocalized("Collapse"))
@@ -755,12 +759,13 @@ private struct AccordionMiniBarView: View {
         .padding(.leading, 10)
         .padding(.trailing, 8)
         .frame(height: 48)
-        .modifier(AccordionMiniBarSurface(liquidGlassEnabled: liquidGlassEnabled))
+        .modifier(AccordionMiniBarSurface(liquidGlassEnabled: liquidGlassEnabled, separatorColor: appTheme.separator))
     }
 }
 
 private struct AccordionMiniBarSurface: ViewModifier {
     let liquidGlassEnabled: Bool
+    var separatorColor: Color = Color(UIColor.separator)
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
@@ -772,7 +777,7 @@ private struct AccordionMiniBarSurface: ViewModifier {
         } else {
             content
                 .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
+                .overlay(Capsule().stroke(separatorColor.opacity(0.5), lineWidth: 0.5))
                 .shadow(color: Color.black.opacity(0.15), radius: 8, y: 2)
         }
     }

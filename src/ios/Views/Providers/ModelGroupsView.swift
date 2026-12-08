@@ -72,7 +72,7 @@ struct ModelGroupsView: View {
                             } label: {
                                 Label("Edit", systemImage: "pencil")
                             }
-                            .tint(.blue)
+                            .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
                         }
                     }
                     .onMove(perform: moveGroups)

@@ -49,6 +49,7 @@ func sessionCategoryIcon(for category: String?) -> (systemName: String, color: C
 struct FolderComposedIcon: View {
     let glyphs: [FolderGlyph]
     var diameter: CGFloat = 44
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         let corner = diameter * (11.0 / 44.0)
@@ -59,7 +60,7 @@ struct FolderComposedIcon: View {
 
         ZStack {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(Color(UIColor.tertiarySystemFill))
+                .fill(appTheme.controlFill)
 
             if glyphs.isEmpty {
                 Image(systemName: "folder.fill")
@@ -182,6 +183,7 @@ struct SessionRow: View, Equatable {
     // the slider. The row's fonts use hardcoded `.system(size:)` which ignore
     // Dynamic Type, so we must explicitly multiply by the App Base scale.
     @ObservedObject private var fontSettings = FontSettings.shared
+    @Environment(\.appTheme) private var appTheme
 
     init(session: ChatSession,
          isHighlighted: Bool = false,
@@ -298,7 +300,7 @@ struct SessionRow: View, Equatable {
                 highlightedText(
                     session.title ?? "New Chat",
                     font: .system(size: fontSettings.scaledApp(16), weight: .semibold),
-                    color: Color(UIColor.label)
+                    color: appTheme.textPrimary
                 )
                 .lineLimit(1)
 
@@ -311,14 +313,14 @@ struct SessionRow: View, Equatable {
                     highlightedText(
                         snippet,
                         font: .system(size: fontSettings.scaledApp(14)),
-                        color: Color(UIColor.secondaryLabel)
+                        color: appTheme.textSecondary
                     )
                     .lineLimit(2)
                 } else {
                     highlightedText(
                         session.lastMessage ?? "No messages yet",
                         font: .system(size: fontSettings.scaledApp(14)),
-                        color: Color(UIColor.secondaryLabel)
+                        color: appTheme.textSecondary
                     )
                     .lineLimit(1)
                 }
@@ -344,15 +346,15 @@ struct SessionRow: View, Equatable {
                 // Date
                 Text(relativeDate(session.updatedAt))
                     .font(.system(size: fontSettings.scaledApp(13)))
-                    .foregroundStyle(Color(UIColor.tertiaryLabel))
+                    .foregroundStyle(appTheme.textTertiary)
                 if isVisuallyLocked {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 10))
-                        .foregroundStyle(Color(UIColor.tertiaryLabel))
+                        .foregroundStyle(appTheme.textTertiary)
                 } else if session.isPinned {
                     Image(systemName: "pin.fill")
                         .font(.system(size: 10))
-                        .foregroundStyle(Color(UIColor.tertiaryLabel))
+                        .foregroundStyle(appTheme.textTertiary)
                 }
             }
         }
@@ -405,7 +407,7 @@ struct SessionRow: View, Equatable {
     private func highlightedText(_ text: String, font: Font, color: Color) -> some View {
         if let query = highlightQuery, !query.isEmpty,
            SearchKeywords.firstHit(in: text, terms: SearchKeywords.terms(query)) != nil {
-            Text(Self.highlightedAttributedString(text: text, query: query, baseColor: color))
+            Text(Self.highlightedAttributedString(text: text, query: query, baseColor: color, accentColor: appTheme.controlTint))
                 .font(font)
         } else {
             Text(text).font(font).foregroundStyle(color)
@@ -419,17 +421,17 @@ struct SessionRow: View, Equatable {
     /// `highlightedAnnotatedString` (commit 545d585) — same theme-aware
     /// tint, same case-insensitive match, same span-style approach.
     /// (T-search-highlight 8edb74f2)
-    static func highlightedAttributedString(text: String, query: String, baseColor: Color) -> AttributedString {
+    static func highlightedAttributedString(text: String, query: String, baseColor: Color, accentColor: Color = .accentColor) -> AttributedString {
         PerfTrace.measure("SessionRow.highlightedAttributedString") {
-            highlightedAttributedStringImpl(text: text, query: query, baseColor: baseColor)
+            highlightedAttributedStringImpl(text: text, query: query, baseColor: baseColor, accentColor: accentColor)
         }
     }
 
-    private static func highlightedAttributedStringImpl(text: String, query: String, baseColor: Color) -> AttributedString {
+    private static func highlightedAttributedStringImpl(text: String, query: String, baseColor: Color, accentColor: Color) -> AttributedString {
         var attr = AttributedString(text)
         attr.foregroundColor = baseColor
         guard !query.isEmpty else { return attr }
-        let highlightBg = Color.accentColor.opacity(0.25)
+        let highlightBg = accentColor.opacity(0.25)
         let totalChars = text.count
         for range in SearchKeywords.hitRanges(in: text, terms: SearchKeywords.terms(query)) {
             let lo = text.distance(from: text.startIndex, to: range.lowerBound)
@@ -444,7 +446,7 @@ struct SessionRow: View, Equatable {
             let attrHi = attr.index(attr.startIndex, offsetByCharacters: hi)
             let r = attrLo..<attrHi
             attr[r].backgroundColor = highlightBg
-            attr[r].foregroundColor = Color.accentColor
+            attr[r].foregroundColor = accentColor
             attr[r].inlinePresentationIntent = .stronglyEmphasized
         }
         return attr
@@ -573,6 +575,7 @@ private struct LockedRowEffect: ViewModifier {
 /// Row for a session synced from another device, with an iCloud badge on the icon.
 struct RemoteSessionRow: View {
     let session: ChatSession
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         HStack(spacing: 8) {
@@ -594,11 +597,11 @@ struct RemoteSessionRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.title ?? "Untitled")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color(UIColor.label))
+                    .foregroundStyle(appTheme.textPrimary)
                     .lineLimit(1)
                 Text(session.updatedAt, style: .relative)
                     .font(.system(size: 14))
-                    .foregroundStyle(Color(UIColor.secondaryLabel))
+                    .foregroundStyle(appTheme.textSecondary)
                     .lineLimit(1)
             }
 

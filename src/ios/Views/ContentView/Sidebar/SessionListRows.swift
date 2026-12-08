@@ -189,8 +189,13 @@ struct SessionSplitRow: View {
     let inFolder: Bool
     let isLastInFolder: Bool
     let menuActions: SessionMenuActionChannel
+    @Environment(\.appTheme) private var appTheme
 
     private static let highlightFill = Color(red: 183/255.0, green: 175/255.0, blue: 150/255.0).opacity(0.3)
+
+    private var activeHighlightFill: Color {
+        appTheme.isDefault ? Self.highlightFill : appTheme.controlTint.opacity(0.18)
+    }
 
     var body: some View {
         let _ = HomeListPerf.rowBuilt()
@@ -240,13 +245,13 @@ struct SessionSplitRow: View {
                             topTrailingRadius: 0,
                             style: .continuous
                         )
-                        .fill(Self.highlightFill)
+                        .fill(activeHighlightFill)
                         .padding(.horizontal, 6)
                         .padding(.bottom, isLastInFolder ? 4 : 0)
                     }
                 } else {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(isHighlighted ? Self.highlightFill : Color.clear)
+                        .fill(isHighlighted ? activeHighlightFill : Color.clear)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                 }
@@ -344,11 +349,14 @@ struct SessionRowPressStyle: ButtonStyle {
 /// `ChatColors` in isolated regression harnesses while matching the selected
 /// `ChatTheme` (ChatGPT / Claude / DeepSeek / Default) uniformly in production.
 struct ThemedSidebarPageBackground: View {
-    @AppStorage("chatThemeId") private var chatThemeId: String = ""
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
-        let _ = chatThemeId
-        Color(NagramOpticsThemeBridge.fallbackPageBackground())
+        if appTheme.isDefault {
+            Color(NagramOpticsThemeBridge.fallbackPageBackground())
+        } else {
+            appTheme.pageBg
+        }
     }
 }
 

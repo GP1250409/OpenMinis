@@ -184,7 +184,7 @@ struct ICloudBackupView: View {
             } label: {
                 Label("Restore", systemImage: "arrow.counterclockwise")
             }
-            .tint(.blue)
+            .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
         }
         .contextMenu {
             Button {

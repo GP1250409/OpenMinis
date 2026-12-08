@@ -173,7 +173,7 @@ extension ContentView {
                 // Step indicator
                 ZStack {
                     Circle()
-                        .fill(isDone ? Color.green : Color.accentColor)
+                        .fill(isDone ? Color.green : Color(NagramOpticsThemeBridge.controlTintColor()))
                         .frame(width: 32, height: 32)
                     if isDone {
                         Image(systemName: "checkmark")
@@ -182,7 +182,7 @@ extension ContentView {
                     } else {
                         Text("\(number)")
                             .font(.system(size: 15, weight: .semibold, design: .rounded))
-                            .foregroundColor(.white)
+                            .foregroundColor(Color(NagramOpticsThemeBridge.onAccentTextColor()))
                     }
                 }
 
@@ -206,7 +206,7 @@ extension ContentView {
             .padding(14)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(UIColor.secondarySystemGroupedBackground))
+                    .fill(Color(NagramOpticsThemeBridge.groupedCardBackground()))
             )
         }
         .buttonStyle(.plain)

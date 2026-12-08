@@ -56,7 +56,7 @@ extension ContentView {
             return AnyView(
                 HStack {
                     if group.folderId != nil {
-                        Text("Groups").font(.subheadline.weight(.semibold)).foregroundStyle(Color(UIColor.secondaryLabel))
+                        Text("Groups").font(.subheadline.weight(.semibold)).foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
                     } else {
                         sectionHeader(index: index, group: group)
                     }
@@ -90,7 +90,7 @@ extension ContentView {
 /// Transparency is enabled.
 private struct StickySectionLabelBackdrop: View {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
-    @AppStorage("chatThemeId") private var chatThemeId: String = ""
+    @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -101,14 +101,13 @@ private struct StickySectionLabelBackdrop: View {
     }
 
     var body: some View {
-        let _ = chatThemeId
         let _ = colorScheme
         if usesTransparentStickyLabel {
             Color.clear
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else {
-            Color(NagramOpticsThemeBridge.fallbackPageBackground())
+            (appTheme.isDefault ? Color(NagramOpticsThemeBridge.fallbackPageBackground()) : appTheme.pageBg)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }

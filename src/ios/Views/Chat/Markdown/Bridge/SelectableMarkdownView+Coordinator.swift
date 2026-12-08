@@ -107,7 +107,7 @@ extension SelectableMarkdownView {
                 NotificationCenter.default.removeObserver(resignActiveObserver)
             }
         }
-        var lastThemeID: String = ChatThemeStore.current?.id ?? ""
+        var lastThemeID: String = NagramOpticsThemeBridge.themeRevision()
         var lastFontSize: CGFloat = FontSettings.shared.scaledMessage(16.5)
         var openURL: OpenURLAction?
         /// Cached sizeThatFits results keyed by integer width bucket.

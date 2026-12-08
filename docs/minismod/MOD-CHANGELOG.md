@@ -107,6 +107,20 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-08 · Phase 3：首页侧边栏 / 浏览器 / 模型选择器全局 `AppTheme` 适配与 Markdown Revision 收口
+- **改动目的**：完成全应用主题变量化架构 Phase 3 收口，打通首页侧边栏、内置浏览器、模型选择器与剩余交互控件的 `AppTheme` 随色，同时保持 Default Theme 像素 100% 不变与 UIKit `NativeAccordionList`（`duration = 0.25`）不动：
+  1. **首页侧边栏与 `NativeAccordionList` 随色**：
+     - `NativeAccordionList.swift`：`applyThemeBackground()` 同步刷新 `liveBottomCapLayer.strokeColor`（走 `NagramOpticsThemeBridge.sidebarCardEdgeColor()`）、`miniBarHost` 与可见 cell；`AccordionMiniBarView` 接入 `@Environment(\.appTheme)`。
+     - `SidebarSurfaces.swift` / `SessionRow.swift` / `SessionListRows.swift` / `SidebarNavigationChrome.swift`：`FolderSurface` / `FolderCardFill` / `FolderCardBackground` / `SearchBarSurface` / `PinnedSectionHeaderRow` / `RecentSectionHeaderRow` / `SessionRow` / `RemoteSessionRow` / `SessionSplitRow` / `ThemedSidebarPageBackground` 接入 `@Environment(\.appTheme)`（Default Theme 原值回退）；`StablePinnedTitle` 订阅 `themeDidChangeNotification` 同步底色与标题/箭头色。
+     - `ContentView+SectionHeaders.swift` / `ContentView+FAB.swift` / `ContentView+SidebarToolbar.swift` / `ContentView+NativeAccordion.swift` / `ContentView+SessionList.swift` / `ContentView+EmptyState.swift`：文件夹标题、分组标题、搜索高亮、FAB 按钮与引导步骤卡片接入 `AppTheme` / `NagramOpticsThemeBridge`（保持 `ProductionFolderHeaderFixture` 独立编译及 `DraggableFAB` 零 `self` 捕获约束）。
+  2. **内置浏览器、模型选择器与残余 `.tint(.blue)` 清理**：
+     - `BrowserSheetView.swift`：工具栏、地址栏、标签页、阅读页底色、Loading 进度与接管按钮接入 `@Environment(\.appTheme)`（完整保留 `browser_reader_chrome_regression.py` 全部几何约束）。
+     - `UnifiedModelPicker.swift` & `AgentLoopModelsView.swift`：清理分组图标、默认标签与勾选态的硬编码 `.blue`，统一使用 `appTheme.controlTint`。
+     - 清理 `ProviderInstancesView.swift`、`ModelGroupsView.swift`、`MCPIntegrationsView.swift`、`ICloudBackupView.swift`、`BackupSettingsView.swift`、`RcloneAddServerView.swift` 中的硬编码 `.tint(.blue)` / 选中态 `.blue`，以及 `ScheduledTaskDetailView.swift`、`ModelQuickTestSheet.swift` 中的硬编码 `.systemGroupedBackground` / `.secondarySystemGroupedBackground`。
+  3. **Markdown 缓存失效键收口**：
+     - `SelectableMarkdownView.swift` / `SelectableMarkdownView+Coordinator.swift` 与 `ChatWallpaper.swift` 统一以 `NagramOpticsThemeBridge.themeRevision()`（对齐 `AppTheme.revision`）作为 Markdown 渲染缓存键，为后续自定义强调色/暗夜底面扩展做好准备。
+- **涉及文件**：`NativeAccordionList.swift`、`SidebarSurfaces.swift`、`SessionRow.swift`、`SessionListRows.swift`、`SidebarNavigationChrome.swift`、`ContentView+SectionHeaders.swift`、`ContentView+FAB.swift`、`ContentView+SidebarToolbar.swift`、`ContentView+NativeAccordion.swift`、`ContentView+SessionList.swift`、`ContentView+EmptyState.swift`、`BrowserSheetView.swift`、`UnifiedModelPicker.swift`、`AgentLoopModelsView.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`、`MCPIntegrationsView.swift`、`ICloudBackupView.swift`、`BackupSettingsView.swift`、`RcloneAddServerView.swift`、`ScheduledTaskDetailView.swift`、`ModelQuickTestSheet.swift`、`SelectableMarkdownView.swift`、`SelectableMarkdownView+Coordinator.swift`、`ChatWallpaper.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-global-theme-20261206` · 2026-12-08 · 全站卡片与菜单面板统一 `20pt` 圆角（设置页 `20pt / 56pt`）+ 全局 `UIAlertController(.alert)` 液态玻璃与壁纸/主题随色适配
 - **改动目的**：按真机体验反馈收齐所有非圆形卡片、弹出菜单、底部操作表与居中确认弹窗的圆角、行高与玻璃随色体验：
   1. **设置页分组卡片统一为 `20pt` 连续圆角 / `56pt` 行高（`NagramGroupedListStyle.swift`）**：

@@ -268,7 +268,7 @@ extension ContentView {
                 // This Text now only READS `soulName`.
                 let titleLabel = Text(soulName)
                     .font(.system(size: 18.5, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color(NagramOpticsThemeBridge.primaryTextColor()))
                     // A custom SOUL name can be long, and the width claim below
                     // hands this label the whole column — without a limit a long
                     // name would wrap to two lines inside an inline bar or push

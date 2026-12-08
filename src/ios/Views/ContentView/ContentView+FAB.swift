@@ -109,12 +109,17 @@ extension ContentView {
     /// DraggableFAB label closure captures ZERO `ContentView` state).
     private struct NewChatFABIcon: View {
         @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+        @Environment(\.appTheme) private var appTheme
 
         private static let glassIconColor = Color(UIColor { $0.userInterfaceStyle == .dark
             ? UIColor.white
             : UIColor(white: 0.13, alpha: 1) })
 
         private var iconColor: Color {
+            if !appTheme.isDefault {
+                if #available(iOS 26.0, *) { return appTheme.textPrimary }
+                return liquidGlassEnabled ? appTheme.textPrimary : appTheme.textOnAccent
+            }
             if #available(iOS 26.0, *) { return Self.glassIconColor }
             return liquidGlassEnabled ? Self.glassIconColor : .white
         }
@@ -129,26 +134,53 @@ extension ContentView {
         }
     }
 
+    /// Standalone search FAB glyph (captures ZERO `ContentView` state).
+    private struct SearchFABIcon: View {
+        @Environment(\.appTheme) private var appTheme
+
+        var body: some View {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(appTheme.textPrimary)
+        }
+    }
+
     /// Standalone `< iOS 26` FAB disc that reacts to `liquidGlassLegacyEnabled`
-    /// without capturing `ContentView` (`self`).
+    /// and `@Environment(\.appTheme)` without capturing `ContentView` (`self`).
     private struct LegacyFABCircleSurface<Icon: View>: View {
         let tint: Color?
+        let usesAccentFillWhenThemed: Bool
         let fallbackFill: Color
         let fallbackShadowOpacity: Double
         let icon: Icon
         @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+        @Environment(\.appTheme) private var appTheme
+
+        private var resolvedTint: Color? {
+            if !appTheme.isDefault, usesAccentFillWhenThemed {
+                return appTheme.controlTint.opacity(0.26)
+            }
+            return tint
+        }
+
+        private var resolvedFallbackFill: Color {
+            if !appTheme.isDefault {
+                return usesAccentFillWhenThemed ? appTheme.accent : appTheme.secondaryBg
+            }
+            return fallbackFill
+        }
 
         var body: some View {
             if liquidGlassEnabled {
                 icon
                     .frame(width: 56, height: 56)
-                    .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton, tint: tint))
+                    .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton, tint: resolvedTint))
                     .contentShape(Circle())
                     .contentShape(.contextMenuPreview, Circle())
                     .nagramTouchEffect()
             } else {
                 Circle()
-                    .fill(fallbackFill)
+                    .fill(resolvedFallbackFill)
                     .overlay { icon }
                     .shadow(color: .black.opacity(fallbackShadowOpacity), radius: 8, x: 0, y: 4)
                     .contentShape(.contextMenuPreview, Circle())
@@ -195,6 +227,7 @@ extension ContentView {
     /// the capture and the crash.
     private static func fabCircleSurface<Icon: View>(
         tint: Color?,
+        usesAccentFillWhenThemed: Bool = false,
         fallbackFill: Color,
         fallbackShadowOpacity: Double,
         @ViewBuilder icon: () -> Icon
@@ -240,6 +273,7 @@ extension ContentView {
         } else {
             LegacyFABCircleSurface(
                 tint: tint,
+                usesAccentFillWhenThemed: usesAccentFillWhenThemed,
                 fallbackFill: fallbackFill,
                 fallbackShadowOpacity: fallbackShadowOpacity,
                 icon: icon()
@@ -290,6 +324,7 @@ extension ContentView {
             } label: {
                 Self.fabCircleSurface(
                     tint: Self.newChatGlassTint,
+                    usesAccentFillWhenThemed: true,
                     fallbackFill: Self.newChatBrandColor,
                     fallbackShadowOpacity: 0.2
                 ) {
@@ -350,9 +385,7 @@ extension ContentView {
                         fallbackFill: Color(UIColor.secondarySystemBackground),
                         fallbackShadowOpacity: 0.15
                     ) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(Color(UIColor.label))
+                        SearchFABIcon()
                     }
                         .modifier(FABGlassMorphID(namespace: fabGlassNamespace))
                 }

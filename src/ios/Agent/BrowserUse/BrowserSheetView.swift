@@ -23,6 +23,7 @@ struct BrowserSheetView: View {
     @FocusState private var addressFocused: Bool
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var legacyGlassEnabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appTheme) private var appTheme
 
     private var manager: BrowserUseManager? { pool.activeManager }
 
@@ -75,7 +76,7 @@ struct BrowserSheetView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color(UIColor.secondarySystemBackground))
+                    .background(appTheme.secondaryBg)
                     .allowsHitTesting(!readerBusy)
                 }
 
@@ -175,7 +176,7 @@ struct BrowserSheetView: View {
                     }
                     .font(.system(size: 18))
                     .padding(.vertical, 10)
-                    .background(Color(UIColor.secondarySystemBackground))
+                    .background(appTheme.secondaryBg)
                     .allowsHitTesting(!readerBusy)
                 }
             }
@@ -399,7 +400,7 @@ struct BrowserSheetView: View {
         .background(alignment: .top) {
             if !isFullscreen && fold > 0.01 {
                 let veilHeight = panelLayout?.foldedVeilHeight ?? BrowserReaderChrome.foldedVeilHeight
-                let base = Color(uiColor: .systemBackground)
+                let base = appTheme.pageBg
                 LinearGradient(
                     stops: [
                         .init(color: base.opacity(0.84 * fold), location: 0.0),
@@ -591,7 +592,7 @@ struct BrowserSheetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background { Color(UIColor.systemBackground).ignoresSafeArea(.container) }
+        .background { appTheme.pageBg.ignoresSafeArea(.container) }
         .onChange(of: addressText) { _ in invalidReaderAddress = false }
         .accessibilityIdentifier("readerAddressPage")
     }
@@ -612,7 +613,7 @@ struct BrowserSheetView: View {
                                 Spacer(minLength: 8)
                                 if tab.id == pool.selectedTabId {
                                     Image(systemName: "checkmark")
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(appTheme.controlTint)
                                 }
                             }
                             .frame(minHeight: BrowserReaderChrome.controlSize)
@@ -775,7 +776,7 @@ struct BrowserSheetView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        .background(Color(UIColor.tertiarySystemBackground))
+        .background(appTheme.isDefault ? Color(UIColor.tertiarySystemBackground) : appTheme.pageBg)
     }
 
     private func tabButton(for tab: BrowserTabPool.Tab) -> some View {
@@ -802,10 +803,10 @@ struct BrowserSheetView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(isSelected ? Color.accentColor.opacity(0.15) : Color(UIColor.systemGray5))
+            .background(isSelected ? appTheme.controlTint.opacity(0.15) : (appTheme.isDefault ? Color(UIColor.systemGray5) : appTheme.controlFill))
             .clipShape(Capsule())
             .overlay(
-                Capsule().stroke(isSelected ? Color.accentColor.opacity(0.4) : Color.clear, lineWidth: 1)
+                Capsule().stroke(isSelected ? appTheme.controlTint.opacity(0.4) : Color.clear, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -913,6 +914,7 @@ private extension EnvironmentValues {
 
 private struct BrowserReaderRaisedPanel<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var appTheme
     let content: (BrowserReaderPanelLayout) -> Content
 
     var body: some View {
@@ -929,7 +931,7 @@ private struct BrowserReaderRaisedPanel<Content: View>: View {
                     style: .continuous)
                 content(metrics)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(uiColor: .systemBackground))
+                    .background(appTheme.pageBg)
                     .clipShape(outline)
                     .contentShape(outline)
                     .overlay(alignment: .top) {
@@ -950,7 +952,7 @@ private struct BrowserReaderRaisedPanel<Content: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(.container)
         }
-        .background { Color(uiColor: .secondarySystemBackground).ignoresSafeArea() }
+        .background { appTheme.secondaryBg.ignoresSafeArea() }
     }
 }
 
@@ -1301,17 +1303,18 @@ private struct BrowserReaderBottomBar: View {
 private struct BrowserAddressBarIcon: View {
     let isLoading: Bool
     @State private var spinning = false
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         ZStack {
             Image(systemName: "globe")
                 .font(.system(size: 14))
-                .foregroundStyle(isLoading ? Color.accentColor : .secondary)
+                .foregroundStyle(isLoading ? appTheme.controlTint : .secondary)
 
             if isLoading {
                 Circle()
                     .trim(from: 0, to: 0.3)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .stroke(appTheme.controlTint, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                     .frame(width: 22, height: 22)
                     .rotationEffect(.degrees(spinning ? 360 : 0))
                     .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: spinning)
@@ -1332,6 +1335,7 @@ private struct AgentBrowsingOverlay: View {
     var onTakeover: (() -> Void)?
     var takeoverRequested = false
     @State private var breathing = false
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         ZStack {
@@ -1341,10 +1345,10 @@ private struct AgentBrowsingOverlay: View {
             // Centered indicator with breathing glow
             HStack(spacing: 12) {
                 Circle()
-                    .fill(Color.accentColor)
+                    .fill(appTheme.controlTint)
                     .frame(width: 8, height: 8)
                     .opacity(breathing ? 1.0 : 0.3)
-                    .shadow(color: Color.accentColor.opacity(breathing ? 0.8 : 0), radius: breathing ? 8 : 0)
+                    .shadow(color: appTheme.controlTint.opacity(breathing ? 0.8 : 0), radius: breathing ? 8 : 0)
 
                 Text(takeoverRequested ? "Waiting for current browser action" : "Minis is browsing")
                     .font(.system(size: 13, weight: .medium))
@@ -1359,7 +1363,7 @@ private struct AgentBrowsingOverlay: View {
                         onTakeover()
                     }
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(appTheme.controlTint)
                     .disabled(takeoverRequested)
                 }
             }
@@ -1390,6 +1394,7 @@ struct BrowserDownloadBanner: View {
     @ObservedObject var manager: BrowserUseManager
     @ObservedObject private var center = BrowserDownloadCenter.shared
     var bottomClearance: CGFloat = 0
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         let items = center.downloads(for: manager.sessionIdProvider?() ?? "")
@@ -1403,7 +1408,7 @@ struct BrowserDownloadBanner: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color(UIColor.secondarySystemBackground))
+            .background(appTheme.secondaryBg)
             .padding(.bottom, bottomClearance)
         }
     }
@@ -1573,6 +1578,7 @@ private struct BrowserDownloadPanelRow: View {
     let onLocate: () -> Void
     let onClear: () -> Void
     @StateObject private var progress: DownloadProgressObserver
+    @Environment(\.appTheme) private var appTheme
 
     init(entry: BrowserDownloadCenter.Entry,
          onCancel: @escaping () -> Void,
@@ -1607,7 +1613,7 @@ private struct BrowserDownloadPanelRow: View {
                         .foregroundStyle(.secondary)
                     ProgressView(value: progress.fraction)
                         .progressViewStyle(.linear)
-                        .tint(Color.accentColor)
+                        .tint(appTheme.controlTint)
                 case .completed(let sizeText):
                     Text("\(sizeText) · \(AppLocalized("Show in Files", comment: "Completed download row hint"))")
                         .font(.system(size: 12))
@@ -1660,7 +1666,7 @@ private struct BrowserDownloadPanelRow: View {
         switch entry.state {
         case .downloading:
             Image(systemName: "arrow.down.circle")
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(appTheme.controlTint)
                 .symbolEffectPulseIfAvailable()
         case .completed:
             Image(systemName: "checkmark.circle.fill")
@@ -1680,6 +1686,7 @@ struct BrowserDownloadCardRow: View {
     let onTap: (() -> Void)?
     let onDismiss: (() -> Void)?
     @StateObject private var progress: DownloadProgressObserver
+    @Environment(\.appTheme) private var appTheme
 
     init(entry: BrowserDownloadCenter.Entry,
          onTap: (() -> Void)?,
@@ -1705,7 +1712,7 @@ struct BrowserDownloadCardRow: View {
                 if case .downloading = entry.state {
                     ProgressView(value: progress.fraction)
                         .progressViewStyle(.linear)
-                        .tint(Color.accentColor)
+                        .tint(appTheme.controlTint)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1736,7 +1743,7 @@ struct BrowserDownloadCardRow: View {
         switch entry.state {
         case .downloading:
             Image(systemName: "arrow.down.circle")
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(appTheme.controlTint)
                 .symbolEffectPulseIfAvailable()
         case .completed:
             Image(systemName: "checkmark.circle.fill")

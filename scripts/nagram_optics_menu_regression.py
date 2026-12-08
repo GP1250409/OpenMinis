@@ -88,6 +88,12 @@ def check_wiring_contracts():
     composer_surface = read('Views/Chat/AIChatView/Composer/ComposerSurface.swift')
     toolbar_host = read('Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift')
     offload_dialog = read('Views/Chat/OffloadPermissionDialog.swift')
+    sidebar_surfaces = read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+    session_row = read('Views/ContentView/Sidebar/SessionRow.swift')
+    markdown_bridge = read('Views/Chat/Markdown/Bridge/SelectableMarkdownView.swift')
+    markdown_coord = read('Views/Chat/Markdown/Bridge/SelectableMarkdownView+Coordinator.swift')
+    mcp_view = read('Views/MCP/MCPIntegrationsView.swift')
+    icloud_backup = read('Views/Backup/ICloudBackupView.swift')
     move_sheet = read('Views/Chat/AIChatView/Sheets/MoveToSessionSheet.swift')
     skills_mgmt = read('Views/Skills/SkillsManagementView.swift')
     session_skills = read('Views/Chat/SessionSkillsView.swift')
@@ -599,6 +605,23 @@ def check_wiring_contracts():
          and 'glassCard.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(window)' in popover
          and 'NagramOpticsThemeBridge.controlTintColor()' in popover,
          'Popover menus, action sheets, and centered UIAlertController(.alert) confirmation dialogs share unified 20pt Liquid Glass surfaces with wallpaper & AppTheme color harmony'),
+        # 23. Phase 3: Home sidebar, BrowserSheet, UnifiedModelPicker, residual .tint(.blue) cleanup, and Markdown theme revision unification
+        ('NagramOpticsThemeBridge.sidebarCardEdgeColor()' in accordion
+         and 'refreshVisible()' in accordion
+         and '@Environment(\\.appTheme) private var appTheme' in sidebar_surfaces
+         and 'appTheme.isDefault ? folderEdgeHighlight : appTheme.cardEdge' in sidebar_surfaces
+         and '@Environment(\\.appTheme) private var appTheme' in session_row
+         and '@Environment(\\.appTheme) private var appTheme' in browser_sheet
+         and '@Environment(\\.appTheme) private var appTheme' in unified_model_picker
+         and '.foregroundStyle(.blue)' not in unified_model_picker
+         and '.tint(.blue)' not in provider_instances
+         and '.tint(.blue)' not in model_groups
+         and '.tint(.blue)' not in mcp_view
+         and '.tint(.blue)' not in icloud_backup
+         and '.tint(.blue)' not in backup_settings
+         and 'NagramOpticsThemeBridge.themeRevision()' in markdown_bridge
+         and 'NagramOpticsThemeBridge.themeRevision()' in markdown_coord,
+         'Phase 3 home sidebar, BrowserSheet, UnifiedModelPicker, swipe actions, and Markdown cache invalidation consume AppTheme / themeRevision uniformly'),
     ]
 
     for ok, msg in checks:

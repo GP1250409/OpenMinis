@@ -11,7 +11,7 @@ import UIKit
 struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
     let items: Items
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassEnabled: Bool = true
-    @AppStorage("chatThemeId") private var chatThemeId: String = ""
+    @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -53,7 +53,7 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
                 SidebarTopEdgeEffectRepresentable(
                     colorScheme: colorScheme,
                     reduceTransparency: reduceTransparency,
-                    chatThemeId: chatThemeId
+                    themeRevision: appTheme.revision
                 )
                 .frame(width: geo.size.width, height: height)
                 .offset(y: -windowTop)
@@ -67,7 +67,7 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
 private struct SidebarTopEdgeEffectRepresentable: UIViewRepresentable {
     let colorScheme: ColorScheme
     let reduceTransparency: Bool
-    let chatThemeId: String
+    let themeRevision: String
 
     func makeUIView(context: Context) -> NagramEdgeEffectUIView {
         let v = NagramEdgeEffectUIView()
@@ -83,7 +83,7 @@ private struct SidebarTopEdgeEffectRepresentable: UIViewRepresentable {
     func updateUIView(_ uiView: NagramEdgeEffectUIView, context: Context) {
         _ = colorScheme
         _ = reduceTransparency
-        _ = chatThemeId
+        _ = themeRevision
         uiView.refresh()
     }
 }

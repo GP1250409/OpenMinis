@@ -53,7 +53,7 @@ struct MCPIntegrationsView: View {
                         } label: {
                             Label(AppLocalized("Tools"), systemImage: "arrow.clockwise")
                         }
-                        .tint(.blue)
+                        .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
                     }
                 }
                 .onDelete { offsets in
