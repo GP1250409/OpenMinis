@@ -725,7 +725,7 @@ struct UnifiedModelPicker: View {
             NavigationStack {
                 UnifiedModelPicker(config: createGroupConfig())
             }
-            .modifier(LiquidGlassSheetChrome())
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .sheet(isPresented: $showGroupsManager) {
             NavigationStack {

@@ -243,10 +243,12 @@ def check_wiring_contracts():
          and 'LiquidGlassFloatingActionCircle(' in export_sheet,
          'DeleteConfirmSheet uses 50pt Nagram CTA pills and selection/export toolbars use independent 48pt floating glass circles'),
         # 11. Chat "..." secondary modal sheets: unified 38pt sheet corners, 44pt < back capsule & toolbar buttons, 50pt CTAs
-        ('.modifier(NagramSettingsChrome(installsTopFeather: false))' in surface
+        ('.modifier(NagramSettingsChrome(installsTopFeather: installsTopFeather, enablesTrailingHost: false))' in surface
+         and 'var installsTopFeather: Bool = false' in surface
          and 'var installsTopFeather: Bool = true' in settings_chrome
+         and 'var enablesTrailingHost: Bool = true' in settings_chrome
          and 'if vc.presentingViewController != nil' in settings_chrome,
-         'LiquidGlassSheetChrome installs featherless NagramSettingsChrome for unified 44pt < back capsules across all modal sheet stacks'),
+         'LiquidGlassSheetChrome installs modal-safe NagramSettingsChrome (enablesTrailingHost: false, optional top feather) for unified 44pt < back capsules across all modal sheet stacks'),
         (re.search(r'\.sheet\(isPresented:\s*\$showFileBrowser\)[\s\S]{0,400}\.modifier\(LiquidGlassSheetChrome\(\)\)', ai_chat) is not None
          and file_browser.count('LiquidGlassNavBarPillChrome()') >= 4
          and file_browser.count('LiquidGlassNavBarIconChrome()') >= 2
@@ -260,7 +262,7 @@ def check_wiring_contracts():
         ('LiquidGlassProminentPillButtonStyle(tint: ChatColors.danger)' in compact_sheet
          and session_memory.count('LiquidGlassNavBarPillChrome()') >= 3
          and session_memory.count('LiquidGlassNavBarIconChrome()') >= 3
-         and unified_model_picker.count('LiquidGlassSheetChrome()') >= 3,
+         and unified_model_picker.count('LiquidGlassSheetChrome(') >= 3,
          'CompactSummarySheet, SessionMemoryView subpages, and UnifiedModelPicker sheets align to Nagram capsules and sheet chrome'),
         (all('NagramSettingsIconBadge(' in src for src in (backup_icon, shared_folders, storage_mgmt, mount_detail, backup_settings, cloud_sync, env_vars))
          and 'NagramSettingsAssetIconBadge(' in helper_settings
@@ -667,6 +669,11 @@ def check_wiring_contracts():
          and '.nagramHorizontalSlideCover(item: routeHorizontalFullScreen()' in browser_sheet
          and 'NagramHorizontalSlideTransitionDelegate.canBeginRootDismiss' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
          'Settings full-screen cover uses NagramHorizontalSlideAnimator (left-to-right enter & exit) and interactive root-page right-swipe back without conflicting with sub-page pop'),
+        # 27. Searchable model picker & modal sheets install top feather veil matching EnvironmentVariablesView
+        ('guard installsTopFeather || activeSearchBar != nil else {' in settings_chrome
+         and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in ai_chat
+         and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in unified_model_picker,
+         'SessionModelPicker, UnifiedModelPicker, and searchable glass sheets mount NagramEdgeEffectUIView top feather veil to cleanly separate title/search bar from scrolling cards'),
     ]
 
     for ok, msg in checks:

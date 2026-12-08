@@ -1165,7 +1165,7 @@ struct AIChatView: View {
                     await vm.ensureSessionReturningId()
                 }
             }
-            .modifier(LiquidGlassSheetChrome())
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
             .presentationDetents([.large])
         }
         .sheet(isPresented: $showThinkingLevelSheet) {

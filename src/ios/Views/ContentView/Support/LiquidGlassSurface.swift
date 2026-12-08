@@ -778,6 +778,7 @@ struct LiquidGlassSheetListBackground: ViewModifier {
 /// on iOS 16.4+ and a UIKit visual-effect fallback on iOS 16.0–16.3. No-op on
 /// iOS 26+ or when Liquid Glass is OFF.
 struct LiquidGlassSheetChrome: ViewModifier {
+    var installsTopFeather: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
     @ObservedObject private var themeStore = AppThemeStore.shared
@@ -800,7 +801,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
         } else if glassEnabled {
             if #available(iOS 17.0, *) {
                 erased
-                    .modifier(NagramSettingsChrome(installsTopFeather: false))
+                    .modifier(NagramSettingsChrome(installsTopFeather: installsTopFeather, enablesTrailingHost: false))
                     .presentationBackground { sheetGlassBackdrop }
                     .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
             } else if #available(iOS 16.4, *) {
@@ -809,13 +810,13 @@ struct LiquidGlassSheetChrome: ViewModifier {
                 // hiding `.presentationBackground`. Clear the inner navigation
                 // stack host backgrounds so the frosted glass shines through.
                 erased
-                    .modifier(NagramSettingsChrome(installsTopFeather: false))
+                    .modifier(NagramSettingsChrome(installsTopFeather: installsTopFeather, enablesTrailingHost: false))
                     .presentationBackground { sheetGlassBackdrop }
                     .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
                     .background(LegacySheetGlassBackdropHelper(installsBlurView: false))
             } else {
                 erased
-                    .modifier(NagramSettingsChrome(installsTopFeather: false))
+                    .modifier(NagramSettingsChrome(installsTopFeather: installsTopFeather, enablesTrailingHost: false))
                     .background(LegacySheetGlassBackdropHelper(installsBlurView: true, reduceTransparency: reduceTransparency))
             }
         } else {

@@ -107,6 +107,14 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-08 · 会话「选择模型」及带搜索框弹窗启用同款顶部羽化渐隐遮罩
+- **改动目的**：修复会话页点击标题胶囊弹出「选择模型」弹窗下滑列表时，顶栏标题（「选择模型」/「完成」）与搜索框（「🔍 搜索模型」）因全透明导致与下方白色模型卡片叠字难辨的问题，对齐「环境变量」页的顶部羽化层次：
+  1. `NagramSettingsChrome.swift`：拆分 `installsTopFeather`（控制 `NagramEdgeEffectUIView` 顶部羽化）与 `enablesTrailingHost`（控制全屏设置专属 trailing host），并在 `layoutStationaryEdgeEffect` 中放宽为 `installsTopFeather || activeSearchBar != nil`，使所有含 `.searchable` 搜索框的玻璃弹窗均自动获得与「环境变量」一致的 `groupedPageBackground` + 实时可变模糊顶部羽化带（紧贴搜索框底部向下 10pt、`featherHeight = 24pt`）。
+  2. `LiquidGlassSurface.swift`：`LiquidGlassSheetChrome` 新增 `installsTopFeather: Bool = false` 参数并固定 `enablesTrailingHost: false`。
+  3. `AIChatView.swift` / `UnifiedModelPicker.swift`：为 `SessionModelPicker` 与新建分组 `UnifiedModelPicker` 弹窗启用 `LiquidGlassSheetChrome(installsTopFeather: true)`，确保首帧即带顶部羽化遮罩。
+  4. `scripts/nagram_optics_menu_regression.py`：接线合约更新至 88 项。
+- **涉及文件**：`NagramSettingsChrome.swift`、`LiquidGlassSurface.swift`、`AIChatView.swift`、`UnifiedModelPicker.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-global-theme-20261206` · 2026-12-08 · 设置页水平左→右进出转场 + 设置根页交互式右滑返回首页
 - **改动目的**：将设置页的满屏进出转场从系统默认竖向滑出升级为与左上角设置齿轮及全站右滑返回习惯一致的水平左→右推动转场，并支持在设置根页跟手右滑回到会话列表首页：
   1. **自定义 UIKit 水平转场与跟手手势（`NagramSettingsChrome.swift`）**：

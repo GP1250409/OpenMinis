@@ -119,6 +119,7 @@ extension EnvironmentValues {
 /// section spacing) is owned centrally by `NagramGroupedListStyle.swift`.
 struct NagramSettingsChrome: ViewModifier {
     var installsTopFeather: Bool = true
+    var enablesTrailingHost: Bool = true
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -135,12 +136,13 @@ struct NagramSettingsChrome: ViewModifier {
         let theme = themeStore.current
         content
             .environment(\.appTheme, theme)
-            .environment(\.nagramSettingsChromeActive, installsTopFeather)
+            .environment(\.nagramSettingsChromeActive, enablesTrailingHost)
             .tint(theme.isDefault ? nil : theme.controlTint)
             .background(
                 NagramSettingsNavBackdropInstaller(
                     enabled: usesLegacyGlassNavFeather,
-                    installsTopFeather: installsTopFeather
+                    installsTopFeather: installsTopFeather,
+                    enablesTrailingHost: enablesTrailingHost
                 )
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -633,17 +635,20 @@ private struct NagramSettingsTrailingHostProbe: UIViewRepresentable {
 private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
     let enabled: Bool
     let installsTopFeather: Bool
+    let enablesTrailingHost: Bool
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.styleEnabled = enabled
         view.installsTopFeather = installsTopFeather
+        view.enablesTrailingHost = enablesTrailingHost
         return view
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
         uiView.styleEnabled = enabled
         uiView.installsTopFeather = installsTopFeather
+        uiView.enablesTrailingHost = enablesTrailingHost
         uiView.syncAttachment()
     }
 
@@ -654,6 +659,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
     final class ProbeView: UIView {
         var styleEnabled: Bool = true
         var installsTopFeather: Bool = true
+        var enablesTrailingHost: Bool = true
         private weak var attachedNav: UINavigationController?
         private var attachment: NagramSettingsNavBackdropAttachment?
         private var pendingRetryToken: Int = 0
@@ -696,7 +702,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                 attachment = NagramSettingsNavBackdropAttachment(
                     nav: nav,
                     enabled: styleEnabled,
-                    installsTopFeather: installsTopFeather
+                    installsTopFeather: installsTopFeather,
+                    enablesTrailingHost: enablesTrailingHost
                 )
             } else {
                 attachment?.apply(enabled: styleEnabled)
@@ -719,7 +726,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                                 self.attachment = NagramSettingsNavBackdropAttachment(
                                     nav: nav,
                                     enabled: self.styleEnabled,
-                                    installsTopFeather: self.installsTopFeather
+                                    installsTopFeather: self.installsTopFeather,
+                                    enablesTrailingHost: self.enablesTrailingHost
                                 )
                             } else {
                                 self.attachment?.apply(enabled: self.styleEnabled)
@@ -1430,6 +1438,7 @@ private final class NagramSettingsNavBackdropAttachment {
 
     weak var nav: UINavigationController?
     private let installsTopFeather: Bool
+    private let enablesTrailingHost: Bool
     private var enabled: Bool = false
     private var edgeEffectView: NagramEdgeEffectUIView?
     private var persistentBackButton: NagramSettingsBackCapsuleButton?
@@ -1457,10 +1466,16 @@ private final class NagramSettingsNavBackdropAttachment {
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
 
-    init(nav: UINavigationController, enabled: Bool, installsTopFeather: Bool = true) {
+    init(
+        nav: UINavigationController,
+        enabled: Bool,
+        installsTopFeather: Bool = true,
+        enablesTrailingHost: Bool = true
+    ) {
         self.nav = nav
         self.enabled = enabled
         self.installsTopFeather = installsTopFeather
+        self.enablesTrailingHost = enablesTrailingHost
         NagramSettingsNavRegistry.register(self, for: nav)
         installObservers(on: nav)
         apply(enabled: enabled)
@@ -2314,7 +2329,7 @@ private final class NagramSettingsNavBackdropAttachment {
 
         // For non-per-page modal sheets using standard `.toolbar` trailing items,
         // keep UIKit trailing bar acceleration active alongside our `<` platter.
-        if !installsTopFeather, animated, !barHidden, let coordinator = nav.transitionCoordinator,
+        if !enablesTrailingHost, animated, !barHidden, let coordinator = nav.transitionCoordinator,
            !coordinator.isInteractive, !UIAccessibility.isReduceMotionEnabled {
             accelerateTrailingBarTransition(on: nav, coordinator: coordinator)
         } else {
@@ -2584,8 +2599,12 @@ private final class NagramSettingsNavBackdropAttachment {
     }
 
     private func layoutStationaryEdgeEffect(in nav: UINavigationController) {
-        guard installsTopFeather else { return }
         let bar = nav.navigationBar
+        let activeSearchBar = visibleSearchBar(in: bar)
+        guard installsTopFeather || activeSearchBar != nil else {
+            removeStationaryEdgeEffect()
+            return
+        }
         let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
         let veil = ensureStationaryEdgeEffect()
         if veil.isHidden != barHidden {
@@ -2603,7 +2622,6 @@ private final class NagramSettingsNavBackdropAttachment {
             contentFrame = CGRect(x: 0, y: 0, width: bar.bounds.width, height: fallbackHeight)
         }
         let barMinY = bar.frame.maxY > 1 ? bar.frame.minY : (nav.view.safeAreaInsets.top > 0 ? nav.view.safeAreaInsets.top : 47.0)
-        let activeSearchBar = visibleSearchBar(in: bar)
         let showingSearchBar = activeSearchBar != nil
         var barBottom = bar.frame.maxY > 1 ? bar.frame.maxY : (barMinY + max(44.0, contentFrame.height))
         if let activeSearchBar {
