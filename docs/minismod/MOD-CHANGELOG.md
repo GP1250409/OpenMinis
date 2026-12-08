@@ -107,6 +107,15 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-appearance-corners-20261208` · 2026-12-08 · 修复点按显示/隐藏时间戳时聊天页面上下跳动抖动
+- **问题根因**（对应实机录屏 `/mnt/Swipterm/页面跳动.MP4`）：
+  1. `MessageListLayout.invalidationContext(forPreferredLayoutAttributes:withOriginalAttributes:)` 对可见区域内发生高度变化的非流式 Cell 会直接写入 `ctx.contentOffsetAdjustment = CGPoint(x: 0, y: delta)`，且未限制到合法滚动范围 `[minOff, maxOff]`。在短会话（内容高度小于视口，`minOff == maxOff == -adjustedContentInset.top`）或列表顶部边缘，展开 `+22pt` / 收起 `-22pt` 会先把 `contentOffset.y` 强行拉出边界（如 `-116 → -94` 或 `-138`），随后 UIKit 立即弹回 `-116`，形成肉眼可见的整页上下跳动。
+  2. 最后一条助手消息的 `.assistantFooter` 已存在于快照中（`isLastAssistant == true`），点按显隐时间戳触发 `applySnapshot(..., caller: "usageToggle")` 时因 `newItems == previousSnapshotIds` 直接 early-return，既未走 `suppressContentOffsetAdjustment` 也未设 `topAnchoredIndex`；隐藏时还残留了 `quietSeed = 21pt` 估算值。同时新增的用户气泡 `.wholeMessage` 点按时间戳重排路径也缺少 `topAnchoredIndex` 保护。
+- **改动方案**：
+  1. `MessageListLayout.swift`：对 `invalidationContext` 的 `contentOffsetAdjustment` 按 `[minOff, maxOff]` 做合法滚动区间钳制（`clampedDelta = min(max(viewportTop + delta, minOff), maxOff) - viewportTop`），彻底杜绝短会话与顶边越界回弹。
+  2. `MessageListV3Coordinator+FooterHeight.swift` + `MessageListV3Coordinator+Bindings.swift` + `MessageListV3Coordinator+Snapshot.swift`：新增 `reconfigureUserTimestampCell(messageId:)`、`reconfigureInPlaceUsageFooters()` 与 `anchorInsertedUsageFooterIfNeeded(inserted:newItems:)`，在原地重算用户时间戳 / 最后一条助手 Footer / 新插入 Footer 时统一挂入 token-owned `beginTopAnchor(index:)`（`0.35s` 自动释放）并在同步 `layoutIfNeeded()` 期间抑制 `suppressContentOffsetAdjustment`；隐藏原地 Footer 时同步将估算高度归零（避免经 `quietSeed = 21pt` 折返）。
+- **涉及文件**：`MessageListLayout.swift`、`MessageListV3Coordinator+FooterHeight.swift`、`MessageListV3Coordinator+Bindings.swift`、`MessageListV3Coordinator+Snapshot.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-appearance-corners-20261208` · 2026-12-08 · 发送消息点按时间戳（1A）+ 整轮回复总耗时统计（方案 B）
 - **改动目的**（基于 `8bf1ade`）：
   1. **发送消息时间戳（方案 1A：点按用户气泡显隐，与回复消息样式完全一致）**：

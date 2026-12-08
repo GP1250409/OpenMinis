@@ -720,17 +720,11 @@ extension CollectionViewMessageListV3.Coordinator {
                     self.invalidateFooterHeightCaches(messageId: targetMsgId)
                     // When a user message toggles its tap-to-reveal timestamp
                     // capsule, the `.wholeMessage` item identifier is unchanged,
-                    // so explicitly reconfigure that single item so UIKit
-                    // re-measures its height immediately without cropping.
+                    // so explicitly reconfigure that single item with a top
+                    // anchor so UIKit re-measures its height without viewport jump.
                     if let targetMsgId,
-                       let ds = self.dataSource {
-                        var snap = ds.snapshot()
-                        let wholeItem = MessageListItem.wholeMessage(messageId: targetMsgId)
-                        if snap.indexOfItem(wholeItem) != nil {
-                            snap.reconfigureItems([wholeItem])
-                            ds.apply(snap, animatingDifferences: false)
-                            return
-                        }
+                       self.reconfigureUserTimestampCell(messageId: targetMsgId) {
+                        return
                     }
                     // This notification has THREE senders: the two usage-toggle
                     // posts below and AppearanceSettingsView's font/appearance

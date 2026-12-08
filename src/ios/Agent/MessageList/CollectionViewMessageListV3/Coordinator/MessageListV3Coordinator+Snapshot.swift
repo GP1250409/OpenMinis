@@ -1272,6 +1272,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 if caller.hasPrefix("flushPending") || caller.hasPrefix("suspend-resume")
                     || caller == "bind3-sessionLoad" {
                     remeasureVisibleCells(reason: "skip-after-defer(\(caller))")
+                } else if caller == "usageToggle" {
+                    reconfigureInPlaceUsageFooters()
                 }
                 return
             }
@@ -1482,6 +1484,9 @@ extension CollectionViewMessageListV3.Coordinator {
                         CrashBreadcrumbs.record("usage.async",
                                                 detail: "off=\(Int(cv.contentOffset.y)) cs=\(Int(cv.contentSize.height)) views=\(cv.subviews.filter { $0 is UICollectionViewCell }.count) vis=\(cv.visibleCells.count)")
                     }
+                }
+                if preserveVisibleAnchor {
+                    anchorInsertedUsageFooterIfNeeded(inserted: inserted, newItems: newItems)
                 }
                 // [T-send-composer-shrink-absorb] The sent bubble and the
                 // typing row land here: let them take the space the composer

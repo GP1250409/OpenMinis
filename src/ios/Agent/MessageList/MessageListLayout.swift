@@ -879,10 +879,16 @@ final class MessageListLayout: UICollectionViewLayout {
             let cellBottom = originalAttributes.frame.maxY
             let viewportTop = cv.contentOffset.y
             let viewportBottom = viewportTop + cv.bounds.height
+            let minOff = -cv.adjustedContentInset.top
+            let newTotalHeight = max(0, totalHeight + heightDeltaSincePrepare)
+            let maxOff = max(minOff, newTotalHeight - cv.bounds.height + cv.adjustedContentInset.bottom)
+            let clampedDelta = min(max(viewportTop + delta, minOff), maxOff) - viewportTop
             if cellTop < viewportTop && cellBottom <= viewportTop {
                 // Cell entirely above viewport — always adjust to keep
-                // visible content in place.
-                ctx.contentOffsetAdjustment = CGPoint(x: 0, y: delta)
+                // visible content in place (clamped to legal scroll bounds).
+                if abs(clampedDelta) > 0.01 {
+                    ctx.contentOffsetAdjustment = CGPoint(x: 0, y: clampedDelta)
+                }
             } else if cellTop >= viewportTop && cellTop < viewportBottom && !isStreamingCell(index)
                         && !ToggleAnchorMath.skipsVisibleCompensation(index: index, anchored: topAnchoredIndex)
                         // [T-thinking-toggle-txn] A manual thinking-row toggle
@@ -893,8 +899,12 @@ final class MessageListLayout: UICollectionViewLayout {
                         && !isTxnAnchored(index: index) {
                 // Cell is visible and NOT the actively streaming cell —
                 // adjust offset so content below doesn't jump (e.g. image
-                // finished loading and changed the cell's height).
-                ctx.contentOffsetAdjustment = CGPoint(x: 0, y: delta)
+                // finished loading and changed the cell's height), clamped to
+                // legal scroll bounds so short-content / top-edge resizes never
+                // yank the viewport out of bounds and snap back.
+                if abs(clampedDelta) > 0.01 {
+                    ctx.contentOffsetAdjustment = CGPoint(x: 0, y: clampedDelta)
+                }
             } else if isStreamingCell(index) && isAutoScrollPinning && delta > 0 {
                 // [T-ios-stream-natural-transitions] Actively streaming cell
                 // growing at the bottom WHILE pinned to bottom: adjust the

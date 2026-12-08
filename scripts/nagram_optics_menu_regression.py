@@ -132,6 +132,8 @@ def check_wiring_contracts():
     vm_persist = read('Agent/Chat/AIChatViewModel+Persistence.swift')
     whole_msg_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedWholeMessageV3.swift')
     footer_height_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+FooterHeight.swift')
+    msg_layout = read('Agent/MessageList/MessageListLayout.swift')
+    v3_snapshot = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Snapshot.swift')
 
     checks = [
         # 1. Nagram Optics runtime & parameters
@@ -777,10 +779,21 @@ def check_wiring_contracts():
          and 'toggleUserTimestamp()' in whole_msg_v3
          and 'CompletionStampParts(message.timestamp).singleLine' in chat_msg_views
          and 'case .wholeMessage(let mid):' in footer_height_v3
-         and 'snap.reconfigureItems([wholeItem])' in v3_bindings
+         and 'self.reconfigureUserTimestampCell(messageId: targetMsgId)' in v3_bindings
+         and 'snap.reconfigureItems([wholeItem])' in footer_height_v3
          and 'fmtResponseDuration(' in footer_v3
          and 'parts.append("\\(durText) ·")' in footer_v3,
          'User bubbles restore persisted createdAt and toggle matching CompletionStampParts timestamp on tap with V3 cell height reconfigure, and assistant turns measure/persist end-to-end responseDurationSeconds shown in the left usage capsule (Plan B)'),
+        # 33. Zero-jitter tap-to-reveal timestamp/usage toggle (clamp layout contentOffsetAdjustment + top-anchor in-place & inserted footers/user rows)
+        ('let clampedDelta = min(max(viewportTop + delta, minOff), maxOff) - viewportTop' in msg_layout
+         and 'ctx.contentOffsetAdjustment = CGPoint(x: 0, y: clampedDelta)' in msg_layout
+         and 'func reconfigureUserTimestampCell(messageId: UUID) -> Bool' in footer_height_v3
+         and 'func reconfigureInPlaceUsageFooters()' in footer_height_v3
+         and 'func anchorInsertedUsageFooterIfNeeded(' in footer_height_v3
+         and 'layout.beginTopAnchor(index:' in footer_height_v3
+         and 'reconfigureInPlaceUsageFooters()' in v3_snapshot
+         and 'anchorInsertedUsageFooterIfNeeded(inserted: inserted, newItems: newItems)' in v3_snapshot,
+         'Timestamp/usage toggle clamps MessageListLayout contentOffsetAdjustment to legal scroll bounds and top-anchors in-place/inserted footers and user timestamp rows to prevent viewport jump'),
     ]
 
     for ok, msg in checks:
