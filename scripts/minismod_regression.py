@@ -72,5 +72,5 @@ subprocess.run(['xcrun','simctl','bootstatus',uid,'-b'],check=True)
 sdk=subprocess.check_output(['xcrun','--sdk','iphonesimulator','--show-sdk-path'],text=True).strip()
 arch=subprocess.check_output(['uname','-m'],text=True).strip()
 exe=out/'regression'
-subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5','-sdk',sdk,'-target',arch+'-apple-ios16.0-simulator',str(ios/'Views/Chat/TextFadeAnimator.swift'),str(out/'Pinned.swift'),str(out/'Prefix.swift'),str(out/'main.swift'),'-o',str(exe)],check=True)
+subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5','-sdk',sdk,'-target',arch+'-apple-ios16.0-simulator',str(ios/'Views/Chat/TextFadeAnimator.swift'),str(ios/'Views/ContentView/Support/NagramOptics.swift'),str(out/'Pinned.swift'),str(out/'Prefix.swift'),str(out/'main.swift'),'-o',str(exe)],check=True)
 subprocess.run(['xcrun','simctl','spawn',uid,str(exe)],check=True)
