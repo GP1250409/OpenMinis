@@ -107,6 +107,16 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-08 · 修复 iOS 16 打开设置页 `UIViewControllerHierarchyInconsistency` 闪退
+- **根因定位（真机崩溃日志 `Minis-2026-12-08-110446.ips`）**：
+  - `NagramSettingsTrailingHostView.attach(to: vc)` 无条件调用了 `vc.addChild(hostingController)`，紧接着 `NagramSettingsNavBackdropAttachment.syncPerVCChrome` 将 `trailingHost` 插入到祖先控制器视图 `nav.view` 中（`nav.view.insertSubview(trailingHost, aboveSubview: bar)`）。
+  - UIKit 在 `_associatedViewControllerForwardsAppearanceCallbacks:performHierarchyCheck:isRoot:` 检测到子控制器（`hostingController.parent == vc`）的视图被插入了祖先控制器（`nav !== vc`）视图，抛出 `NSInternalInconsistencyException`（`SIGABRT`），导致 iOS 16 点击进入设置页瞬间闪退。
+- **修复方案**：
+  1. `NagramSettingsChrome.swift`：在 `NagramSettingsTrailingHostView` 新增 `detachFromParentControllerIfNeeded()`；当 `vc.navigationController != nil`（由 `nav.view` 托管）时不再调用 `vc.addChild(hostingController)`，保持 `hostingController.parent == nil`（其 `colorScheme`/`appTheme`/`locale`/`layoutDirection` 已由 `NagramSettingsTrailingBarModifier` 显式注入）；并在 `syncPerVCChrome` 插入 `nav.view` 前强制调用 `trailingHost.detachFromParentControllerIfNeeded()` 双重兜底。
+  2. `scripts/accordion-tests/GroupedListCornerTests.swift`：在 `SettingsNavFixture` 根页与二级页补齐真实 `.nagramSettingsTrailingBar` 挂载，断言根页「Done」、push 子页及 pop 回根页均在 `nav.view` 正常显示且 `hostingController.parent == nil`、零崩溃。
+  3. `scripts/nagram_optics_menu_regression.py`：新增第 86 项接线合约锁死 `detachFromParentControllerIfNeeded()` 与 Simulator 回归覆盖。
+- **涉及文件**：`NagramSettingsChrome.swift`、`scripts/accordion-tests/GroupedListCornerTests.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-global-theme-20261206` · 2026-12-08 · 会话视觉配色联动：壁纸代表色缓存 + ShowUI 卡片/代码块/行内代码随壁纸混色 + Markdown 表格细线随主题色 + V3 实时刷新
 - **改动目的**：打通聊天壁纸与主题色在会话内容区的最后 4 处视觉断层，同时严守 `ChatColors.swift` / `MinisUI*` 零依赖隔离红线与长会话无模糊滚动性能：
   1. **壁纸代表色统一缓存（`ChatWallpaper.swift`）**：

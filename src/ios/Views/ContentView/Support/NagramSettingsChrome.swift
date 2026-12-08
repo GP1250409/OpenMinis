@@ -423,18 +423,45 @@ final class NagramSettingsTrailingHostView: UIView {
         )
     }
 
+    func detachFromParentControllerIfNeeded() {
+        if hostingController.parent != nil {
+            hostingController.willMove(toParent: nil)
+            hostingController.removeFromParent()
+        }
+    }
+
     func attach(to vc: UIViewController) {
+        let hostedOnNavigationView = (vc.navigationController != nil)
         if ownerVC !== vc {
             detach()
             ownerVC = vc
-            vc.addChild(hostingController)
-            if vc.navigationController == nil {
+            if hostedOnNavigationView {
+                // `syncPerVCChrome` mounts `self` directly on `nav.view` (above
+                // `nav.navigationBar`). UIKit throws `UIViewControllerHierarchyInconsistency`
+                // on iOS 16 if a child VC (`hostingController.parent == vc`) has its view
+                // inserted into an ancestor VC's view (`nav.view`), and `nav.addChild`
+                // mutates `nav.viewControllers`. Keep `hostingController` unparented — its
+                // SwiftUI environment (`colorScheme`, `appTheme`, `locale`, `layoutDirection`)
+                // is already injected explicitly by `NagramSettingsTrailingBarModifier`.
+                detachFromParentControllerIfNeeded()
+            } else {
+                vc.addChild(hostingController)
+                vc.view.addSubview(self)
+                hostingController.didMove(toParent: vc)
+            }
+            NagramSettingsNavRegistry.registerTrailingHost(self, for: vc)
+        } else if hostedOnNavigationView {
+            // `vc` may have gained a `navigationController` after initial attach.
+            detachFromParentControllerIfNeeded()
+        } else if superview == nil {
+            if hostingController.parent !== vc {
+                detachFromParentControllerIfNeeded()
+                vc.addChild(hostingController)
+                vc.view.addSubview(self)
+                hostingController.didMove(toParent: vc)
+            } else {
                 vc.view.addSubview(self)
             }
-            hostingController.didMove(toParent: vc)
-            NagramSettingsNavRegistry.registerTrailingHost(self, for: vc)
-        } else if superview == nil && vc.navigationController == nil {
-            vc.view.addSubview(self)
         }
         syncGlassLightShadowSuppression()
     }
@@ -2678,6 +2705,10 @@ private final class NagramSettingsNavBackdropAttachment {
         // `nav.navigationBar` (and above the stationary top feather veil) so it
         // never slides horizontally fighting `NagramSettingsPlatterTransitionView`
         // and never gets blurred/dimmed by the top feather veil.
+        // Always detach `hostingController` from any page VC parent before
+        // inserting into `nav.view` to avoid UIKit's
+        // `UIViewControllerHierarchyInconsistency` crash on iOS 16.
+        trailingHost.detachFromParentControllerIfNeeded()
         if trailingHost.superview !== nav.view {
             nav.view.insertSubview(trailingHost, aboveSubview: bar)
         } else if let tIdx = nav.view.subviews.firstIndex(of: trailingHost),

@@ -650,6 +650,12 @@ def check_wiring_contracts():
          and 'NagramOpticsThemeBridge.wallpaperDidChangeNotification' in v3_bindings
          and 'lastWallpaperColorRevision' in v3_bindings,
          'Wallpaper representative color drives ShowUI MUCard, code blocks, inline code (3 sites unified), theme-tinted table borders, and V3 live refresh without breaking standalone isolation'),
+        # 25. iOS 16 UIViewControllerHierarchyInconsistency guard for NagramSettingsTrailingHostView mounted on nav.view
+        ('func detachFromParentControllerIfNeeded()' in settings_chrome
+         and 'let hostedOnNavigationView = (vc.navigationController != nil)' in settings_chrome
+         and 'trailingHost.detachFromParentControllerIfNeeded()' in settings_chrome
+         and '.nagramSettingsTrailingBar {' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
+         'NagramSettingsTrailingHostView detaches hostingController before mounting on nav.view to prevent iOS 16 UIViewControllerHierarchyInconsistency crash, covered by GroupedListCornerTests'),
     ]
 
     for ok, msg in checks:

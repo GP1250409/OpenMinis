@@ -303,10 +303,23 @@ extension AccordionTestApp {
                     }
                     .navigationTitle("Settings")
                     .navigationBarTitleDisplayMode(.inline)
+                    .nagramSettingsTrailingBar {
+                        Button {} label: {
+                            Text("Done")
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
+                    }
                     .navigationDestination(for: String.self) { dest in
                         List { Text(dest) }
                             .navigationTitle(dest)
                             .navigationBarTitleDisplayMode(.inline)
+                            .nagramSettingsTrailingBar {
+                                Button {} label: {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .modifier(LiquidGlassNavBarIconChrome())
+                                }
+                            }
                     }
                 }
                 .modifier(NagramSettingsChrome())
@@ -325,18 +338,30 @@ extension AccordionTestApp {
             return
         }
 
-        // Root screen (depth 1): persistent `<` capsule hidden, no spacer item.
+        // Root screen (depth 1): persistent `<` capsule hidden, no spacer item,
+        // and `.nagramSettingsTrailingBar` mounts visible on `nav.view` with
+        // unparented `hostingController` (iOS 16 `UIViewControllerHierarchyInconsistency` guard).
         let rootVC = nav.viewControllers.first
         let rootHasSpacer = rootVC?.navigationItem.leftBarButtonItems?.contains(where: { $0.customView is NagramSettingsBackSpacerView }) ?? false
         let rootPersistentBtn = nav.navigationBar.subviews.compactMap { $0 as? NagramSettingsBackCapsuleButton }.first
         check(!rootHasSpacer && (rootPersistentBtn == nil || rootPersistentBtn!.isHidden),
               "root Settings screen does not show a back capsule")
+        let rootTrailingHosts = nav.view.subviews.compactMap { $0 as? NagramSettingsTrailingHostView }
+        let visibleRootTrailing = rootTrailingHosts.filter { !$0.isHidden && $0.alpha > 0.99 }
+        check(visibleRootTrailing.count == 1
+              && visibleRootTrailing.allSatisfy { $0.hostingController.parent == nil },
+              "root Settings .nagramSettingsTrailingBar mounts visible on nav.view with unparented hostingController")
 
         // Push 2 levels: Settings -> Providers -> Detail.
         model.path = ["Providers", "Provider Detail"]
         host.view.layoutIfNeeded()
         pump(0.5)
         check(nav.viewControllers.count >= 2, "pushing settings path creates child view controllers")
+        let pushedTrailingHosts = nav.view.subviews.compactMap { $0 as? NagramSettingsTrailingHostView }
+        let visiblePushedTrailing = pushedTrailingHosts.filter { !$0.isHidden && $0.alpha > 0.99 }
+        check(visiblePushedTrailing.count == 1
+              && visiblePushedTrailing.allSatisfy { $0.hostingController.parent == nil },
+              "pushed Settings screen keeps exactly one visible unparented trailing host on nav.view")
 
         let persistentButtons = nav.navigationBar.subviews.compactMap { $0 as? NagramSettingsBackCapsuleButton }
         check(persistentButtons.count == 1, "UINavigationBar hosts a single persistent circular < glass back capsule")
@@ -514,6 +539,15 @@ extension AccordionTestApp {
 
         UserDefaults.standard.set(true, forKey: LiquidGlassLegacySettings.defaultsKey)
         NotificationCenter.default.post(name: LiquidGlassLegacySettings.didChangeNotification, object: nil)
+        model.path = []
+        host.view.layoutIfNeeded()
+        pump(0.6)
+        let restoredRootTrailing = nav.view.subviews
+            .compactMap { $0 as? NagramSettingsTrailingHostView }
+            .filter { !$0.isHidden && $0.alpha > 0.99 }
+        check(restoredRootTrailing.count == 1
+              && restoredRootTrailing.allSatisfy { $0.hostingController.parent == nil },
+              "popping back to root Settings restores visible unparented Done trailing host without hierarchy crash")
         print("SETTINGS_BACK_CAPSULE_UIKIT_PASS diameter=44"); fflush(stdout)
     }
 }
