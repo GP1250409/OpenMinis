@@ -115,9 +115,10 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
      - **层级守卫**：`layoutStationaryEdgeEffect`、`syncPerVCChrome`、`handleTrailingHostUpdate`、`layoutBackdrop` 补全 `nav.isViewLoaded`、`navView.window != nil`、`bar.superview === navView`、`trailingHost.ownerVC === vc` 与防环校验；`prepareBeforePush` / `startPlatterTransition` 透传 `allowTransitionEndpoint: true` 保持 0ms 悬浮胶囊过渡不受影响。
   2. **修复 Default 主题浅色代码块双重压暗（`ChatColors.swift`）**：
      - `be9c75a` 在 Default 浅色模式下先将代表色压暗至 `brightness = 0.14` 再按 `14%` 混入 `.black`，导致最终底色跌至 `#040504`~`#050504`（肉眼与纯黑几乎无差别）。改为 `clampHSB(resolvedRep, maxSat: 0.40, minBri: 0.20, maxBri: 0.72)` 后按 `10%` 混入 `.black`（落入 `#11140F`~`#181613`，可见壁纸微调且 `.systemGreen` 对比度 ≥ 8.41:1）；同时为非 Default 浅色代码块补充 `minBri: 0.84` 防止偏暗自定义图发灰。
-  3. **防回归合约（`scripts/nagram_optics_menu_regression.py`）**：
-     - 新增合约 #25 锁定 `NagramSettingsChrome` 去 `addChild`、`detachParentViewControllerIfNeeded`、`didMoveToWindow` 延后挂载、导航栏/页面一致性守卫及无代码块双重压暗。
-- **涉及文件**：`src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`、`src/ios/Views/Chat/AIChatView/Support/ChatColors.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+  3. **防回归合约与 CI 夹具同步（`scripts/nagram_optics_menu_regression.py`、`scripts/minismod_regression.py`、`scripts/sidebar_recent_regression.py`、`scripts/chart_layout_regression.py`）**：
+     - 新增合约 #25 锁定 `NagramSettingsChrome` 去 `addChild`、`detachParentViewControllerIfNeeded`、`didMoveToWindow` 延后挂载、导航栏/页面一致性守卫及无代码块双重压暗；
+     - 同步修复前置提交 `10e4a16` / `be9c75a` 遗留的 3 处 CI 回归夹具失配：`minismod_regression.py` 补传 `NagramOptics.swift`、`sidebar_recent_regression.py` 对齐 `appTheme.textSecondary` 与 `appTheme.isDefault ? Color.red : appTheme.danger`、`chart_layout_regression.py` 对齐 `MUCard` 的 `ChatColors.showUICardSurface` / `showUICardSurfaceUIColor`。
+- **涉及文件**：`src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`、`src/ios/Views/Chat/AIChatView/Support/ChatColors.swift`、`scripts/nagram_optics_menu_regression.py`、`scripts/minismod_regression.py`、`scripts/sidebar_recent_regression.py`、`scripts/chart_layout_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
 
 ### `mod-global-theme-20261206` · 2026-12-08 · 会话视觉配色联动：壁纸代表色缓存 + ShowUI 卡片/代码块/行内代码随壁纸混色 + Markdown 表格细线随主题色 + V3 实时刷新
 - **改动目的**：打通聊天壁纸与主题色在会话内容区的最后 4 处视觉断层，同时严守 `ChatColors.swift` / `MinisUI*` 零依赖隔离红线与长会话无模糊滚动性能：

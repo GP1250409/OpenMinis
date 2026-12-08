@@ -167,7 +167,7 @@ def source_checks():
     # badge sits AFTER the title, so it cannot move the text edge.
     def title_text(row):
         start = row.index('Text(LocalizedStringKey(label))')
-        anchor = row.index('.foregroundStyle(Color(UIColor.secondaryLabel))', start)
+        anchor = row.index('.foregroundStyle(appTheme.textSecondary)', start)
         block = row[start:row.index('\n', anchor)]
         # Indentation differs by one nesting level in the Recent row; the
         # modifiers themselves must be identical.
@@ -183,7 +183,7 @@ def source_checks():
     # The number is a COUNT derived from the store every pass (never a stored
     # counter), it is hidden at zero, and it keeps working while folded.
     assert 'unreadCount > 0' in recent_row and 'if unreadCount > 0 {' in recent_row
-    assert 'Text(verbatim:' in badge and 'Capsule().fill(Color.red)' in badge, 'a red numeric badge'
+    assert 'Text(verbatim:' in badge and 'Capsule().fill(appTheme.isDefault ? Color.red : appTheme.danger)' in badge, 'a red numeric badge (with theme danger override)'
     assert 'unreadCount: recentUnreadCount(group),' in headers, 'the header is fed the live count'
     assert 'RecentSectionPlanner.unreadCount(ids: group.ids,' in headers
     assert 'unread: sidebarBadgeStore.unreadSessionIds)' in headers, 'count comes from the real unread set'
