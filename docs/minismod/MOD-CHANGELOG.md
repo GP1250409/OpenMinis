@@ -107,6 +107,20 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-appearance-corners-20261208` · 2026-12-08 · 首页 Nagram 顶部折叠搜索栏开关 + 全量胶囊 Nagram 按压/过渡动效统一
+- **改动目的**（基于 `31ad514`）：
+  1. **外观设置新增「首页顶部搜索栏」开关（默认关闭，位于液态玻璃开关后）**：
+     - `AppearanceSettingsView.swift` 新增独立字面量 `@AppStorage("sidebarTopSearchBarEnabled") = false`（保持 `appearance_secondary_regression.py` 独立编译零依赖及 6 个 menu picker 回归契约不变）。
+     - `SidebarNavigationChrome.swift` 移植 Nagram-iOS 顶部搜索栏（`44pt` 全圆角胶囊、`16pt` 水平边距、居中放大镜与占位文字、上滑 `0.77~1.0` 内容淡出 / `0~0.30` 外框淡出渐进折叠；点击展开为液态玻璃输入胶囊 + `44×44pt` 圆形玻璃取消按钮）。
+     - `NativeAccordionList.swift` + `AccordionCollectionLayout.swift` 通过零 `ContentView` 重算桥接 `SidebarTopSearchScrollBridge` 实时同步滚动折叠进度、吸顶标签位置、松手吸附与顶部羽化遮罩高度；开启顶部搜索栏时在 `ContentView+FAB.swift` 中隐藏左下角悬浮搜索按钮。
+  2. **全应用胶囊按钮 Nagram `TouchEffect` 修复与补全**：
+     - 修复 `NagramOptics.swift` 中 `unclipNavigationBarAncestorsIfNeeded()` 在浅色模式 `showsShadow == false` 时提前返回导致顶栏胶囊按压放大被裁剪的问题，并优化 `NagramTouchAttachmentBridge` 对 `_UIButtonBarButton` / `UIControl` 宿主的挂载与反裁剪。
+     - 将 `SoulSettingsView`、`StorageManagementView`、`SkillsManagementView`（详情/文件编辑页）等剩余设置二级页统一迁移至 `.nagramSettingsTrailingBar`，全部纳入 0ms 零延迟托管与 `PlatterTransition`。
+     - 为 `LiquidGlassProminentPillButtonStyle`、`LiquidGlassSecondaryPillButtonStyle`、`AccordionMiniBarSurface`、`MoveToPillSurface`、`MiniAudioPlayerGlassSurface`、`ChatShareFloatingButtonSurface` 统一补齐 `.nagramTouchEffect()`。
+  3. **首页 ⇄ 会话页顶部胶囊接入 Nagram `PlatterTransition` 过渡动画**：
+     - 扩展 `NagramSettingsPlatterTransitionView` 支持 `.center` 角色及 `usesWallpaperTint`，在 `NagramSettingsChrome.swift` 新增 `NagramMainNavPlatterCoordinator`、`NagramMainNavPlatterInstaller`、`NagramChatLegacyBarProbe` / `NagramChatLegacyBarHoldState`，在不触碰 `UINavigationController.isNavigationBarHidden` 的前提下实现 `⚙️ ⇄ <`、`>_ ⇄ ...` 原地液态形变、居中标题胶囊 Materialize/Dematerialize 及侧滑返回中途取消回弹。
+- **涉及文件**：`AppearanceSettingsView.swift`、`SidebarNavigationChrome.swift`、`AccordionCollectionLayout.swift`、`NativeAccordionList.swift`、`ContentView.swift`、`ContentView+NativeAccordion.swift`、`ContentView+SessionList.swift`、`ContentView+FAB.swift`、`ContentView+SidebarToolbar.swift`、`ContentView+Layout.swift`、`NagramOptics.swift`、`LiquidGlassSurface.swift`、`NagramSettingsChrome.swift`、`ChatToolbarHost.swift`、`SoulSettingsView.swift`、`StorageManagementView.swift`、`SkillsManagementView.swift`、`AIChatView+InputBar.swift`、`AudioPlayback.swift`、`ChatShareSelectionView.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-appearance-corners-20261208` · 2026-12-08 · 深色切回跟随系统即时生效 + 代码块/表格 20pt 胶囊圆角边框统一 + 文件/Markdown 预览顶栏半透明羽化
 - **改动目的**（基于 `54f8bc7`）：
   1. **修复深色/浅色切回「跟随系统（System）」需重启才生效（FB8385094）**：

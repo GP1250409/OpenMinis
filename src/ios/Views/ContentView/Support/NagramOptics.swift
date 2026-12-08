@@ -918,7 +918,9 @@ final class NagramGlassUIView: UIView {
             navBarSuppressesShadowInLightMode = suppress
             applyShadow()
         }
-        guard showsShadow else { return }
+        // Always unclip navigation-bar ancestors (even when light-mode drop shadow
+        // is suppressed) so `NagramTouchEffect`'s +20pt liquid press expansion and
+        // rubber stretch never clip against `_UIButtonBarButton` / `_UIHostingView`.
         for ancestor in chain {
             if ancestor.clipsToBounds {
                 ancestor.clipsToBounds = false
@@ -1435,16 +1437,40 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
         }
 
         private func resolveInteractiveHost() -> UIView? {
+            var firstInteractive: UIView?
             var cur = superview
             var depth = 0
+            var navChain: [UIView] = []
+            var foundNavBar = false
             while let v = cur, depth < 12 {
+                if v is UIScrollView || v is UIWindow {
+                    break
+                }
+                if v is UINavigationBar {
+                    foundNavBar = true
+                    break
+                }
+                navChain.append(v)
                 if v.isUserInteractionEnabled && v.bounds.width > 1.0 && v.bounds.height > 1.0 {
-                    return v
+                    if firstInteractive == nil {
+                        firstInteractive = v
+                    }
+                    let className = NSStringFromClass(type(of: v))
+                    if v is UIControl || className.contains("ButtonBarButton") || className.contains("TrailingHostView") {
+                        firstInteractive = v
+                        break
+                    }
                 }
                 cur = v.superview
                 depth += 1
             }
-            return superview
+            if foundNavBar {
+                for ancestor in navChain {
+                    if ancestor.clipsToBounds { ancestor.clipsToBounds = false }
+                    if ancestor.layer.masksToBounds { ancestor.layer.masksToBounds = false }
+                }
+            }
+            return firstInteractive ?? superview
         }
 
         private func resolveMatchingGlassView(in host: UIView) -> NagramGlassUIView? {

@@ -26,6 +26,32 @@ extension ContentView {
         // One stable toolbar owner across native/search/selection renderers.
         // A renderer swap must not remove the root's navigation preferences.
         .modifier(SidebarNavigationChrome { sidebarToolbarContent })
+        .environment(
+            \.sidebarTopSearchChrome,
+            SidebarTopSearchChromeConfig(
+                visible: sidebarTopSearchBarEnabled && !isSelecting,
+                active: showSearchBar,
+                bridge: sidebarTopSearchBridge
+            )
+        )
+        .overlay(alignment: .top) {
+            if sidebarTopSearchBarEnabled && !isSelecting {
+                SidebarTopSearchBar(
+                    model: sidebarTopSearchBridge.barModel,
+                    showSearchBar: $showSearchBar,
+                    searchText: $searchText,
+                    searchFocused: $searchFocused,
+                    onActivate: {
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                            showSearchBar = true
+                        }
+                        DispatchQueue.main.async { searchFocused = true }
+                    },
+                    onSearchChanged: { scheduleSearch() },
+                    onDismiss: { dismissSearch() }
+                )
+            }
+        }
         // Hardware ⌘F → focus search, available while the session list is on
         // screen (iPad/Mac keyboards). A zero-opacity button carries the
         // shortcut without affecting layout; it lives in the list's view tree so
@@ -370,6 +396,13 @@ extension ContentView {
         .opacity(didInitialLoad ? 1 : 0)
         .overlay { if didInitialLoad, filteredSessions.isEmpty, !isSearching { emptyState } }
         .overlay(alignment: .top) { folderMiniBarOverlay(scrollProxy) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if sidebarTopSearchBarEnabled && !isSelecting {
+                Color.clear
+                    .frame(height: SidebarTopSearchMetrics.slotHeight)
+                    .allowsHitTesting(false)
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if isSelecting { selectionToolbar }
             else if !hidesFABForOnboarding(listIsEmpty: filteredSessions.isEmpty) { fabRow }
@@ -381,7 +414,7 @@ extension ContentView {
         // bg-snapshot dismiss) and must not push the New/Search FABs up. With
         // the search bar open its TextField legitimately rises with the
         // keyboard, so normal avoidance is restored.
-        .ignoresSafeArea(.keyboard, edges: showSearchBar ? [] : .bottom)
+        .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         )
     }
 
@@ -478,6 +511,13 @@ extension ContentView {
         .opacity(didInitialLoad ? 1 : 0)
         .overlay { if didInitialLoad, displaySessions.isEmpty, !isSearching { emptyState } }
         .overlay(alignment: .top) { folderMiniBarOverlay(scrollProxy) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if sidebarTopSearchBarEnabled && !isSelecting {
+                Color.clear
+                    .frame(height: SidebarTopSearchMetrics.slotHeight)
+                    .allowsHitTesting(false)
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if isSelecting { selectionToolbar }
             else if !hidesFABForOnboarding(listIsEmpty: displaySessions.isEmpty) { fabRow }
@@ -486,7 +526,7 @@ extension ContentView {
         // list above — see that call site for the full rationale. On iPad the
         // sidebar column never hosts a keyboard unless the inline search bar
         // is open (the chat column's composer avoidance is its own subtree).
-        .ignoresSafeArea(.keyboard, edges: showSearchBar ? [] : .bottom)
+        .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         }
     }
 }

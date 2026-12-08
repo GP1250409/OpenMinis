@@ -110,16 +110,14 @@ struct SoulSettingsView: View {
         }
         .navigationTitle(AppLocalized("Soul"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    save()
-                } label: {
-                    Text(AppLocalized("Save"))
-                        .modifier(LiquidGlassNavBarPillChrome())
-                }
-                .disabled(!isDirty || isBodyOverLimit)
+        .nagramSettingsTrailingBar {
+            Button {
+                save()
+            } label: {
+                Text(AppLocalized("Save"))
+                    .modifier(LiquidGlassNavBarPillChrome())
             }
+            .disabled(!isDirty || isBodyOverLimit)
         }
         .onAppear(perform: reload)
         // Using .alert (not .confirmationDialog) so the dialog stays

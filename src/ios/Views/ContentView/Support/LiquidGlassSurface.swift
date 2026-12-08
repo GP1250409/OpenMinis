@@ -1144,6 +1144,12 @@ struct LiquidGlassProminentPillButtonStyle: ButtonStyle {
     var tint: Color = .accentColor
     var foreground: Color = .white
     @Environment(\.isEnabled) private var isEnabled
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+
+    private var usesNagramLift: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return glassEnabled && isEnabled
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -1161,7 +1167,8 @@ struct LiquidGlassProminentPillButtonStyle: ButtonStyle {
                     .shadow(color: tint.opacity(0.28), radius: 12, y: 4)
             }
             .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .nagramTouchEffect(sizeIncrease: 14, enabled: usesNagramLift)
+            .scaleEffect(!usesNagramLift && configuration.isPressed ? 0.97 : 1.0)
             .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1.0) : 0.45)
             .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
     }
@@ -1171,7 +1178,13 @@ struct LiquidGlassProminentPillButtonStyle: ButtonStyle {
 /// paired beneath a prominent sheet CTA button.
 struct LiquidGlassSecondaryPillButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+
+    private var usesNagramLift: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return glassEnabled && isEnabled
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         let _ = chatThemeId
@@ -1184,11 +1197,11 @@ struct LiquidGlassSecondaryPillButtonStyle: ButtonStyle {
                 shape: Capsule(),
                 style: .navBarButton,
                 fallbackMaterial: .regularMaterial,
-                interactiveOnModernOS: false
+                interactiveOnModernOS: true
             ))
             .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1.0) : 0.45)
+            .scaleEffect(!usesNagramLift && configuration.isPressed ? 0.97 : 1.0)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.86 : 1.0) : 0.45)
             .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }

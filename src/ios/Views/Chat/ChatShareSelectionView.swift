@@ -914,6 +914,7 @@ private struct ChatShareFloatingButtonSurface: ViewModifier {
             content
                 .buttonStyle(.plain)
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
+                .nagramTouchEffect()
         } else {
             content
                 .buttonStyle(.plain)

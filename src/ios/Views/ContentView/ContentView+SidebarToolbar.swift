@@ -355,6 +355,7 @@ extension ContentView {
                         .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                                                              shadowPolicy: .noneInLightMode))
                 }
+                .accessibilityIdentifier("home.nav.settings")
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -377,6 +378,7 @@ extension ContentView {
                         .font(.system(size: 15, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
                 }
+                .accessibilityIdentifier("home.nav.alarms")
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -504,6 +506,7 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
                     .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                                                              shadowPolicy: .noneInLightMode))
             }
+            .accessibilityIdentifier("home.nav.tools")
         } else {
             nativeMenu()
         }

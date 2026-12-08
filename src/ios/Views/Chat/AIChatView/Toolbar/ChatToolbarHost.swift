@@ -274,7 +274,12 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTheme) private var appTheme
+    @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var layoutDirection
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @StateObject private var barHoldState = NagramChatLegacyBarHoldState()
 
     private var isActive: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -307,9 +312,26 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                 }
                 title()
             }
+            .opacity(barHoldState.isHeld ? 0.0 : 1.0)
             .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight)
             .padding(.horizontal, 12)
             .padding(.vertical, 2)
+            .background(
+                NagramChatLegacyBarProbe(
+                    holdState: barHoldState,
+                    titleContentOnly: AnyView(
+                        title()
+                            .environment(\.nagramSuppressGlassSurface, true)
+                            .environment(\.colorScheme, colorScheme)
+                            .environment(\.appTheme, appTheme)
+                            .environment(\.locale, locale)
+                            .environment(\.layoutDirection, layoutDirection)
+                            .allowsHitTesting(false)
+                    )
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            )
         }
     }
 }
@@ -716,6 +738,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         func setupLegacyGlassIfNeeded() {
             if #available(iOS 26.0, *) { return }
             guard glassDisc == nil else { return }
+            clipsToBounds = false
             let disc = LiquidGlassUIKitDiscView(frame: CGRect(x: 0, y: 0, width: Self.glassDiameter, height: Self.glassDiameter))
             disc.usesWallpaperTint = true
             insertSubview(disc, at: 0)

@@ -425,6 +425,8 @@ struct ContentView: View {
     @State var fabActions = FABActionChannel()
 
     // Search
+    @AppStorage(SidebarTopSearchMetrics.defaultsKey) var sidebarTopSearchBarEnabled: Bool = false
+    @State var sidebarTopSearchBridge = SidebarTopSearchScrollBridge()
     @State var showSearchBar = false
     var isSearching: Bool { showSearchBar && !searchText.isEmpty }
     @State var searchText = ""

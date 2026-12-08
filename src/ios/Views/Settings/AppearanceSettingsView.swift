@@ -405,6 +405,9 @@ struct AppearanceSettingsView: View {
     /// [MOD ios16-liquid-glass] Literal key matching `LiquidGlassLegacySettings.defaultsKey`
     /// so this file stays standalone-compilable in the settings harness.
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassLegacyEnabled: Bool = true
+    /// [MOD nagram-top-search] Literal key matching `SidebarTopSearchMetrics.defaultsKey`
+    /// (default OFF) so this file stays standalone-compilable in the settings harness.
+    @AppStorage("sidebarTopSearchBarEnabled") private var sidebarTopSearchBarEnabled: Bool = false
     @ObservedObject private var fontSettings = FontSettings.shared
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @State private var pickedWallpaperItem: PhotosPickerItem?
@@ -527,6 +530,21 @@ struct AppearanceSettingsView: View {
                             : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–18. Turn off to restore the original opaque style."
                     )
                 }
+            }
+
+            Section {
+                Toggle(
+                    isZhLocale ? "首页顶部搜索栏" : "Home Top Search Bar",
+                    isOn: $sidebarTopSearchBarEnabled
+                )
+            } header: {
+                Text(isZhLocale ? "首页搜索" : "Home Search")
+            } footer: {
+                Text(
+                    isZhLocale
+                        ? "在首页导航栏下方显示 Nagram 风格顶部搜索栏，上滑列表自动折叠、回到顶部展开；开启后隐藏底部悬浮搜索按钮。"
+                        : "Show a Nagram-style search bar below the home navigation bar that collapses as you scroll and expands at the top. Hides the floating bottom search button when enabled."
+                )
             }
 
             Section {

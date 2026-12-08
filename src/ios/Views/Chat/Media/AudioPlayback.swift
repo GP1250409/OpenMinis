@@ -341,6 +341,7 @@ private struct MiniAudioPlayerGlassSurface: ViewModifier {
             content
                 .clipShape(Capsule())
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
+                .nagramTouchEffect()
         } else {
             content
                 .background {

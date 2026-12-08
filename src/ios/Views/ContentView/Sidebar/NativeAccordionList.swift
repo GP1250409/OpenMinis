@@ -34,13 +34,25 @@ struct NativeAccordionList: UIViewControllerRepresentable {
     var sections: [AccordionRenderSection]
     var viewport: AccordionViewportState
     var bottomInset: CGFloat = 76
+    var topSearchBarEnabled: Bool = false
+    var topSearchActive: Bool = false
+    var topSearchBridge: SidebarTopSearchScrollBridge? = nil
     var toggle: (String) -> Void
     var render: (SidebarGroup, Int, AccordionCellRole) -> AnyView
     func makeUIViewController(context: Context) -> NativeAccordionController {
-        NativeAccordionController(viewport: viewport, bottomInset: bottomInset)
+        let controller = NativeAccordionController(viewport: viewport, bottomInset: bottomInset)
+        controller.topSearchBarEnabled = topSearchBarEnabled
+        controller.topSearchActive = topSearchActive
+        controller.topSearchBridge = topSearchBridge
+        return controller
     }
     func updateUIViewController(_ controller: NativeAccordionController, context: Context) {
         controller.bottomInset = bottomInset
+        controller.updateTopSearchConfig(
+            enabled: topSearchBarEnabled,
+            active: topSearchActive,
+            bridge: topSearchBridge
+        )
         controller.onToggle = toggle
         controller.receive(sections, render: render)
     }
@@ -168,6 +180,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     private var pending: ([AccordionRenderSection], Renderer)?
     private let viewport: AccordionViewportState
     var bottomInset: CGFloat
+    var topSearchBarEnabled: Bool = false
+    var topSearchActive: Bool = false
+    weak var topSearchBridge: SidebarTopSearchScrollBridge?
     var onToggle: ((String) -> Void)?
     private var restored = false
     private var link: CADisplayLink?
@@ -327,12 +342,43 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         return nil
     }
 
+    func updateTopSearchConfig(enabled: Bool, active: Bool, bridge: SidebarTopSearchScrollBridge?) {
+        let enabledChanged = (topSearchBarEnabled != enabled)
+        let activeChanged = (topSearchActive != active)
+        topSearchBarEnabled = enabled
+        topSearchActive = active
+        topSearchBridge = bridge
+        guard isViewLoaded else { return }
+        if enabledChanged {
+            let oldTop = collection.contentInset.top
+            let wasAtTop = abs(collection.contentOffset.y + oldTop) <= 1.5
+            let newTop = resolvedTopInset()
+            let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
+            collection.contentInset.top = newTop
+            collection.contentInset.bottom = bottom
+            collection.scrollIndicatorInsets = UIEdgeInsets(top: newTop, left: 0, bottom: bottom, right: 0)
+            if wasAtTop {
+                collection.setContentOffset(CGPoint(x: 0, y: -newTop), animated: false)
+            }
+            if !enabled {
+                accordionLayout.stickyTopOffset = 0
+                accordionLayout.invalidateLayout()
+                bridge?.resetExpanded()
+            }
+            view.setNeedsLayout()
+        }
+        if enabledChanged || activeChanged {
+            updateTopSearchBarProgress()
+            updateMiniBar()
+        }
+    }
+
     /// Computes the exact top scroll inset when `FloatingSidebarSurface` extends
     /// this controller behind the transparent navigation bar. SwiftUI's
     /// `.ignoresSafeArea(.container, edges: .top)` can zero out `safeAreaInsets.top`
     /// on iOS 16–18 representables, so cross-check against the navigation bar's
     /// actual window-space bottom edge.
-    private func resolvedTopInset() -> CGFloat {
+    private func resolvedNavBarInset() -> CGFloat {
         var top = max(0, view.safeAreaInsets.top)
         guard let window = view.window else { return top }
         let viewTopInWindow = view.convert(CGPoint.zero, to: window).y
@@ -354,6 +400,38 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         let geometricTop = max(0, expectedTopEdgeInWindow - viewTopInWindow)
         top = max(top, geometricTop)
         return top
+    }
+
+    private func resolvedTopInset() -> CGFloat {
+        resolvedNavBarInset() + (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)
+    }
+
+    private func updateTopSearchBarProgress() {
+        guard isViewLoaded else { return }
+        guard topSearchBarEnabled else {
+            if accordionLayout.stickyTopOffset != 0 {
+                accordionLayout.stickyTopOffset = 0
+                accordionLayout.invalidateLayout()
+            }
+            topSearchBridge?.resetExpanded()
+            return
+        }
+        if topSearchActive {
+            if accordionLayout.stickyTopOffset != 0 {
+                accordionLayout.stickyTopOffset = 0
+                accordionLayout.invalidateLayout()
+            }
+            topSearchBridge?.updateExpansionProgress(1.0)
+            return
+        }
+        let scrolled = collection.contentOffset.y + collection.adjustedContentInset.top
+        let progress = SidebarTopSearchMetrics.expansionProgress(forScrolledDistance: scrolled)
+        let targetSticky = SidebarTopSearchMetrics.slotHeight * (1.0 - progress)
+        if abs(accordionLayout.stickyTopOffset - targetSticky) > 0.25 {
+            accordionLayout.stickyTopOffset = targetSticky
+            accordionLayout.invalidateLayout()
+        }
+        topSearchBridge?.updateExpansionProgress(progress)
     }
 
     override func viewDidLayoutSubviews() {
@@ -387,6 +465,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
                 inset: collection.adjustedContentInset)
             collection.setContentOffset(CGPoint(x: 0, y: y), animated: false)
         }
+        updateTopSearchBarProgress()
         updateMiniBar()
     }
     override func viewWillDisappear(_ animated: Bool) {
@@ -676,8 +755,27 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        updateTopSearchBarProgress()
         if link == nil { updateMiniBar() }
         else { updateLiveCardClips() }
+    }
+    func scrollViewWillEndDragging(
+        _ scrollView: UIScrollView,
+        withVelocity velocity: CGPoint,
+        targetContentOffset: UnsafeMutablePointer<CGPoint>
+    ) {
+        guard topSearchBarEnabled, !topSearchActive else { return }
+        let topInset = scrollView.adjustedContentInset.top
+        let slot = SidebarTopSearchMetrics.slotHeight
+        let targetScrolled = targetContentOffset.pointee.y + topInset
+        guard targetScrolled > 0.5 && targetScrolled < slot - 0.5 else { return }
+        let maxOffset = max(
+            -topInset,
+            accordionLayout.naturalHeight - scrollView.bounds.height + scrollView.adjustedContentInset.bottom
+        )
+        let shouldExpand = velocity.y < -0.15 || (velocity.y <= 0.15 && targetScrolled < slot * 0.5)
+        let snappedY = shouldExpand ? -topInset : min(maxOffset, -topInset + slot)
+        targetContentOffset.pointee.y = snappedY
     }
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         // A real gesture owns the scroll position. Finish once, then never
@@ -686,7 +784,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     }
     private func updateMiniBar() {
         guard isViewLoaded, link == nil else { return }
-        let top = collection.contentOffset.y + collection.adjustedContentInset.top
+        let top = collection.contentOffset.y + collection.adjustedContentInset.top - accordionLayout.stickyTopOffset
         let found = sections.indices.first { i in
             sections[i].group.folderId != nil && sections[i].expanded && !sections[i].members.isEmpty
                 && accordionLayout.starts.indices.contains(i)
@@ -710,7 +808,10 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
         let barWidth = min(320, max(0, view.bounds.width - 48))
         let barX = (view.bounds.width - barWidth) / 2
-        miniBarHost?.view.frame = CGRect(x: barX, y: resolvedTopInset() + 8, width: barWidth, height: 48)
+        let extraTop = topSearchBarEnabled
+            ? SidebarTopSearchMetrics.slotHeight * (topSearchActive ? 1.0 : (topSearchBridge?.expansionProgress ?? 1.0))
+            : 0
+        miniBarHost?.view.frame = CGRect(x: barX, y: resolvedNavBarInset() + extraTop + 8, width: barWidth, height: 48)
         miniBarHost?.view.isHidden = false
     }
     @objc private func revealHeader() {
@@ -774,6 +875,7 @@ private struct AccordionMiniBarSurface: ViewModifier {
         } else if liquidGlassEnabled {
             content
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
+                .nagramTouchEffect()
         } else {
             content
                 .background(.ultraThinMaterial, in: Capsule())

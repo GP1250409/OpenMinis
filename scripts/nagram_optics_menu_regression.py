@@ -121,6 +121,10 @@ def check_wiring_contracts():
     mic_button = read('Views/Chat/AIChatView/Composer/MicButton.swift')
     send_button = read('Views/Chat/AIChatView/Composer/ChatSendButton.swift')
     inline_voice = read('Views/Chat/Voice/InlineVoiceInputView.swift')
+    soul_settings = read('Views/Settings/SoulSettingsView.swift')
+    content_layout = read('Views/ContentView/ContentView+Layout.swift')
+    sidebar_toolbar = read('Views/ContentView/ContentView+SidebarToolbar.swift')
+    audio_playback = read('Views/Chat/Media/AudioPlayback.swift')
 
     checks = [
         # 1. Nagram Optics runtime & parameters
@@ -717,6 +721,43 @@ def check_wiring_contracts():
          and 'usesCustomLegacyGlassBar: true' in ai_chat_messages
          and 'enforceHiddenNavBarIfRestingTop()' in surface,
          'SheetOverlayView and LiquidGlassInteractivePopRestorer keep system UINavigationBar hidden on custom-glass AIChatView so dismissed sheets cannot resurface a transparent bar blocking < and ... taps'),
+        # 29. Nagram home top search bar toggle (default OFF, placed after Liquid Glass) & scroll-driven collapse
+        ('@AppStorage("sidebarTopSearchBarEnabled") private var sidebarTopSearchBarEnabled: Bool = false' in appearance_settings
+         and appearance_settings.index('sidebarTopSearchBarEnabled') > appearance_settings.index('liquidGlassLegacyEnabled')
+         and 'enum SidebarTopSearchMetrics' in sidebar_chrome
+         and 'struct SidebarTopSearchBar: View' in sidebar_chrome
+         and 'final class SidebarTopSearchScrollBridge' in sidebar_chrome
+         and 'innerContentAlpha(for expansionProgress:' in sidebar_chrome
+         and 'outerBackgroundAlpha(for expansionProgress:' in sidebar_chrome
+         and 'var stickyTopOffset: CGFloat = 0' in accordion_layout
+         and 'updateTopSearchBarProgress()' in accordion
+         and 'scrollViewWillEndDragging(' in accordion
+         and 'if !sidebarTopSearchBarEnabled {' in fab
+         and 'SidebarTopSearchBar(' in session_list,
+         'AppearanceSettingsView exposes default-OFF Home Top Search Bar toggle right after Liquid Glass, and Home renders Nagram scroll-collapsing top search bar while hiding the bottom search FAB'),
+        # 30. Full Nagram TouchEffect (unclipped light-mode nav bar & UIControl host resolution) + all Settings push subpages on .nagramSettingsTrailingBar
+        ('guard showsShadow else { return }' not in optics
+         and 'className.contains("ButtonBarButton")' in optics
+         and 'nagramTouchEffect(sizeIncrease: 14' in surface
+         and '.nagramSettingsTrailingBar {' in soul_settings
+         and '.nagramSettingsTrailingBar {' in storage_mgmt
+         and skills_mgmt.count('.nagramSettingsTrailingBar {') >= 3
+         and '.nagramTouchEffect()' in accordion
+         and '.nagramTouchEffect()' in input_bar
+         and '.nagramTouchEffect()' in audio_playback
+         and '.nagramTouchEffect()' in chat_share,
+         'All Settings push subpages use .nagramSettingsTrailingBar for PlatterTransition, nav-bar capsules stay unclipped in Light Mode, and floating glass pills enable Nagram TouchEffect'),
+        # 31. Home <-> Chat main NavigationStack PlatterTransition (⚙️ <-> <, >_ <-> ..., center title materialize/dematerialize)
+        ('case center' in settings_chrome
+         and 'final class NagramMainNavPlatterCoordinator' in settings_chrome
+         and 'struct NagramMainNavPlatterInstaller: UIViewRepresentable' in settings_chrome
+         and 'struct NagramChatLegacyBarProbe: UIViewRepresentable' in settings_chrome
+         and 'final class NagramChatLegacyBarHoldState: ObservableObject' in settings_chrome
+         and 'NagramChatLegacyBarProbe(' in toolbar_host
+         and 'NagramMainNavPlatterInstaller()' in content_layout
+         and '.accessibilityIdentifier("home.nav.settings")' in sidebar_toolbar
+         and '.accessibilityIdentifier("home.nav.tools")' in sidebar_toolbar,
+         'Home <-> Chat NavigationStack runs NagramSettingsPlatterTransitionView for leading/trailing morphing and center title materialize/dematerialize without altering hidden nav bar invariants'),
     ]
 
     for ok, msg in checks:

@@ -822,15 +822,13 @@ private struct SkillDetailView: View {
         }
         .navigationTitle(skill?.name ?? "Skill")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { shareSkill() } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 15, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
-                }
-                .disabled(skill == nil)
+        .nagramSettingsTrailingBar {
+            Button { shareSkill() } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 15, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
             }
+            .disabled(skill == nil)
         }
         .onAppear { refreshUpdatedAgo() }
         .sheet(isPresented: Binding(get: { shareZipURL != nil }, set: { if !$0 { cleanupShareZip() } })) {
@@ -1046,15 +1044,13 @@ private struct SkillFileDetailView: View {
             }
             .navigationTitle(fileName)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+            .nagramSettingsTrailingBar {
                 if hasChanges {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            save()
-                        } label: {
-                            Text(AppLocalized("Save"))
-                                .modifier(LiquidGlassNavBarPillChrome())
-                        }
+                    Button {
+                        save()
+                    } label: {
+                        Text(AppLocalized("Save"))
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                 }
             }

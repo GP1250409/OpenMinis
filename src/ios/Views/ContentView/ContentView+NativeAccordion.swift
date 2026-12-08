@@ -27,11 +27,18 @@ extension ContentView {
         }
         return AnyView(
             FloatingSidebarSurface {
-                NativeAccordionList(sections: items, viewport: accordionViewport, bottomInset: nativeFabInset,
+                NativeAccordionList(
+                    sections: items,
+                    viewport: accordionViewport,
+                    bottomInset: nativeFabInset,
+                    topSearchBarEnabled: sidebarTopSearchBarEnabled && !isSelecting,
+                    topSearchActive: showSearchBar,
+                    topSearchBridge: sidebarTopSearchBridge,
                     toggle: { id in toggleFolderCollapsed(id) },
                     render: { group, index, role in
                         nativeAccordionCell(group, index: index, role: role)
-                    })
+                    }
+                )
                 .opacity(didInitialLoad ? 1 : 0)
                 .overlay { if didInitialLoad, filteredSessions.isEmpty { emptyState } }
             } controls: {
@@ -46,7 +53,7 @@ extension ContentView {
                         }
                 }
             }
-            .ignoresSafeArea(.keyboard, edges: showSearchBar ? [] : .bottom)
+            .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         )
     }
 

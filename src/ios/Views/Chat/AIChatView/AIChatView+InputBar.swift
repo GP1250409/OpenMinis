@@ -549,6 +549,7 @@ private struct MoveToPillSurface: ViewModifier {
             content
                 .clipShape(Capsule())
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
+                .nagramTouchEffect()
         } else {
             content
                 .background(.ultraThinMaterial)

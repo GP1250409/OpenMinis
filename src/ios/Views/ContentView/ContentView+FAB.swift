@@ -335,6 +335,9 @@ extension ContentView {
 
             // Search and New Chat share `fabRow` visibility (`!hidesFABForOnboarding`),
             // so both buttons render synchronously on cold launch without waiting for hydration.
+            // When the Nagram home top search bar is enabled, hide the bottom search FAB &
+            // inline search bar (keeping only the New Chat FAB).
+            if !sidebarTopSearchBarEnabled {
             if showSearchBar {
                 // Inline search bar — fills space between edges, leaving room for New Chat
                 GeometryReader { geo in
@@ -393,6 +396,7 @@ extension ContentView {
                     insertion: .scale(scale: 0.85, anchor: fabOnLeft ? .leading : .trailing).combined(with: .opacity),
                     removal: .scale(scale: 0.85, anchor: fabOnLeft ? .leading : .trailing).combined(with: .opacity)
                 ))
+            }
             }
         }
         .frame(height: 56)

@@ -1053,11 +1053,32 @@ private enum NagramSettingsNavRegistry {
         }
     }
 
+    private final class WeakMainPlatterBox: NSObject {
+        weak var coordinator: NagramMainNavPlatterCoordinator?
+        init(_ coordinator: NagramMainNavPlatterCoordinator) {
+            self.coordinator = coordinator
+        }
+    }
+
     private static var didSwizzle = false
     nonisolated(unsafe) private static var attachmentKey: UInt8 = 0
     nonisolated(unsafe) private static var barAttachmentKey: UInt8 = 0
     nonisolated(unsafe) private static var managedNavItemKey: UInt8 = 0
     nonisolated(unsafe) private static var trailingHostKey: UInt8 = 0
+    nonisolated(unsafe) private static var mainPlatterKey: UInt8 = 0
+
+    static func registerMainPlatter(_ coordinator: NagramMainNavPlatterCoordinator, for nav: UINavigationController) {
+        installHooksIfNeeded()
+        objc_setAssociatedObject(nav, &mainPlatterKey, WeakMainPlatterBox(coordinator), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func unregisterMainPlatter(for nav: UINavigationController) {
+        objc_setAssociatedObject(nav, &mainPlatterKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func mainPlatterCoordinator(for nav: UINavigationController) -> NagramMainNavPlatterCoordinator? {
+        (objc_getAssociatedObject(nav, &mainPlatterKey) as? WeakMainPlatterBox)?.coordinator
+    }
 
     static func registerTrailingHost(_ host: NagramSettingsTrailingHostView, for vc: UIViewController) {
         objc_setAssociatedObject(vc, &trailingHostKey, WeakTrailingHostBox(host), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
@@ -1116,6 +1137,9 @@ private enum NagramSettingsNavRegistry {
 
     static func snapshotTrailingButtonsBeforeTransition(on nav: UINavigationController) {
         if #available(iOS 26.0, *) { return }
+        if let mainCoord = mainPlatterCoordinator(for: nav) {
+            mainCoord.prepareBeforePop(in: nav)
+        }
         guard let box = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
               let attachment = box.attachment else {
             return
@@ -1125,6 +1149,9 @@ private enum NagramSettingsNavRegistry {
 
     static func prepareBeforePush(_ viewController: UIViewController, on nav: UINavigationController) {
         if #available(iOS 26.0, *) { return }
+        if let mainCoord = mainPlatterCoordinator(for: nav) {
+            mainCoord.prepareBeforePush(viewController, in: nav)
+        }
         guard let box = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
               let attachment = box.attachment else {
             return
@@ -1205,6 +1232,9 @@ private enum NagramSettingsNavRegistry {
         animated: Bool
     ) {
         if #available(iOS 26.0, *) { return }
+        if let mainCoord = mainPlatterCoordinator(for: nav) {
+            mainCoord.handleStackTransition(on: nav, previousCount: previousCount, animated: animated)
+        }
         guard let box = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
               let attachment = box.attachment else {
             return
@@ -2951,6 +2981,7 @@ private final class NagramSettingsGlassHold {
 private final class NagramSettingsPlatterTransitionView: UIView {
     enum Role: Hashable {
         case leading
+        case center
         case trailing(Int)
 
         var rightIndex: Int? {
@@ -2959,7 +2990,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         }
 
         static func all(rightCount: Int) -> [Role] {
-            var roles: [Role] = [.leading]
+            var roles: [Role] = [.leading, .center]
             if rightCount > 0 {
                 for idx in 0..<rightCount {
                     roles.append(.trailing(idx))
@@ -2982,6 +3013,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         let pressScale: CGFloat
         let pressGlow: CGFloat
         let signature: String
+        var usesWallpaperTint: Bool = false
     }
 
     struct Side {
@@ -3062,13 +3094,14 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         var blurRadius: CGFloat = NagramNavigationGlassSettings.blurRadius
         var tintColor: UIColor?
         var isDark: Bool
+        var usesWallpaperTint: Bool
         var items: [Items] = []
         var isLeaving: Bool = false
         var kick: NagramKickCurve?
         var isMatched: Bool = false
         var partner: Role?
 
-        init(role: Role, frame: CGRect, tintColor: UIColor?, isDark: Bool) {
+        init(role: Role, frame: CGRect, tintColor: UIColor?, isDark: Bool, usesWallpaperTint: Bool = false) {
             self.role = role
             let container = UIView()
             container.backgroundColor = .clear
@@ -3082,6 +3115,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
             glass.suppressesShadowInLightMode = true
             glass.overrideUserInterfaceStyle = isDark ? .dark : .light
             glass.customTintColor = tintColor
+            glass.usesWallpaperTint = usesWallpaperTint
             glass.isUserInteractionEnabled = false
             container.addSubview(glass)
             self.glass = glass
@@ -3099,6 +3133,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
             self.dematerialization = .constant(0.0, restThreshold: 0.001)
             self.tintColor = tintColor
             self.isDark = isDark
+            self.usesWallpaperTint = usesWallpaperTint
         }
 
         func frame(at time: Double) -> CGRect {
@@ -3310,7 +3345,13 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         let from = side(for: fromSideKind)
         for role in Role.all(rightCount: rightRoleCount) {
             guard let slot = from.slots[role] else { continue }
-            let platter = Platter(role: role, frame: slot.frame, tintColor: slot.tintColor, isDark: from.isDark)
+            let platter = Platter(
+                role: role,
+                frame: slot.frame,
+                tintColor: slot.tintColor,
+                isDark: from.isDark,
+                usesWallpaperTint: slot.usesWallpaperTint
+            )
             if abs(slot.pressScale - 1.0) > 0.005 {
                 platter.press = NagramSpringCurve(
                     startTime: 0.0,
@@ -3388,6 +3429,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
                     platter.animateFrame(to: slot.frame, spring: currentMotion.transition, at: time)
                     platter.dematerialization = platter.dematerialization.retargeted(at: time, to: 0.0, spring: currentMotion.transition)
                     platter.isDark = target.isDark
+                    platter.usesWallpaperTint = slot.usesWallpaperTint
 
                     let currentItems = platter.items.first(where: { !$0.isLeaving })
                     if currentItems?.side != targetKind {
@@ -3421,7 +3463,13 @@ private final class NagramSettingsPlatterTransitionView: UIView {
                     }
                 } else {
                     // Only target side has this role: Matched Morph insertion OR Materialize in place.
-                    let platter = Platter(role: role, frame: slot.frame, tintColor: slot.tintColor, isDark: target.isDark)
+                    let platter = Platter(
+                        role: role,
+                        frame: slot.frame,
+                        tintColor: slot.tintColor,
+                        isDark: target.isDark,
+                        usesWallpaperTint: slot.usesWallpaperTint
+                    )
                     let oldPartners = oldRight.filter { ($0.role.rightIndex ?? 0) < (role.rightIndex ?? 0) }
                     if role.rightIndex != nil, !currentMotion.reduce,
                        let partnerIndex = NagramNavigationGlassSettings.nearestPartner(
@@ -3701,6 +3749,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         platter.container.layer.opacity = Float(1.0 - d)
         platter.glass.overrideUserInterfaceStyle = platter.isDark ? .dark : .light
         platter.glass.customTintColor = platter.tintColor
+        platter.glass.usesWallpaperTint = platter.usesWallpaperTint
         platter.glass.bounds = bounds
         platter.glass.center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
         platter.glass.setNeedsLayout()
@@ -4411,5 +4460,812 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
 
     static func dismantleUIViewController(_ uiViewController: HostViewController, coordinator: Coordinator) {
         coordinator.dismantle()
+    }
+}
+
+// MARK: - Home <-> Chat Main NavigationStack Platter Transition (iOS 16–25)
+
+/// Associates each pushed `AIChatView` hosting controller with its active
+/// `ChatLegacyGlassNavBar` probe so `NagramMainNavPlatterCoordinator` can read
+/// exact `<` / title / `...` frames, live press scale, and content-only title
+/// views without touching `UINavigationController.isNavigationBarHidden`.
+@MainActor
+private enum NagramChatLegacyBarRegistry {
+    private final class WeakProbeBox: NSObject {
+        weak var probe: NagramChatLegacyBarProbe.ProbeView?
+        init(_ probe: NagramChatLegacyBarProbe.ProbeView) {
+            self.probe = probe
+        }
+    }
+
+    nonisolated(unsafe) private static var probeKey: UInt8 = 0
+
+    static func register(_ probe: NagramChatLegacyBarProbe.ProbeView, for vc: UIViewController) {
+        objc_setAssociatedObject(vc, &probeKey, WeakProbeBox(probe), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func unregister(_ probe: NagramChatLegacyBarProbe.ProbeView, for vc: UIViewController) {
+        if let box = objc_getAssociatedObject(vc, &probeKey) as? WeakProbeBox, box.probe === probe {
+            objc_setAssociatedObject(vc, &probeKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+
+    static func probe(for vc: UIViewController) -> NagramChatLegacyBarProbe.ProbeView? {
+        (objc_getAssociatedObject(vc, &probeKey) as? WeakProbeBox)?.probe
+    }
+}
+
+/// Reactive visibility hold owned by `ChatLegacyGlassNavBar` so only the 44pt
+/// glass navigation bar hides during a `NagramMainNavPlatterCoordinator` flight
+/// (never the enclosing `UIHostingController.view` / chat messages).
+@MainActor
+final class NagramChatLegacyBarHoldState: ObservableObject {
+    @Published var isHeld: Bool = false
+}
+
+/// Zero-footprint probe attached inside `ChatLegacyGlassNavBar` so the main
+/// navigation stack can smoothly morph Home's `⚙️` / `>_` capsules into Chat's
+/// `<` / title / `...` capsules (and back on tap or swipe-back) using
+/// `NagramSettingsPlatterTransitionView`.
+struct NagramChatLegacyBarProbe: UIViewRepresentable {
+    let holdState: NagramChatLegacyBarHoldState
+    let titleContentOnly: AnyView
+
+    final class ProbeView: UIView {
+        weak var holdState: NagramChatLegacyBarHoldState?
+        var titleContentOnly: AnyView = AnyView(EmptyView())
+        private weak var attachedVC: UIViewController?
+        private(set) var isHeldByTransition: Bool = false
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isOpaque = false
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                syncAttachment()
+            } else {
+                detach()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if window != nil {
+                syncAttachment()
+            }
+        }
+
+        func setHeldByTransition(_ held: Bool) {
+            guard isHeldByTransition != held else { return }
+            isHeldByTransition = held
+            if let holdState, holdState.isHeld != held {
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    holdState.isHeld = held
+                }
+            }
+        }
+
+        func barFrame(in vcView: UIView) -> CGRect {
+            guard bounds.width > 10.0, bounds.height > 10.0 else { return .zero }
+            return convert(bounds, to: vcView)
+        }
+
+        func syncAttachment() {
+            guard let vc = findStackPageViewController() else { return }
+            if attachedVC !== vc {
+                if let prev = attachedVC {
+                    NagramChatLegacyBarRegistry.unregister(self, for: prev)
+                }
+                attachedVC = vc
+                NagramChatLegacyBarRegistry.register(self, for: vc)
+            }
+            if let holdState, holdState.isHeld != isHeldByTransition {
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    holdState.isHeld = isHeldByTransition
+                }
+            }
+            if let nav = vc.navigationController,
+               let coord = NagramSettingsNavRegistry.mainPlatterCoordinator(for: nav) {
+                coord.chatBarDidLayout(for: vc, in: nav)
+            }
+        }
+
+        func detach() {
+            setHeldByTransition(false)
+            if let prev = attachedVC {
+                NagramChatLegacyBarRegistry.unregister(self, for: prev)
+            }
+            attachedVC = nil
+        }
+
+        private func findStackPageViewController() -> UIViewController? {
+            var responder: UIResponder? = next
+            var firstVC: UIViewController?
+            while let current = responder {
+                if let vc = current as? UIViewController {
+                    if vc is UINavigationController {
+                        return firstVC
+                    }
+                    if vc.parent is UINavigationController {
+                        return vc
+                    }
+                    if firstVC == nil {
+                        firstVC = vc
+                    }
+                }
+                responder = current.next
+            }
+            return firstVC
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let v = ProbeView()
+        v.holdState = holdState
+        v.titleContentOnly = titleContentOnly
+        return v
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        uiView.holdState = holdState
+        uiView.titleContentOnly = titleContentOnly
+        if uiView.window != nil {
+            uiView.syncAttachment()
+        }
+    }
+
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
+        uiView.detach()
+    }
+}
+
+/// Attaches `NagramMainNavPlatterCoordinator` to `ContentView.stackLayout`'s
+/// `NavigationStack` on iOS 16–25 when Liquid Glass is active so Home <-> Chat
+/// transitions morph `⚙️ <-> <`, `>_ <-> ...`, and materialize/dematerialize
+/// Chat's center title capsule on Nagram's 120Hz spring curves.
+struct NagramMainNavPlatterInstaller: UIViewRepresentable {
+    final class ProbeView: UIView {
+        private weak var attachedNav: UINavigationController?
+        private var coordinator: NagramMainNavPlatterCoordinator?
+        private var retryToken: Int = 0
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                syncAttachment()
+            } else {
+                detach()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if window != nil && attachedNav == nil {
+                syncAttachment()
+            }
+        }
+
+        func syncAttachment() {
+            if #available(iOS 26.0, *) { return }
+            guard window != nil else { return }
+            guard let nav = findNavigationController() else {
+                scheduleRetries()
+                return
+            }
+            retryToken &+= 1
+            if attachedNav !== nav {
+                detach()
+                attachedNav = nav
+                coordinator = NagramMainNavPlatterCoordinator(nav: nav)
+            }
+        }
+
+        private func scheduleRetries() {
+            retryToken &+= 1
+            let token = retryToken
+            for delay in [0.0, 0.05, 0.18] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, self.retryToken == token, self.window != nil else { return }
+                        if self.attachedNav == nil {
+                            self.syncAttachment()
+                        }
+                    }
+                }
+            }
+        }
+
+        func detach() {
+            retryToken &+= 1
+            coordinator?.teardown()
+            coordinator = nil
+            attachedNav = nil
+        }
+
+        private func findNavigationController() -> UINavigationController? {
+            var firstHostVC: UIViewController?
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let nav = current as? UINavigationController {
+                    return nav
+                }
+                if let vc = current as? UIViewController {
+                    if let nav = vc.navigationController {
+                        return nav
+                    }
+                    if firstHostVC == nil {
+                        firstHostVC = vc
+                    }
+                    if vc.presentingViewController != nil {
+                        break
+                    }
+                }
+                responder = current.next
+            }
+            if let host = firstHostVC {
+                return nagramFindFirstNavigationController(in: host)
+            }
+            return nil
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        ProbeView()
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        if uiView.window != nil {
+            uiView.syncAttachment()
+        }
+    }
+
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
+        uiView.detach()
+    }
+}
+
+/// Coordinates Nagram floating platter transitions (`⚙️ <-> <`, `>_ <-> ...`,
+/// and center title materialize/dematerialize) on `ContentView.stackLayout`'s
+/// `UINavigationController` without ever mutating `isNavigationBarHidden`.
+@MainActor
+final class NagramMainNavPlatterCoordinator {
+    private struct HomeSlotSnapshot {
+        let role: NagramSettingsPlatterTransitionView.Role
+        let frameInNav: CGRect
+        let identifier: String
+        let tintColor: UIColor?
+        let pressScale: CGFloat
+        let pressGlow: CGFloat
+    }
+
+    private final class WeakViewBox {
+        weak var view: UIView?
+        init(_ view: UIView) { self.view = view }
+    }
+
+    weak var nav: UINavigationController?
+    private var cachedHomeSlots: [HomeSlotSnapshot] = []
+    private var cachedHomeRowFrame: CGRect = .zero
+    private var activePlatterView: NagramSettingsPlatterTransitionView?
+    private weak var activeChatVC: UIViewController?
+    private weak var heldChatProbe: NagramChatLegacyBarProbe.ProbeView?
+    private var heldHomeButtons: [WeakViewBox] = []
+    private var holdGeneration: Int = 0
+    private var isPopping: Bool = false
+
+    init(nav: UINavigationController) {
+        self.nav = nav
+        NagramSettingsNavRegistry.registerMainPlatter(self, for: nav)
+    }
+
+    func teardown() {
+        finishHandover()
+        if let nav {
+            NagramSettingsNavRegistry.unregisterMainPlatter(for: nav)
+        }
+        nav = nil
+    }
+
+    func prepareBeforePush(_ viewController: UIViewController, in nav: UINavigationController) {
+        guard LiquidGlassLegacySettings.isEnabledNow else { return }
+        guard nav.viewControllers.count == 1 else { return }
+        captureHomeSlots(in: nav)
+    }
+
+    func prepareBeforePop(in nav: UINavigationController) {
+        guard LiquidGlassLegacySettings.isEnabledNow else { return }
+        if cachedHomeSlots.isEmpty {
+            captureHomeSlots(in: nav)
+        }
+    }
+
+    func chatBarDidLayout(for vc: UIViewController, in nav: UINavigationController) {
+        guard let platterView = activePlatterView, activeChatVC === vc else { return }
+        if let probe = NagramChatLegacyBarRegistry.probe(for: vc) {
+            heldChatProbe = probe
+            probe.setHeldByTransition(true)
+        }
+        guard !isPopping else { return }
+        let chatSide = buildChatSide(for: vc, in: nav, allowFallback: false)
+        if !chatSide.slots.isEmpty {
+            platterView.updateSide(isTop: true, side: chatSide)
+        }
+    }
+
+    func handleStackTransition(
+        on nav: UINavigationController,
+        previousCount: Int,
+        animated: Bool
+    ) {
+        guard LiquidGlassLegacySettings.isEnabledNow,
+              animated,
+              let coordinator = nav.transitionCoordinator else {
+            finishHandover()
+            return
+        }
+        let newCount = nav.viewControllers.count
+        let isPushHomeToChat = (previousCount == 1 && newCount == 2)
+        let isPopChatToHome = (previousCount == 2 && newCount == 1)
+        guard isPushHomeToChat || isPopChatToHome else {
+            finishHandover()
+            return
+        }
+        guard let fromVC = coordinator.viewController(forKey: .from),
+              let toVC = coordinator.viewController(forKey: .to) else {
+            finishHandover()
+            return
+        }
+
+        let chatVC = isPushHomeToChat ? toVC : fromVC
+        if cachedHomeSlots.isEmpty {
+            captureHomeSlots(in: nav)
+        }
+        let homeSide = buildHomeSide(in: nav)
+        guard !homeSide.slots.isEmpty else {
+            finishHandover()
+            return
+        }
+
+        if isPushHomeToChat {
+            UIView.performWithoutAnimation {
+                toVC.loadViewIfNeeded()
+                toVC.view.setNeedsLayout()
+                toVC.view.layoutIfNeeded()
+            }
+        }
+
+        let chatSide = buildChatSide(for: chatVC, in: nav, allowFallback: isPushHomeToChat)
+        guard !chatSide.slots.isEmpty else {
+            finishHandover()
+            return
+        }
+
+        finishHandover()
+
+        isPopping = isPopChatToHome
+        activeChatVC = chatVC
+        holdGeneration &+= 1
+        let token = holdGeneration
+
+        // Hold real Home bar buttons & ChatLegacyGlassNavBar visually hidden
+        // while `NagramSettingsPlatterTransitionView` flies at the top of `nav.view`.
+        hideHomeBarButtons(in: nav)
+        if let probe = NagramChatLegacyBarRegistry.probe(for: chatVC) {
+            heldChatProbe = probe
+            probe.setHeldByTransition(true)
+        }
+
+        let platterView = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
+        platterView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        nav.view.addSubview(platterView)
+        nav.view.bringSubviewToFront(platterView)
+        activePlatterView = platterView
+
+        platterView.onSettled = { [weak self] in
+            guard let self else { return }
+            if let nav = self.nav, nav.transitionCoordinator == nil {
+                self.finishHandover()
+            }
+        }
+
+        platterView.setSides(bottom: homeSide, top: chatSide)
+        platterView.beginTransition(isInteractive: coordinator.isInteractive, toTop: isPushHomeToChat)
+
+        // Safety cap matching Nagram-iOS `NavigationBarGlassHold.swift` (1.6s).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.holdGeneration == token, self.activePlatterView != nil else { return }
+                self.finishHandover()
+            }
+        }
+
+        if coordinator.isInteractive {
+            coordinator.notifyWhenInteractionChanges { [weak self, weak platterView] context in
+                let isCancelled = context.isCancelled
+                Task { @MainActor [weak self, weak platterView] in
+                    guard let self, let platterView, self.activePlatterView === platterView else { return }
+                    let towardTop = isPushHomeToChat ? !isCancelled : isCancelled
+                    platterView.endInteraction(towardTop: towardTop)
+                }
+            }
+        }
+
+        coordinator.animate(alongsideTransition: nil) { [weak self, weak platterView] _ in
+            Task { @MainActor [weak self, weak platterView] in
+                guard let self, let platterView, self.activePlatterView === platterView else { return }
+                if !platterView.isAnimating {
+                    self.finishHandover()
+                }
+            }
+        }
+    }
+
+    private func finishHandover() {
+        holdGeneration &+= 1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        heldChatProbe?.setHeldByTransition(false)
+        heldChatProbe = nil
+        activeChatVC = nil
+        isPopping = false
+        restoreHomeBarButtons()
+        if let platterView = activePlatterView {
+            platterView.stopAndClear()
+            platterView.removeFromSuperview()
+            activePlatterView = nil
+        }
+        CATransaction.commit()
+    }
+
+    private func hideHomeBarButtons(in nav: UINavigationController) {
+        heldHomeButtons.removeAll()
+        let bar = nav.navigationBar
+        var queue: [UIView] = bar.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            let name = NSStringFromClass(type(of: current))
+            if name.contains("ButtonBarButton") {
+                heldHomeButtons.append(WeakViewBox(current))
+                current.alpha = 0.0
+                continue
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+    }
+
+    private func restoreHomeBarButtons() {
+        for box in heldHomeButtons {
+            box.view?.alpha = 1.0
+        }
+        heldHomeButtons.removeAll()
+        guard let bar = nav?.navigationBar else { return }
+        var queue: [UIView] = bar.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            let name = NSStringFromClass(type(of: current))
+            if name.contains("ButtonBarButton") {
+                current.alpha = 1.0
+                continue
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+    }
+
+    private func restingSafeTop(in nav: UINavigationController) -> CGFloat {
+        if nav.view.safeAreaInsets.top > 1.0 { return nav.view.safeAreaInsets.top }
+        if let winTop = nav.view.window?.safeAreaInsets.top, winTop > 1.0 { return winTop }
+        return 47.0
+    }
+
+    private func captureHomeSlots(in nav: UINavigationController) {
+        let bar = nav.navigationBar
+        let barWidth = bar.bounds.width > 1.0 ? bar.bounds.width : nav.view.bounds.width
+        guard barWidth > 1.0 else { return }
+        let safeTop = restingSafeTop(in: nav)
+        let barHeight = max(44.0, min(56.0, bar.bounds.height > 1.0 ? bar.bounds.height : 44.0))
+        cachedHomeRowFrame = CGRect(x: 0, y: safeTop, width: barWidth, height: barHeight)
+
+        var leadingCandidates: [(glass: NagramGlassUIView, frame: CGRect, id: String)] = []
+        var trailingCandidates: [(glass: NagramGlassUIView, frame: CGRect, id: String)] = []
+        let isRTL = nav.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+
+        var queue: [UIView] = bar.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if let glass = current as? NagramGlassUIView,
+               !glass.isHidden,
+               glass.bounds.width > 12.0,
+               glass.bounds.height > 12.0 {
+                let frameInBar = glass.convert(glass.bounds, to: bar)
+                let frameInNav = CGRect(
+                    x: frameInBar.minX,
+                    y: safeTop + frameInBar.minY,
+                    width: frameInBar.width,
+                    height: frameInBar.height
+                )
+                let ident = resolveAccessibilityIdentifier(for: glass, stopAt: bar)
+                let isLeading = isRTL ? (frameInNav.midX > barWidth * 0.5) : (frameInNav.midX < barWidth * 0.5)
+                if isLeading {
+                    leadingCandidates.append((glass, frameInNav, ident))
+                } else {
+                    trailingCandidates.append((glass, frameInNav, ident))
+                }
+                continue
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+
+        trailingCandidates.sort { lhs, rhs in
+            isRTL ? (lhs.frame.minX < rhs.frame.minX) : (lhs.frame.maxX > rhs.frame.maxX)
+        }
+
+        var result: [HomeSlotSnapshot] = []
+        if let lead = leadingCandidates.first {
+            let press = lead.glass.activePressStateForTransition()
+            result.append(HomeSlotSnapshot(
+                role: .leading,
+                frameInNav: lead.frame,
+                identifier: lead.id.isEmpty ? "home.nav.settings" : lead.id,
+                tintColor: lead.glass.customTintColor,
+                pressScale: press.scale,
+                pressGlow: press.glow
+            ))
+        }
+        for (index, item) in trailingCandidates.enumerated() {
+            let press = item.glass.activePressStateForTransition()
+            let fallbackId = (index == 0) ? "home.nav.tools" : "home.nav.alarms"
+            result.append(HomeSlotSnapshot(
+                role: .trailing(index),
+                frameInNav: item.frame,
+                identifier: item.id.isEmpty ? fallbackId : item.id,
+                tintColor: item.glass.customTintColor,
+                pressScale: press.scale,
+                pressGlow: press.glow
+            ))
+        }
+        if !result.isEmpty {
+            cachedHomeSlots = result
+        }
+    }
+
+    private func resolveAccessibilityIdentifier(for view: UIView, stopAt root: UIView) -> String {
+        var cur: UIView? = view
+        var depth = 0
+        while let v = cur, v !== root, depth < 8 {
+            if let id = v.accessibilityIdentifier, !id.isEmpty {
+                return id
+            }
+            cur = v.superview
+            depth += 1
+        }
+        return ""
+    }
+
+    private func buildHomeSide(in nav: UINavigationController) -> NagramSettingsPlatterTransitionView.Side {
+        let isDark = nav.traitCollection.userInterfaceStyle == .dark
+        var slots: [NagramSettingsPlatterTransitionView.Role: NagramSettingsPlatterTransitionView.SideSlot] = [:]
+        for item in cachedHomeSlots {
+            let contentView = makeHomeGlyphContentView(identifier: item.identifier, size: item.frameInNav.size)
+            slots[item.role] = NagramSettingsPlatterTransitionView.SideSlot(
+                role: item.role,
+                frame: item.frameInNav,
+                contentView: contentView,
+                tintColor: item.tintColor,
+                pressScale: item.pressScale,
+                pressGlow: item.pressGlow,
+                signature: "home.\(item.identifier)",
+                usesWallpaperTint: false
+            )
+        }
+        return NagramSettingsPlatterTransitionView.Side(
+            slots: slots,
+            rowFrame: cachedHomeRowFrame,
+            isDark: isDark
+        )
+    }
+
+    private func buildChatSide(
+        for vc: UIViewController,
+        in nav: UINavigationController,
+        allowFallback: Bool
+    ) -> NagramSettingsPlatterTransitionView.Side {
+        let isDark = nav.traitCollection.userInterfaceStyle == .dark
+        let width = nav.view.bounds.width
+        let safeTop = restingSafeTop(in: nav)
+        let d = LiquidGlassNavBarMetrics.chatCapsuleHeight
+        let rowFrame = CGRect(x: 0, y: safeTop, width: width, height: d + 4.0)
+        let isRTL = nav.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        var slots: [NagramSettingsPlatterTransitionView.Role: NagramSettingsPlatterTransitionView.SideSlot] = [:]
+
+        if let probe = NagramChatLegacyBarRegistry.probe(for: vc),
+           let vcView = vc.viewIfLoaded {
+            let probeRectInVC = probe.barFrame(in: vcView)
+            let hitBand = probeRectInVC.isEmpty
+                ? CGRect(x: 0, y: max(0, safeTop - 4.0), width: width, height: d + 20.0)
+                : probeRectInVC.insetBy(dx: -8.0, dy: -8.0)
+            var found: [(glass: NagramGlassUIView, frameInNav: CGRect)] = []
+            var queue: [UIView] = vcView.subviews
+            var idx = 0
+            while idx < queue.count {
+                let current = queue[idx]
+                idx += 1
+                if let glass = current as? NagramGlassUIView,
+                   !glass.isHidden,
+                   glass.bounds.width > 12.0,
+                   glass.bounds.height > 12.0 {
+                    // Use `vc.view` local coordinates so push/pop horizontal slide
+                    // translation on `vc.view.frame.minX` never skews resting frames.
+                    let frameInVC = glass.convert(glass.bounds, to: vcView)
+                    let centerInVC = CGPoint(x: frameInVC.midX, y: frameInVC.midY)
+                    if hitBand.contains(centerInVC),
+                       frameInVC.width > 12.0,
+                       frameInVC.height > 12.0 {
+                        found.append((glass, frameInVC))
+                    }
+                    continue
+                }
+                queue.append(contentsOf: current.subviews)
+            }
+
+            for item in found {
+                let midX = item.frameInNav.midX
+                let isLeading = isRTL ? (midX > width * 0.72) : (midX < width * 0.28)
+                let isTrailing = isRTL ? (midX < width * 0.28) : (midX > width * 0.72)
+                let press = item.glass.activePressStateForTransition()
+                if isLeading {
+                    slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(
+                        role: .leading,
+                        frame: item.frameInNav,
+                        contentView: NagramSettingsBackCapsuleButton.makeBackChevronContentView(size: item.frameInNav.size),
+                        tintColor: item.glass.customTintColor,
+                        pressScale: press.scale,
+                        pressGlow: press.glow,
+                        signature: "chat.back",
+                        usesWallpaperTint: item.glass.usesWallpaperTint
+                    )
+                } else if isTrailing {
+                    slots[.trailing(0)] = NagramSettingsPlatterTransitionView.SideSlot(
+                        role: .trailing(0),
+                        frame: item.frameInNav,
+                        contentView: makeSymbolContentView(
+                            systemName: "ellipsis",
+                            pointSize: 14,
+                            weight: .medium,
+                            size: item.frameInNav.size
+                        ),
+                        tintColor: item.glass.customTintColor,
+                        pressScale: press.scale,
+                        pressGlow: press.glow,
+                        signature: "chat.more",
+                        usesWallpaperTint: item.glass.usesWallpaperTint
+                    )
+                } else {
+                    let slice = NagramPlatterContentSliceView(
+                        contentOnlyView: probe.titleContentOnly,
+                        hostSize: item.frameInNav.size,
+                        sliceFrameInHost: CGRect(origin: .zero, size: item.frameInNav.size)
+                    )
+                    let wBucket = Int(round(item.frameInNav.width))
+                    slots[.center] = NagramSettingsPlatterTransitionView.SideSlot(
+                        role: .center,
+                        frame: item.frameInNav,
+                        contentView: slice,
+                        tintColor: item.glass.customTintColor,
+                        pressScale: press.scale,
+                        pressGlow: press.glow,
+                        signature: "chat.title.\(wBucket)",
+                        usesWallpaperTint: item.glass.usesWallpaperTint
+                    )
+                }
+            }
+        }
+
+        if slots.isEmpty && allowFallback && width > 100.0 {
+            let useWallpaperTint = NagramOpticsThemeBridge.hasActiveWallpaper()
+            let leadX = isRTL ? (width - 12.0 - d) : 12.0
+            let trailX = isRTL ? 12.0 : (width - 12.0 - d)
+            let y = safeTop + 2.0
+            let leadFrame = CGRect(x: leadX, y: y, width: d, height: d)
+            let trailFrame = CGRect(x: trailX, y: y, width: d, height: d)
+            slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(
+                role: .leading,
+                frame: leadFrame,
+                contentView: NagramSettingsBackCapsuleButton.makeBackChevronContentView(size: leadFrame.size),
+                tintColor: nil,
+                pressScale: 1.0,
+                pressGlow: 0.0,
+                signature: "chat.back",
+                usesWallpaperTint: useWallpaperTint
+            )
+            slots[.trailing(0)] = NagramSettingsPlatterTransitionView.SideSlot(
+                role: .trailing(0),
+                frame: trailFrame,
+                contentView: makeSymbolContentView(systemName: "ellipsis", pointSize: 14, weight: .medium, size: trailFrame.size),
+                tintColor: nil,
+                pressScale: 1.0,
+                pressGlow: 0.0,
+                signature: "chat.more",
+                usesWallpaperTint: useWallpaperTint
+            )
+        }
+
+        return NagramSettingsPlatterTransitionView.Side(
+            slots: slots,
+            rowFrame: rowFrame,
+            isDark: isDark
+        )
+    }
+
+    private func makeHomeGlyphContentView(identifier: String, size: CGSize) -> UIView {
+        switch identifier {
+        case "home.nav.settings":
+            return makeSymbolContentView(systemName: "gear", pointSize: 16, weight: .medium, size: size)
+        case "home.nav.alarms":
+            return makeSymbolContentView(systemName: "alarm", pointSize: 15, weight: .medium, size: size)
+        case "home.nav.tools":
+            let container = UIView(frame: CGRect(origin: .zero, size: size))
+            container.backgroundColor = .clear
+            container.isUserInteractionEnabled = false
+            if let raw = UIImage(named: "TerminalCircle") {
+                let side: CGFloat = 24.0
+                let scaled = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+                    raw.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+                }.withRenderingMode(.alwaysTemplate)
+                let iv = UIImageView(image: scaled)
+                iv.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+                iv.contentMode = .center
+                iv.frame = CGRect(origin: .zero, size: size)
+                container.addSubview(iv)
+            }
+            return container
+        default:
+            return makeSymbolContentView(systemName: "circle", pointSize: 15, weight: .medium, size: size)
+        }
+    }
+
+    private func makeSymbolContentView(
+        systemName: String,
+        pointSize: CGFloat,
+        weight: UIImage.SymbolWeight,
+        size: CGSize
+    ) -> UIView {
+        let container = UIView(frame: CGRect(origin: .zero, size: size))
+        container.backgroundColor = .clear
+        container.isUserInteractionEnabled = false
+        let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+        let iv = UIImageView(image: UIImage(systemName: systemName, withConfiguration: cfg))
+        iv.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+        iv.contentMode = .center
+        iv.isUserInteractionEnabled = false
+        iv.frame = CGRect(origin: .zero, size: size)
+        container.addSubview(iv)
+        return container
     }
 }

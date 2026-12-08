@@ -93,6 +93,11 @@ extension ContentView {
                     }
                 }
         }
+        .background(
+            NagramMainNavPlatterInstaller()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        )
     }
 
     // MARK: - Detail View

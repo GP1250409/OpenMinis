@@ -659,18 +659,16 @@ struct StorageManagementView: View {
             guard !isSelecting, vm.processingIds.isEmpty, !vm.isCleaningOrphans else { return }
             await vm.load().value
         }
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                if isSelecting || (!vm.isLoading && !vm.sessions.isEmpty) {
-                    Button {
-                        withAnimation {
-                            isSelecting.toggle()
-                            selection = []
-                        }
-                    } label: {
-                        Text(isSelecting ? AppLocalized("Done") : AppLocalized("Select"))
-                            .modifier(LiquidGlassNavBarPillChrome())
+        .nagramSettingsTrailingBar {
+            if isSelecting || (!vm.isLoading && !vm.sessions.isEmpty) {
+                Button {
+                    withAnimation {
+                        isSelecting.toggle()
+                        selection = []
                     }
+                } label: {
+                    Text(isSelecting ? AppLocalized("Done") : AppLocalized("Select"))
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             }
         }
