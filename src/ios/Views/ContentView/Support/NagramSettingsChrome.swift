@@ -2054,7 +2054,7 @@ private final class NagramSettingsNavBackdropAttachment {
 
         if hasBackCapsule, backFrameInNav.width > 1.0, backFrameInNav.height > 1.0 {
             let chevron = NagramSettingsBackCapsuleButton.makeBackChevronContentView(size: backFrameInNav.size)
-            let backPress = persistentBackButton?.currentPressStateForTransition ?? (1.0, 0.0)
+            let backPress: (scale: CGFloat, glow: CGFloat) = persistentBackButton?.currentPressStateForTransition ?? (scale: 1.0, glow: 0.0)
             slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(
                 role: .leading,
                 frame: backFrameInNav,
@@ -2262,7 +2262,7 @@ private final class NagramSettingsNavBackdropAttachment {
             platterView.removeFromSuperview()
             activePlatterView = nil
         }
-        if let nav {
+        if nav != nil {
             persistentBackButton?.transform = .identity
             layoutBackdrop()
         }
@@ -2974,6 +2974,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         }
     }
 
+    @MainActor
     private final class Platter {
         let role: Role
         let container: UIView

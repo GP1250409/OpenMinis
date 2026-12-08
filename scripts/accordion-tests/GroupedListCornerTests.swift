@@ -113,30 +113,30 @@ extension AccordionTestApp {
         print("GROUPED_CELL_ON s0r0=(h=\(s0r0.bounds.height),r=\(bg00.layer.cornerRadius),m=\(bg00.layer.maskedCorners.rawValue)) s0r1=(r=\(bg01.layer.cornerRadius),m=\(bg01.layer.maskedCorners.rawValue)) s0r2=(r=\(bg02.layer.cornerRadius),m=\(bg02.layer.maskedCorners.rawValue)) s1r0=(h=\(s1r0.bounds.height),r=\(bg10.layer.cornerRadius),m=\(bg10.layer.maskedCorners.rawValue))")
         fflush(stdout)
 
-        check(s1r0.bounds.height >= 51.5, "single-row settings cell has 52pt min height")
-        check(abs(bg00.layer.cornerRadius - 26.0) < 0.5 && bg00.layer.maskedCorners == topTwo && bg00.layer.masksToBounds,
-              "multi-row first cell gets 26pt top-only corners")
+        check(s1r0.bounds.height >= 55.5, "single-row settings cell has 56pt min height")
+        check(abs(bg00.layer.cornerRadius - 20.0) < 0.5 && bg00.layer.maskedCorners == topTwo && bg00.layer.masksToBounds,
+              "multi-row first cell gets 20pt top-only corners")
         check(bg01.layer.cornerRadius < 0.5 && bg01.layer.maskedCorners.isEmpty,
               "multi-row middle cell stays square (0pt)")
-        check(abs(bg02.layer.cornerRadius - 26.0) < 0.5 && bg02.layer.maskedCorners == bottomTwo && bg02.layer.masksToBounds,
-              "multi-row last cell gets 26pt bottom-only corners")
-        check(abs(bg10.layer.cornerRadius - 26.0) < 0.5 && bg10.layer.maskedCorners == allFour && bg10.layer.masksToBounds,
-              "single-row cell gets 26pt full-pill corners")
+        check(abs(bg02.layer.cornerRadius - 20.0) < 0.5 && bg02.layer.maskedCorners == bottomTwo && bg02.layer.masksToBounds,
+              "multi-row last cell gets 20pt bottom-only corners")
+        check(abs(bg10.layer.cornerRadius - 20.0) < 0.5 && bg10.layer.maskedCorners == allFour && bg10.layer.masksToBounds,
+              "single-row cell gets 20pt rounded corners")
 
         // Pixel-level proof on the single-row card:
-        // At (4pt, 4pt) from top-left, hypot(26-4, 26-4) = 31.11 > 26 (outside 26pt corner -> black grouped bg),
+        // At (4pt, 4pt) from top-left, hypot(20-4, 20-4) = 22.63 > 20 (outside 20pt corner -> black grouped bg),
         // whereas hypot(10-4, 10-4) = 8.49 < 10 (inside 10pt corner -> dark-gray card fill).
         let onImage = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
             host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
         }
-        try? onImage.pngData()?.write(to: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("grouped-26pt-on.png"))
+        try? onImage.pngData()?.write(to: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("grouped-20pt-on.png"))
         let cardFrameOn = s1r0.convert(s1r0.bounds, to: host.view)
         let cornerPxOn = samplePixel(onImage, at: CGPoint(x: cardFrameOn.minX + 4, y: cardFrameOn.minY + 4))
-        let fillPxOn = samplePixel(onImage, at: CGPoint(x: cardFrameOn.minX + 26, y: cardFrameOn.midY))
+        let fillPxOn = samplePixel(onImage, at: CGPoint(x: cardFrameOn.minX + 20, y: cardFrameOn.midY))
         print("GROUPED_PIXEL_ON card=\(cardFrameOn) corner4x4=\(cornerPxOn) fill=\(fillPxOn)")
         fflush(stdout)
         check(cornerPxOn.0 < 10 && cornerPxOn.1 < 10 && cornerPxOn.2 < 10,
-              "composited (4,4) corner pixel is outside 26pt pill (pure grouped background)")
+              "composited (4,4) corner pixel is outside 20pt card corner (pure grouped background)")
         check(fillPxOn.0 >= 18 && fillPxOn.1 >= 18 && fillPxOn.2 >= 18,
               "composited interior pixel shows dark card fill")
 
@@ -156,7 +156,7 @@ extension AccordionTestApp {
         let offImage = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
             host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
         }
-        try? offImage.pngData()?.write(to: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("grouped-26pt-off.png"))
+        try? offImage.pngData()?.write(to: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("grouped-20pt-off.png"))
         let cardFrameOff = s1r0.convert(s1r0.bounds, to: host.view)
         let cornerPxOff = samplePixel(offImage, at: CGPoint(x: cardFrameOff.minX + 4, y: cardFrameOff.minY + 4))
         print("GROUPED_PIXEL_OFF card=\(cardFrameOff) corner4x4=\(cornerPxOff)")
@@ -280,7 +280,7 @@ extension AccordionTestApp {
               "non-chat NagramGlassUIView stays near-neutral white even over lavender backdrop (\(homeGlassPx))")
         NagramOpticsThemeBridge.activeWallpaperTintColor = prevWpTint
 
-        print("GROUPED_LIST_CORNER_UIKIT_PASS radius=26"); fflush(stdout)
+        print("GROUPED_LIST_CORNER_UIKIT_PASS radius=20"); fflush(stdout)
         settingsBackCapsuleTest()
     }
 
@@ -464,13 +464,25 @@ extension AccordionTestApp {
         nav.navigationBar.setNeedsLayout()
         nav.navigationBar.layoutIfNeeded()
 
-        // Verify NagramGlassActionSheetInterceptor recognizes standard .actionSheet UIAlertController
-        // whose actions are created via UIAlertAction(title:style:handler:).
-        let sampleAlert = UIAlertController(title: "Feedback", message: nil, preferredStyle: .actionSheet)
-        sampleAlert.addAction(UIAlertAction(title: "Report Bug", style: .default) { _ in })
-        sampleAlert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in })
-        check(NagramGlassActionSheetInterceptor.shouldStyle(sampleAlert),
+        // Verify NagramGlassActionSheetInterceptor recognizes standard .actionSheet and
+        // textField-less .alert UIAlertControllers (leaving textField alerts native).
+        let sampleSheet = UIAlertController(title: "Feedback", message: nil, preferredStyle: .actionSheet)
+        sampleSheet.addAction(UIAlertAction(title: "Report Bug", style: .default) { _ in })
+        sampleSheet.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in })
+        check(NagramGlassActionSheetInterceptor.shouldStyle(sampleSheet),
               "NagramGlassActionSheetInterceptor captures UIAlertAction handlers and qualifies .actionSheet for glass styling")
+
+        let sampleConfirmAlert = UIAlertController(title: "Stop this task?", message: "Current response and tools will stop.", preferredStyle: .alert)
+        sampleConfirmAlert.addAction(UIAlertAction(title: "Keep Running", style: .cancel) { _ in })
+        sampleConfirmAlert.addAction(UIAlertAction(title: "Stop", style: .destructive) { _ in })
+        check(NagramGlassActionSheetInterceptor.shouldStyle(sampleConfirmAlert),
+              "NagramGlassActionSheetInterceptor qualifies textField-less .alert confirmation dialogs for glass styling")
+
+        let sampleInputAlert = UIAlertController(title: "Rename", message: nil, preferredStyle: .alert)
+        sampleInputAlert.addTextField { _ in }
+        sampleInputAlert.addAction(UIAlertAction(title: "Save", style: .default) { _ in })
+        check(!NagramGlassActionSheetInterceptor.shouldStyle(sampleInputAlert),
+              "NagramGlassActionSheetInterceptor leaves textField-bearing .alert dialogs native")
 
         if let pop = nav.interactivePopGestureRecognizer, let delegate = pop.delegate {
             let allowsPop = delegate.gestureRecognizerShouldBegin?(pop) ?? true
