@@ -151,11 +151,11 @@ struct SidebarTopSearchBar: View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(appTheme.textSecondary)
-                TextField(AppLocalized("Search chats..."), text: $searchText)
+                TextField(AppLocalized("Search"), text: $searchText)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 16))
+                    .font(.system(size: 17))
                     .foregroundStyle(appTheme.textPrimary)
                     .autocorrectionDisabled()
                     .focused(searchFocused)
@@ -166,7 +166,7 @@ struct SidebarTopSearchBar: View {
                         onSearchChanged()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(appTheme.textTertiary)
                             .frame(width: 28, height: 36)
                             .contentShape(Rectangle())
@@ -184,7 +184,7 @@ struct SidebarTopSearchBar: View {
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 17, weight: .regular))
                     .modifier(
                         LiquidGlassNavBarIconChrome(
                             diameter: SidebarTopSearchMetrics.barHeight,
@@ -262,23 +262,24 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let navBarVisibility: Visibility = (topSearchChrome.visible && topSearchChrome.active) ? .hidden : .visible
         if #available(iOS 26.0, *) {
             content
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.visible, for: .navigationBar)
+                .toolbar(navBarVisibility, for: .navigationBar)
                 .toolbar { items }
                 .overlay { topChromeFade }
         } else if liquidGlassEnabled {
             content
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.visible, for: .navigationBar)
+                .toolbar(navBarVisibility, for: .navigationBar)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .toolbar { items }
                 .overlay { topChromeFade }
         } else {
             content
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.visible, for: .navigationBar)
+                .toolbar(navBarVisibility, for: .navigationBar)
                 .toolbar { items }
         }
     }

@@ -34,6 +34,15 @@ extension ContentView {
                 bridge: sidebarTopSearchBridge
             )
         )
+        .overlay {
+            if sidebarTopSearchBarEnabled && !isSelecting && showSearchBar && searchText.isEmpty {
+                Color(NagramOpticsThemeBridge.fallbackPageBackground())
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissSearch() }
+                    .transition(.opacity)
+            }
+        }
         .overlay(alignment: .top) {
             if sidebarTopSearchBarEnabled && !isSelecting {
                 SidebarTopSearchBar(
@@ -246,6 +255,11 @@ extension ContentView {
         } else {
             ScrollViewReader { scrollProxy in
                 stackListBody(scrollProxy: scrollProxy)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if sidebarTopSearchBarEnabled && showSearchBar {
+                            Color.clear.frame(height: SidebarTopSearchMetrics.slotHeight)
+                        }
+                    }
             }
         }
     }
