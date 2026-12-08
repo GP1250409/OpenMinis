@@ -32,7 +32,7 @@ enum SidebarTopSearchMetrics {
 /// scroll-collapse updates never invalidate `ContentView.body`.
 @MainActor
 final class SidebarTopSearchBarModel: ObservableObject {
-    @Published var expansionProgress: CGFloat = 1.0
+    @Published var expansionProgress: CGFloat = 0.0
 }
 
 /// Reference-type bridge connecting `NativeAccordionController` (UIKit scroll
@@ -41,7 +41,7 @@ final class SidebarTopSearchBarModel: ObservableObject {
 @MainActor
 final class SidebarTopSearchScrollBridge {
     let barModel = SidebarTopSearchBarModel()
-    private(set) var expansionProgress: CGFloat = 1.0
+    private(set) var expansionProgress: CGFloat = 0.0
     var onEdgeHeightProgressChanged: ((CGFloat) -> Void)?
 
     func updateExpansionProgress(_ raw: CGFloat) {
@@ -50,6 +50,10 @@ final class SidebarTopSearchScrollBridge {
         expansionProgress = clamped
         barModel.expansionProgress = clamped
         onEdgeHeightProgressChanged?(clamped)
+    }
+
+    func resetCollapsed() {
+        updateExpansionProgress(0.0)
     }
 
     func resetExpanded() {
@@ -323,7 +327,7 @@ private struct SidebarTopEdgeEffectRepresentable: UIViewRepresentable {
         var baseHeight: CGFloat = 0
         var maxExtraHeight: CGFloat = 0
         var topSearchActive: Bool = false
-        var currentProgress: CGFloat = 1.0
+        var currentProgress: CGFloat = 0.0
         weak var bridge: SidebarTopSearchScrollBridge?
 
         override init(frame: CGRect) {
@@ -355,7 +359,7 @@ private struct SidebarTopEdgeEffectRepresentable: UIViewRepresentable {
                     self?.layoutEdgeView()
                 }
             } else {
-                currentProgress = 1.0
+                currentProgress = 0.0
             }
             layoutEdgeView()
         }

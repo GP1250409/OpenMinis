@@ -794,6 +794,18 @@ def check_wiring_contracts():
          and 'reconfigureInPlaceUsageFooters()' in v3_snapshot
          and 'anchorInsertedUsageFooterIfNeeded(inserted: inserted, newItems: newItems)' in v3_snapshot,
          'Timestamp/usage toggle clamps MessageListLayout contentOffsetAdjustment to legal scroll bounds and top-anchors in-place/inserted footers and user timestamp rows to prevent viewport jump'),
+        # 34. Default-hidden pull-down home search bar (Nagram ChatListController model) + direct CoreAnimation NagramHighlightGestureRecognizer on Chat < and UINavigationBar capsules (⚙️ / >_ / pills)
+        ('var expansionProgress: CGFloat = 0.0' in sidebar_chrome
+         and 'func resetCollapsed()' in sidebar_chrome
+         and 'var searchClearanceMinHeight: CGFloat = 0' in accordion_layout
+         and 'func defaultRestOffsetY() -> CGFloat' in accordion
+         and 'updateSearchClearanceMinHeight(navTop:' in accordion
+         and 'private struct NagramChatBackCapsuleButton: UIViewRepresentable' in toolbar_host
+         and 'NagramChatBackCapsuleButton(' in toolbar_host
+         and 'private var directHighlightRecognizer: NagramHighlightGestureRecognizer?' in optics
+         and 'if let navBar = foundNavBar {' in optics
+         and '.buttonStyle(.plain)' in sidebar_toolbar,
+         'Home top search bar defaults hidden and reveals on pull-down (even on short lists), Chat < uses pure UIKit NagramChatBackCapsuleButton, and nav-bar capsules unclip ancestors and drive CoreAnimation NagramHighlightGestureRecognizer directly'),
     ]
 
     for ok, msg in checks:

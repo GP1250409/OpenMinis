@@ -1222,13 +1222,31 @@ final class NagramHighlightGestureRecognizer: UIGestureRecognizer, UIGestureReco
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let host = touchEffectView ?? view, let touch = touches.first else { return }
         var cur = host.superview
+        var navChain: [UIView] = []
+        var foundNavBar: UINavigationBar?
         while let v = cur {
             if let sv = v as? UIScrollView, (sv.isDragging || sv.isDecelerating) {
                 state = .failed
                 return
             }
+            if let navBar = v as? UINavigationBar {
+                foundNavBar = navBar
+                break
+            }
+            if navChain.count < 8 {
+                navChain.append(v)
+            }
             cur = v.superview
         }
+        if let navBar = foundNavBar {
+            if navBar.clipsToBounds { navBar.clipsToBounds = false }
+            for ancestor in navChain {
+                if ancestor.clipsToBounds { ancestor.clipsToBounds = false }
+                if ancestor.layer.masksToBounds { ancestor.layer.masksToBounds = false }
+            }
+        }
+        if host.clipsToBounds { host.clipsToBounds = false }
+        if host.layer.masksToBounds { host.layer.masksToBounds = false }
         let pt = touch.location(in: host)
         initialPoint = pt
         let anim = NagramTouchAnimator(
@@ -1417,8 +1435,11 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
         var pressedScale: CGFloat?
         var sizeIncrease: CGFloat = NagramTouchPhysics.defaultSizeIncrease
         private weak var attachedHost: UIView?
+        private weak var attachedDirectTarget: UIView?
         private weak var cachedGlassView: NagramGlassUIView?
         private var recognizer: NagramHitScopedTouchRecognizer?
+        private var directHighlightRecognizer: NagramHighlightGestureRecognizer?
+        private var attachedAsDirectCoreAnimation: Bool = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -1431,46 +1452,87 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            if window != nil && attachedHost == nil {
-                attachIfNeeded()
+            if window != nil {
+                if attachedHost == nil || (!attachedAsDirectCoreAnimation && bounds.width > 1.0) {
+                    attachIfNeeded()
+                } else if let directRec = directHighlightRecognizer,
+                          directRec.glassView == nil,
+                          let host = attachedHost {
+                    directRec.glassView = resolveMatchingGlassView(in: host)
+                }
             }
         }
 
-        private func resolveInteractiveHost() -> UIView? {
+        private struct HostResolution {
+            let host: UIView
+            let directTarget: UIView?
+        }
+
+        private func resolveHostResolution() -> HostResolution? {
             var firstInteractive: UIView?
+            var preferredControl: UIView?
+            var directHostingChild: UIView?
             var cur = superview
             var depth = 0
-            var navChain: [UIView] = []
-            var foundNavBar = false
-            while let v = cur, depth < 12 {
+            var chain: [UIView] = []
+            var foundNavBar: UINavigationBar?
+            while let v = cur, depth < 14 {
                 if v is UIScrollView || v is UIWindow {
                     break
                 }
-                if v is UINavigationBar {
-                    foundNavBar = true
+                if let navBar = v as? UINavigationBar {
+                    foundNavBar = navBar
                     break
                 }
-                navChain.append(v)
+                chain.append(v)
                 if v.isUserInteractionEnabled && v.bounds.width > 1.0 && v.bounds.height > 1.0 {
                     if firstInteractive == nil {
                         firstInteractive = v
                     }
                     let className = NSStringFromClass(type(of: v))
-                    if v is UIControl || className.contains("ButtonBarButton") || className.contains("TrailingHostView") {
-                        firstInteractive = v
-                        break
+                    if preferredControl == nil {
+                        if v is UIControl || className.contains("ButtonBarButton") || className.contains("TrailingHostView") {
+                            preferredControl = v
+                        } else if className.contains("HostingView"),
+                                  bounds.width > 1.0,
+                                  bounds.height > 1.0,
+                                  abs(v.bounds.width - bounds.width) <= 10.0,
+                                  abs(v.bounds.height - bounds.height) <= 10.0 {
+                            directHostingChild = v
+                        }
                     }
                 }
+                // Always continue walking up to `UINavigationBar` so navigation-bar
+                // ancestors are unclipped even after matching `_UIButtonBarButton`.
                 cur = v.superview
                 depth += 1
             }
-            if foundNavBar {
-                for ancestor in navChain {
+            if let navBar = foundNavBar {
+                if navBar.clipsToBounds { navBar.clipsToBounds = false }
+                for ancestor in chain {
                     if ancestor.clipsToBounds { ancestor.clipsToBounds = false }
                     if ancestor.layer.masksToBounds { ancestor.layer.masksToBounds = false }
                 }
             }
-            return firstInteractive ?? superview
+            guard let host = preferredControl ?? firstInteractive ?? superview else {
+                return nil
+            }
+            var directTarget: UIView?
+            if bounds.width > 1.0, bounds.height > 1.0 {
+                let hostName = NSStringFromClass(type(of: host))
+                let isBarButton = (foundNavBar != nil) && (host is UIControl || hostName.contains("ButtonBarButton"))
+                let isSingleTrailingHost = hostName.contains("TrailingHostView")
+                if isBarButton,
+                   abs(host.bounds.width - bounds.width) <= 28.0,
+                   abs(host.bounds.height - bounds.height) <= 24.0 {
+                    directTarget = directHostingChild ?? host
+                } else if isSingleTrailingHost,
+                          abs(host.bounds.width - bounds.width) <= 12.0,
+                          abs(host.bounds.height - bounds.height) <= 12.0 {
+                    directTarget = host
+                }
+            }
+            return HostResolution(host: host, directTarget: directTarget)
         }
 
         private func resolveMatchingGlassView(in host: UIView) -> NagramGlassUIView? {
@@ -1503,13 +1565,46 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
         }
 
         func attachIfNeeded() {
-            guard let host = resolveInteractiveHost() else { return }
-            if attachedHost === host, let rec = recognizer {
-                rec.pressedScale = pressedScale
-                rec.sizeIncrease = sizeIncrease
-                return
+            guard let resolution = resolveHostResolution() else { return }
+            let host = resolution.host
+            let wantsDirect = (resolution.directTarget != nil)
+            if attachedHost === host,
+               attachedAsDirectCoreAnimation == wantsDirect,
+               attachedDirectTarget === resolution.directTarget {
+                if let directRec = directHighlightRecognizer {
+                    directRec.pressedScale = pressedScale
+                    directRec.sizeIncrease = sizeIncrease
+                    if directRec.glassView == nil {
+                        directRec.glassView = resolveMatchingGlassView(in: host)
+                    }
+                    return
+                }
+                if let rec = recognizer {
+                    rec.pressedScale = pressedScale
+                    rec.sizeIncrease = sizeIncrease
+                    return
+                }
             }
             detach()
+            if let directTarget = resolution.directTarget {
+                // Single-capsule UIKit bar button (`_UIButtonBarButton` / single
+                // `NagramSettingsTrailingHostView`): drive 120fps CoreAnimation
+                // `CASpringAnimation(keyPath: "sublayerTransform")` directly,
+                // identical to `NagramSettingsBackCapsuleButton` and
+                // `ChatTrailingMenuButton.HitPaddedButton`.
+                let rec = NagramHighlightGestureRecognizer(target: nil, action: nil)
+                rec.touchEffectView = directTarget
+                rec.glassView = resolveMatchingGlassView(in: host)
+                rec.pressedScale = pressedScale
+                rec.sizeIncrease = sizeIncrease
+                host.addGestureRecognizer(rec)
+                attachedHost = host
+                attachedDirectTarget = directTarget
+                directHighlightRecognizer = rec
+                attachedAsDirectCoreAnimation = true
+                state?.apply(NagramTouchPhysics.EvaluatedTransform(), tracking: false, animated: false)
+                return
+            }
             let rec = NagramHitScopedTouchRecognizer(target: nil, action: nil)
             rec.probeView = self
             rec.pressedScale = pressedScale
@@ -1532,16 +1627,24 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
             }
             host.addGestureRecognizer(rec)
             attachedHost = host
+            attachedDirectTarget = nil
             recognizer = rec
+            attachedAsDirectCoreAnimation = false
         }
 
         func detach() {
             if let rec = recognizer, let host = attachedHost {
                 host.removeGestureRecognizer(rec)
             }
+            if let directRec = directHighlightRecognizer, let host = attachedHost {
+                host.removeGestureRecognizer(directRec)
+            }
             recognizer = nil
+            directHighlightRecognizer = nil
             attachedHost = nil
+            attachedDirectTarget = nil
             cachedGlassView = nil
+            attachedAsDirectCoreAnimation = false
         }
     }
 

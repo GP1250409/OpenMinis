@@ -290,14 +290,15 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
         if isActive {
             ZStack(alignment: .center) {
                 HStack(spacing: 0) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
-                            .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight))
-                    }
-                    .accessibilityLabel(AppLocalized("Back"))
+                    NagramChatBackCapsuleButton(
+                        diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight,
+                        accessibilityLabel: AppLocalized("Back"),
+                        onTap: { dismiss() }
+                    )
+                    .frame(
+                        width: LiquidGlassNavBarMetrics.chatCapsuleHeight,
+                        height: LiquidGlassNavBarMetrics.chatCapsuleHeight
+                    )
 
                     Spacer(minLength: 8)
 
@@ -333,6 +334,108 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                 .accessibilityHidden(true)
             )
         }
+    }
+}
+
+/// Pure UIKit chat back capsule button matching `NagramSettingsBackCapsuleButton`
+/// and `ChatTrailingMenuButton.HitPaddedButton`: real `UIButton` +
+/// `NagramGlassUIView` (`usesWallpaperTint = true`) + `NagramHighlightGestureRecognizer`
+/// driving 120fps CoreAnimation `CASpringAnimation(keyPath: "sublayerTransform")`
+/// with `+20pt` liquid swell, rubber stretch, radial highlight, and live press
+/// state handoff to `NagramMainNavPlatterCoordinator`.
+private struct NagramChatBackCapsuleButton: UIViewRepresentable {
+    let diameter: CGFloat
+    let accessibilityLabel: String
+    let onTap: () -> Void
+
+    final class BackButton: UIButton {
+        private let glassView = NagramGlassUIView()
+        private let chevronView = UIImageView()
+        private var highlightRecognizer: NagramHighlightGestureRecognizer?
+        private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+        var diameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
+        var onTap: (() -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            clipsToBounds = false
+
+            glassView.cornerMode = .capsule
+            glassView.showsShadow = true
+            glassView.suppressesShadowInLightMode = false
+            glassView.usesWallpaperTint = true
+            glassView.isUserInteractionEnabled = false
+            addSubview(glassView)
+
+            let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+            chevronView.image = UIImage(systemName: "chevron.left", withConfiguration: cfg)
+            chevronView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+            chevronView.contentMode = .center
+            chevronView.isUserInteractionEnabled = false
+            addSubview(chevronView)
+
+            let rec = NagramHighlightGestureRecognizer(target: nil, action: nil)
+            rec.touchEffectView = self
+            rec.glassView = glassView
+            rec.sizeIncrease = NagramTouchPhysics.defaultSizeIncrease
+            addGestureRecognizer(rec)
+            highlightRecognizer = rec
+
+            addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+
+            themeObserver = NotificationCenter.default.addObserver(
+                forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.chevronView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+                    self?.glassView.applyColors()
+                }
+            }
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        deinit {
+            if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        }
+
+        override var intrinsicContentSize: CGSize {
+            CGSize(width: diameter, height: diameter)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            glassView.frame = bounds
+            // Optical -0.5pt shift centers `<` inside the circular glass silhouette.
+            chevronView.frame = CGRect(x: -0.5, y: 0, width: bounds.width, height: bounds.height)
+        }
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            let pad = max(0, (44.0 - min(bounds.width, bounds.height)) * 0.5)
+            return bounds.insetBy(dx: -pad, dy: -pad).contains(point)
+        }
+
+        @objc private func handleTap() {
+            onTap?()
+        }
+    }
+
+    func makeUIView(context: Context) -> BackButton {
+        let btn = BackButton(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
+        btn.diameter = diameter
+        btn.accessibilityLabel = accessibilityLabel
+        btn.onTap = onTap
+        return btn
+    }
+
+    func updateUIView(_ uiView: BackButton, context: Context) {
+        uiView.diameter = diameter
+        uiView.accessibilityLabel = accessibilityLabel
+        uiView.onTap = onTap
     }
 }
 

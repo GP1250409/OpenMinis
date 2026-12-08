@@ -24,6 +24,9 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
     // at completion. This avoids fighting UIKit's pan/deceleration each frame.
     var translation: CGFloat = 0
     var minimumContentHeight: CGFloat = 0
+    /// Minimum content height required so the pull-down top search bar can rest
+    /// hidden at `-navTop` even when the session list is shorter than one screen.
+    var searchClearanceMinHeight: CGFloat = 0
     /// Height reclaimed by a collapsing top search bar (`0...slotHeight`) so
     /// sticky section labels rise smoothly to sit flush below the nav bar.
     var stickyTopOffset: CGFloat = 0
@@ -47,7 +50,7 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
 
     override var collectionViewContentSize: CGSize {
         CGSize(width: collectionView?.bounds.width ?? 0,
-               height: max(0, minimumContentHeight, naturalHeight + translation))
+               height: max(0, minimumContentHeight, searchClearanceMinHeight, naturalHeight + translation))
     }
 
     func headerY(section: Int) -> CGFloat {

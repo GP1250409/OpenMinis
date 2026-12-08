@@ -107,6 +107,16 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-appearance-corners-20261208` · 2026-12-08 · 首页搜索栏改为 Nagram 默认隐藏下滑展开 + 聊天 `<` / 首页 `⚙️` `>_` 胶囊接入纯 CoreAnimation 按压放大动效
+- **改动目的**（对应实机验收 `#48053482975` 与录屏 `/mnt/Swipterm/胶囊动画.MP4`）：
+  1. **首页顶部搜索栏改为默认隐藏、下拉出现（1:1 对齐 Nagram `ChatListController` 原理）**：
+     - `SidebarNavigationChrome.swift`：`SidebarTopSearchBarModel`、`SidebarTopSearchScrollBridge` 与 `SidebarTopEdgeEffectRepresentable` 初始 `expansionProgress = 0.0`（默认折叠隐藏），新增 `resetCollapsed()`。
+     - `AccordionCollectionLayout.swift` + `NativeAccordionList.swift`：新增 `searchClearanceMinHeight` 保证即使会话少于一屏也能稳停在隐藏位 `defaultRestOffsetY() = -resolvedNavBarInset()`；首页打开时「置顶 / 分组」紧贴顶栏，下拉渐进展开搜索栏（过半或带下滑速度自动吸附展开，上滑或取消搜索自动收起隐藏）。
+  2. **统一所有导航栏胶囊为 120fps 纯 CoreAnimation `NagramHighlightGestureRecognizer` 按压放大动效**：
+     - `ChatToolbarHost.swift`：`ChatLegacyGlassNavBar` 左侧返回胶囊升级为纯 UIKit `NagramChatBackCapsuleButton`（`UIButton` + `NagramGlassUIView(usesWallpaperTint: true)` + `NagramHighlightGestureRecognizer`），与设置二级页返回胶囊 `NagramSettingsBackCapsuleButton` 保持 100% 一致的 `+20pt` 弹性按压放大、橡胶拉伸、300pt 径向高光与 `PlatterTransition` 实态交接。
+     - `NagramOptics.swift` + `ContentView+SidebarToolbar.swift`：修复 `NagramTouchAttachmentBridge` 匹配 `_UIButtonBarButton` 后提前 `break` 导致导航栏祖先裁剪未解除的根因（始终向上解除至 `UINavigationBar`），并在单胶囊 `_UIButtonBarButton` / 单胶囊 `NagramSettingsTrailingHostView` 上直接挂载 `NagramHighlightGestureRecognizer` 驱动 `CASpringAnimation(keyPath: "sublayerTransform")`，同步在 `touchesBegan` 二次兜底防裁剪、为首页 `⚙️` 与 `>_` 按钮补充 `.buttonStyle(.plain)`，消除 SwiftUI 默认变暗并恢复与设置返回胶囊一致的按压放大手感。
+- **涉及文件**：`AccordionCollectionLayout.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`NagramOptics.swift`、`ChatToolbarHost.swift`、`ContentView+SidebarToolbar.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-appearance-corners-20261208` · 2026-12-08 · 修复点按显示/隐藏时间戳时聊天页面上下跳动抖动
 - **问题根因**（对应实机录屏 `/mnt/Swipterm/页面跳动.MP4`）：
   1. `MessageListLayout.invalidationContext(forPreferredLayoutAttributes:withOriginalAttributes:)` 对可见区域内发生高度变化的非流式 Cell 会直接写入 `ctx.contentOffsetAdjustment = CGPoint(x: 0, y: delta)`，且未限制到合法滚动范围 `[minOff, maxOff]`。在短会话（内容高度小于视口，`minOff == maxOff == -adjustedContentInset.top`）或列表顶部边缘，展开 `+22pt` / 收起 `-22pt` 会先把 `contentOffset.y` 强行拉出边界（如 `-116 → -94` 或 `-138`），随后 UIKit 立即弹回 `-116`，形成肉眼可见的整页上下跳动。

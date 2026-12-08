@@ -355,6 +355,7 @@ extension ContentView {
                         .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                                                              shadowPolicy: .noneInLightMode))
                 }
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("home.nav.settings")
             }
         }
@@ -506,6 +507,7 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
                     .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                                                              shadowPolicy: .noneInLightMode))
             }
+            .buttonStyle(.plain)
             .accessibilityIdentifier("home.nav.tools")
         } else {
             nativeMenu()
