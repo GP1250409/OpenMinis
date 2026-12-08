@@ -107,6 +107,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-appearance-corners-20261208` · 2026-12-08 · 全面消除设置页各二级入口 Push 延迟不均（P0 + P1 性能优化）
+- **问题根因**（对应实机录屏 `/mnt/Swipterm/设置延迟响应.MP4` 与全部 20+ 设置二级页排查）：
+  1. **P0-1 右侧胶囊转场同步新建 SwiftUI 容器**：`NagramSettingsTrailingHostView.makeContentSliceView(for:)` 在每次 `willShowViewController` 转场首帧为每个右侧胶囊同步构造新 `UIHostingController(rootView:)` 并强行执行 `layoutIfNeeded()`，令拥有多个右侧胶囊的页面（如「管理 AI 服务商」「模型分组」）在点击瞬间主线程卡顿明显慢于「可用工具」等页面。
+  2. **P0-2 服务商列表首帧主线程同步 Keychain IPC**：`ProviderInstancesView` 的 `InstanceRow` 在 `body` 求值阶段对每个已配置服务商同步调用 `SecItemCopyMatching`（TTL 仅 30 秒），首帧 push 阶段串行阻塞主线程。
+  3. **P1-1 外观页壁纸预览无缓存全量光栅化**：`AppearanceSettingsView` 横向壁纸条使用非懒加载 `HStack`，且 `TelegramWallpaperPreviewTile` 在每次 `body` 求值均同步用 `UIGraphicsImageRenderer` 重绘全部 8 套多径向渐变 + Telegram 底纹贴图。
+  4. **P1-2 其余设置页主线程同步磁盘 / rclone 准备**：`MemoryManagementView`（含编辑器）、`SoulSettingsView`、`LogManagementView`（还存在双次 `logFiles()` 扫描）及 `BackupSettingsView` 在 `.onAppear` 同步阻塞主线程。
+- **改动方案**：
+  1. **`NagramSettingsChrome.swift`**：在 `extractCapsuleSlots` 单次隐藏玻璃背景并渲染一份 `@scale` `UIImage` 缓存（`cachedContentOnlySnapshot`，含可见像素校验），`makeContentSliceView(for:)` 直接裁切该缓存图（零额外 `UIHostingController`、零额外 `layoutIfNeeded()`），仅在极端空快照时保留原 `NagramPlatterContentSliceView` 兜底。
+  2. **`ProviderInstancesView.swift` + `SettingsSheet.swift`**：将 `ProviderRowCredentialCache` 升级为 `ObservableObject`（`@MainActor @Published var cacheRevision` + `invalidationGeneration`，300s 兜底 TTL），`InstanceRow` 改为纯 O(1) 内存读取 `cachedValue(for:revision:)`（零主线程 Keychain IPC）；设置页打开（`SettingsSheet.task`）与进入服务商页（`ProviderInstancesView.task`）异步后台预热。
+  3. **`ChatWallpaper.swift` + `AppearanceSettingsView.swift`**：为 `TelegramWallpaperPreviewTile` 增加进程级 `NSCache<NSString, UIImage>`（按 `preset.id | isDark | WxH` 缓存），外观页壁纸条改为 `LazyHStack(spacing: 10)` 按需渲染可见项。
+  4. **`MemoryManagementView.swift` + `SoulSettingsView.swift` + `LogManagementView.swift` + `BackupSettingsView.swift`**：全部改为 `.task` + `Task.detached(priority: .userInitiated)` 异步读写（`LogManagementViewModel` 合并为单次目录扫描，`MemoryManagementView` 复用单一 `DateFormatter`，`BackupSettingsView` 将 `RcloneRemoteStore.syncToRclone()` 移入 `.task` 避免阻塞首帧且保持 `BackupUploadDeadlineTests` 契约不动）。
+- **涉及文件**：`NagramSettingsChrome.swift`、`ProviderInstancesView.swift`、`SettingsSheet.swift`、`ChatWallpaper.swift`、`AppearanceSettingsView.swift`、`MemoryManagementView.swift`、`SoulSettingsView.swift`、`LogManagementView.swift`、`BackupSettingsView.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-appearance-corners-20261208` · 2026-12-08 · 首页搜索栏改为 Nagram 默认隐藏下滑展开 + 聊天 `<` / 首页 `⚙️` `>_` 胶囊接入纯 CoreAnimation 按压放大动效
 - **改动目的**（对应实机验收 `#48053482975` 与录屏 `/mnt/Swipterm/胶囊动画.MP4`）：
   1. **首页顶部搜索栏改为默认隐藏、下拉出现（1:1 对齐 Nagram `ChatListController` 原理）**：

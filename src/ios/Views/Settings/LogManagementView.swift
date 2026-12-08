@@ -4,7 +4,7 @@ import UIKit
 // MARK: - View Model
 
 class LogManagementViewModel: ObservableObject {
-    struct LogFile: Identifiable {
+    struct LogFile: Identifiable, Sendable {
         let id: String
         let name: String
         let url: URL
@@ -32,12 +32,22 @@ class LogManagementViewModel: ObservableObject {
         formatter.string(fromByteCount: bytes)
     }
 
+    @MainActor
+    func loadAsync() async {
+        let result = await Task.detached(priority: .userInitiated) { () -> ([LogFile], Int64) in
+            let files = LoggingManager.shared.logFiles()
+            let mapped = files.map {
+                LogFile(id: $0.name, name: $0.name, url: $0.url, date: $0.date, size: $0.size, type: $0.type)
+            }
+            let total = mapped.reduce(Int64(0)) { $0 + $1.size }
+            return (mapped, total)
+        }.value
+        logFiles = result.0
+        totalSize = result.1
+    }
+
     func load() {
-        let files = LoggingManager.shared.logFiles()
-        logFiles = files.map {
-            LogFile(id: $0.name, name: $0.name, url: $0.url, date: $0.date, size: $0.size, type: $0.type)
-        }
-        totalSize = LoggingManager.shared.totalLogSize()
+        Task { await loadAsync() }
     }
 }
 
@@ -99,7 +109,9 @@ struct LogManagementView: View {
             // "crashes" is no longer a tab — crash reports now live in a
             // section of the Logs body. Fall back to "logs" for stale deep links.
             tab = (initialTab == "crashes") ? "logs" : initialTab
-            vm.load()
+        }
+        .task {
+            await vm.loadAsync()
         }
     }
 

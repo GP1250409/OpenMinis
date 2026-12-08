@@ -119,7 +119,9 @@ struct SoulSettingsView: View {
             }
             .disabled(!isDirty || isBodyOverLimit)
         }
-        .onAppear(perform: reload)
+        .task {
+            await reloadAsync()
+        }
         // Using .alert (not .confirmationDialog) so the dialog stays
         // centered on iPad / Mac. confirmationDialog without a source
         // rect renders as a popover anchored to the screen's top edge
@@ -320,8 +322,19 @@ struct SoulSettingsView: View {
         currentFile != loadedRef.value
     }
 
+    @MainActor
+    private func reloadAsync() async {
+        let loaded = await Task.detached(priority: .userInitiated) {
+            SoulStore.load()
+        }.value
+        applyLoadedFile(loaded ?? SoulFile(metadata: .default, body: ""))
+    }
+
     private func reload() {
-        let file = SoulStore.load() ?? SoulFile(metadata: .default, body: "")
+        applyLoadedFile(SoulStore.load() ?? SoulFile(metadata: .default, body: ""))
+    }
+
+    private func applyLoadedFile(_ file: SoulFile) {
         name = file.metadata.name
         rawEmoji = file.metadata.emoji
         icon = file.metadata.icon
@@ -364,7 +377,7 @@ struct SoulSettingsView: View {
         // 3. Re-read the on-disk file in case the merger just replaced
         //    it with a peer's newer copy — otherwise the form stays
         //    showing the pre-sync values.
-        reload()
+        await reloadAsync()
         showForceSyncDone = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { showForceSyncDone = false }
     }

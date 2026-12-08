@@ -401,6 +401,16 @@ struct SettingsSheet: View {
             .onChange(of: deepLink.pendingSettingsTarget) { _ in
                 applyPendingDeepLink()
             }
+            .task {
+                // Prewarm provider Keychain summaries off the main thread as soon
+                // as Settings opens so tapping "Manage Providers" starts pushing
+                // with zero synchronous SecItemCopyMatching IPC.
+                let store = ProviderConfigStore.shared
+                ProviderRowCredentialCache.shared.prewarmAsync(
+                    instances: store.instances,
+                    revision: store.authRevision
+                )
+            }
         }
         .modifier(NagramSettingsChrome())
         .appFontScale()

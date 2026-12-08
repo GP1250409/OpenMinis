@@ -508,8 +508,11 @@ struct BackupSettingsView: View {
             loadSelectedCategories()
             destinationIds = BackupDestinations.selectedIds
             remotes = RcloneRemoteStore.remotes
+        }
+        .task {
             // rclone's config is in-memory only, so it must be rebuilt each
-            // time this screen appears (and after a relaunch).
+            // time this screen appears (and after a relaunch). Deferred into
+            // `.task` so Keychain preparation never blocks the push frame.
             RcloneRemoteStore.syncToRclone()
         }
         // Destination rows push their details through these hidden links

@@ -803,18 +803,47 @@ struct TelegramWallpaperPreviewTile: View {
     let preset: TelegramWallpaperPreset
     @Environment(\.colorScheme) private var colorScheme
 
+    /// Process-wide cache keyed by preset + color scheme + pixel size so
+    /// re-entering Appearance or toggling options never re-rasterizes the
+    /// radial-gradient mesh & Telegram pattern tiles on the main thread.
+    private static let tileCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 48
+        return cache
+    }()
+
+    private static func cachedOrRenderTile(
+        preset: TelegramWallpaperPreset,
+        size: CGSize,
+        isDark: Bool
+    ) -> UIImage {
+        let w = Int(size.width.rounded())
+        let h = Int(size.height.rounded())
+        let key = "\(preset.id)|\(isDark ? 1 : 0)|\(w)x\(h)" as NSString
+        if let hit = tileCache.object(forKey: key) {
+            return hit
+        }
+        let img = UIGraphicsImageRenderer(size: size).image { ctx in
+            ChatWallpaperStore.drawPresetMeshAndPattern(
+                preset: preset,
+                in: CGRect(origin: .zero, size: size),
+                isDark: isDark,
+                cg: ctx.cgContext,
+                patternAlphaMultiplier: 1.5
+            )
+        }
+        tileCache.setObject(img, forKey: key)
+        return img
+    }
+
     var body: some View {
         GeometryReader { geo in
             let size = CGSize(width: max(40, geo.size.width), height: max(40, geo.size.height))
-            let img = UIGraphicsImageRenderer(size: size).image { ctx in
-                ChatWallpaperStore.drawPresetMeshAndPattern(
-                    preset: preset,
-                    in: CGRect(origin: .zero, size: size),
-                    isDark: colorScheme == .dark,
-                    cg: ctx.cgContext,
-                    patternAlphaMultiplier: 1.5
-                )
-            }
+            let img = Self.cachedOrRenderTile(
+                preset: preset,
+                size: size,
+                isDark: colorScheme == .dark
+            )
             Image(uiImage: img)
                 .resizable()
                 .scaledToFill()

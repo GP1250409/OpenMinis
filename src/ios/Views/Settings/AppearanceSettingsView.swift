@@ -549,7 +549,7 @@ struct AppearanceSettingsView: View {
 
             Section {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                    LazyHStack(spacing: 10) {
                         Button {
                             wallpaperStore.clearWallpaper()
                         } label: {

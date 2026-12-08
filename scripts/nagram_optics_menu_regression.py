@@ -122,6 +122,7 @@ def check_wiring_contracts():
     send_button = read('Views/Chat/AIChatView/Composer/ChatSendButton.swift')
     inline_voice = read('Views/Chat/Voice/InlineVoiceInputView.swift')
     soul_settings = read('Views/Settings/SoulSettingsView.swift')
+    memory_mgmt = read('Views/Settings/MemoryManagementView.swift')
     content_layout = read('Views/ContentView/ContentView+Layout.swift')
     sidebar_toolbar = read('Views/ContentView/ContentView+SidebarToolbar.swift')
     audio_playback = read('Views/Chat/Media/AudioPlayback.swift')
@@ -806,6 +807,19 @@ def check_wiring_contracts():
          and 'if let navBar = foundNavBar {' in optics
          and '.buttonStyle(.plain)' in sidebar_toolbar,
          'Home top search bar defaults hidden and reveals on pull-down (even on short lists), Chat < uses pure UIKit NagramChatBackCapsuleButton, and nav-bar capsules unclip ancestors and drive CoreAnimation NagramHighlightGestureRecognizer directly'),
+        # 35. Uniform fast Settings push latency (snapshot-cropped trailing platter slices, off-main Provider Keychain prewarm, cached/lazy wallpaper tiles, off-main Settings disk I/O)
+        ('private var cachedContentOnlySnapshot: (size: CGSize, image: UIImage)?' in settings_chrome
+         and 'snapshotContainsVisiblePixels(' in settings_chrome
+         and 'func cachedValue(for instanceId: String, revision: UInt) -> Display?' in provider_instances
+         and 'func prewarmAsync(instances: [ProviderInstance], revision: UInt)' in provider_instances
+         and 'ProviderRowCredentialCache.shared.prewarmAsync(' in settings_sheet
+         and 'private static let tileCache: NSCache<NSString, UIImage>' in wallpaper
+         and 'LazyHStack(spacing: 10)' in appearance_settings
+         and 'private func loadFilesAsync() async' in memory_mgmt
+         and 'private func reloadAsync() async' in soul_settings
+         and 'func loadAsync() async' in log_mgmt
+         and '.task {\n            // rclone\'s config is in-memory only' in backup_settings,
+         'Settings push latency is uniformly fast: NagramSettingsTrailingHostView slices a single cached snapshot, ProviderInstancesView uses non-blocking async-prewarmed Keychain cache, Appearance caches & lazy-loads wallpaper tiles, and Memory/Soul/Logs/Backup move disk/rclone prep off-main'),
     ]
 
     for ok, msg in checks:

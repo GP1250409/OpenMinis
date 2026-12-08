@@ -297,6 +297,7 @@ final class NagramSettingsTrailingHostView: UIView {
 
     let hostingController: UIHostingController<AnyView>
     private var contentOnlyView: AnyView
+    private var cachedContentOnlySnapshot: (size: CGSize, image: UIImage)?
     private weak var ownerVC: UIViewController?
     private(set) var hasVisibleCapsules: Bool = false
 
@@ -343,6 +344,7 @@ final class NagramSettingsTrailingHostView: UIView {
     func update(rootView: AnyView, contentOnlyView: AnyView) {
         hostingController.rootView = rootView
         self.contentOnlyView = contentOnlyView
+        cachedContentOnlySnapshot = nil
         syncGlassLightShadowSuppression()
     }
 
@@ -390,6 +392,37 @@ final class NagramSettingsTrailingHostView: UIView {
             }
             queue.append(contentsOf: current.subviews)
         }
+        // Capture ONE fast content-only raster snapshot of the already-laid-out
+        // `hostingController.view` (glass backdrops temporarily hidden in a
+        // disabled transaction) so `makeContentSliceView(for:)` avoids spawning
+        // a brand-new `UIHostingController` + synchronous `layoutIfNeeded()`
+        // per trailing capsule inside `willShowViewController`.
+        cachedContentOnlySnapshot = nil
+        if !found.isEmpty,
+           hostingController.view.window != nil,
+           bounds.width > 1.0,
+           bounds.height > 1.0 {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for item in found { item.glass.isHidden = true }
+            CATransaction.commit()
+
+            let fmt = UIGraphicsImageRendererFormat()
+            fmt.scale = window?.screen.scale ?? UIScreen.main.scale
+            fmt.opaque = false
+            let rendered = UIGraphicsImageRenderer(size: bounds.size, format: fmt).image { ctx in
+                hostingController.view.layer.render(in: ctx.cgContext)
+            }
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for item in found { item.glass.isHidden = false }
+            CATransaction.commit()
+
+            if Self.snapshotContainsVisiblePixels(rendered) {
+                cachedContentOnlySnapshot = (bounds.size, rendered)
+            }
+        }
         if wasSelfHidden || wasContentHidden {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -420,11 +453,48 @@ final class NagramSettingsTrailingHostView: UIView {
     }
 
     func makeContentSliceView(for frameInHost: CGRect) -> UIView {
-        NagramPlatterContentSliceView(
+        if let snap = cachedContentOnlySnapshot,
+           abs(snap.size.width - bounds.width) <= 1.0,
+           abs(snap.size.height - bounds.height) <= 1.0 {
+            let clip = UIView(frame: CGRect(origin: .zero, size: frameInHost.size))
+            clip.backgroundColor = .clear
+            clip.isOpaque = false
+            clip.clipsToBounds = true
+            clip.isUserInteractionEnabled = false
+            let iv = UIImageView(image: snap.image)
+            iv.frame = CGRect(
+                x: -frameInHost.minX,
+                y: -frameInHost.minY,
+                width: snap.size.width,
+                height: snap.size.height
+            )
+            iv.isUserInteractionEnabled = false
+            clip.addSubview(iv)
+            return clip
+        }
+        return NagramPlatterContentSliceView(
             contentOnlyView: contentOnlyView,
             hostSize: bounds.size,
             sliceFrameInHost: frameInHost
         )
+    }
+
+    private static func snapshotContainsVisiblePixels(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage, cg.width > 0, cg.height > 0 else { return false }
+        let sampleW = min(cg.width, 32)
+        let sampleH = min(cg.height, 16)
+        var bytes = [UInt8](repeating: 0, count: sampleW * sampleH)
+        guard let ctx = CGContext(
+            data: &bytes,
+            width: sampleW,
+            height: sampleH,
+            bitsPerComponent: 8,
+            bytesPerRow: sampleW,
+            space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
+        ) else { return false }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
+        return bytes.contains(where: { $0 > 12 })
     }
 
     func detachFromParentControllerIfNeeded() {
