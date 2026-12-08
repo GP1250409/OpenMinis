@@ -42,7 +42,6 @@ enum SettingsDestination: Hashable {
 
 struct SettingsSheet: View {
     @Binding var showTerminal: Bool
-    @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @State private var navPath = NavigationPath()
@@ -404,7 +403,6 @@ struct SettingsSheet: View {
             }
         }
         .modifier(NagramSettingsChrome())
-        .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .appFontScale()
     }
 

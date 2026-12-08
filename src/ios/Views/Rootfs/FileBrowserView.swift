@@ -450,7 +450,7 @@ private struct FilePreviewSheet: View {
                     }
                 }
         }
-        .modifier(LiquidGlassSheetChrome())
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
     }
 
     @ViewBuilder

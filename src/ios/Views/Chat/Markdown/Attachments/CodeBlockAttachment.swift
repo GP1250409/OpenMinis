@@ -21,6 +21,28 @@ import Photos
 import SwiftUI
 import UIKit
 
+/// Container view for fenced code blocks that re-resolves its dynamic hairline
+/// `layer.borderColor` on `traitCollectionDidChange` and `didMoveToWindow`
+/// (mirroring `TableScrollView`).
+private final class CodeBlockContainerView: UIView {
+    var borderColorProvider: ((UITraitCollection) -> CGColor)?
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        applyBorderColorForCurrentTraits()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        applyBorderColorForCurrentTraits()
+    }
+
+    func applyBorderColorForCurrentTraits() {
+        guard let provider = borderColorProvider else { return }
+        layer.borderColor = provider(traitCollection)
+    }
+}
+
 // MARK: - Code Block Attachment
 
 final class CodeBlockAttachment: NSTextAttachment {
@@ -98,7 +120,7 @@ final class CodeBlockAttachment: NSTextAttachment {
         ])
         let tv = UITextView()
         tv.isScrollEnabled = false
-        tv.textContainerInset = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        tv.textContainerInset = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
         tv.textContainer.lineFragmentPadding = 0
         tv.textContainer.lineBreakMode = .byClipping
         tv.attributedText = attrStr
@@ -175,9 +197,14 @@ final class CodeBlockAttachment: NSTextAttachment {
         let inset = leftInset
         let contentWidth = width - inset
 
-        let container = UIView()
+        let container = CodeBlockContainerView()
         container.backgroundColor = theme.codeBlockBackground
-        container.layer.cornerRadius = theme.codeBlockCornerRadius
+        container.layer.cornerCurve = .continuous
+        container.layer.borderWidth = 0.5
+        container.borderColorProvider = { [theme] traits in
+            theme.codeBlockBorderColor.resolvedColor(with: traits).cgColor
+        }
+        container.applyBorderColorForCurrentTraits()
         container.clipsToBounds = true
 
         var topOffset: CGFloat = 12
@@ -188,7 +215,7 @@ final class CodeBlockAttachment: NSTextAttachment {
             langLabel.text = language.lowercased()
             langLabel.font = .systemFont(ofSize: 11, weight: .medium)
             langLabel.textColor = ChatMarkdownColors.codeChrome ?? .white.withAlphaComponent(0.4)
-            langLabel.frame = CGRect(x: 12, y: 8, width: contentWidth - 60, height: 16)
+            langLabel.frame = CGRect(x: 14, y: 8, width: contentWidth - 62, height: 16)
             container.addSubview(langLabel)
             topOffset = 28
         }
@@ -222,7 +249,7 @@ final class CodeBlockAttachment: NSTextAttachment {
         codeTextView.isSelectable = true
         codeTextView.isScrollEnabled = false // scrollView handles scrolling
         codeTextView.backgroundColor = .clear
-        codeTextView.textContainerInset = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        codeTextView.textContainerInset = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
         codeTextView.textContainer.lineFragmentPadding = 0
         codeTextView.textContainer.lineBreakMode = .byClipping
 
@@ -264,6 +291,7 @@ final class CodeBlockAttachment: NSTextAttachment {
         container.addSubview(scrollView)
 
         let totalHeight = topOffset + scrollHeight + bottomPadding
+        container.layer.cornerRadius = min(theme.codeBlockCornerRadius, totalHeight / 2)
         container.frame = CGRect(x: inset, y: 0, width: contentWidth, height: totalHeight)
 
         // Copy button — 44x44 hit area per Apple HIG, icon stays small visually
@@ -332,6 +360,12 @@ final class CodeBlockAttachment: NSTextAttachment {
         guard let codeTextView = scrollView.subviews.first(where: { $0 is UITextView }) as? UITextView else { return }
 
         container.backgroundColor = theme.codeBlockBackground
+        if let bordered = container as? CodeBlockContainerView {
+            bordered.borderColorProvider = { [theme] traits in
+                theme.codeBlockBorderColor.resolvedColor(with: traits).cgColor
+            }
+            bordered.applyBorderColorForCurrentTraits()
+        }
         if let langLabel = container.subviews.compactMap({ $0 as? UILabel }).first {
             langLabel.textColor = ChatMarkdownColors.codeChrome ?? .white.withAlphaComponent(0.4)
         }
@@ -382,6 +416,7 @@ final class CodeBlockAttachment: NSTextAttachment {
         let applyChildFrames = {
             scrollView.frame = newScrollFrame
             container.frame.size.height = totalHeight
+            container.layer.cornerRadius = min(self.theme.codeBlockCornerRadius, totalHeight / 2)
         }
         if heightGrew {
             UIView.animate(withDuration: 0.20,

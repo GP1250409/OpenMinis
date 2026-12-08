@@ -47,7 +47,8 @@ let minisInlineCodeBackgroundColor = ChatMarkdownColors.resolvedInlineCodeBackgr
 /// Mirrors the `.minisChat` MarkdownUI theme using UIKit types.
 struct SelectableMarkdownTheme {
     let baseFontSize: CGFloat
-    let codeBlockCornerRadius: CGFloat = 8
+    let codeBlockCornerRadius: CGFloat = LiquidGlassPopupMetrics.cornerRadius
+    let tableCornerRadius: CGFloat = LiquidGlassPopupMetrics.cornerRadius
     let inlineCodeCornerRadius: CGFloat = 5
 
     init(baseFontSize: CGFloat? = nil) {
@@ -61,6 +62,9 @@ struct SelectableMarkdownTheme {
     var linkColor: UIColor { ChatMarkdownColors.link ?? .systemBlue }
     var codeBlockBackground: UIColor {
         ChatMarkdownColors.resolvedCodeBackground
+    }
+    var codeBlockBorderColor: UIColor {
+        ChatMarkdownColors.resolvedCodeBorder
     }
     var codeBlockTextColor: UIColor {
         if let c = ChatMarkdownColors.codeText { return c }

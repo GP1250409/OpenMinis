@@ -1008,6 +1008,7 @@ final class TableAttachment: NSTextAttachment {
         // cell text, which carries its own foreground colors.
         let tableBg = ChatMarkdownColors.background ?? UIColor.systemBackground
         let tableBorder = theme.tableBorderColor
+        let tableCornerRadius = theme.tableCornerRadius
         let copyTableImage: () -> Void = { [weak stack] in
             guard let stack, stack.bounds.width > 0, stack.bounds.height > 0 else { return }
 
@@ -1041,10 +1042,15 @@ final class TableAttachment: NSTextAttachment {
                 // rounded path) so there are no transparent/white corners.
                 bg.setFill()
                 ctx.fill(bounds)
-                // Draw the table content (rows, cells, separators).
+                let exportRadius = min(tableCornerRadius, bounds.height / 2)
+                // Clip table content to the unified capsule corner radius so
+                // cell edges never bleed outside the rounded outer border.
+                ctx.cgContext.saveGState()
+                UIBezierPath(roundedRect: bounds, cornerRadius: exportRadius).addClip()
                 stack.layer.render(in: ctx.cgContext)
-                // Rounded outer border as visual chrome.
-                let path = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), cornerRadius: 8)
+                ctx.cgContext.restoreGState()
+                // Rounded outer border matching live chat capsules.
+                let path = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), cornerRadius: exportRadius)
                 border.setStroke()
                 path.lineWidth = 0.5
                 path.stroke()
@@ -1163,7 +1169,8 @@ final class TableAttachment: NSTextAttachment {
         // traitCollectionDidChange via `borderColorProvider`, so dark-mode
         // hosts always get the right resolved color even when the view was
         // initially created off-window.
-        scrollView.layer.cornerRadius = 8
+        scrollView.layer.cornerRadius = min(theme.tableCornerRadius, stackHeight / 2)
+        scrollView.layer.cornerCurve = .continuous
         scrollView.layer.borderWidth = 0.5
         scrollView.applyBorderColorForCurrentTraits()
         scrollView.clipsToBounds = true

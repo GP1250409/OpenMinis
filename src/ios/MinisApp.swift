@@ -140,6 +140,7 @@ struct MinisApp: App {
         NagramOpticsBridgeInstaller.installIfNeeded()
         NagramGroupedListStyler.installIfNeeded()
         AppThemeGroupedSurfaceStyler.installIfNeeded()
+        AppAppearanceSync.installIfNeeded()
         // [T-auto-grouping-default-on] Auto-grouping ships ON. `bool(forKey:)`
         // returns false for an unregistered key, so the default has to be
         // registered here rather than expressed at the (multiple) read sites —
@@ -318,9 +319,9 @@ struct MinisApp: App {
                 .environment(\.appTheme, themeStore.current)
                 .tint(themeStore.current.isDefault ? nil : themeStore.current.controlTint)
                 .modifier(NagramGroupedListEnvironmentModifier())
-                .preferredColorScheme(
-                    appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil
-                )
+                .onChange(of: appearanceMode) { newMode in
+                    AppAppearanceSync.apply(mode: newMode)
+                }
                 .environment(\.locale, appLanguage.isEmpty ? .current : Locale(identifier: appLanguage))
                 .dynamicTypeSize(fontSettings.appBaseScale.dynamicTypeSize)
                 .onOpenURL { url in
@@ -371,6 +372,7 @@ struct MinisApp: App {
                     }
                 }
                 .onAppear {
+                    AppAppearanceSync.apply(mode: appearanceMode)
                     themeStore.syncWindowTint()
                     // Populate ConfigRegistry once. Idempotent — every
                     // appearance after the first is a no-op.

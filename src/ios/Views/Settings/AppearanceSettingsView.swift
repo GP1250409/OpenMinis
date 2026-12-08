@@ -254,11 +254,8 @@ struct AppearanceMenuSettingsSections: View {
         } footer: {
             Text("Override the system appearance for this app.")
         }
-        .onChange(of: appearanceMode) { _ in
-            guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
-            windowScene.windows.forEach { window in
-                window.overrideUserInterfaceStyle = appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : .unspecified
-            }
+        .onChange(of: appearanceMode) { newMode in
+            AppAppearanceSync.apply(mode: newMode)
         }
 
         Section {

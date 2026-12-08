@@ -120,6 +120,7 @@ extension EnvironmentValues {
 struct NagramSettingsChrome: ViewModifier {
     var installsTopFeather: Bool = true
     var enablesTrailingHost: Bool = true
+    var usesPageBackgroundFeather: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -142,7 +143,8 @@ struct NagramSettingsChrome: ViewModifier {
                 NagramSettingsNavBackdropInstaller(
                     enabled: usesLegacyGlassNavFeather,
                     installsTopFeather: installsTopFeather,
-                    enablesTrailingHost: enablesTrailingHost
+                    enablesTrailingHost: enablesTrailingHost,
+                    usesPageBackgroundFeather: usesPageBackgroundFeather
                 )
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -636,12 +638,14 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
     let enabled: Bool
     let installsTopFeather: Bool
     let enablesTrailingHost: Bool
+    let usesPageBackgroundFeather: Bool
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.styleEnabled = enabled
         view.installsTopFeather = installsTopFeather
         view.enablesTrailingHost = enablesTrailingHost
+        view.usesPageBackgroundFeather = usesPageBackgroundFeather
         return view
     }
 
@@ -649,6 +653,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         uiView.styleEnabled = enabled
         uiView.installsTopFeather = installsTopFeather
         uiView.enablesTrailingHost = enablesTrailingHost
+        uiView.usesPageBackgroundFeather = usesPageBackgroundFeather
         uiView.syncAttachment()
     }
 
@@ -660,6 +665,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         var styleEnabled: Bool = true
         var installsTopFeather: Bool = true
         var enablesTrailingHost: Bool = true
+        var usesPageBackgroundFeather: Bool = false
         private weak var attachedNav: UINavigationController?
         private var attachment: NagramSettingsNavBackdropAttachment?
         private var pendingRetryToken: Int = 0
@@ -703,7 +709,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                     nav: nav,
                     enabled: styleEnabled,
                     installsTopFeather: installsTopFeather,
-                    enablesTrailingHost: enablesTrailingHost
+                    enablesTrailingHost: enablesTrailingHost,
+                    usesPageBackgroundFeather: usesPageBackgroundFeather
                 )
             } else {
                 attachment?.apply(enabled: styleEnabled)
@@ -727,7 +734,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                                     nav: nav,
                                     enabled: self.styleEnabled,
                                     installsTopFeather: self.installsTopFeather,
-                                    enablesTrailingHost: self.enablesTrailingHost
+                                    enablesTrailingHost: self.enablesTrailingHost,
+                                    usesPageBackgroundFeather: self.usesPageBackgroundFeather
                                 )
                             } else {
                                 self.attachment?.apply(enabled: self.styleEnabled)
@@ -1439,6 +1447,7 @@ private final class NagramSettingsNavBackdropAttachment {
     weak var nav: UINavigationController?
     private let installsTopFeather: Bool
     private let enablesTrailingHost: Bool
+    private let usesPageBackgroundFeather: Bool
     private var enabled: Bool = false
     private var edgeEffectView: NagramEdgeEffectUIView?
     private var persistentBackButton: NagramSettingsBackCapsuleButton?
@@ -1470,12 +1479,14 @@ private final class NagramSettingsNavBackdropAttachment {
         nav: UINavigationController,
         enabled: Bool,
         installsTopFeather: Bool = true,
-        enablesTrailingHost: Bool = true
+        enablesTrailingHost: Bool = true,
+        usesPageBackgroundFeather: Bool = false
     ) {
         self.nav = nav
         self.enabled = enabled
         self.installsTopFeather = installsTopFeather
         self.enablesTrailingHost = enablesTrailingHost
+        self.usesPageBackgroundFeather = usesPageBackgroundFeather
         NagramSettingsNavRegistry.register(self, for: nav)
         installObservers(on: nav)
         apply(enabled: enabled)
@@ -2593,7 +2604,12 @@ private final class NagramSettingsNavBackdropAttachment {
         v.featherHeight = 80
         v.blurEnabled = true
         v.usesChatWallpaper = false
-        v.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
+        let usePageBg = usesPageBackgroundFeather
+        v.solidColorProvider = {
+            usePageBg
+                ? NagramOpticsThemeBridge.fallbackPageBackground()
+                : NagramOpticsThemeBridge.groupedPageBackground()
+        }
         edgeEffectView = v
         return v
     }

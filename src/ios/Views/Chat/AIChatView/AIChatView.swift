@@ -915,6 +915,7 @@ struct AIChatView: View {
             NavigationStack {
                 FileBrowserView(rootPath: target.root, initialPath: target.folder, rootLabel: target.label)
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         }
         .sheet(item: $locateDownloadTarget) { target in
             if let sid = vm.sessionId {
@@ -925,6 +926,7 @@ struct AIChatView: View {
                         highlightFileName: target.filename
                     )
                 }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
             }
         }
         .alert("Enhanced Cache", isPresented: $showEnhancedCacheAlert) {
@@ -1150,7 +1152,7 @@ struct AIChatView: View {
                 let base = RootfsManager.shared.dataPath
                 FileBrowserView(rootPath: base, initialPath: base.appendingPathComponent("var/minis"), rootLabel: "/")
             }
-            .modifier(LiquidGlassSheetChrome())
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         }
         .browserReaderSheet(isPresented: $showBrowserSheet, onDismiss: {
             vm.resumeFromBrowserTakeover()

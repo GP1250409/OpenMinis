@@ -83,6 +83,8 @@ def check_wiring_contracts():
     tool_live = read('Views/Chat/ToolLiveSheet.swift')
     chat_export = read('Views/Chat/ChatExportRenderer.swift')
     minis_media = read('Views/Chat/MinisMediaViews.swift')
+    web_preview = read('Views/Chat/WebPreviewSheet.swift')
+    table_att = read('Views/Chat/Markdown/Attachments/Table/TableAttachment.swift')
     minis_toast = read('Views/Chat/Markdown/Support/MinisToast.swift')
     nav_title = read('Views/Chat/AIChatView/AIChatView+NavigationTitle.swift')
     composer_surface = read('Views/Chat/AIChatView/Composer/ComposerSurface.swift')
@@ -243,16 +245,19 @@ def check_wiring_contracts():
          and 'LiquidGlassFloatingActionCircle(' in export_sheet,
          'DeleteConfirmSheet uses 50pt Nagram CTA pills and selection/export toolbars use independent 48pt floating glass circles'),
         # 11. Chat "..." secondary modal sheets: unified 38pt sheet corners, 44pt < back capsule & toolbar buttons, 50pt CTAs
-        ('.modifier(NagramSettingsChrome(installsTopFeather: installsTopFeather, enablesTrailingHost: false))' in surface
+        ('enablesTrailingHost: false' in surface
+         and 'NagramSettingsChrome(' in surface
          and 'var installsTopFeather: Bool = false' in surface
+         and 'var usesPageBackgroundFeather: Bool = false' in surface
          and 'var installsTopFeather: Bool = true' in settings_chrome
          and 'var enablesTrailingHost: Bool = true' in settings_chrome
+         and 'var usesPageBackgroundFeather: Bool = false' in settings_chrome
          and 'if vc.presentingViewController != nil' in settings_chrome,
-         'LiquidGlassSheetChrome installs modal-safe NagramSettingsChrome (enablesTrailingHost: false, optional top feather) for unified 44pt < back capsules across all modal sheet stacks'),
-        (re.search(r'\.sheet\(isPresented:\s*\$showFileBrowser\)[\s\S]{0,400}\.modifier\(LiquidGlassSheetChrome\(\)\)', ai_chat) is not None
+         'LiquidGlassSheetChrome installs modal-safe NagramSettingsChrome (enablesTrailingHost: false, optional top feather & page-bg veil) for unified 44pt < back capsules across all modal sheet stacks'),
+        (re.search(r'\.sheet\(isPresented:\s*\$showFileBrowser\)[\s\S]{0,400}\.modifier\(LiquidGlassSheetChrome\(', ai_chat) is not None
          and file_browser.count('LiquidGlassNavBarPillChrome()') >= 4
          and file_browser.count('LiquidGlassNavBarIconChrome()') >= 2
-         and file_browser.count('LiquidGlassSheetChrome()') >= 2,
+         and file_browser.count('LiquidGlassSheetChrome(') >= 2,
          'FileBrowserView and its preview/directory sub-sheets use LiquidGlassSheetChrome and 44pt Nagram toolbar capsules'),
         (chat_share.count('LiquidGlassSheetChrome()') >= 2
          and chat_share.count('LiquidGlassNavBarPillChrome()') >= 3
@@ -674,6 +679,35 @@ def check_wiring_contracts():
          and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in ai_chat
          and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in unified_model_picker,
          'SessionModelPicker, UnifiedModelPicker, and searchable glass sheets mount NagramEdgeEffectUIView top feather veil to cleanly separate title/search bar from scrolling cards'),
+        # 28. Immediate Dark/Light -> System switch (AppAppearanceSync), unified 20pt continuous code-block/table corners + hairline borders, and translucent feathered top bar on in-chat file/markdown/web previews
+        ('enum AppAppearanceSync' in optics
+         and 'UIWindow.didBecomeVisibleNotification' in optics
+         and 'AlwaysOnWindow' in optics
+         and 'AppAppearanceSync.installIfNeeded()' in minis_app
+         and 'AppAppearanceSync.apply(mode: appearanceMode)' in minis_app
+         and 'AppAppearanceSync.apply(mode: newMode)' in minis_app
+         and 'AppAppearanceSync.apply(mode: newMode)' in appearance_settings
+         and '.preferredColorScheme(' not in minis_app
+         and '.preferredColorScheme(' not in settings_sheet
+         and '.preferredColorScheme(' not in minis_media
+         and '.preferredColorScheme(' not in web_preview,
+         'AppAppearanceSync drives appearanceMode via UIWindow.overrideUserInterfaceStyle without sticky SwiftUI .preferredColorScheme(nil) overrides so Dark/Light -> System switches immediately'),
+        ('minBri: 0.14, maxBri: 0.14' not in chat_colors
+         and 'minBri: 0.20, maxBri: 0.72' in chat_colors
+         and 'static let resolvedCodeBorder: UIColor' in chat_colors
+         and 'let codeBlockCornerRadius: CGFloat = LiquidGlassPopupMetrics.cornerRadius' in markdown_theme
+         and 'let tableCornerRadius: CGFloat = LiquidGlassPopupMetrics.cornerRadius' in markdown_theme
+         and 'private final class CodeBlockContainerView: UIView' in code_block_att
+         and 'container.layer.cornerCurve = .continuous' in code_block_att
+         and 'container.layer.borderWidth = 0.5' in code_block_att
+         and 'scrollView.layer.cornerRadius = min(theme.tableCornerRadius, stackHeight / 2)' in table_att
+         and 'scrollView.layer.cornerCurve = .continuous' in table_att,
+         'Code blocks avoid Default-light double-darkening and share unified 20pt continuous capsule corners + dynamic 0.5pt hairline borders with Markdown tables and chat cards'),
+        (minis_media.count('LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)') >= 3
+         and 'LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)' in web_preview
+         and 'LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)' in file_browser
+         and ai_chat.count('LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)') >= 3,
+         'In-chat Markdown/Text/HTML/Link preview sheets and FileBrowserView sheets mount translucent page-background feathered top veil matching browser chrome'),
     ]
 
     for ok, msg in checks:

@@ -912,7 +912,7 @@ struct MinisTextPreviewView: View {
     @State private var showFullPath = false
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 ChatColors.secondaryBg.ignoresSafeArea()
                 if isLoading {
@@ -955,6 +955,7 @@ struct MinisTextPreviewView: View {
                 MinisShareSheet(url: fileURL)
             }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         // Re-read when the file's mtime/size changes, not just on first
         // appearance, so an in-place rewrite shows current bytes.
         // [T-ios-file-preview-stale-cache]
@@ -1032,7 +1033,7 @@ struct MinisMarkdownPreviewView: View {
     @State private var showFullPath = false
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 ChatColors.background.ignoresSafeArea()
                 if isLoading {
@@ -1088,6 +1089,7 @@ struct MinisMarkdownPreviewView: View {
                 MinisShareSheet(url: fileURL)
             }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         .modifier(WideSheetSizingModifier())
         // Re-read on in-place rewrite (mtime/size change), not just first
         // appearance. [T-ios-file-preview-stale-cache]
@@ -1114,7 +1116,6 @@ struct MinisHTMLPreviewView: View {
     let fileURL: URL
     var onExpand: ((WebViewHolder) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @StateObject private var holder: WebViewHolder
     @State private var showShareSheet = false
     @State private var showAddToHomeSheet = false
@@ -1129,7 +1130,7 @@ struct MinisHTMLPreviewView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ReusableWebView(webView: holder.webView)
                 .onAppear { holder.startIfNeeded() }
                 .ignoresSafeArea()
@@ -1181,7 +1182,7 @@ struct MinisHTMLPreviewView: View {
         // iPad/Mac, matching MinisMarkdownPreviewView. iPhone unaffected.
         .modifier(WideSheetSizingModifier())
         .presentationDragIndicator(.hidden)
-        .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
     }
 }
 

@@ -107,6 +107,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-appearance-corners-20261208` · 2026-12-08 · 深色切回跟随系统即时生效 + 代码块/表格 20pt 胶囊圆角边框统一 + 文件/Markdown 预览顶栏半透明羽化
+- **改动目的**（基于 `54f8bc7`）：
+  1. **修复深色/浅色切回「跟随系统（System）」需重启才生效（FB8385094）**：
+     - 在 `NagramOptics.swift` 新增 `@MainActor enum AppAppearanceSync`，直接通过 `UIWindow.overrideUserInterfaceStyle` 驱动全部 `UIWindowScene` 窗口外观（显式跳过常亮黑屏 `AlwaysOnWindow`），监听 `UIWindow.didBecomeVisibleNotification` / `UIWindow.didBecomeKeyNotification` 并刷新状态栏。
+     - `MinisApp.swift` 启动安装并监听 `appearanceMode`；`AppearanceSettingsView.swift` / `DebugRPCProviderChat.swift` 统一走 `AppAppearanceSync.apply(mode:)`；移除 `MinisApp.swift`、`SettingsSheet.swift`、`MinisMediaViews.swift`、`WebPreviewSheet.swift` 共 5 处黏滞 `.preferredColorScheme(appearanceMode == ...)`（终端 `.preferredColorScheme(.dark)` 保持不动）。
+  2. **修复 Default 浅色代码块双重压暗 & 统一代码块/表格圆角与边框（20pt `.continuous`）**：
+     - `ChatColors.swift`：修复 `ChatMarkdownColors.resolvedCodeBackground`（Default 浅色改为 `clampHSB(..., maxSat: 0.40, minBri: 0.20, maxBri: 0.72)` @ `10%` 混入 `.black`，避免 `#040504` 双重压暗；非 Default 浅色补 `minBri: 0.84`），并新增 `ChatMarkdownColors.resolvedCodeBorder` 动态细边色。
+     - `MarkdownTheme.swift` / `CodeBlockAttachment.swift` / `TableAttachment.swift`：`codeBlockCornerRadius` 与 `tableCornerRadius` 统一指向 `LiquidGlassPopupMetrics.cornerRadius`（`20pt`，与会话气泡/工具/思考胶囊一致），启用 `.continuous` 连续曲率与安全高度钳位 `min(radius, height / 2)`；代码块容器升级为支持 `traitCollectionDidChange` 的 `CodeBlockContainerView`（`0.5pt` 动态细边，左右内边距微调至 `12pt`/语言标签 `14pt` 适配 20pt 曲率）；表格「复制为图片」同步圆角裁切与 20pt 边框。
+  3. **会话内文件/Markdown/文本/网页预览与文件浏览器顶栏升级为半透明羽化效果**：
+     - `LiquidGlassSurface.swift` / `NagramSettingsChrome.swift`：`LiquidGlassSheetChrome` 与 `NagramSettingsChrome` 新增 `usesPageBackgroundFeather: Bool = false`，为普通页面底色（`fallbackPageBackground`）提供无色差的可变模糊 + 渐变羽化顶栏。
+     - `MinisMediaViews.swift`（`MinisMarkdownPreviewView`、`MinisTextPreviewView`、`MinisHTMLPreviewView` 同步升级 `NavigationStack`）、`WebPreviewSheet.swift`（`MinisLinkPreviewView` 去除生硬 `.toolbarBackground(.visible)` 实心块）、`FileBrowserView.swift`（`FilePreviewSheet`）与 `AIChatView.swift`（三处 `FileBrowserView` 弹窗）统一挂载 `LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)`，滚动内容从半透明羽化顶栏下方自然滑过。
+  4. **回归合约**：`scripts/nagram_optics_menu_regression.py` 新增合约 #28（总计 91 项）。
+
 ### `mod-global-theme-20261206` · 2026-12-08 · 会话「选择模型」及带搜索框弹窗启用同款顶部羽化渐隐遮罩
 - **改动目的**：修复会话页点击标题胶囊弹出「选择模型」弹窗下滑列表时，顶栏标题（「选择模型」/「完成」）与搜索框（「🔍 搜索模型」）因全透明导致与下方白色模型卡片叠字难辨的问题，对齐「环境变量」页的顶部羽化层次：
   1. `NagramSettingsChrome.swift`：拆分 `installsTopFeather`（控制 `NagramEdgeEffectUIView` 顶部羽化）与 `enablesTrailingHost`（控制全屏设置专属 trailing host），并在 `layoutStationaryEdgeEffect` 中放宽为 `installsTopFeather || activeSearchBar != nil`，使所有含 `.searchable` 搜索框的玻璃弹窗均自动获得与「环境变量」一致的 `groupedPageBackground` + 实时可变模糊顶部羽化带（紧贴搜索框底部向下 10pt、`featherHeight = 24pt`）。

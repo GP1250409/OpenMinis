@@ -463,8 +463,9 @@ enum ChatMarkdownColors {
 
     /// Single-source fenced code block background. Preserves exact theme / Default
     /// colors when no wallpaper is active; applies a restrained low-saturation sRGB
-    /// tint (12%; 14% darkened tint on Default light black-bg green-text to preserve
-    /// >7:1 readability) when a chat wallpaper is active.
+    /// tint (12%; 10% of brightness-clamped wallpaper tint into `.black` on Default
+    /// light black-bg green-text to preserve >8.4:1 readability without double-darkening)
+    /// when a chat wallpaper is active.
     static let resolvedCodeBackground: UIColor = UIColor { traits in
         let isDark = traits.userInterfaceStyle == .dark
         let customBase = ChatThemeStore.current?.codeBg.uiColor.resolvedColor(with: traits)
@@ -473,11 +474,27 @@ enum ChatMarkdownColors {
         guard let rep = ChatColors.wallpaperRepresentativeColor(isDark) else { return base }
         let resolvedRep = rep.resolvedColor(with: traits)
         if customBase == nil && !isDark {
-            let darkTint = ChatColors.clampHSB(resolvedRep, maxSat: 0.30, minBri: 0.14, maxBri: 0.14)
-            return ChatColors.srgbBlend(.black, with: darkTint, fraction: 0.14)
+            let tint = ChatColors.clampHSB(resolvedRep, maxSat: 0.40, minBri: 0.20, maxBri: 0.72)
+            return ChatColors.srgbBlend(.black, with: tint, fraction: 0.10)
         }
-        let muted = ChatColors.clampHSB(resolvedRep, maxSat: isDark ? 0.32 : 0.28)
+        let muted = ChatColors.clampHSB(
+            resolvedRep,
+            maxSat: isDark ? 0.32 : 0.28,
+            minBri: isDark ? nil : 0.84
+        )
         return ChatColors.srgbBlend(base, with: muted, fraction: 0.12)
+    }
+
+    /// Single-source fenced code block hairline border matching chat capsules
+    /// (`0.5pt`) across Default and custom ChatThemes in both light and dark modes.
+    static let resolvedCodeBorder: UIColor = UIColor { traits in
+        let isDark = traits.userInterfaceStyle == .dark
+        if let theme = ChatThemeStore.current {
+            return theme.toolBorder.uiColor.resolvedColor(with: traits)
+        }
+        return isDark
+            ? UIColor.white.withAlphaComponent(0.12)
+            : UIColor.black.withAlphaComponent(0.14)
     }
 
     /// Single-source inline-code pill background shared across `MarkdownTheme`,
