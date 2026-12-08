@@ -650,6 +650,19 @@ def check_wiring_contracts():
          and 'NagramOpticsThemeBridge.wallpaperDidChangeNotification' in v3_bindings
          and 'lastWallpaperColorRevision' in v3_bindings,
          'Wallpaper representative color drives ShowUI MUCard, code blocks, inline code (3 sites unified), theme-tinted table borders, and V3 live refresh without breaking standalone isolation'),
+        # 25. Settings top-chrome crash fix: prevent UIViewControllerHierarchyInconsistency & didMoveToWindow re-entrancy
+        ('vc.addChild(hostingController)' not in settings_chrome
+         and 'func detachParentViewControllerIfNeeded()' in settings_chrome
+         and 'trailingHost.detachParentViewControllerIfNeeded()' in settings_chrome
+         and 'nav.navigationBar.superview === navView' in settings_chrome
+         and 'trailingHost.ownerVC === vc' in settings_chrome
+         and 'allowTransitionEndpoint || nav.viewControllers.contains(vc)' in settings_chrome
+         and 'scheduleSyncAttachment()' in slice_between(settings_chrome, 'private struct NagramSettingsTrailingHostProbe', 'private struct NagramSettingsNavBackdropInstaller', 'NagramSettingsTrailingHostProbe')
+         and 'scheduleSyncAttachment()' in slice_between(settings_chrome, 'private struct NagramSettingsNavBackdropInstaller', '// MARK: - Unified Circular Glass Back Button', 'NagramSettingsNavBackdropInstaller')
+         and 'syncAttachment()' not in slice_between(settings_chrome, 'override func didMoveToWindow() {', 'override func layoutSubviews() {', 'TrailingHostProbe.didMoveToWindow')
+         and 'minBri: 0.14, maxBri: 0.14' not in chat_colors
+         and 'minBri: 0.20, maxBri: 0.72' in chat_colors,
+         'NagramSettingsChrome keeps trailing hostingController unparented for nav.view mounting, defers didMoveToWindow attachment with host/vc/nav/window re-validation, guards insertSubview against missing navBar or stale pages, and Default light code block avoids double-darkening'),
     ]
 
     for ok, msg in checks:

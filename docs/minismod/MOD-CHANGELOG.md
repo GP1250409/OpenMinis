@@ -107,6 +107,18 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-settings-crash-codeblock-fix-20261208` · 2026-12-08 · 修复首页打开设置页 SIGABRT 闪退 & 修复 Default 浅色代码块双重压暗
+- **改动目的**：
+  1. **修复点击首页左上角设置按钮必现 SIGABRT 闪退（`NagramSettingsChrome.swift`）**：
+     - **根因 1（`UIViewControllerHierarchyInconsistency`）**：`ef7e53e` 将 `NagramSettingsTrailingHostView` 改为直接挂载到 `nav.view`（位于 `nav.navigationBar` 之上），但 `attach(to: vc)` 仍保留 `vc.addChild(hostingController)`，导致 `hostingController.parent == vc` 而其 `view` 归属 `nav.view`，触发 UIKit `_addSubview:positioned:relativeTo:` 父子控制器层级校验抛出未捕获异常。现移除 `vc.addChild(hostingController)`（与同文件 `NagramPlatterContentSliceView` 保持一致，由 `NagramSettingsTrailingHostView` 强持有且 `parent == nil`），并新增 `detachParentViewControllerIfNeeded()` 在 `syncPerVCChrome` 挂载前做兜底解绑。
+     - **根因 2（`didMoveToWindow` 同步重入 & 边界校验缺失）**：`NagramSettingsTrailingHostProbe.ProbeView` 与 `NagramSettingsNavBackdropInstaller.ProbeView` 不再在 `didMoveToWindow` / `didMoveToSuperview` 内同步改顶栏层级，全部改为带 `pendingSyncToken` 去重的 `scheduleSyncAttachment()`（`DispatchQueue.main.async` + `MainActor.assumeIsolated`）延后挂载；执行前复核 `host` 身份、`self.window`、`vc.viewIfLoaded?.window`、`nav.viewIfLoaded?.window` 与 `nav.viewControllers.contains(vc)`，防止旧页面/已 pop 页面的顶栏误挂入。
+     - **层级守卫**：`layoutStationaryEdgeEffect`、`syncPerVCChrome`、`handleTrailingHostUpdate`、`layoutBackdrop` 补全 `nav.isViewLoaded`、`navView.window != nil`、`bar.superview === navView`、`trailingHost.ownerVC === vc` 与防环校验；`prepareBeforePush` / `startPlatterTransition` 透传 `allowTransitionEndpoint: true` 保持 0ms 悬浮胶囊过渡不受影响。
+  2. **修复 Default 主题浅色代码块双重压暗（`ChatColors.swift`）**：
+     - `be9c75a` 在 Default 浅色模式下先将代表色压暗至 `brightness = 0.14` 再按 `14%` 混入 `.black`，导致最终底色跌至 `#040504`~`#050504`（肉眼与纯黑几乎无差别）。改为 `clampHSB(resolvedRep, maxSat: 0.40, minBri: 0.20, maxBri: 0.72)` 后按 `10%` 混入 `.black`（落入 `#11140F`~`#181613`，可见壁纸微调且 `.systemGreen` 对比度 ≥ 8.41:1）；同时为非 Default 浅色代码块补充 `minBri: 0.84` 防止偏暗自定义图发灰。
+  3. **防回归合约（`scripts/nagram_optics_menu_regression.py`）**：
+     - 新增合约 #25 锁定 `NagramSettingsChrome` 去 `addChild`、`detachParentViewControllerIfNeeded`、`didMoveToWindow` 延后挂载、导航栏/页面一致性守卫及无代码块双重压暗。
+- **涉及文件**：`src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`、`src/ios/Views/Chat/AIChatView/Support/ChatColors.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-global-theme-20261206` · 2026-12-08 · 会话视觉配色联动：壁纸代表色缓存 + ShowUI 卡片/代码块/行内代码随壁纸混色 + Markdown 表格细线随主题色 + V3 实时刷新
 - **改动目的**：打通聊天壁纸与主题色在会话内容区的最后 4 处视觉断层，同时严守 `ChatColors.swift` / `MinisUI*` 零依赖隔离红线与长会话无模糊滚动性能：
   1. **壁纸代表色统一缓存（`ChatWallpaper.swift`）**：

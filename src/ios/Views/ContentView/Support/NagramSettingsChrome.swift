@@ -293,7 +293,7 @@ final class NagramSettingsTrailingHostView: UIView {
 
     let hostingController: UIHostingController<AnyView>
     private var contentOnlyView: AnyView
-    private weak var ownerVC: UIViewController?
+    private(set) weak var ownerVC: UIViewController?
     private(set) var hasVisibleCapsules: Bool = false
 
     /// While true, the real SwiftUI trailing capsules stay visually hidden
@@ -423,17 +423,25 @@ final class NagramSettingsTrailingHostView: UIView {
         )
     }
 
-    func attach(to vc: UIViewController) {
+    /// Ensures `hostingController` is never parented to a child page VC when
+    /// `self` is mounted directly on `UINavigationController.view`. Parenting
+    /// `hostingController` to a pushed/root child VC while inserting its view
+    /// directly under `nav.view` violates UIKit's containment invariant and
+    /// throws `UIViewControllerHierarchyInconsistency` (`SIGABRT`).
+    func detachParentViewControllerIfNeeded() {
+        guard hostingController.parent != nil else { return }
+        hostingController.willMove(toParent: nil)
+        hostingController.removeFromParent()
+    }
+
+    func attach(to vc: UIViewController, mountInVCViewIfStandalone: Bool = false) {
+        detachParentViewControllerIfNeeded()
         if ownerVC !== vc {
             detach()
             ownerVC = vc
-            vc.addChild(hostingController)
-            if vc.navigationController == nil {
-                vc.view.addSubview(self)
-            }
-            hostingController.didMove(toParent: vc)
             NagramSettingsNavRegistry.registerTrailingHost(self, for: vc)
-        } else if superview == nil && vc.navigationController == nil {
+        }
+        if mountInVCViewIfStandalone && vc.navigationController == nil && superview == nil {
             vc.view.addSubview(self)
         }
         syncGlassLightShadowSuppression()
@@ -443,13 +451,8 @@ final class NagramSettingsTrailingHostView: UIView {
         if let ownerVC {
             NagramSettingsNavRegistry.unregisterTrailingHost(self, for: ownerVC)
         }
-        if hostingController.parent != nil {
-            hostingController.willMove(toParent: nil)
-            removeFromSuperview()
-            hostingController.removeFromParent()
-        } else {
-            removeFromSuperview()
-        }
+        detachParentViewControllerIfNeeded()
+        removeFromSuperview()
         ownerVC = nil
     }
 
@@ -517,24 +520,35 @@ private struct NagramSettingsTrailingHostProbe: UIViewRepresentable {
     final class ProbeView: UIView {
         var hostView: NagramSettingsTrailingHostView?
         private weak var attachedVC: UIViewController?
+        private var pendingSyncToken: Int = 0
 
         override func didMoveToSuperview() {
             super.didMoveToSuperview()
             if superview != nil {
-                syncAttachment()
+                scheduleSyncAttachment()
+            } else {
+                pendingSyncToken &+= 1
             }
         }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if window != nil {
-                syncAttachment()
+                scheduleSyncAttachment()
+            } else {
+                pendingSyncToken &+= 1
             }
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            syncAttachment()
+            if let liveWindow = window {
+                syncAttachment(expectedWindow: liveWindow, allowUnwindowedPrewarm: false)
+            } else if superview != nil {
+                // Pre-warm pass (`prepareBeforePush`): register the trailing host
+                // for `vc` without mutating any superview or nav hierarchy.
+                syncAttachment(expectedWindow: nil, allowUnwindowedPrewarm: true)
+            }
         }
 
         func update(content: AnyView, contentOnly: AnyView) {
@@ -543,23 +557,63 @@ private struct NagramSettingsTrailingHostProbe: UIViewRepresentable {
             } else {
                 hostView = NagramSettingsTrailingHostView(rootView: content, contentOnlyView: contentOnly)
             }
-            syncAttachment()
+            if window != nil {
+                scheduleSyncAttachment()
+            } else if superview != nil {
+                syncAttachment(expectedWindow: nil, allowUnwindowedPrewarm: true)
+            }
         }
 
-        func syncAttachment() {
+        private func scheduleSyncAttachment() {
+            pendingSyncToken &+= 1
+            let token = pendingSyncToken
+            let expectedHostID = hostView.map(ObjectIdentifier.init)
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self,
+                          self.pendingSyncToken == token,
+                          self.superview != nil,
+                          let liveWindow = self.window,
+                          let hostView = self.hostView,
+                          expectedHostID == nil || ObjectIdentifier(hostView) == expectedHostID else {
+                        return
+                    }
+                    self.syncAttachment(expectedWindow: liveWindow, allowUnwindowedPrewarm: false)
+                }
+            }
+        }
+
+        func syncAttachment(expectedWindow: UIWindow? = nil, allowUnwindowedPrewarm: Bool = false) {
             guard let hostView, let vc = findOwningPageViewController() else { return }
+            if let expectedWindow {
+                guard self.window === expectedWindow,
+                      vc.viewIfLoaded?.window === expectedWindow else {
+                    return
+                }
+            }
             attachedVC = vc
-            hostView.attach(to: vc)
             if let nav = vc.navigationController {
+                guard nav.viewControllers.contains(vc) else { return }
+                if let expectedWindow {
+                    guard nav.viewIfLoaded?.window === expectedWindow else { return }
+                } else if nav.viewIfLoaded?.window == nil {
+                    hostView.attach(to: vc, mountInVCViewIfStandalone: false)
+                    return
+                }
+                hostView.attach(to: vc, mountInVCViewIfStandalone: false)
                 NagramSettingsNavRegistry.trailingHostDidUpdate(hostView, for: vc, in: nav)
-            } else {
-                let topInset = vc.view.safeAreaInsets.top > 0 ? vc.view.safeAreaInsets.top : (window?.safeAreaInsets.top ?? 47.0)
+            } else if allowUnwindowedPrewarm {
+                hostView.attach(to: vc, mountInVCViewIfStandalone: false)
+            } else if let liveWindow = window, vc.viewIfLoaded?.window === liveWindow {
+                hostView.attach(to: vc, mountInVCViewIfStandalone: true)
+                let topInset = vc.view.safeAreaInsets.top > 0 ? vc.view.safeAreaInsets.top : liveWindow.safeAreaInsets.top
                 hostView.layout(in: vc.view, navBarMidYInContainer: topInset + 22.0, sideInset: 16.0, visible: true)
                 vc.view.bringSubviewToFront(hostView)
             }
         }
 
         func detach() {
+            pendingSyncToken &+= 1
             hostView?.detach()
             hostView = nil
             attachedVC = nil
@@ -617,7 +671,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
     func updateUIView(_ uiView: ProbeView, context: Context) {
         uiView.styleEnabled = enabled
         uiView.installsTopFeather = installsTopFeather
-        uiView.syncAttachment()
+        uiView.scheduleSyncAttachment()
     }
 
     static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
@@ -629,6 +683,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         var installsTopFeather: Bool = true
         private weak var attachedNav: UINavigationController?
         private var attachment: NagramSettingsNavBackdropAttachment?
+        private var pendingSyncToken: Int = 0
         private var pendingRetryToken: Int = 0
 
         override init(frame: CGRect) {
@@ -643,22 +698,40 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if window == nil {
+                pendingSyncToken &+= 1
                 detach()
             } else {
-                syncAttachment()
+                scheduleSyncAttachment()
             }
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
             if window != nil && attachedNav == nil {
-                syncAttachment()
+                scheduleSyncAttachment()
             }
         }
 
-        func syncAttachment() {
-            guard window != nil else { return }
-            guard let nav = findNavigationController() else {
+        func scheduleSyncAttachment() {
+            pendingSyncToken &+= 1
+            let token = pendingSyncToken
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self,
+                          self.pendingSyncToken == token,
+                          let liveWindow = self.window else {
+                        return
+                    }
+                    self.syncAttachment(expectedWindow: liveWindow)
+                }
+            }
+        }
+
+        func syncAttachment(expectedWindow: UIWindow? = nil) {
+            guard let liveWindow = window else { return }
+            if let expectedWindow, liveWindow !== expectedWindow { return }
+            guard let nav = findNavigationController(),
+                  nav.viewIfLoaded?.window === liveWindow else {
                 scheduleDiscoveryRetries()
                 return
             }
@@ -683,8 +756,13 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
             for delay in delays {
                 let work: @Sendable () -> Void = { [weak self] in
                     Task { @MainActor [weak self] in
-                        guard let self, self.pendingRetryToken == token, self.window != nil else { return }
-                        if let nav = self.findNavigationController() {
+                        guard let self,
+                              self.pendingRetryToken == token,
+                              let liveWindow = self.window else {
+                            return
+                        }
+                        if let nav = self.findNavigationController(),
+                           nav.viewIfLoaded?.window === liveWindow {
                             self.pendingRetryToken &+= 1
                             if self.attachedNav !== nav {
                                 self.detach()
@@ -709,6 +787,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         }
 
         func detach() {
+            pendingSyncToken &+= 1
             pendingRetryToken &+= 1
             attachment?.teardown()
             attachment = nil
@@ -1696,7 +1775,7 @@ private final class NagramSettingsNavBackdropAttachment {
             viewController.view.layoutIfNeeded()
         }
         ensureBackCapsule(on: viewController, in: nav)
-        syncPerVCChrome(for: viewController, in: nav, isTop: true, searchActive: false)
+        syncPerVCChrome(for: viewController, in: nav, isTop: true, searchActive: false, allowTransitionEndpoint: true)
     }
 
     func prepareBeforeSetViewControllers(_ viewControllers: [UIViewController], in nav: UINavigationController) {
@@ -2025,6 +2104,12 @@ private final class NagramSettingsNavBackdropAttachment {
         for vc: UIViewController,
         in nav: UINavigationController
     ) {
+        guard self.nav === nav,
+              host.ownerVC === vc,
+              nav.viewControllers.contains(vc),
+              nav.viewIfLoaded?.window != nil else {
+            return
+        }
         syncBackButtons()
         layoutBackdrop()
         guard enabled, let platterView = activePlatterView else { return }
@@ -2127,8 +2212,8 @@ private final class NagramSettingsNavBackdropAttachment {
             toVC.view.setNeedsLayout()
             toVC.view.layoutIfNeeded()
         }
-        syncPerVCChrome(for: fromVC, in: nav, isTop: false, searchActive: false)
-        syncPerVCChrome(for: toVC, in: nav, isTop: true, searchActive: false)
+        syncPerVCChrome(for: fromVC, in: nav, isTop: false, searchActive: false, allowTransitionEndpoint: true)
+        syncPerVCChrome(for: toVC, in: nav, isTop: true, searchActive: false, allowTransitionEndpoint: true)
 
         let button = ensurePersistentBackButton(on: bar, in: nav)
         let d = NagramSettingsIconMetrics.backCapsuleDiameter
@@ -2557,15 +2642,21 @@ private final class NagramSettingsNavBackdropAttachment {
     }
 
     private func layoutStationaryEdgeEffect(in nav: UINavigationController) {
-        guard installsTopFeather else { return }
+        guard installsTopFeather,
+              nav.isViewLoaded,
+              let navView = nav.view,
+              navView.window != nil else {
+            return
+        }
         let bar = nav.navigationBar
+        guard bar.superview === navView else { return }
         let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
         let veil = ensureStationaryEdgeEffect()
         if veil.isHidden != barHidden {
             veil.isHidden = barHidden
         }
         guard !barHidden else { return }
-        let width = nav.view.bounds.width
+        let width = navView.bounds.width
         guard width > 1 else { return }
         let contentView = findNavigationBarContentView(in: bar)
         let contentFrame: CGRect
@@ -2575,14 +2666,14 @@ private final class NagramSettingsNavBackdropAttachment {
             let fallbackHeight = min(max(bar.bounds.height, 44.0), 56.0)
             contentFrame = CGRect(x: 0, y: 0, width: bar.bounds.width, height: fallbackHeight)
         }
-        let barMinY = bar.frame.maxY > 1 ? bar.frame.minY : (nav.view.safeAreaInsets.top > 0 ? nav.view.safeAreaInsets.top : 47.0)
+        let barMinY = bar.frame.maxY > 1 ? bar.frame.minY : (navView.safeAreaInsets.top > 0 ? navView.safeAreaInsets.top : 47.0)
         let activeSearchBar = visibleSearchBar(in: bar)
         let showingSearchBar = activeSearchBar != nil
         var barBottom = bar.frame.maxY > 1 ? bar.frame.maxY : (barMinY + max(44.0, contentFrame.height))
         if let activeSearchBar {
             let fieldFrameInNav = activeSearchBar.searchTextField.convert(
                 activeSearchBar.searchTextField.bounds,
-                to: nav.view
+                to: navView
             )
             if fieldFrameInNav.height > 10 && activeSearchBar.searchTextField.alpha > 0.1 {
                 barBottom = max(barBottom, fieldFrameInNav.maxY + 2.0)
@@ -2604,12 +2695,13 @@ private final class NagramSettingsNavBackdropAttachment {
                 veil.frame = targetFrame
             }
         }
-        if veil.superview !== nav.view {
-            nav.view.insertSubview(veil, belowSubview: bar)
-        } else if let vIdx = nav.view.subviews.firstIndex(of: veil),
-                  let bIdx = nav.view.subviews.firstIndex(of: bar),
+        guard veil !== navView, !navView.isDescendant(of: veil) else { return }
+        if veil.superview !== navView {
+            navView.insertSubview(veil, belowSubview: bar)
+        } else if let vIdx = navView.subviews.firstIndex(of: veil),
+                  let bIdx = navView.subviews.firstIndex(of: bar),
                   vIdx > bIdx {
-            nav.view.insertSubview(veil, belowSubview: bar)
+            navView.insertSubview(veil, belowSubview: bar)
         }
         veil.refresh()
     }
@@ -2655,8 +2747,16 @@ private final class NagramSettingsNavBackdropAttachment {
         for vc: UIViewController,
         in nav: UINavigationController,
         isTop: Bool,
-        searchActive: Bool
+        searchActive: Bool,
+        allowTransitionEndpoint: Bool = false
     ) {
+        guard nav.isViewLoaded,
+              let navView = nav.view,
+              navView.window != nil,
+              nav.navigationBar.superview === navView,
+              allowTransitionEndpoint || nav.viewControllers.contains(vc) else {
+            return
+        }
         let bar = nav.navigationBar
         let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
         let contentView = findNavigationBarContentView(in: bar)
@@ -2667,27 +2767,36 @@ private final class NagramSettingsNavBackdropAttachment {
             let fallbackHeight = min(max(bar.bounds.height, 44.0), 56.0)
             contentFrame = CGRect(x: 0, y: 0, width: bar.bounds.width, height: fallbackHeight)
         }
-        let barMinY = bar.frame.maxY > 1 ? bar.frame.minY : (nav.view.safeAreaInsets.top > 0 ? nav.view.safeAreaInsets.top : 47.0)
+        let barMinY = bar.frame.maxY > 1 ? bar.frame.minY : (navView.safeAreaInsets.top > 0 ? navView.safeAreaInsets.top : 47.0)
         let navBarMidYInNav = barMinY + contentFrame.midY
         let rawMargin = contentView?.layoutMargins.left ?? bar.layoutMargins.left
         let sideInset = max(16.0, min(20.0, rawMargin))
 
-        guard let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc) else { return }
+        guard let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc),
+              trailingHost.ownerVC === vc,
+              trailingHost !== navView,
+              !navView.isDescendant(of: trailingHost) else {
+            return
+        }
+
+        // Keep `hostingController` unparented before mounting on `nav.view` so
+        // UIKit never raises `UIViewControllerHierarchyInconsistency`.
+        trailingHost.detachParentViewControllerIfNeeded()
 
         // Mount rest-state trailing host directly on `nav.view` right ABOVE
         // `nav.navigationBar` (and above the stationary top feather veil) so it
         // never slides horizontally fighting `NagramSettingsPlatterTransitionView`
         // and never gets blurred/dimmed by the top feather veil.
-        if trailingHost.superview !== nav.view {
-            nav.view.insertSubview(trailingHost, aboveSubview: bar)
-        } else if let tIdx = nav.view.subviews.firstIndex(of: trailingHost),
-                  let bIdx = nav.view.subviews.firstIndex(of: bar),
+        if trailingHost.superview !== navView {
+            navView.insertSubview(trailingHost, aboveSubview: bar)
+        } else if let tIdx = navView.subviews.firstIndex(of: trailingHost),
+                  let bIdx = navView.subviews.firstIndex(of: bar),
                   tIdx < bIdx {
-            nav.view.insertSubview(trailingHost, aboveSubview: bar)
+            navView.insertSubview(trailingHost, aboveSubview: bar)
         }
         let showInRest = isTop && !barHidden
         trailingHost.layout(
-            in: nav.view,
+            in: navView,
             navBarMidYInContainer: navBarMidYInNav,
             sideInset: sideInset,
             visible: showInRest
@@ -2707,7 +2816,7 @@ private final class NagramSettingsNavBackdropAttachment {
     }
 
     func layoutBackdrop() {
-        guard enabled, let nav else { return }
+        guard enabled, let nav, nav.isViewLoaded, nav.view.window != nil else { return }
         let bar = nav.navigationBar
         ensureTransparentAppearance(on: bar)
         layoutStationaryEdgeEffect(in: nav)
