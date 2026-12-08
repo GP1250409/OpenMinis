@@ -115,7 +115,8 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
   2. **统一所有导航栏胶囊为 120fps 纯 CoreAnimation `NagramHighlightGestureRecognizer` 按压放大动效**：
      - `ChatToolbarHost.swift`：`ChatLegacyGlassNavBar` 左侧返回胶囊升级为纯 UIKit `NagramChatBackCapsuleButton`（`UIButton` + `NagramGlassUIView(usesWallpaperTint: true)` + `NagramHighlightGestureRecognizer`），与设置二级页返回胶囊 `NagramSettingsBackCapsuleButton` 保持 100% 一致的 `+20pt` 弹性按压放大、橡胶拉伸、300pt 径向高光与 `PlatterTransition` 实态交接。
      - `NagramOptics.swift` + `ContentView+SidebarToolbar.swift`：修复 `NagramTouchAttachmentBridge` 匹配 `_UIButtonBarButton` 后提前 `break` 导致导航栏祖先裁剪未解除的根因（始终向上解除至 `UINavigationBar`），并在单胶囊 `_UIButtonBarButton` / 单胶囊 `NagramSettingsTrailingHostView` 上直接挂载 `NagramHighlightGestureRecognizer` 驱动 `CASpringAnimation(keyPath: "sublayerTransform")`，同步在 `touchesBegan` 二次兜底防裁剪、为首页 `⚙️` 与 `>_` 按钮补充 `.buttonStyle(.plain)`，消除 SwiftUI 默认变暗并恢复与设置返回胶囊一致的按压放大手感。
-- **涉及文件**：`AccordionCollectionLayout.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`NagramOptics.swift`、`ChatToolbarHost.swift`、`ContentView+SidebarToolbar.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **涉及文件**：`AccordionCollectionLayout.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`NagramOptics.swift`、`ChatToolbarHost.swift`、`ContentView+SidebarToolbar.swift`、`AppearanceSettingsView.swift`、`Localizable.xcstrings`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **本地化补充**：为 `Localizable.xcstrings` 补齐 `"Search"` 18 语种翻译（`zh-Hans`: `"搜索"`、`zh-Hant`: `"搜尋"`），并将顶部搜索框 `TextField` 占位文案统一走 `AppLocalized("Search chats...")`，外观页说明同步更新为下拉显示描述。
 
 ### `mod-appearance-corners-20261208` · 2026-12-08 · 修复点按显示/隐藏时间戳时聊天页面上下跳动抖动
 - **问题根因**（对应实机录屏 `/mnt/Swipterm/页面跳动.MP4`）：

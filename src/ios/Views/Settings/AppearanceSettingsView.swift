@@ -542,8 +542,8 @@ struct AppearanceSettingsView: View {
             } footer: {
                 Text(
                     isZhLocale
-                        ? "在首页导航栏下方显示 Nagram 风格顶部搜索栏，上滑列表自动折叠、回到顶部展开；开启后隐藏底部悬浮搜索按钮。"
-                        : "Show a Nagram-style search bar below the home navigation bar that collapses as you scroll and expands at the top. Hides the floating bottom search button when enabled."
+                        ? "默认隐藏在首页导航栏下方，下拉列表渐进展开、上滑自动折叠；开启后隐藏底部悬浮搜索按钮。"
+                        : "Hidden by default below the home navigation bar; pull down to reveal and scroll up to collapse. Hides the floating bottom search button when enabled."
                 )
             }
 

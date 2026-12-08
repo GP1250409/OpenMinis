@@ -153,7 +153,7 @@ struct SidebarTopSearchBar: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(appTheme.textSecondary)
-                TextField("Search chats...", text: $searchText)
+                TextField(AppLocalized("Search chats..."), text: $searchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 16))
                     .foregroundStyle(appTheme.textPrimary)
