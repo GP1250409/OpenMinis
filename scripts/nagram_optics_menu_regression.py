@@ -680,9 +680,9 @@ def check_wiring_contracts():
          and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in unified_model_picker,
          'SessionModelPicker, UnifiedModelPicker, and searchable glass sheets mount NagramEdgeEffectUIView top feather veil to cleanly separate title/search bar from scrolling cards'),
         # 28. Immediate Dark/Light -> System switch (AppAppearanceSync), unified 20pt continuous code-block/table corners + hairline borders, and translucent feathered top bar on in-chat file/markdown/web previews
-        ('enum AppAppearanceSync' in optics
-         and 'UIWindow.didBecomeVisibleNotification' in optics
-         and 'AlwaysOnWindow' in optics
+        ('enum AppAppearanceSync' in chat_colors
+         and 'UIWindow.didBecomeVisibleNotification' in chat_colors
+         and 'AlwaysOnWindow' in chat_colors
          and 'AppAppearanceSync.installIfNeeded()' in minis_app
          and 'AppAppearanceSync.apply(mode: appearanceMode)' in minis_app
          and 'AppAppearanceSync.apply(mode: newMode)' in minis_app

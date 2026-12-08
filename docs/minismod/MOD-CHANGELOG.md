@@ -110,7 +110,7 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 ### `mod-appearance-corners-20261208` · 2026-12-08 · 深色切回跟随系统即时生效 + 代码块/表格 20pt 胶囊圆角边框统一 + 文件/Markdown 预览顶栏半透明羽化
 - **改动目的**（基于 `54f8bc7`）：
   1. **修复深色/浅色切回「跟随系统（System）」需重启才生效（FB8385094）**：
-     - 在 `NagramOptics.swift` 新增 `@MainActor enum AppAppearanceSync`，直接通过 `UIWindow.overrideUserInterfaceStyle` 驱动全部 `UIWindowScene` 窗口外观（显式跳过常亮黑屏 `AlwaysOnWindow`），监听 `UIWindow.didBecomeVisibleNotification` / `UIWindow.didBecomeKeyNotification` 并刷新状态栏。
+     - 在 `ChatColors.swift`（零依赖共享基础层，兼容 `settings_menu_regression.py` 等独立夹具编译）新增 `@MainActor enum AppAppearanceSync`，直接通过 `UIWindow.overrideUserInterfaceStyle` 驱动全部 `UIWindowScene` 窗口外观（显式跳过常亮黑屏 `AlwaysOnWindow`），监听 `UIWindow.didBecomeVisibleNotification` / `UIWindow.didBecomeKeyNotification` 并刷新状态栏。
      - `MinisApp.swift` 启动安装并监听 `appearanceMode`；`AppearanceSettingsView.swift` / `DebugRPCProviderChat.swift` 统一走 `AppAppearanceSync.apply(mode:)`；移除 `MinisApp.swift`、`SettingsSheet.swift`、`MinisMediaViews.swift`、`WebPreviewSheet.swift` 共 5 处黏滞 `.preferredColorScheme(appearanceMode == ...)`（终端 `.preferredColorScheme(.dark)` 保持不动）。
   2. **修复 Default 浅色代码块双重压暗 & 统一代码块/表格圆角与边框（20pt `.continuous`）**：
      - `ChatColors.swift`：修复 `ChatMarkdownColors.resolvedCodeBackground`（Default 浅色改为 `clampHSB(..., maxSat: 0.40, minBri: 0.20, maxBri: 0.72)` @ `10%` 混入 `.black`，避免 `#040504` 双重压暗；非 Default 浅色补 `minBri: 0.84`），并新增 `ChatMarkdownColors.resolvedCodeBorder` 动态细边色。
