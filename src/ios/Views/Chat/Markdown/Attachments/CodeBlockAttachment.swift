@@ -331,6 +331,14 @@ final class CodeBlockAttachment: NSTextAttachment {
         guard let scrollView = container.subviews.first(where: { $0 is UIScrollView }) as? UIScrollView else { return }
         guard let codeTextView = scrollView.subviews.first(where: { $0 is UITextView }) as? UITextView else { return }
 
+        container.backgroundColor = theme.codeBlockBackground
+        if let langLabel = container.subviews.compactMap({ $0 as? UILabel }).first {
+            langLabel.textColor = ChatMarkdownColors.codeChrome ?? .white.withAlphaComponent(0.4)
+        }
+        if let copyButton = container.subviews.compactMap({ $0 as? UIButton }).first {
+            copyButton.tintColor = ChatMarkdownColors.codeChrome ?? .white.withAlphaComponent(0.5)
+        }
+
         let codeStyle = NSMutableParagraphStyle()
         codeStyle.lineSpacing = 4
         codeStyle.lineBreakMode = .byClipping

@@ -287,11 +287,77 @@ enum ChatThemeStore {
 }
 
 enum ChatColors {
+    /// Zero-dependency bridge populated at app launch by the wallpaper bridge
+    /// installer. Returns `nil` when no wallpaper is active or in isolated
+    /// ShowUI/theme regression harnesses that compile `ChatColors.swift` alone.
+    nonisolated(unsafe) static var wallpaperRepresentativeColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
+    nonisolated(unsafe) static var wallpaperColorRevision: () -> String = { "" }
+
     private static let defaultInputBgUIColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.12, alpha: 1) : .white }
     private static let defaultToolCardBg = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.10, alpha: 1) : UIColor(white: 0.94, alpha: 1) })
     private static let defaultToolCardHeaderBg = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.92, alpha: 1) })
     private static let defaultToolCardSubtleBg = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor(white: 0.95, alpha: 1) })
     private static let defaultToolCardBorder = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) })
+
+    private static func srgbRGB(of color: UIColor) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
+        if let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+           let converted = color.cgColor.converted(to: srgb, intent: .defaultIntent, options: nil),
+           let comps = converted.components, comps.count >= 3 {
+            return (comps[0], comps[1], comps[2])
+        }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        if color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            return (r, g, b)
+        }
+        var w: CGFloat = 0
+        if color.getWhite(&w, alpha: &a) {
+            return (w, w, w)
+        }
+        return (0.5, 0.5, 0.5)
+    }
+
+    /// Opaque sRGB linear interpolation (`base * (1 - t) + tint * t`, alpha = 1.0).
+    static func srgbBlend(_ base: UIColor, with tint: UIColor, fraction: CGFloat) -> UIColor {
+        let t = min(max(fraction, 0), 1)
+        let b = srgbRGB(of: base)
+        let c = srgbRGB(of: tint)
+        return UIColor(
+            red: min(max(b.r + (c.r - b.r) * t, 0), 1),
+            green: min(max(b.g + (c.g - b.g) * t, 0), 1),
+            blue: min(max(b.b + (c.b - b.b) * t, 0), 1),
+            alpha: 1.0
+        )
+    }
+
+    /// Gently clamps saturation and optional brightness bounds in HSB while
+    /// preserving the wallpaper hue for restrained code / inline-code tinting.
+    static func clampHSB(_ color: UIColor, maxSat: CGFloat, minBri: CGFloat? = nil, maxBri: CGFloat? = nil) -> UIColor {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard color.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
+            return color
+        }
+        let sat = min(max(s, 0), maxSat)
+        var bri = b
+        if let lo = minBri { bri = max(bri, lo) }
+        if let hi = maxBri { bri = min(bri, hi) }
+        return UIColor(hue: h, saturation: sat, brightness: bri, alpha: 1.0)
+    }
+
+    /// Outer `MUCard` opaque surface color: identical to `secondaryBgUIColor` when
+    /// no wallpaper is active; blends 15% (light) / 16% (dark) wallpaper representative
+    /// color in sRGB when a chat wallpaper is active so `MUCardSurface` propagates
+    /// the real opaque RGB to `\.muSurface` for contrast-safe descendant text.
+    static let showUICardSurfaceUIColor: UIColor = UIColor { traits in
+        let isDark = traits.userInterfaceStyle == .dark
+        let base = ChatColors.secondaryBgUIColor.resolvedColor(with: traits)
+        guard let rep = ChatColors.wallpaperRepresentativeColor(isDark) else { return base }
+        return ChatColors.srgbBlend(
+            base,
+            with: rep.resolvedColor(with: traits),
+            fraction: isDark ? 0.16 : 0.15
+        )
+    }
+    static let showUICardSurface = Color(showUICardSurfaceUIColor)
 
     // Native tokens for surfaces: never round-trip a dynamic UIColor through Color.
     static var isCustomThemeActive: Bool { ChatThemeStore.current != nil }
@@ -394,6 +460,64 @@ enum ChatMarkdownColors {
     static var success: UIColor? { ChatThemeStore.current?.success.uiColor }
     static var codeChrome: UIColor? { ChatThemeStore.current?.codeChrome.uiColor }
     static var background: UIColor? { ChatThemeStore.current?.background.uiColor }
+
+    /// Single-source fenced code block background. Preserves exact theme / Default
+    /// colors when no wallpaper is active; applies a restrained low-saturation sRGB
+    /// tint (12%; 14% darkened tint on Default light black-bg green-text to preserve
+    /// >7:1 readability) when a chat wallpaper is active.
+    static let resolvedCodeBackground: UIColor = UIColor { traits in
+        let isDark = traits.userInterfaceStyle == .dark
+        let customBase = ChatThemeStore.current?.codeBg.uiColor.resolvedColor(with: traits)
+        let defaultBase = isDark ? UIColor(white: 0.15, alpha: 1.0) : UIColor.black
+        let base = customBase ?? defaultBase
+        guard let rep = ChatColors.wallpaperRepresentativeColor(isDark) else { return base }
+        let resolvedRep = rep.resolvedColor(with: traits)
+        if customBase == nil && !isDark {
+            let darkTint = ChatColors.clampHSB(resolvedRep, maxSat: 0.30, minBri: 0.14, maxBri: 0.14)
+            return ChatColors.srgbBlend(.black, with: darkTint, fraction: 0.14)
+        }
+        let muted = ChatColors.clampHSB(resolvedRep, maxSat: isDark ? 0.32 : 0.28)
+        return ChatColors.srgbBlend(base, with: muted, fraction: 0.12)
+    }
+
+    /// Single-source inline-code pill background shared across `MarkdownTheme`,
+    /// `MinisLayoutManager`, and `TableCellViews`. Preserves `[T-inline-code-dark-bg-ios]`
+    /// (#F2F2F7 light / #3A3A3C dark) and custom themes when no wallpaper is active;
+    /// blends a gentle brightness-guarded wallpaper tint (18% light / 20% dark with
+    /// dark brightness floor >= 0.23) when a wallpaper is active.
+    static let resolvedInlineCodeBackground: UIColor = UIColor { traits in
+        let isDark = traits.userInterfaceStyle == .dark
+        let defaultBase = isDark
+            ? UIColor(red: 0x3A / 255.0, green: 0x3A / 255.0, blue: 0x3C / 255.0, alpha: 1.0)
+            : UIColor.systemGray6.resolvedColor(with: traits)
+        let base = ChatThemeStore.current?.inlineCodeBg.uiColor.resolvedColor(with: traits) ?? defaultBase
+        guard let rep = ChatColors.wallpaperRepresentativeColor(isDark) else { return base }
+        let resolvedRep = rep.resolvedColor(with: traits)
+        if isDark {
+            let softDark = ChatColors.clampHSB(resolvedRep, maxSat: 0.34, minBri: 0.28, maxBri: 0.42)
+            let mixed = ChatColors.srgbBlend(base, with: softDark, fraction: 0.20)
+            return ChatColors.clampHSB(mixed, maxSat: 1.0, minBri: 0.23)
+        } else {
+            let softLight = ChatColors.clampHSB(resolvedRep, maxSat: 0.34, minBri: 0.80, maxBri: 0.94)
+            return ChatColors.srgbBlend(base, with: softLight, fraction: 0.18)
+        }
+    }
+
+    /// Single-source Markdown table hairline border shared across `TableScrollView`,
+    /// cell vertical/horizontal separators, and Copy-as-Image export. Subtly infuses
+    /// 12% of the active theme's `controlTint` into the neutral grid hairline while
+    /// keeping lines crisp and restrained.
+    static let resolvedTableBorder: UIColor = UIColor { traits in
+        let isDark = traits.userInterfaceStyle == .dark
+        let tint = ChatColors.controlTintUIColor.resolvedColor(with: traits)
+        let neutralBase: UIColor
+        if let theme = ChatThemeStore.current {
+            neutralBase = theme.tableBorder.uiColor.resolvedColor(with: traits)
+        } else {
+            neutralBase = isDark ? UIColor(white: 0.28, alpha: 1.0) : UIColor(white: 0.82, alpha: 1.0)
+        }
+        return ChatColors.srgbBlend(neutralBase, with: tint, fraction: 0.12)
+    }
 }
 
 extension Notification.Name {

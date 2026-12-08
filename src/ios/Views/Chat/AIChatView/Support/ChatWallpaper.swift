@@ -218,9 +218,17 @@ final class ChatWallpaperStore: ObservableObject {
         cacheRevision &+= 1
     }
 
+    /// Revision key reflecting active wallpaper color parameters. Empty when
+    /// no wallpaper is selected so listeners can skip redundant cache clears.
+    var wallpaperColorRevision: String {
+        guard hasActiveWallpaper else { return "" }
+        return "\(selectedId):\(dimOpacityPercent):\(blurEnabled ? 1 : 0):\(cacheRevision)"
+    }
+
     /// Returns a representative hue-matched base color for the currently active
-    /// chat wallpaper (cached per revision), or `nil` when no wallpaper is active.
-    func representativeTintColor(isDark: Bool) -> UIColor? {
+    /// chat wallpaper (cached per `isDark` + `cacheRevision`), or `nil` when no
+    /// wallpaper is active (`selectedId == "none"`).
+    func representativeColor(isDark: Bool) -> UIColor? {
         guard hasActiveWallpaper else { return nil }
         if isDark, let hit = cachedTintDark, hit.revision == cacheRevision {
             return hit.color
@@ -242,11 +250,8 @@ final class ChatWallpaperStore: ObservableObject {
         guard var tint = baseColor else { return nil }
         if dimOpacityPercent > 0 {
             let dimTarget: UIColor = isDark ? .black : .white
-            tint = NagramGlassUIView.blend(
-                tint,
-                with: dimTarget,
-                fraction: CGFloat(dimOpacityPercent) / 200.0
-            )
+            let dimFraction = min(CGFloat(dimOpacityPercent) / 100.0 * 0.70, 0.50)
+            tint = ChatColors.srgbBlend(tint, with: dimTarget, fraction: dimFraction)
         }
 
         if isDark {
@@ -255,6 +260,12 @@ final class ChatWallpaperStore: ObservableObject {
             cachedTintLight = (cacheRevision, tint)
         }
         return tint
+    }
+
+    /// Legacy alias used by Tier 1–3 glass surface harmonizers; shares the exact
+    /// same cache and representative color computation.
+    func representativeTintColor(isDark: Bool) -> UIColor? {
+        representativeColor(isDark: isDark)
     }
 
     /// Tier 1 (Floating Chrome: top capsules, composer input bar, floating tool
@@ -407,9 +418,54 @@ final class ChatWallpaperStore: ObservableObject {
 
     private static func normalizedPhotoTint(from image: UIImage, isDark: Bool) -> UIColor? {
         guard let cgImage = image.cgImage else { return nil }
+        let raw: UIColor? = areaAverageColor(from: cgImage) ?? downsampleAverageColor(from: cgImage)
+        guard let raw else { return nil }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard raw.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
+            return raw
+        }
+        if isDark {
+            let normSat = min(s, 0.45)
+            let normBri = min(max(b * 0.58, 0.16), 0.34)
+            return UIColor(hue: h, saturation: normSat, brightness: normBri, alpha: 1.0)
+        } else {
+            let normSat = min(s, 0.45)
+            let normBri = min(max(b, 0.65), 0.88)
+            return UIColor(hue: h, saturation: normSat, brightness: normBri, alpha: 1.0)
+        }
+    }
+
+    private static func areaAverageColor(from cgImage: CGImage) -> UIColor? {
+        let ciImage = CIImage(cgImage: cgImage)
+        let extent = ciImage.extent
+        guard extent.width > 0, extent.height > 0,
+              let filter = CIFilter(name: "CIAreaAverage") else {
+            return nil
+        }
+        filter.setValue(ciImage, forKey: kCIInputImageKey)
+        filter.setValue(CIVector(cgRect: extent), forKey: kCIInputExtentKey)
+        guard let output = filter.outputImage else { return nil }
+        var bitmap = [UInt8](repeating: 0, count: 4)
+        ciContext.render(
+            output,
+            toBitmap: &bitmap,
+            rowBytes: 4,
+            bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+            format: .RGBA8,
+            colorSpace: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        )
+        return UIColor(
+            red: CGFloat(bitmap[0]) / 255.0,
+            green: CGFloat(bitmap[1]) / 255.0,
+            blue: CGFloat(bitmap[2]) / 255.0,
+            alpha: 1.0
+        )
+    }
+
+    private static func downsampleAverageColor(from cgImage: CGImage) -> UIColor? {
         let sampleSize = 16
         var pixels = [UInt8](repeating: 0, count: sampleSize * sampleSize * 4)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(
             data: &pixels,
             width: sampleSize,
@@ -434,25 +490,12 @@ final class ChatWallpaperStore: ObservableObject {
             gSum += CGFloat(pixels[offset + 1]) / 255.0
             bSum += CGFloat(pixels[offset + 2]) / 255.0
         }
-        let raw = UIColor(
+        return UIColor(
             red: rSum / CGFloat(total),
             green: gSum / CGFloat(total),
             blue: bSum / CGFloat(total),
             alpha: 1.0
         )
-        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
-        guard raw.getHue(&h, saturation: &s, brightness: &b, alpha: &a) else {
-            return raw
-        }
-        if isDark {
-            let normSat = min(s, 0.50)
-            let normBri = min(max(b * 0.55, 0.15), 0.32)
-            return UIColor(hue: h, saturation: normSat, brightness: normBri, alpha: 1.0)
-        } else {
-            let normSat = min(s, 0.52)
-            let normBri = min(max(b, 0.62), 0.88)
-            return UIColor(hue: h, saturation: normSat, brightness: normBri, alpha: 1.0)
-        }
     }
 
     private func notifyChange() {
@@ -784,16 +827,25 @@ struct TelegramWallpaperPreviewTile: View {
 enum NagramOpticsBridgeInstaller {
     private nonisolated(unsafe) static var didInstall = false
     private nonisolated(unsafe) static var themeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) static var wallpaperObserver: NSObjectProtocol?
 
     @MainActor
     static func installIfNeeded() {
         guard !didInstall else { return }
         didInstall = true
+        ChatColors.wallpaperRepresentativeColor = { isDark in
+            MainActor.assumeIsolated { ChatWallpaperStore.shared.representativeColor(isDark: isDark) }
+        }
+        ChatColors.wallpaperColorRevision = {
+            MainActor.assumeIsolated { ChatWallpaperStore.shared.wallpaperColorRevision }
+        }
         NagramOpticsThemeBridge.isCustomThemeActive = {
             ChatColors.isCustomThemeActive
         }
         NagramOpticsThemeBridge.themeRevision = {
-            ChatColors.themeRevision
+            let base = ChatColors.themeRevision
+            let wp = ChatColors.wallpaperColorRevision()
+            return wp.isEmpty ? base : "\(base)|wp:\(wp)"
         }
         NagramOpticsThemeBridge.customThemeSurfaceColor = { isDark in
             guard let theme = ChatThemeStore.current else { return nil }
@@ -885,12 +937,30 @@ enum NagramOpticsBridgeInstaller {
                 syncAppThemeStore()
             }
         }
+        wallpaperObserver = NotificationCenter.default.addObserver(
+            forName: ChatWallpaperStore.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                syncThemeRevisionBridge()
+            }
+        }
+    }
+
+    @MainActor
+    private static func syncThemeRevisionBridge() {
+        NagramOpticsThemeBridge.themeRevision = {
+            let base = ChatColors.themeRevision
+            let wp = ChatColors.wallpaperColorRevision()
+            return wp.isEmpty ? base : "\(base)|wp:\(wp)"
+        }
     }
 
     @MainActor
     static func syncAppThemeStore() {
         guard let theme = ChatThemeStore.current else {
-            NagramOpticsThemeBridge.themeRevision = { "" }
+            syncThemeRevisionBridge()
             AppThemeStore.shared.apply(.systemDefault)
             return
         }
@@ -917,8 +987,7 @@ enum NagramOpticsBridgeInstaller {
             danger: theme.danger.uiColor,
             caution: theme.caution.uiColor
         )
-        let rev = snapshot.revision
-        NagramOpticsThemeBridge.themeRevision = { rev }
+        syncThemeRevisionBridge()
         AppThemeStore.shared.apply(snapshot)
     }
 }

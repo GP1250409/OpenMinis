@@ -424,6 +424,23 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 .store(in: &subscriptions)
 
+            // 7a-wp. Chat wallpaper changes — ShowUI cards, code blocks, and inline-code
+            // pills harmonize with the active wallpaper representative color. Guard on
+            // `wallpaperColorRevision` so non-relevant changes while wallpaper is OFF
+            // never trigger unnecessary full-list reconfigurations.
+            lastWallpaperColorRevision = ChatColors.wallpaperColorRevision()
+            NotificationCenter.default.publisher(for: NagramOpticsThemeBridge.wallpaperDidChangeNotification)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    let rev = ChatColors.wallpaperColorRevision()
+                    guard rev != self.lastWallpaperColorRevision else { return }
+                    self.lastWallpaperColorRevision = rev
+                    self.vm?.invalidateAttributedStringCaches()
+                    self.reconfigureAllCells()
+                }
+                .store(in: &subscriptions)
+
             // 7b. Memory pressure — drop the measured-height LRU.
             // [T-ios-listsessions-perf] This cache now outlives session change,
             // so it needs an explicit pressure release. Dropping it is always

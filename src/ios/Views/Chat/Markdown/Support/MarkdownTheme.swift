@@ -42,11 +42,7 @@ extension NSAttributedString.Key {
 /// (#F2F2F7); dark lifts to #3A3A3C (systemGray4's dark value) — systemGray6
 /// resolves to #1C1C1E in dark, indistinguishable from the near-black chat
 /// background, which made inline code read as bare orange text.
-let minisInlineCodeBackgroundColor = UIColor { traits in
-    traits.userInterfaceStyle == .dark
-        ? UIColor(red: 0x3A / 255.0, green: 0x3A / 255.0, blue: 0x3C / 255.0, alpha: 1)
-        : .systemGray6
-}
+let minisInlineCodeBackgroundColor = ChatMarkdownColors.resolvedInlineCodeBackground
 
 /// Mirrors the `.minisChat` MarkdownUI theme using UIKit types.
 struct SelectableMarkdownTheme {
@@ -64,17 +60,16 @@ struct SelectableMarkdownTheme {
     var accentColor: UIColor { ChatMarkdownColors.accent ?? .systemOrange }
     var linkColor: UIColor { ChatMarkdownColors.link ?? .systemBlue }
     var codeBlockBackground: UIColor {
-        if let c = ChatMarkdownColors.codeBackground { return c }
-        return UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : .black }
+        ChatMarkdownColors.resolvedCodeBackground
     }
     var codeBlockTextColor: UIColor {
         if let c = ChatMarkdownColors.codeText { return c }
         return UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.55, green: 0.95, blue: 0.55, alpha: 1) : .systemGreen }
     }
-    var inlineCodeBackground: UIColor { ChatMarkdownColors.inlineCodeBackground ?? minisInlineCodeBackgroundColor }
+    var inlineCodeBackground: UIColor { ChatMarkdownColors.resolvedInlineCodeBackground }
     var inlineCodeColor: UIColor { ChatMarkdownColors.inlineCodeText ?? .systemOrange }
     var blockquoteBarColor: UIColor { (ChatMarkdownColors.accent ?? .systemOrange).withAlphaComponent(0.5) }
-    var tableBorderColor: UIColor { ChatMarkdownColors.tableBorder ?? UIColor.label.withAlphaComponent(0.25) }
+    var tableBorderColor: UIColor { ChatMarkdownColors.resolvedTableBorder }
 
     func headingFont(level: Int) -> UIFont {
         let size: CGFloat

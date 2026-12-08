@@ -94,6 +94,13 @@ def check_wiring_contracts():
     markdown_coord = read('Views/Chat/Markdown/Bridge/SelectableMarkdownView+Coordinator.swift')
     mcp_view = read('Views/MCP/MCPIntegrationsView.swift')
     icloud_backup = read('Views/Backup/ICloudBackupView.swift')
+    minis_ui_view = read('Views/Chat/AIChatView/MinisUI/MinisUIView.swift')
+    minis_ui_map = read('Views/Chat/AIChatView/MinisUI/MinisUIMapView.swift')
+    markdown_theme = read('Views/Chat/Markdown/Support/MarkdownTheme.swift')
+    code_block_att = read('Views/Chat/Markdown/Attachments/CodeBlockAttachment.swift')
+    layout_mgr = read('Views/Chat/Markdown/TextKit/MinisLayoutManager.swift')
+    table_cell_views = read('Views/Chat/Markdown/Attachments/Table/TableCellViews.swift')
+    v3_bindings = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Bindings.swift')
     move_sheet = read('Views/Chat/AIChatView/Sheets/MoveToSessionSheet.swift')
     skills_mgmt = read('Views/Skills/SkillsManagementView.swift')
     session_skills = read('Views/Chat/SessionSkillsView.swift')
@@ -622,6 +629,27 @@ def check_wiring_contracts():
          and 'NagramOpticsThemeBridge.themeRevision()' in markdown_bridge
          and 'NagramOpticsThemeBridge.themeRevision()' in markdown_coord,
          'Phase 3 home sidebar, BrowserSheet, UnifiedModelPicker, swipe actions, and Markdown cache invalidation consume AppTheme / themeRevision uniformly'),
+        # 24. Wallpaper representative color & chat visual linkage (ShowUI MUCard, code block, inline code, table border, V3 live refresh) with zero-dep isolation
+        ('func representativeColor(isDark: Bool) -> UIColor?' in wallpaper
+         and 'CIAreaAverage' in wallpaper
+         and 'ChatColors.wallpaperRepresentativeColor =' in wallpaper
+         and 'static var wallpaperRepresentativeColor:' in chat_colors
+         and 'ChatWallpaperStore' not in chat_colors
+         and 'NagramOptics' not in chat_colors
+         and 'ChatWallpaperStore' not in minis_ui_view
+         and 'NagramOptics' not in minis_ui_view
+         and 'ChatWallpaperStore' not in minis_ui_map
+         and 'NagramOptics' not in minis_ui_map
+         and 'ChatColors.showUICardSurfaceUIColor' in minis_ui_view
+         and 'ChatMarkdownColors.resolvedCodeBackground' in markdown_theme
+         and 'ChatMarkdownColors.resolvedInlineCodeBackground' in markdown_theme
+         and 'ChatMarkdownColors.resolvedTableBorder' in markdown_theme
+         and 'ChatMarkdownColors.resolvedInlineCodeBackground' in layout_mgr
+         and 'ChatMarkdownColors.resolvedInlineCodeBackground' in table_cell_views
+         and 'container.backgroundColor = theme.codeBlockBackground' in code_block_att
+         and 'NagramOpticsThemeBridge.wallpaperDidChangeNotification' in v3_bindings
+         and 'lastWallpaperColorRevision' in v3_bindings,
+         'Wallpaper representative color drives ShowUI MUCard, code blocks, inline code (3 sites unified), theme-tinted table borders, and V3 live refresh without breaking standalone isolation'),
     ]
 
     for ok, msg in checks:

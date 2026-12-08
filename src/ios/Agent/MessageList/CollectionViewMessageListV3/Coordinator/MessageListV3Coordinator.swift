@@ -143,6 +143,7 @@ extension CollectionViewMessageListV3 {
         /// one. Pruned alongside `cellBridges`.
         var lastFooterShapeByMessage: [UUID: FooterHeightShape] = [:]
         var snapshotMessages: [ChatMessage] = []
+        var lastWallpaperColorRevision: String = ChatColors.wallpaperColorRevision()
 
         // === Bridges ===
         var cellBridges: [UUID: CellStateBridgeV2] = [:]

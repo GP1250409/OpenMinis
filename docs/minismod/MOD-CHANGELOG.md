@@ -107,6 +107,22 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-08 · 会话视觉配色联动：壁纸代表色缓存 + ShowUI 卡片/代码块/行内代码随壁纸混色 + Markdown 表格细线随主题色 + V3 实时刷新
+- **改动目的**：打通聊天壁纸与主题色在会话内容区的最后 4 处视觉断层，同时严守 `ChatColors.swift` / `MinisUI*` 零依赖隔离红线与长会话无模糊滚动性能：
+  1. **壁纸代表色统一缓存（`ChatWallpaper.swift`）**：
+     - 新增 `ChatWallpaperStore.representativeColor(isDark: Bool) -> UIColor?` 与 `wallpaperColorRevision`：无壁纸返回 `nil`；8 套预设取 sRGB 均值；自定义图片使用 `CIAreaAverage`（回退 16×16 `CGContext`）+ HSB 温和钳位（`S <= 0.45`，浅色 `B ∈ [0.65, 0.88]`、深色 `B ∈ [0.16, 0.34]`），再按 `dimOpacityPercent` 折算混入黑/白遮罩（`min(dim/100 * 0.70, 0.50)`）；缓存随 `invalidateRenderedCache()` 同步失效。
+     - 通过零依赖闭包 `ChatColors.wallpaperRepresentativeColor` / `ChatColors.wallpaperColorRevision` 由 `NagramOpticsBridgeInstaller` 注入，保持 `ChatColors` / `MinisUI*` 在 6 套独立回归夹具中零外部依赖。
+  2. **ShowUI 外层 `MUCard` 随壁纸不透明 sRGB 混色（`MinisUIView.swift` / `MinisUIMapView.swift`）**：
+     - 顶层 `MUCard` 走 `ChatColors.showUICardSurface(UIColor)`（浅色 15% / 深色 16% 壁纸代表色不透明混入 `secondaryBgUIColor`），通过 `MUCardSurface` 将实际不透明 `surface` 透传给 `\.muSurface`，内部图表/表格 `genuiChartPalette` 独立配色保持不变。
+  3. **Markdown 代码块与行内代码随壁纸混色（`MarkdownTheme.swift` / `CodeBlockAttachment.swift` / `MinisLayoutManager.swift` / `TableCellViews.swift`）**：
+     - 代码块使用低饱和 sRGB 混色（自定义主题 12%，Default 浅色黑底绿字采用压暗色偏 14% 混入以保持高对比度），并在 `CodeBlockAttachment.updateExistingView` 同步刷新复用容器底色与 Chrome 色；
+     - 行内代码三处绘制（`MarkdownTheme`、`MinisLayoutManager`、`TableCellViews`）统一收口到单一来源 `ChatMarkdownColors.resolvedInlineCodeBackground`（浅色 18% / 深色 20% + 深色亮度底限 `>= 0.23`）。
+  4. **Markdown 表格细线边框随主题色（`ChatColors.swift` / `MarkdownTheme.swift` / `TableAttachment.swift`）**：
+     - `ChatMarkdownColors.resolvedTableBorder` 在各主题中性分隔线基础上混入 12% `controlTintUIColor`，覆盖外框、列/行分隔线与「复制为图片」全部 4 处。
+  5. **V3 消息列表壁纸变更实时刷新（`MessageListV3Coordinator.swift` / `+Bindings.swift`）**：
+     - 订阅 `NagramOpticsThemeBridge.wallpaperDidChangeNotification` 并按 `lastWallpaperColorRevision` 去重，壁纸/暗度/模糊有效变化时自动清 Markdown 缓存并重绘已挂载 cell，无壁纸状态零开销。
+- **涉及文件**：`ChatColors.swift`、`ChatWallpaper.swift`、`MinisUIView.swift`、`MinisUIMapView.swift`、`MarkdownTheme.swift`、`CodeBlockAttachment.swift`、`MinisLayoutManager.swift`、`TableCellViews.swift`、`MessageListV3Coordinator.swift`、`MessageListV3Coordinator+Bindings.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-global-theme-20261206` · 2026-12-08 · Phase 3：首页侧边栏 / 浏览器 / 模型选择器全局 `AppTheme` 适配与 Markdown Revision 收口
 - **改动目的**：完成全应用主题变量化架构 Phase 3 收口，打通首页侧边栏、内置浏览器、模型选择器与剩余交互控件的 `AppTheme` 随色，同时保持 Default Theme 像素 100% 不变与 UIKit `NativeAccordionList`（`duration = 0.25`）不动：
   1. **首页侧边栏与 `NativeAccordionList` 随色**：

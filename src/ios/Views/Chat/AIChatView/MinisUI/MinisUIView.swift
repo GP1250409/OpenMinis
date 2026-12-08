@@ -465,8 +465,8 @@ private struct MUCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .modifier(MUCardSurface(fill: topLevel ? ChatColors.secondaryBg : Color.primary.opacity(0.04),
-                                nativeFill: topLevel ? ChatColors.secondaryBgUIColor : UIColor.label.withAlphaComponent(0.04)))
+        .modifier(MUCardSurface(fill: topLevel ? ChatColors.showUICardSurface : Color.primary.opacity(0.04),
+                                nativeFill: topLevel ? ChatColors.showUICardSurfaceUIColor : UIColor.label.withAlphaComponent(0.04)))
     }
 }
 
