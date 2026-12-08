@@ -154,7 +154,7 @@ extension CollectionViewMessageListV3.Coordinator {
                   let layout = viewController?.messageListLayout,
                   let ds = dataSource else { return false }
             var snap = ds.snapshot()
-            let wholeItem = MessageListItem.wholeMessage(messageId: messageId)
+            let wholeItem = MessageListItem.wholeMessage(messageId)
             guard let idx = snap.indexOfItem(wholeItem) else { return false }
 
             let anchorToken = layout.beginTopAnchor(index: idx)

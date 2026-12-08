@@ -218,7 +218,7 @@ struct QueuedPrompt: Identifiable {
     let id = UUID()
     let text: String
     let attachments: [InputAttachment]
-    let timestamp: Date
+    let timestamp = Date()
     /// [T-paste-live-bubble-card] Pre-planned media file ids (paste id →
     /// storage uuid) chosen at ENQUEUE time so the queued bubble is born
     /// with its paste cards; the drain's consumePastedDraft writes to these

@@ -484,6 +484,7 @@ struct ChatMessageRow: View {
         SystemReminderStripper.userBubbleText(message.content)
     }
 
+    @ViewBuilder
     private var userRow: some View {
         let showsTimestamp = !message.isQueued && (externalShowUserTimestamp ?? showUserTimestamp)
         let timestampVisible = externalUserTimestampVisible ?? userTimestampContentVisible

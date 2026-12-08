@@ -114,7 +114,8 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 - **改动方案**：
   1. `MessageListLayout.swift`：对 `invalidationContext` 的 `contentOffsetAdjustment` 按 `[minOff, maxOff]` 做合法滚动区间钳制（`clampedDelta = min(max(viewportTop + delta, minOff), maxOff) - viewportTop`），彻底杜绝短会话与顶边越界回弹。
   2. `MessageListV3Coordinator+FooterHeight.swift` + `MessageListV3Coordinator+Bindings.swift` + `MessageListV3Coordinator+Snapshot.swift`：新增 `reconfigureUserTimestampCell(messageId:)`、`reconfigureInPlaceUsageFooters()` 与 `anchorInsertedUsageFooterIfNeeded(inserted:newItems:)`，在原地重算用户时间戳 / 最后一条助手 Footer / 新插入 Footer 时统一挂入 token-owned `beginTopAnchor(index:)`（`0.35s` 自动释放）并在同步 `layoutIfNeeded()` 期间抑制 `suppressContentOffsetAdjustment`；隐藏原地 Footer 时同步将估算高度归零（避免经 `quietSeed = 21pt` 折返）。
-- **涉及文件**：`MessageListLayout.swift`、`MessageListV3Coordinator+FooterHeight.swift`、`MessageListV3Coordinator+Bindings.swift`、`MessageListV3Coordinator+Snapshot.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **涉及文件**：`MessageListLayout.swift`、`MessageListV3Coordinator+FooterHeight.swift`、`MessageListV3Coordinator+Bindings.swift`、`MessageListV3Coordinator+Snapshot.swift`、`ChatModels.swift`、`ChatMessageViews.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **顺带修复（CI `#48056497192` 编译报错）**：恢复 `QueuedPrompt.timestamp = Date()` 默认值、修正 `MessageListItem.wholeMessage(messageId)` 无标签实参、为 `ChatMessageRow.userRow` 补齐 `@ViewBuilder`。
 
 ### `mod-appearance-corners-20261208` · 2026-12-08 · 发送消息点按时间戳（1A）+ 整轮回复总耗时统计（方案 B）
 - **改动目的**（基于 `8bf1ade`）：
