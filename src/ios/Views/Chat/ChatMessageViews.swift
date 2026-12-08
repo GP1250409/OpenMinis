@@ -905,7 +905,7 @@ struct ChatMessageRow: View {
     private func usageSummary(_ u: TokenUsage) -> String {
         var parts: [String] = []
         if let dur = u.responseDurationSeconds, let durText = Self.formatResponseDuration(dur) {
-            parts.append("\(durText) ·")
+            parts.append(durText)
         }
         if u.latestContextTokens > 0 {
             parts.append("ctx:\(formatTokenCount(u.latestContextTokens))")
@@ -930,11 +930,11 @@ struct ChatMessageRow: View {
         if totalSecs < 3600 {
             let mins = totalSecs / 60
             let secs = totalSecs % 60
-            return secs > 0 ? "\(mins)m \(secs)s" : "\(mins)m"
+            return secs > 0 ? "\(mins)m\(secs)s" : "\(mins)m"
         }
         let hrs = totalSecs / 3600
         let mins = (totalSecs % 3600) / 60
-        return mins > 0 ? "\(hrs)h \(mins)m" : "\(hrs)h"
+        return mins > 0 ? "\(hrs)h\(mins)m" : "\(hrs)h"
     }
 
     /// [T-ios-context-usage-hint] Shared with the composer usage line; see

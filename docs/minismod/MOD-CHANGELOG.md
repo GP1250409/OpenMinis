@@ -107,6 +107,10 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-appearance-corners-20261208` · 2026-12-09 · 收紧用量胶囊内用时与 Token 统计的间距
+- **改动目的**：等宽字体下 `"3.4s · ctx:56k"` 中的 `" · "` 占满 3 个字符格、与后续 `ctx:56k in:56k` 间距不统一且浪费横向空间。
+- **改动方案**：[BridgedAssistantFooterV3.swift](file:///home/iphone/OpenMinis/src/ios/Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedAssistantFooterV3.swift) 与 [ChatMessageViews.swift](file:///home/iphone/OpenMinis/src/ios/Views/Chat/ChatMessageViews.swift) 去掉多余的 `" ·"` 分隔符，改为单空格拼接（`3.4s ctx:56k in:56k out:29 cache:256`），并将 `>= 60s` 格式同步收紧为 `1m12s` / `1h5m`。
+
 ### `mod-appearance-corners-20261208` · 2026-12-09 · 根治设置页 Push 延迟：消除 3× 同步整页 `layoutIfNeeded()`、去除逐行模型排序与主线程壁纸解码
 - **二次复盘根因**（针对实机验收 `#48101472300` 反馈“上一版 P0+P1 优化未明显生效”）：
   1. **`NagramSettingsChrome.swift` 每次 push 触发 3 次同步整页 `layoutIfNeeded()`**：swizzle 的 `nagramSettings_pushViewController` 先在 `prepareBeforePush`（尚未入窗）强制跑一遍 `viewController.view.layoutIfNeeded()`，接着 `super.pushViewController` 入窗重排第二遍，紧接着 `startPlatterTransition` 又强制跑第三遍 `toVC.view.setNeedsLayout() + layoutIfNeeded()`！对于重表单/长列表（外观、模型分组、管理 AI 服务商），点击瞬间白白付出 3 倍同步 `UICollectionView` 构建耗时，而空首帧的「Token 用量」与 3 开关的「可用工具」受影响极小。

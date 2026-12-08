@@ -783,7 +783,7 @@ def check_wiring_contracts():
          and 'self.reconfigureUserTimestampCell(messageId: targetMsgId)' in v3_bindings
          and 'snap.reconfigureItems([wholeItem])' in footer_height_v3
          and 'fmtResponseDuration(' in footer_v3
-         and 'parts.append("\\(durText) ·")' in footer_v3,
+         and 'parts.append(durText)' in footer_v3,
          'User bubbles restore persisted createdAt and toggle matching CompletionStampParts timestamp on tap with V3 cell height reconfigure, and assistant turns measure/persist end-to-end responseDurationSeconds shown in the left usage capsule (Plan B)'),
         # 33. Zero-jitter tap-to-reveal timestamp/usage toggle (clamp layout contentOffsetAdjustment + top-anchor in-place & inserted footers/user rows)
         ('let clampedDelta = min(max(viewportTop + delta, minOff), maxOff) - viewportTop' in msg_layout
