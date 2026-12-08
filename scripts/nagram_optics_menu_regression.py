@@ -813,7 +813,7 @@ def check_wiring_contracts():
          and 'func cachedValue(for instanceId: String, revision: UInt) -> Display?' in provider_instances
          and 'func prewarmAsync(instances: [ProviderInstance], revision: UInt)' in provider_instances
          and 'ProviderRowCredentialCache.shared.prewarmAsync(' in settings_sheet
-         and 'private static let tileCache: NSCache<NSString, UIImage>' in wallpaper
+         and 'tileCache: NSCache<NSString, UIImage>' in wallpaper
          and 'LazyHStack(spacing: 10)' in appearance_settings
          and 'private func loadFilesAsync() async' in memory_mgmt
          and 'private func reloadAsync() async' in soul_settings
@@ -831,6 +831,17 @@ def check_wiring_contracts():
          and 'SidebarSettingsCapsuleButton(' in sidebar_toolbar
          and 'NagramNavBarIconCapsuleButton(' in sidebar_toolbar,
          'Home search bar stays collapsed across async session loads & cold launch, Chat title stays visible from frame 0 on Home->Chat push, and Home ⚙️ / >_ / alarm use pure UIKit NagramNavBarIconCapsuleButton for unified CoreAnimation press swell'),
+        # 37. Deep root-cause Settings push latency fix: eliminate 3x synchronous full-VC layoutIfNeeded() in NagramSettingsChrome, remove per-row sortedByReleaseRank() in ProviderInstancesView, pre-index entryById in ModelGroupsView, and async-render + prewarm TelegramWallpaperPreviewTile
+        ('viewController.view.layoutIfNeeded()' not in settings_chrome
+         and 'toVC.view.layoutIfNeeded()' not in settings_chrome
+         and 'store.visibleEntries(for: instance.id).count' not in provider_instances
+         and 'store.visibleEntryCountsByInstance()' in provider_instances
+         and 'func visibleEntryCountsByInstance() -> [String: Int]' in read('Providers/ProviderConfigStore.swift')
+         and 'let entryById = Dictionary(' in model_groups
+         and 'nonisolated static func drawPresetMeshAndPattern(' in wallpaper
+         and 'static func prewarmVisiblePresets(' in wallpaper
+         and 'TelegramWallpaperPreviewTile.prewarmVisiblePresets(' in settings_sheet,
+         'Settings push eliminates 2 redundant synchronous full-VC layoutIfNeeded() passes, removes per-row sortedByReleaseRank() and O(N^2) entry lookups, and async-renders/prewarms wallpaper preview tiles off-main'),
     ]
 
     for ok, msg in checks:

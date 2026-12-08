@@ -22,8 +22,12 @@ struct ProviderInstancesView: View {
     /// alert — a provider carries API keys and every model entry under it, so
     /// it must never be a one-swipe irreversible act.
     @State private var pendingDeleteInstance: ProviderInstance?
+    @State private var shadowVoiceRows: [ProviderConfigStore.ShadowVoiceProvider] = []
+    @State private var foldedShadowDuplicates: Bool = false
 
     var body: some View {
+        let instancesByType = Dictionary(grouping: store.instances, by: \.providerType)
+        let entryCounts = store.visibleEntryCountsByInstance()
         List {
             // [T-mimo-shadow-voice] EVERY instance appears under its providerType
             // section now (no voice-only exclusion) — a mixed vendor like MiMo
@@ -31,14 +35,16 @@ struct ProviderInstancesView: View {
             // visibility"). Pure-voice vendors (ElevenLabs etc.) still appear here
             // too; they just have no usable text models, which is expected.
             ForEach(ProviderType.allCases, id: \.self) { type in
-                let instancesOfType = store.instances.filter { $0.providerType == type }
-                if !instancesOfType.isEmpty {
+                if let instancesOfType = instancesByType[type], !instancesOfType.isEmpty {
                     Section(type.displayName) {
                         ForEach(instancesOfType) { instance in
                             NavigationLink {
                                 ProviderInstanceDetailView(instanceId: instance.id)
                             } label: {
-                                InstanceRow(instance: instance)
+                                InstanceRow(
+                                    instance: instance,
+                                    modelCount: entryCounts[instance.id] ?? 0
+                                )
                             }
                             // [T-provider-group-swipe-actions] Swipe actions and
                             // `.onMove` coexist without extra work: UIKit routes a
@@ -76,10 +82,9 @@ struct ProviderInstancesView: View {
             // instances on the same host show one row (shares that instance's
             // credential/endpoint). Tapping opens the shadow detail (voice models
             // + a "disable this voice row" toggle).
-            let shadows = store.shadowVoiceProviders()
-            if !shadows.isEmpty {
+            if !shadowVoiceRows.isEmpty {
                 Section("Voice Services") {
-                    if store.hasFoldedShadowDuplicates() {
+                    if foldedShadowDuplicates {
                         // Non-destructive hint: same MiMo service configured twice.
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "info.circle")
@@ -90,7 +95,7 @@ struct ProviderInstancesView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    ForEach(shadows) { shadow in
+                    ForEach(shadowVoiceRows) { shadow in
                         NavigationLink {
                             ShadowVoiceProviderDetailView(instanceId: shadow.instanceId)
                         } label: {
@@ -298,11 +303,14 @@ struct ProviderInstancesView: View {
             }
         }
         .animation(.spring(response: 0.3), value: forceSyncToast)
-        .task(id: "\(store.authRevision)-\(store.instances.count)-\(credentialCache.invalidationGeneration)") {
+        .task(id: "\(store.authRevision)-\(store.instances.count)-\(store.modelEntries.count)-\(credentialCache.invalidationGeneration)") {
             ProviderRowCredentialCache.shared.prewarmAsync(
                 instances: store.instances,
                 revision: store.authRevision
             )
+            let computedShadows = store.shadowVoiceProviders()
+            shadowVoiceRows = computedShadows
+            foldedShadowDuplicates = computedShadows.isEmpty ? false : store.hasFoldedShadowDuplicates()
         }
     }
 
@@ -548,6 +556,7 @@ final class ProviderRowCredentialCache: ObservableObject, @unchecked Sendable {
 
 private struct InstanceRow: View {
     let instance: ProviderInstance
+    let modelCount: Int
     @ObservedObject private var store = ProviderConfigStore.shared
     @ObservedObject private var credentialCache = ProviderRowCredentialCache.shared
 
@@ -565,10 +574,6 @@ private struct InstanceRow: View {
     private var isConfigured: Bool { credentialDisplay.isConfigured }
 
     private var credentialSummary: String { credentialDisplay.summary }
-
-    private var modelCount: Int {
-        store.visibleEntries(for: instance.id).count
-    }
 
     var body: some View {
         let _ = store.authRevision  // subscribe to OAuth state changes

@@ -1836,18 +1836,10 @@ private final class NagramSettingsNavBackdropAttachment {
             return
         }
         snapshotTrailingButtonsBeforeTransition(in: nav)
-        // Pre-warm the destination SwiftUI hosting controller synchronously
-        // before `pushViewController` begins so `.nagramSettingsTrailingBar`
-        // mounts its `NagramSettingsTrailingHostView` inside `viewController.view`
-        // on frame 0 (matching Nagram's per-VC NavigationBar zero-delay slide).
-        UIView.performWithoutAnimation {
-            viewController.loadViewIfNeeded()
-            if viewController.view.bounds.width < 1 || viewController.view.bounds.height < 1 {
-                viewController.view.frame = nav.view.bounds
-            }
-            viewController.view.setNeedsLayout()
-            viewController.view.layoutIfNeeded()
-        }
+        // Configure only the destination's `UINavigationItem` pre-push; never
+        // force an off-window synchronous full-view layout pass before
+        // `pushViewController` mounts the controller into `nav`, which would
+        // trigger redundant full SwiftUI `List`/`Form` builds before frame 0.
         ensureBackCapsule(on: viewController, in: nav)
         syncPerVCChrome(for: viewController, in: nav, isTop: true, searchActive: false)
     }
@@ -2272,14 +2264,13 @@ private final class NagramSettingsNavBackdropAttachment {
             return false
         }
 
-        // Now that `toVC` is mounted inside `nav`'s hierarchy with full SwiftUI
-        // environment, force one synchronous layout pass so its trailing host
-        // mounts & measures before frame 0 of the platter morph.
-        UIView.performWithoutAnimation {
-            toVC.loadViewIfNeeded()
-            toVC.view.setNeedsLayout()
-            toVC.view.layoutIfNeeded()
-        }
+        // Avoid forcing an extra full-page `toVC.view.setNeedsLayout() +
+        // layoutIfNeeded()` inside `pushViewController`: heavy Settings lists
+        // (`ProviderInstancesView`, `ModelGroupsView`, `AppearanceSettingsView`)
+        // would otherwise pay 3× synchronous `UICollectionView` builds before
+        // the slide begins. If `toVC`'s trailing host mounts on the first
+        // transition tick, `handleTrailingHostUpdate` retargets `platterView`
+        // seamlessly on `Spring(0.416, bounce: 0.25)`.
         syncPerVCChrome(for: fromVC, in: nav, isTop: false, searchActive: false)
         syncPerVCChrome(for: toVC, in: nav, isTop: true, searchActive: false)
 
@@ -4929,19 +4920,12 @@ final class NagramMainNavPlatterCoordinator {
             return
         }
 
-        if isPushHomeToChat {
-            UIView.performWithoutAnimation {
-                toVC.loadViewIfNeeded()
-                toVC.view.setNeedsLayout()
-                toVC.view.layoutIfNeeded()
-            }
-        }
-
         // On Home -> Chat push, Home has no center glass capsule, so omit
         // `.center` from the platter transition and let Chat's real title
         // capsule stay visible from frame 0 (no late pop-in, no extra
-        // UIHostingController creation during push). On Chat -> Home pop,
-        // Chat is already laid out so `.center` dematerializes cleanly.
+        // UIHostingController creation or redundant full-view layout pass
+        // during push). On Chat -> Home pop, Chat is already laid out so
+        // `.center` dematerializes cleanly.
         let chatSide = buildChatSide(
             for: chatVC,
             in: nav,

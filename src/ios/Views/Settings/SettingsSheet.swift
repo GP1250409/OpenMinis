@@ -43,6 +43,7 @@ enum SettingsDestination: Hashable {
 struct SettingsSheet: View {
     @Binding var showTerminal: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @State private var navPath = NavigationPath()
     @State private var showFeedbackDialog = false
@@ -402,14 +403,16 @@ struct SettingsSheet: View {
                 applyPendingDeepLink()
             }
             .task {
-                // Prewarm provider Keychain summaries off the main thread as soon
-                // as Settings opens so tapping "Manage Providers" starts pushing
-                // with zero synchronous SecItemCopyMatching IPC.
+                // Prewarm provider Keychain summaries and wallpaper preview tiles
+                // off the main thread as soon as Settings opens so tapping
+                // "Manage Providers" or "Appearance" pays zero main-thread IPC
+                // or PNG pattern decoding on push.
                 let store = ProviderConfigStore.shared
                 ProviderRowCredentialCache.shared.prewarmAsync(
                     instances: store.instances,
                     revision: store.authRevision
                 )
+                TelegramWallpaperPreviewTile.prewarmVisiblePresets(isDark: colorScheme == .dark)
             }
         }
         .modifier(NagramSettingsChrome())

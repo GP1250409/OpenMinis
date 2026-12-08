@@ -576,7 +576,7 @@ final class ChatWallpaperStore: ObservableObject {
         return baseImage
     }
 
-    static func drawPresetMeshAndPattern(
+    nonisolated static func drawPresetMeshAndPattern(
         preset: TelegramWallpaperPreset,
         in rect: CGRect,
         isDark: Bool,
@@ -799,27 +799,47 @@ struct ChatWallpaperBackdropView: UIViewRepresentable {
 }
 
 /// Compact tile preview for Appearance Settings wallpaper picker.
+/// Uses a thread-safe `NSCache` + off-main async rendering (plus background
+/// prewarm when Settings opens) so pushing Appearance Settings never decodes
+/// `TGPattern*` PNG textures or draws radial gradients on the main thread.
 struct TelegramWallpaperPreviewTile: View {
     let preset: TelegramWallpaperPreset
     @Environment(\.colorScheme) private var colorScheme
+    @State private var renderedImage: UIImage?
 
-    /// Process-wide cache keyed by preset + color scheme + pixel size so
-    /// re-entering Appearance or toggling options never re-rasterizes the
-    /// radial-gradient mesh & Telegram pattern tiles on the main thread.
-    private static let tileCache: NSCache<NSString, UIImage> = {
+    /// Process-wide cache keyed by preset + color scheme + pixel size.
+    /// `NSCache` is thread-safe in Foundation so background prewarm tasks can
+    /// populate it without touching the main thread.
+    private nonisolated(unsafe) static let tileCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 48
         return cache
     }()
 
-    private static func cachedOrRenderTile(
+    private nonisolated static func cacheKey(
+        presetId: String,
+        size: CGSize,
+        isDark: Bool
+    ) -> NSString {
+        let w = Int(size.width.rounded())
+        let h = Int(size.height.rounded())
+        return "\(presetId)|\(isDark ? 1 : 0)|\(w)x\(h)" as NSString
+    }
+
+    private nonisolated static func cachedTile(
+        preset: TelegramWallpaperPreset,
+        size: CGSize,
+        isDark: Bool
+    ) -> UIImage? {
+        tileCache.object(forKey: cacheKey(presetId: preset.id, size: size, isDark: isDark))
+    }
+
+    private nonisolated static func renderAndCacheTile(
         preset: TelegramWallpaperPreset,
         size: CGSize,
         isDark: Bool
     ) -> UIImage {
-        let w = Int(size.width.rounded())
-        let h = Int(size.height.rounded())
-        let key = "\(preset.id)|\(isDark ? 1 : 0)|\(w)x\(h)" as NSString
+        let key = cacheKey(presetId: preset.id, size: size, isDark: isDark)
         if let hit = tileCache.object(forKey: key) {
             return hit
         }
@@ -836,17 +856,63 @@ struct TelegramWallpaperPreviewTile: View {
         return img
     }
 
+    /// Prewarms the visible wallpaper picker thumbnails off the main thread
+    /// when Settings opens so pushing Appearance hits the cache at 0ms.
+    static func prewarmVisiblePresets(
+        isDark: Bool,
+        size: CGSize = CGSize(width: 60, height: 82)
+    ) {
+        let targets = Array(TelegramWallpaperPreset.presets.prefix(6))
+        Task.detached(priority: .utility) {
+            for preset in targets {
+                _ = renderAndCacheTile(preset: preset, size: size, isDark: isDark)
+            }
+        }
+    }
+
+    private var placeholderGradient: LinearGradient {
+        let hexes = colorScheme == .dark ? preset.darkColors : preset.lightColors
+        let c0 = hexes.first ?? 0x808080
+        let c1 = hexes.last ?? c0
+        func makeColor(_ v: UInt32) -> Color {
+            Color(
+                red: Double((v >> 16) & 0xFF) / 255.0,
+                green: Double((v >> 8) & 0xFF) / 255.0,
+                blue: Double(v & 0xFF) / 255.0
+            )
+        }
+        return LinearGradient(
+            colors: [makeColor(c0), makeColor(c1)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
     var body: some View {
+        let isDark = (colorScheme == .dark)
         GeometryReader { geo in
             let size = CGSize(width: max(40, geo.size.width), height: max(40, geo.size.height))
-            let img = Self.cachedOrRenderTile(
-                preset: preset,
-                size: size,
-                isDark: colorScheme == .dark
-            )
-            Image(uiImage: img)
-                .resizable()
-                .scaledToFill()
+            let cached = Self.cachedTile(preset: preset, size: size, isDark: isDark)
+            Group {
+                if let img = cached ?? renderedImage {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    placeholderGradient
+                }
+            }
+            .task(id: "\(preset.id)-\(isDark ? 1 : 0)-\(Int(size.width.rounded()))x\(Int(size.height.rounded()))") {
+                if let hit = Self.cachedTile(preset: preset, size: size, isDark: isDark) {
+                    if renderedImage !== hit { renderedImage = hit }
+                    return
+                }
+                let presetCopy = preset
+                let img = await Task.detached(priority: .userInitiated) {
+                    Self.renderAndCacheTile(preset: presetCopy, size: size, isDark: isDark)
+                }.value
+                renderedImage = img
+            }
         }
     }
 }

@@ -24,6 +24,10 @@ struct ModelGroupsView: View {
     }
 
     var body: some View {
+        let entryById = Dictionary(
+            store.modelEntries.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         List {
             if store.modelGroups.isEmpty {
                 Section {
@@ -50,7 +54,10 @@ struct ModelGroupsView: View {
                         NavigationLink {
                             ModelGroupDetailView(groupId: group.id)
                         } label: {
-                            GroupRow(group: group)
+                            GroupRow(
+                                group: group,
+                                resolvedEntries: group.memberEntryIds.compactMap { entryById[$0] ?? store.entry(for: $0) }
+                            )
                         }
                         // [T-provider-group-swipe-actions] Explicit swipe
                         // actions REPLACE the previous `.onDelete`, which gave
@@ -327,6 +334,7 @@ struct ModelGroupsView: View {
 
 private struct GroupRow: View {
     let group: ModelGroup
+    let resolvedEntries: [ModelEntry]
     @ObservedObject private var store = ProviderConfigStore.shared
 
     private var isPrimaryDefault: Bool {
@@ -338,10 +346,9 @@ private struct GroupRow: View {
     }
 
     private var memberSummary: String {
-        let entries = group.memberEntryIds.compactMap { store.entry(for: $0) }
-        if entries.isEmpty { return AppLocalized("No models") }
-        let names = entries.prefix(3).map(\.model.displayName)
-        let suffix = entries.count > 3 ? " +\(entries.count - 3)" : ""
+        if resolvedEntries.isEmpty { return AppLocalized("No models") }
+        let names = resolvedEntries.prefix(3).map(\.model.displayName)
+        let suffix = resolvedEntries.count > 3 ? " +\(resolvedEntries.count - 3)" : ""
         return names.joined(separator: ", ") + suffix
     }
 
@@ -364,7 +371,7 @@ private struct GroupRow: View {
 
     private var topModalities: [ModelModality] {
         var combined: ModelModality = []
-        for entry in group.memberEntryIds.compactMap({ store.entry(for: $0) }) {
+        for entry in resolvedEntries {
             let model = entry.model
             // Same effective-modality resolution as ProviderInstanceDetailView.
             combined.formUnion(model.modalityOverride ?? model.capabilities.supportedModalities)

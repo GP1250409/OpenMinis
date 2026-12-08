@@ -107,6 +107,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-appearance-corners-20261208` · 2026-12-09 · 根治设置页 Push 延迟：消除 3× 同步整页 `layoutIfNeeded()`、去除逐行模型排序与主线程壁纸解码
+- **二次复盘根因**（针对实机验收 `#48101472300` 反馈“上一版 P0+P1 优化未明显生效”）：
+  1. **`NagramSettingsChrome.swift` 每次 push 触发 3 次同步整页 `layoutIfNeeded()`**：swizzle 的 `nagramSettings_pushViewController` 先在 `prepareBeforePush`（尚未入窗）强制跑一遍 `viewController.view.layoutIfNeeded()`，接着 `super.pushViewController` 入窗重排第二遍，紧接着 `startPlatterTransition` 又强制跑第三遍 `toVC.view.setNeedsLayout() + layoutIfNeeded()`！对于重表单/长列表（外观、模型分组、管理 AI 服务商），点击瞬间白白付出 3 倍同步 `UICollectionView` 构建耗时，而空首帧的「Token 用量」与 3 开关的「可用工具」受影响极小。
+  2. **`ProviderInstancesView` 每行仍触发 `sortedByReleaseRank()`**：`InstanceRow.modelCount` 调用 `store.visibleEntries(for: instance.id).count`，内部会对每个服务商的全部模型执行 `ModelReleaseIndex` 排序（还叠加 3 次布局 Pass），且 `shadowVoiceProviders()` / `hasFoldedShadowDuplicates()` 在首帧同步全量扫描。
+  3. **`ModelGroupsView` 逐成员 O(N²) 线性查找**：`GroupRow` 在 `memberSummary` 与 `topModalities` 中为每个成员重复调用 `store.entry(for:)` 线性遍历 `modelEntries`。
+  4. **`AppearanceSettingsView` 首次进入仍同步解码 5 套 `TGPattern*` PNG 壁纸纹理**：`LazyHStack` 仍会在主线程同步光栅化首屏可见的 5 张缩略图。
+- **改动方案**：
+  1. **`NagramSettingsChrome.swift`**：移除 `prepareBeforePush` 与 `startPlatterTransition` 中的整页 `view.layoutIfNeeded()`（仅保留轻量 `ensureBackCapsule` 与 `syncPerVCChrome`；若右侧宿主在首帧挂载，既有 `handleTrailingHostUpdate` 会无缝 retarget 胶囊动画），把所有设置页 push 同步布局次数从 3× 降为 1×。
+  2. **`ProviderConfigStore.swift` + `ProviderInstancesView.swift`**：新增单次 O(M) 计数 `visibleEntryCountsByInstance()`（零排序、零 `ModelReleaseIndex` 查询），单次 `Dictionary(grouping:)` 按厂商分组，并将 `shadowVoiceProviders()` 延迟到 `.task`。
+  3. **`ModelGroupsView.swift`**：在 `body` 顶层一次构建 `entryById` 哈希表并传入 `GroupRow`，消除 O(N²) 线性扫描。
+  4. **`ChatWallpaper.swift` + `SettingsSheet.swift`**：`drawPresetMeshAndPattern` 标为 `nonisolated`，`TelegramWallpaperPreviewTile` 未命中缓存时先用 0.05ms SwiftUI 渐变占位并在 `Task.detached` 异步解码渲染，同时在 `SettingsSheet.task` 后台预热前 6 张壁纸缩略图，点开外观时直接 0ms 命中缓存。
+- **涉及文件**：`NagramSettingsChrome.swift`、`ProviderConfigStore.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`、`ChatWallpaper.swift`、`SettingsSheet.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-appearance-corners-20261208` · 2026-12-09 · 修复首页搜索栏默认可见、进入会话标题延迟及首页顶栏胶囊按压动画
 - **问题根因**（对应 `#48085043579` 实机验收 3 项反馈）：
   1. **进入首页搜索栏仍默认可见**：冷启动首帧 `viewDidLayoutSubviews()` 运行时 `sections` 尚未加载完或 `oldTop == 0`（导致 `wasAtExpandedTop = abs(0 + 0) <= 1.5` 误判为真），UIKit 先把 `contentOffset.y` 钳制到 `-top`（展开位 `progress = 1.0`）；随后 `ChatStore` 载入会话触发 `receive(_:)` 时未调用初始滚动位恢复，`viewWillDisappear` 也可能在 `!restored` 前写入未就绪偏移。
