@@ -311,9 +311,10 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                         )
                     }
                 }
+                .opacity(barHoldState.isHeld ? 0.0 : 1.0)
                 title()
+                    .opacity(barHoldState.isCenterHeld ? 0.0 : 1.0)
             }
-            .opacity(barHoldState.isHeld ? 0.0 : 1.0)
             .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight)
             .padding(.horizontal, 12)
             .padding(.vertical, 2)

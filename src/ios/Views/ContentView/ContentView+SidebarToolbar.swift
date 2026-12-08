@@ -347,15 +347,9 @@ extension ContentView {
                         .modifier(LiquidGlassNavBarPillChrome())
                 }
             } else {
-                Button {
+                SidebarSettingsCapsuleButton(onTap: {
                     activeToolSheet = .settings
-                } label: {
-                    Image(systemName: "gear")
-                        .font(.system(size: 16, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
-                                                             shadowPolicy: .noneInLightMode))
-                }
-                .buttonStyle(.plain)
+                })
                 .accessibilityIdentifier("home.nav.settings")
             }
         }
@@ -372,13 +366,9 @@ extension ContentView {
                         .modifier(LiquidGlassNavBarPillChrome())
                 }
             } else if hasAlarms {
-                Button {
+                SidebarAlarmCapsuleButton(onTap: {
                     showAlarmList = true
-                } label: {
-                    Image(systemName: "alarm")
-                        .font(.system(size: 15, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
-                }
+                })
                 .accessibilityIdentifier("home.nav.alarms")
             }
         }
@@ -489,7 +479,79 @@ extension ContentView {
 }
 
 /// Reactive wrapper so toggling `liquidGlassLegacyEnabled` in Settings immediately
-/// switches the sidebar tools button between `LiquidGlassPopoverMenu` and native `Menu`.
+/// switches the sidebar Settings button between pure UIKit `NagramNavBarIconCapsuleButton`
+/// (matching `NagramSettingsBackCapsuleButton` / `NagramChatBackCapsuleButton` press swell)
+/// and standard SwiftUI `Button`.
+private struct SidebarSettingsCapsuleButton: View {
+    let onTap: () -> Void
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Button(action: onTap) {
+                Image(systemName: "gear")
+                    .font(.system(size: 16, weight: .medium))
+            }
+            .buttonStyle(.plain)
+        } else if liquidGlassEnabled {
+            NagramNavBarIconCapsuleButton(
+                icon: .symbol(name: "gear", pointSize: 16, weight: .medium),
+                diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                suppressesShadowInLightMode: true,
+                accessibilityId: "home.nav.settings",
+                accessibilityText: AppLocalized("Settings"),
+                onTap: { _ in onTap() }
+            )
+            .frame(
+                width: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+            )
+        } else {
+            Button(action: onTap) {
+                Image(systemName: "gear")
+                    .font(.system(size: 16, weight: .medium))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct SidebarAlarmCapsuleButton: View {
+    let onTap: () -> Void
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Button(action: onTap) {
+                Image(systemName: "alarm")
+                    .font(.system(size: 15, weight: .medium))
+            }
+            .buttonStyle(.plain)
+        } else if liquidGlassEnabled {
+            NagramNavBarIconCapsuleButton(
+                icon: .symbol(name: "alarm", pointSize: 15, weight: .medium),
+                diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                suppressesShadowInLightMode: true,
+                accessibilityId: "home.nav.alarms",
+                onTap: { _ in onTap() }
+            )
+            .frame(
+                width: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+            )
+        } else {
+            Button(action: onTap) {
+                Image(systemName: "alarm")
+                    .font(.system(size: 15, weight: .medium))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+/// Reactive wrapper so toggling `liquidGlassLegacyEnabled` in Settings immediately
+/// switches the sidebar tools button between pure UIKit `NagramNavBarIconCapsuleButton`
+/// (`LiquidGlassPopoverMenu`) and native `Menu`.
 private struct SidebarToolsMenuButton<NativeMenu: View>: View {
     let icon: UIImage
     let buildSections: () -> [LiquidGlassMenuSection]
@@ -500,14 +562,22 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
         if #available(iOS 26.0, *) {
             nativeMenu()
         } else if liquidGlassEnabled {
-            Button {
-                LiquidGlassPopoverMenu.present(sections: buildSections())
-            } label: {
-                Image(uiImage: icon)
-                    .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
-                                                             shadowPolicy: .noneInLightMode))
-            }
-            .buttonStyle(.plain)
+            NagramNavBarIconCapsuleButton(
+                icon: .templateImage(icon),
+                diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                suppressesShadowInLightMode: true,
+                accessibilityId: "home.nav.tools",
+                onTap: { anchorButton in
+                    LiquidGlassPopoverMenu.present(
+                        sections: buildSections(),
+                        anchorView: anchorButton
+                    )
+                }
+            )
+            .frame(
+                width: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+            )
             .accessibilityIdentifier("home.nav.tools")
         } else {
             nativeMenu()

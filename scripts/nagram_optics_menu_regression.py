@@ -820,6 +820,17 @@ def check_wiring_contracts():
          and 'func loadAsync() async' in log_mgmt
          and '.task {\n            // rclone\'s config is in-memory only' in backup_settings,
          'Settings push latency is uniformly fast: NagramSettingsTrailingHostView slices a single cached snapshot, ProviderInstancesView uses non-blocking async-prewarmed Keychain cache, Appearance caches & lazy-loads wallpaper tiles, and Memory/Soul/Logs/Backup move disk/rclone prep off-main'),
+        # 36. Real-device follow-ups: guaranteed default-hidden Home search bar across async receive()/early layout passes, zero-delay Chat title on Home->Chat push, pure UIKit NagramNavBarIconCapsuleButton for Home ⚙️ / >_ / alarm
+        ('private func restoreInitialOffsetIfNeeded()' in accordion
+         and 'private var userHasInteractedWithScroll = false' in accordion
+         and 'let hasOldInset = oldTop > 1.0' in accordion
+         and '@Published var isCenterHeld: Bool = false' in settings_chrome
+         and 'includeCenter: isPopChatToHome' in settings_chrome
+         and '.opacity(barHoldState.isCenterHeld ? 0.0 : 1.0)' in toolbar_host
+         and 'struct NagramNavBarIconCapsuleButton: UIViewRepresentable' in surface
+         and 'SidebarSettingsCapsuleButton(' in sidebar_toolbar
+         and 'NagramNavBarIconCapsuleButton(' in sidebar_toolbar,
+         'Home search bar stays collapsed across async session loads & cold launch, Chat title stays visible from frame 0 on Home->Chat push, and Home ⚙️ / >_ / alarm use pure UIKit NagramNavBarIconCapsuleButton for unified CoreAnimation press swell'),
     ]
 
     for ok, msg in checks:

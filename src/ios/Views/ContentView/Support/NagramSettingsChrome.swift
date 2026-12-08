@@ -4571,6 +4571,10 @@ private enum NagramChatLegacyBarRegistry {
 @MainActor
 final class NagramChatLegacyBarHoldState: ObservableObject {
     @Published var isHeld: Bool = false
+    /// Separately gates the center title capsule so the title is NEVER held
+    /// invisible unless the platter transition actually owns a live `.center`
+    /// slot (eliminates late title pop-in on Home -> Chat push).
+    @Published var isCenterHeld: Bool = false
 }
 
 /// Zero-footprint probe attached inside `ChatLegacyGlassNavBar` so the main
@@ -4586,6 +4590,7 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
         var titleContentOnly: AnyView = AnyView(EmptyView())
         private weak var attachedVC: UIViewController?
         private(set) var isHeldByTransition: Bool = false
+        private(set) var isCenterHeldByTransition: Bool = false
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -4613,14 +4618,17 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
             }
         }
 
-        func setHeldByTransition(_ held: Bool) {
-            guard isHeldByTransition != held else { return }
+        func setHeldByTransition(_ held: Bool, centerHeld: Bool = false) {
+            let effectiveCenter = held && centerHeld
+            guard isHeldByTransition != held || isCenterHeldByTransition != effectiveCenter else { return }
             isHeldByTransition = held
-            if let holdState, holdState.isHeld != held {
+            isCenterHeldByTransition = effectiveCenter
+            if let holdState, (holdState.isHeld != held || holdState.isCenterHeld != effectiveCenter) {
                 var tx = Transaction()
                 tx.disablesAnimations = true
                 withTransaction(tx) {
                     holdState.isHeld = held
+                    holdState.isCenterHeld = effectiveCenter
                 }
             }
         }
@@ -4639,11 +4647,12 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
                 attachedVC = vc
                 NagramChatLegacyBarRegistry.register(self, for: vc)
             }
-            if let holdState, holdState.isHeld != isHeldByTransition {
+            if let holdState, (holdState.isHeld != isHeldByTransition || holdState.isCenterHeld != isCenterHeldByTransition) {
                 var tx = Transaction()
                 tx.disablesAnimations = true
                 withTransaction(tx) {
                     holdState.isHeld = isHeldByTransition
+                    holdState.isCenterHeld = isCenterHeldByTransition
                 }
             }
             if let nav = vc.navigationController,
@@ -4874,10 +4883,13 @@ final class NagramMainNavPlatterCoordinator {
         guard let platterView = activePlatterView, activeChatVC === vc else { return }
         if let probe = NagramChatLegacyBarRegistry.probe(for: vc) {
             heldChatProbe = probe
-            probe.setHeldByTransition(true)
+            // Only hold the edge capsules (`<` and `...`) during Home -> Chat
+            // push so the real session title capsule slides in immediately at
+            // frame 0 with zero delay.
+            probe.setHeldByTransition(true, centerHeld: isPopping && probe.isCenterHeldByTransition)
         }
         guard !isPopping else { return }
-        let chatSide = buildChatSide(for: vc, in: nav, allowFallback: false)
+        let chatSide = buildChatSide(for: vc, in: nav, allowFallback: false, includeCenter: false)
         if !chatSide.slots.isEmpty {
             platterView.updateSide(isTop: true, side: chatSide)
         }
@@ -4925,7 +4937,17 @@ final class NagramMainNavPlatterCoordinator {
             }
         }
 
-        let chatSide = buildChatSide(for: chatVC, in: nav, allowFallback: isPushHomeToChat)
+        // On Home -> Chat push, Home has no center glass capsule, so omit
+        // `.center` from the platter transition and let Chat's real title
+        // capsule stay visible from frame 0 (no late pop-in, no extra
+        // UIHostingController creation during push). On Chat -> Home pop,
+        // Chat is already laid out so `.center` dematerializes cleanly.
+        let chatSide = buildChatSide(
+            for: chatVC,
+            in: nav,
+            allowFallback: isPushHomeToChat,
+            includeCenter: isPopChatToHome
+        )
         guard !chatSide.slots.isEmpty else {
             finishHandover()
             return
@@ -4938,12 +4960,15 @@ final class NagramMainNavPlatterCoordinator {
         holdGeneration &+= 1
         let token = holdGeneration
 
-        // Hold real Home bar buttons & ChatLegacyGlassNavBar visually hidden
-        // while `NagramSettingsPlatterTransitionView` flies at the top of `nav.view`.
+        // Hold real Home bar buttons & Chat edge capsules (`<`, `...`) visually
+        // hidden while `NagramSettingsPlatterTransitionView` flies at the top
+        // of `nav.view`. Only hold Chat's center title when `chatSide` actually
+        // contains a live `.center` slot.
+        let holdsChatCenter = (chatSide.slots[.center] != nil)
         hideHomeBarButtons(in: nav)
         if let probe = NagramChatLegacyBarRegistry.probe(for: chatVC) {
             heldChatProbe = probe
-            probe.setHeldByTransition(true)
+            probe.setHeldByTransition(true, centerHeld: holdsChatCenter)
         }
 
         let platterView = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
@@ -5164,7 +5189,8 @@ final class NagramMainNavPlatterCoordinator {
     private func buildChatSide(
         for vc: UIViewController,
         in nav: UINavigationController,
-        allowFallback: Bool
+        allowFallback: Bool,
+        includeCenter: Bool = true
     ) -> NagramSettingsPlatterTransitionView.Side {
         let isDark = nav.traitCollection.userInterfaceStyle == .dark
         let width = nav.view.bounds.width
@@ -5236,7 +5262,7 @@ final class NagramMainNavPlatterCoordinator {
                         signature: "chat.more",
                         usesWallpaperTint: item.glass.usesWallpaperTint
                     )
-                } else {
+                } else if includeCenter {
                     let slice = NagramPlatterContentSliceView(
                         contentOnlyView: probe.titleContentOnly,
                         hostSize: item.frameInNav.size,

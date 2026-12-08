@@ -185,6 +185,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     weak var topSearchBridge: SidebarTopSearchScrollBridge?
     var onToggle: ((String) -> Void)?
     private var restored = false
+    private var userHasInteractedWithScroll = false
     private var link: CADisplayLink?
     private var animationStart: CFTimeInterval = 0
     private let duration: CFTimeInterval = 0.25
@@ -392,6 +393,29 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
     }
 
+    private func restoreInitialOffsetIfNeeded() {
+        guard !restored, !sections.isEmpty, collection.bounds.height > 0 else { return }
+        let navTop = resolvedNavBarInset()
+        guard navTop > 1.0 || view.window != nil else { return }
+        restored = true
+        let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
+        updateSearchClearanceMinHeight(navTop: navTop, bottom: bottom)
+        collection.layoutIfNeeded()
+        let effectiveContentHeight = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
+        var initialTarget = viewport.offset ?? defaultRestOffsetY()
+        if topSearchBarEnabled, !topSearchActive, initialTarget < -navTop - 0.5 {
+            initialTarget = -navTop
+        }
+        let y = AccordionMotion.clampedOffset(
+            initialTarget,
+            contentHeight: effectiveContentHeight,
+            viewportHeight: collection.bounds.height,
+            inset: collection.adjustedContentInset
+        )
+        collection.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+        updateTopSearchBarProgress()
+    }
+
     /// Computes the exact top scroll inset when `FloatingSidebarSurface` extends
     /// this controller behind the transparent navigation bar. SwiftUI's
     /// `.ignoresSafeArea(.container, edges: .top)` can zero out `safeAreaInsets.top`
@@ -474,9 +498,10 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         // Insets provide end-of-scroll clearance, NOT a permanently empty panel:
         // rows still draw through this region at intermediate scroll positions.
         let oldTop = collection.contentInset.top
-        let oldNavTop = oldTop - (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)
-        let wasAtRestTop = abs(collection.contentOffset.y + oldNavTop) <= 1.5
-        let wasAtExpandedTop = topSearchBarEnabled && abs(collection.contentOffset.y + oldTop) <= 1.5
+        let hasOldInset = oldTop > 1.0
+        let oldNavTop = hasOldInset ? (oldTop - (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)) : 0
+        let wasAtRestTop = hasOldInset && abs(collection.contentOffset.y + oldNavTop) <= 1.5
+        let wasAtExpandedTop = hasOldInset && topSearchBarEnabled && abs(collection.contentOffset.y + oldTop) <= 1.5
         let navTop = resolvedNavBarInset()
         let top = resolvedTopInset()
         let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
@@ -487,26 +512,35 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
             collection.scrollIndicatorInsets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
             // Keep the initial top-rest position flush below the nav bar when
             // `safeAreaInsets.top` / nav bar geometry settles across early passes.
-            if restored, (wasAtRestTop || wasAtExpandedTop), viewport.offset == nil, abs(oldTop - top) > 0.5,
+            if restored, (wasAtRestTop || wasAtExpandedTop || !userHasInteractedWithScroll),
+               viewport.offset == nil, abs(oldTop - top) > 0.5,
                !collection.isTracking, !collection.isDragging, !collection.isDecelerating {
-                let targetY = wasAtExpandedTop ? -top : -navTop
+                let targetY = (wasAtExpandedTop && userHasInteractedWithScroll) ? -top : -navTop
                 collection.setContentOffset(CGPoint(x: 0, y: targetY), animated: false)
             }
         }
-        if !restored, !sections.isEmpty, collection.bounds.height > 0 {
-            restored = true
-            collection.layoutIfNeeded()
-            let effectiveContentHeight = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
-            let y = AccordionMotion.clampedOffset(viewport.offset ?? defaultRestOffsetY(),
-                contentHeight: effectiveContentHeight, viewportHeight: collection.bounds.height,
-                inset: collection.adjustedContentInset)
-            collection.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+        if !restored {
+            if !sections.isEmpty, collection.bounds.height > 0 {
+                restoreInitialOffsetIfNeeded()
+            } else if topSearchBarEnabled, !topSearchActive, navTop > 1.0, collection.bounds.height > 0 {
+                // Park at `-navTop` before sections finish loading so the pull-down
+                // search bar never flashes visible on initial launch frames.
+                collection.setContentOffset(CGPoint(x: 0, y: -navTop), animated: false)
+                topSearchBridge?.resetCollapsed()
+            }
         }
         updateTopSearchBarProgress()
         updateMiniBar()
     }
     override func viewWillDisappear(_ animated: Bool) {
-        finishMotion(); viewport.offset = collection.contentOffset.y
+        finishMotion()
+        if restored {
+            let navTop = resolvedNavBarInset()
+            let savedY = (topSearchBarEnabled && !topSearchActive && navTop > 1.0)
+                ? max(collection.contentOffset.y, -navTop)
+                : collection.contentOffset.y
+            viewport.offset = savedY
+        }
         super.viewWillDisappear(animated)
     }
     /// MOD diagnostics: record the home navigation bar state into crash
@@ -543,7 +577,13 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         pending = nil
         pendingFoldTarget = nil
         finishMotion()
-        viewport.offset = collection.contentOffset.y
+        if restored {
+            let navTop = resolvedNavBarInset()
+            let savedY = (topSearchBarEnabled && !topSearchActive && navTop > 1.0)
+                ? max(collection.contentOffset.y, -navTop)
+                : collection.contentOffset.y
+            viewport.offset = savedY
+        }
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
         renderer = nil
@@ -574,7 +614,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
             accordionLayout.invalidateLayout()
             if !sameMembers { collection.reloadData() }
             collection.layoutIfNeeded()
+            restoreInitialOffsetIfNeeded()
             refreshVisible()
+            updateTopSearchBarProgress()
             updateMiniBar()
         }
     }
@@ -818,6 +860,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         // A real gesture owns the scroll position. Finish once, then never
         // continue an anchor correction loop against the user's finger.
+        userHasInteractedWithScroll = true
         finishMotion()
     }
     private func updateMiniBar() {

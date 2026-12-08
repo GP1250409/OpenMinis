@@ -531,6 +531,185 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
     }
 }
 
+/// Pure UIKit navigation-bar circular Liquid Glass icon button matching
+/// `NagramSettingsBackCapsuleButton` and `NagramChatBackCapsuleButton`.
+/// Used inside SwiftUI `ToolbarItem`s (e.g. Home `⚙️`, `>_`, `alarm`) on
+/// iOS 16–25 when Liquid Glass is active so SwiftUI hosts it as a live
+/// interactive `customView` rather than collapsing a SwiftUI `Button` into
+/// a non-interactive `_UIButtonBarButton` label — guaranteeing 120fps
+/// CoreAnimation `NagramHighlightGestureRecognizer` press-swell, rubber
+/// stretch, radial sheen, and live press-state handoff to `PlatterTransition`.
+struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
+    enum Icon {
+        case symbol(name: String, pointSize: CGFloat, weight: UIImage.SymbolWeight)
+        case templateImage(UIImage)
+    }
+
+    let icon: Icon
+    var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+    var suppressesShadowInLightMode: Bool = true
+    var usesWallpaperTint: Bool = false
+    var accessibilityId: String? = nil
+    var accessibilityText: String? = nil
+    let onTap: (UIView) -> Void
+
+    final class CapsuleButton: UIButton {
+        private let glassView = NagramGlassUIView()
+        private let iconView = UIImageView()
+        private var highlightRecognizer: NagramHighlightGestureRecognizer?
+        private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+        var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+        var onTap: ((UIView) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            clipsToBounds = false
+            layer.masksToBounds = false
+
+            glassView.cornerMode = .capsule
+            glassView.showsShadow = true
+            glassView.suppressesShadowInLightMode = true
+            glassView.usesWallpaperTint = false
+            glassView.isUserInteractionEnabled = false
+            addSubview(glassView)
+
+            iconView.contentMode = .center
+            iconView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+            iconView.isUserInteractionEnabled = false
+            addSubview(iconView)
+
+            let rec = NagramHighlightGestureRecognizer(target: nil, action: nil)
+            rec.touchEffectView = self
+            rec.glassView = glassView
+            rec.sizeIncrease = NagramTouchPhysics.defaultSizeIncrease
+            addGestureRecognizer(rec)
+            highlightRecognizer = rec
+
+            addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+
+            themeObserver = NotificationCenter.default.addObserver(
+                forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyThemeColors()
+                }
+            }
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        deinit {
+            if let themeObserver {
+                NotificationCenter.default.removeObserver(themeObserver)
+            }
+        }
+
+        func configure(
+            icon: Icon,
+            diameter: CGFloat,
+            suppressesShadowInLightMode: Bool,
+            usesWallpaperTint: Bool,
+            accessibilityId: String?,
+            accessibilityText: String?,
+            onTap: @escaping (UIView) -> Void
+        ) {
+            if abs(self.diameter - diameter) > 0.25 {
+                self.diameter = diameter
+                invalidateIntrinsicContentSize()
+            }
+            glassView.suppressesShadowInLightMode = suppressesShadowInLightMode
+            glassView.usesWallpaperTint = usesWallpaperTint
+            switch icon {
+            case .symbol(let name, let pointSize, let weight):
+                let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+                iconView.image = UIImage(systemName: name, withConfiguration: cfg)
+            case .templateImage(let image):
+                iconView.image = image.withRenderingMode(.alwaysTemplate)
+            }
+            self.accessibilityIdentifier = accessibilityId
+            self.accessibilityLabel = accessibilityText
+            self.onTap = onTap
+            applyThemeColors()
+            setNeedsLayout()
+        }
+
+        private func applyThemeColors() {
+            iconView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+            glassView.refreshForCurrentAppearance()
+        }
+
+        private func unclipNavBarAncestors() {
+            var cur: UIView? = self
+            var depth = 0
+            while let v = cur, depth < 14 {
+                if v.clipsToBounds { v.clipsToBounds = false }
+                if v.layer.masksToBounds { v.layer.masksToBounds = false }
+                if v is UINavigationBar { break }
+                cur = v.superview
+                depth += 1
+            }
+        }
+
+        override var intrinsicContentSize: CGSize {
+            CGSize(width: diameter, height: diameter)
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                unclipNavBarAncestors()
+                applyThemeColors()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            unclipNavBarAncestors()
+            glassView.frame = bounds
+            iconView.frame = bounds
+        }
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            let pad = max(0, (44.0 - min(bounds.width, bounds.height)) * 0.5)
+            return bounds.insetBy(dx: -pad, dy: -pad).contains(point)
+        }
+
+        @objc private func handleTap() {
+            onTap?(self)
+        }
+    }
+
+    func makeUIView(context: Context) -> CapsuleButton {
+        let button = CapsuleButton(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
+        button.configure(
+            icon: icon,
+            diameter: diameter,
+            suppressesShadowInLightMode: suppressesShadowInLightMode,
+            usesWallpaperTint: usesWallpaperTint,
+            accessibilityId: accessibilityId,
+            accessibilityText: accessibilityText,
+            onTap: onTap
+        )
+        return button
+    }
+
+    func updateUIView(_ uiView: CapsuleButton, context: Context) {
+        uiView.configure(
+            icon: icon,
+            diameter: diameter,
+            suppressesShadowInLightMode: suppressesShadowInLightMode,
+            usesWallpaperTint: usesWallpaperTint,
+            accessibilityId: accessibilityId,
+            accessibilityText: accessibilityText,
+            onTap: onTap
+        )
+    }
+}
+
 /// Wraps a top navigation bar text button (e.g. Cancel, Done, Edit, Select All)
 /// in a `44pt`-tall Liquid Glass capsule on iOS < 26 when `liquidGlassLegacyEnabled`
 /// is ON, matching Nagram-iOS `GlassBarButtonComponent` height 1:1.

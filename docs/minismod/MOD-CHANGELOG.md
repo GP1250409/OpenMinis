@@ -107,6 +107,17 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-appearance-corners-20261208` · 2026-12-09 · 修复首页搜索栏默认可见、进入会话标题延迟及首页顶栏胶囊按压动画
+- **问题根因**（对应 `#48085043579` 实机验收 3 项反馈）：
+  1. **进入首页搜索栏仍默认可见**：冷启动首帧 `viewDidLayoutSubviews()` 运行时 `sections` 尚未加载完或 `oldTop == 0`（导致 `wasAtExpandedTop = abs(0 + 0) <= 1.5` 误判为真），UIKit 先把 `contentOffset.y` 钳制到 `-top`（展开位 `progress = 1.0`）；随后 `ChatStore` 载入会话触发 `receive(_:)` 时未调用初始滚动位恢复，`viewWillDisappear` 也可能在 `!restored` 前写入未就绪偏移。
+  2. **进入会话时标题延迟出现**：`Home -> Chat` push 阶段 `NagramMainNavPlatterCoordinator` 用 `barHoldState.isHeld = true` 整体隐藏了 `ChatLegacyGlassNavBar`（含中央 `title()`），但 `t = 0` 时 `title()` 尚未完成首帧布局导致 `buildChatSide` 回退仅生成 `<` 与 `...`、无 `.center` 槽位，之后 `NagramChatLegacyBarProbe` 外框未变不再触发 `layoutSubviews`，令真实标题被藏到弹簧落地（~0.6s）后才突然弹出。
+  3. **首页左上角 `⚙️` 与右上角 `>_` 胶囊无按压放大动效**：SwiftUI `ToolbarItem { Button { ... } }` 在 iOS 16–18 会被桥接为 `_UIButtonBarButton`，内层 label 不接收独立手势，`NagramTouchAttachmentBridge` 无法像 `Settings <` / `Chat <` 那样直接驱动弹性放大。
+- **改动方案**：
+  1. **`NativeAccordionList.swift`**：新增 `restoreInitialOffsetIfNeeded()`（同时在 `viewDidLayoutSubviews` 与 `receive(_:)` 调用）及 `userHasInteractedWithScroll` 保护；以 `hasOldInset = oldTop > 1.0` 杜绝 `oldTop == 0` 误判展开态；未恢复前先停靠在 `-navTop` 并 `resetCollapsed()`；`viewWillDisappear` / `stop()` 仅在 `restored == true` 时保存且对搜索栏半开偏移钳回 `-navTop`。
+  2. **`NagramSettingsChrome.swift` + `ChatToolbarHost.swift`**：将 `NagramChatLegacyBarHoldState` 拆分为 `isHeld`（仅控制 `<` 与 `...`）与 `isCenterHeld`（仅当转场实际持有 `.center` 槽位时隐藏标题）；`Home -> Chat` push 传 `includeCenter: false`，让真实会话标题胶囊从第 0 帧随页面零延迟滑入（同时省去 push 期新建 `UIHostingController`）。
+  3. **`LiquidGlassSurface.swift` + `ContentView+SidebarToolbar.swift`**：新增纯 UIKit `NagramNavBarIconCapsuleButton: UIViewRepresentable`（结构 1:1 对齐 `NagramSettingsBackCapsuleButton` 与 `NagramChatBackCapsuleButton`：真实 `UIButton` + `NagramGlassUIView` + `UIImageView` + `NagramHighlightGestureRecognizer` + 解除至 `UINavigationBar` 裁剪 + `anchorView` 透传），替换首页 `⚙️`、`>_` 与 `alarm` 按钮。
+- **涉及文件**：`NativeAccordionList.swift`、`NagramSettingsChrome.swift`、`ChatToolbarHost.swift`、`LiquidGlassSurface.swift`、`ContentView+SidebarToolbar.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-appearance-corners-20261208` · 2026-12-08 · 全面消除设置页各二级入口 Push 延迟不均（P0 + P1 性能优化）
 - **问题根因**（对应实机录屏 `/mnt/Swipterm/设置延迟响应.MP4` 与全部 20+ 设置二级页排查）：
   1. **P0-1 右侧胶囊转场同步新建 SwiftUI 容器**：`NagramSettingsTrailingHostView.makeContentSliceView(for:)` 在每次 `willShowViewController` 转场首帧为每个右侧胶囊同步构造新 `UIHostingController(rootView:)` 并强行执行 `layoutIfNeeded()`，令拥有多个右侧胶囊的页面（如「管理 AI 服务商」「模型分组」）在点击瞬间主线程卡顿明显慢于「可用工具」等页面。
