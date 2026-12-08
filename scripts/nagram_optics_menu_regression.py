@@ -201,8 +201,8 @@ def check_wiring_contracts():
         # 9. Full-screen Nagram Settings chrome & 29×29pt System-scale icons
         ('isFullScreen: { $0 == .settings }' in content_view
          and browser_sheet.count('.fullScreenCover(item:') == 1
-         and 'usesFullScreenCover(for:' in browser_sheet,
-         'SettingsSheet presents in standard fullScreenCover sharing single fullScreenCover presenter'),
+         and 'usesHorizontalFullScreen(for:' in browser_sheet,
+         'SettingsSheet presents via horizontal full-screen cover without conflicting with browser raised fullScreenCover'),
         ('.modifier(NagramSettingsChrome())' in settings_sheet
          and 'LiquidGlassSheetChrome()' not in settings_sheet
          and 'frame(width: 21, height: 21)' not in settings_sheet
@@ -656,6 +656,17 @@ def check_wiring_contracts():
          and 'trailingHost.detachFromParentControllerIfNeeded()' in settings_chrome
          and '.nagramSettingsTrailingBar {' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
          'NagramSettingsTrailingHostView detaches hostingController before mounting on nav.view to prevent iOS 16 UIViewControllerHierarchyInconsistency crash, covered by GroupedListCornerTests'),
+        # 26. Horizontal left-to-right Settings presentation/dismissal & interactive root right-swipe back
+        ('final class NagramHorizontalSlideAnimator:' in settings_chrome
+         and 'final class NagramHorizontalSlideTransitionDelegate:' in settings_chrome
+         and 'func nagramHorizontalSlideCover<' in settings_chrome
+         and 'UIPercentDrivenInteractiveTransition' in settings_chrome
+         and 'static func canBeginRootDismiss(in viewController: UIViewController) -> Bool' in settings_chrome
+         and 'toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)' in settings_chrome
+         and 'fromView.frame = initialFromFrame.offsetBy(dx: width, dy: 0)' in settings_chrome
+         and '.nagramHorizontalSlideCover(item: routeHorizontalFullScreen()' in browser_sheet
+         and 'NagramHorizontalSlideTransitionDelegate.canBeginRootDismiss' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
+         'Settings full-screen cover uses NagramHorizontalSlideAnimator (left-to-right enter & exit) and interactive root-page right-swipe back without conflicting with sub-page pop'),
     ]
 
     for ok, msg in checks:

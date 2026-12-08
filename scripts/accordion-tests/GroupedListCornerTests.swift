@@ -351,12 +351,16 @@ extension AccordionTestApp {
         check(visibleRootTrailing.count == 1
               && visibleRootTrailing.allSatisfy { $0.hostingController.parent == nil },
               "root Settings .nagramSettingsTrailingBar mounts visible on nav.view with unparented hostingController")
+        check(NagramHorizontalSlideTransitionDelegate.canBeginRootDismiss(in: host),
+              "horizontal right-swipe dismiss is enabled at Settings root (depth 1)")
 
         // Push 2 levels: Settings -> Providers -> Detail.
         model.path = ["Providers", "Provider Detail"]
         host.view.layoutIfNeeded()
         pump(0.5)
         check(nav.viewControllers.count >= 2, "pushing settings path creates child view controllers")
+        check(!NagramHorizontalSlideTransitionDelegate.canBeginRootDismiss(in: host),
+              "horizontal right-swipe dismiss yields to UINavigationController pop on Settings sub-pages (depth >= 2)")
         let pushedTrailingHosts = nav.view.subviews.compactMap { $0 as? NagramSettingsTrailingHostView }
         let visiblePushedTrailing = pushedTrailingHosts.filter { !$0.isHidden && $0.alpha > 0.99 }
         check(visiblePushedTrailing.count == 1
@@ -548,6 +552,29 @@ extension AccordionTestApp {
         check(restoredRootTrailing.count == 1
               && restoredRootTrailing.allSatisfy { $0.hostingController.parent == nil },
               "popping back to root Settings restores visible unparented Done trailing host without hierarchy crash")
+        check(NagramHorizontalSlideTransitionDelegate.canBeginRootDismiss(in: host),
+              "horizontal right-swipe dismiss re-enables immediately after popping back to Settings root")
+
+        // Live UIKit present & dismiss round-trip using NagramHorizontalSlideTransitionDelegate
+        // (left->right enter, left->right exit, pan gesture attached, onDidDismiss fires).
+        let coverDelegate = NagramHorizontalSlideTransitionDelegate()
+        var didFireDismissCallback = false
+        coverDelegate.onDidDismiss = { didFireDismissCallback = true }
+        let coverVC = UIHostingController(rootView: Text("Horizontal Settings Cover"))
+        coverDelegate.attach(to: coverVC)
+        check(coverVC.modalPresentationStyle == .fullScreen
+              && coverVC.transitioningDelegate === coverDelegate
+              && (coverVC.view.gestureRecognizers?.contains(where: { $0 is UIPanGestureRecognizer }) ?? false),
+              "NagramHorizontalSlideTransitionDelegate configures .fullScreen horizontal animator and root pan gesture")
+        host.present(coverVC, animated: true)
+        pump(0.55)
+        check(host.presentedViewController === coverVC,
+              "NagramHorizontalSlideAnimator presents full-screen Settings cover left-to-right cleanly")
+        coverVC.dismiss(animated: true)
+        pump(0.55)
+        check(host.presentedViewController == nil && didFireDismissCallback,
+              "NagramHorizontalSlideAnimator dismisses Settings cover left-to-right cleanly and invokes onDidDismiss")
+        coverDelegate.detach()
         print("SETTINGS_BACK_CAPSULE_UIKIT_PASS diameter=44"); fflush(stdout)
     }
 }

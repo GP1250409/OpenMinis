@@ -3792,3 +3792,590 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         }
     }
 }
+
+// MARK: - Horizontal Left-to-Right Settings Cover & Interactive Root Swipe-Back
+
+/// Finds the first descendant `UINavigationController` inside a presented view
+/// controller hierarchy (used by `NagramHorizontalSlideTransitionDelegate` to
+/// gate interactive root-page swipe-back on `nav.viewControllers.count <= 1`).
+@MainActor
+private func nagramFindFirstNavigationController(in root: UIViewController) -> UINavigationController? {
+    if let nav = root as? UINavigationController {
+        return nav
+    }
+    for child in root.children {
+        if let found = nagramFindFirstNavigationController(in: child) {
+            return found
+        }
+    }
+    return nil
+}
+
+/// Custom UIKit modal animator for Settings full-screen presentation:
+/// - **Present (Home -> Settings)**: enters **left -> right** (`-W -> 0`),
+///   gently pushing Home rightward (`0 -> +0.30*W`) with a subtle shadow & dim scrim.
+/// - **Dismiss (Settings -> Home)**: exits **left -> right** (`0 -> +W`),
+///   gliding Home back into place from the left (`-0.30*W -> 0`). Drives both
+///   non-interactive `"Done"` dismissal and 1:1 finger-tracked interactive
+///   swipe-right dismissal on the Settings root page.
+@MainActor
+final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+    enum Operation {
+        case present
+        case dismiss
+    }
+
+    static let presentDuration: TimeInterval = 0.36
+    static let dismissDuration: TimeInterval = 0.34
+    static let parallaxFraction: CGFloat = 0.30
+    static let dimMaxAlpha: CGFloat = 0.14
+
+    let operation: Operation
+    var onCompleted: ((_ finished: Bool) -> Void)?
+
+    init(operation: Operation) {
+        self.operation = operation
+        super.init()
+    }
+
+    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
+        operation == .present ? Self.presentDuration : Self.dismissDuration
+    }
+
+    func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
+        let container = transitionContext.containerView
+        let bounds = container.bounds
+        let width = max(1.0, bounds.width)
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled && !transitionContext.isInteractive
+
+        switch operation {
+        case .present:
+            guard let toView = transitionContext.view(forKey: .to) else {
+                transitionContext.completeTransition(false)
+                onCompleted?(false)
+                return
+            }
+            let fromView = transitionContext.view(forKey: .from)
+            let rawFinalTo = transitionContext.viewController(forKey: .to)
+                .map { transitionContext.finalFrame(for: $0) } ?? .zero
+            let finalToFrame = rawFinalTo.isEmpty ? bounds : rawFinalTo
+            let initialFromFrame = fromView?.frame ?? bounds
+
+            let dimView = UIView(frame: bounds)
+            dimView.backgroundColor = .black
+            dimView.alpha = 0.0
+            dimView.isUserInteractionEnabled = false
+            if let fromView {
+                container.insertSubview(dimView, aboveSubview: fromView)
+            } else {
+                container.addSubview(dimView)
+            }
+            container.addSubview(toView)
+
+            if reduceMotion {
+                toView.frame = finalToFrame
+                toView.alpha = 0.0
+                UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
+                    toView.alpha = 1.0
+                } completion: { _ in
+                    let cancelled = transitionContext.transitionWasCancelled
+                    dimView.removeFromSuperview()
+                    toView.alpha = 1.0
+                    if cancelled { toView.removeFromSuperview() }
+                    transitionContext.completeTransition(!cancelled)
+                    self.onCompleted?(!cancelled)
+                }
+                return
+            }
+
+            toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)
+            toView.layoutIfNeeded()
+            toView.layer.shadowColor = UIColor.black.cgColor
+            toView.layer.shadowOpacity = 0.16
+            toView.layer.shadowRadius = 12.0
+            toView.layer.shadowOffset = CGSize(width: 4.0, height: 0.0)
+            toView.layer.shadowPath = UIBezierPath(rect: toView.bounds).cgPath
+
+            UIView.animate(
+                withDuration: Self.presentDuration,
+                delay: 0,
+                usingSpringWithDamping: 0.96,
+                initialSpringVelocity: 0.25,
+                options: [.allowUserInteraction]
+            ) {
+                toView.frame = finalToFrame
+                fromView?.frame = initialFromFrame.offsetBy(dx: width * Self.parallaxFraction, dy: 0)
+                dimView.alpha = Self.dimMaxAlpha
+            } completion: { _ in
+                let cancelled = transitionContext.transitionWasCancelled
+                dimView.removeFromSuperview()
+                toView.layer.shadowOpacity = 0.0
+                toView.layer.shadowPath = nil
+                fromView?.frame = initialFromFrame
+                if cancelled {
+                    toView.removeFromSuperview()
+                }
+                transitionContext.completeTransition(!cancelled)
+                self.onCompleted?(!cancelled)
+            }
+
+        case .dismiss:
+            guard let fromView = transitionContext.view(forKey: .from) else {
+                transitionContext.completeTransition(false)
+                onCompleted?(false)
+                return
+            }
+            let toView = transitionContext.view(forKey: .to)
+            let initialFromFrame = fromView.frame
+            let rawFinalTo = transitionContext.viewController(forKey: .to)
+                .map { transitionContext.finalFrame(for: $0) } ?? .zero
+            let finalToFrame = rawFinalTo.isEmpty ? bounds : rawFinalTo
+
+            let dimView = UIView(frame: bounds)
+            dimView.backgroundColor = .black
+            dimView.alpha = Self.dimMaxAlpha
+            dimView.isUserInteractionEnabled = false
+
+            if let toView {
+                toView.frame = reduceMotion
+                    ? finalToFrame
+                    : finalToFrame.offsetBy(dx: -width * Self.parallaxFraction, dy: 0)
+                container.insertSubview(toView, belowSubview: fromView)
+                container.insertSubview(dimView, aboveSubview: toView)
+            } else {
+                container.insertSubview(dimView, belowSubview: fromView)
+            }
+
+            if reduceMotion {
+                UIView.animate(withDuration: 0.20, delay: 0, options: [.curveEaseOut]) {
+                    fromView.alpha = 0.0
+                    dimView.alpha = 0.0
+                } completion: { _ in
+                    let cancelled = transitionContext.transitionWasCancelled
+                    dimView.removeFromSuperview()
+                    fromView.alpha = 1.0
+                    if cancelled {
+                        fromView.frame = initialFromFrame
+                        toView?.frame = finalToFrame
+                        toView?.removeFromSuperview()
+                    } else {
+                        toView?.frame = finalToFrame
+                    }
+                    transitionContext.completeTransition(!cancelled)
+                    self.onCompleted?(!cancelled)
+                }
+                return
+            }
+
+            fromView.layer.shadowColor = UIColor.black.cgColor
+            fromView.layer.shadowOpacity = 0.16
+            fromView.layer.shadowRadius = 12.0
+            fromView.layer.shadowOffset = CGSize(width: -4.0, height: 0.0)
+            fromView.layer.shadowPath = UIBezierPath(rect: fromView.bounds).cgPath
+
+            let animations = {
+                fromView.frame = initialFromFrame.offsetBy(dx: width, dy: 0)
+                toView?.frame = finalToFrame
+                dimView.alpha = 0.0
+            }
+            let completion: (Bool) -> Void = { _ in
+                let cancelled = transitionContext.transitionWasCancelled
+                dimView.removeFromSuperview()
+                fromView.layer.shadowOpacity = 0.0
+                fromView.layer.shadowPath = nil
+                if cancelled {
+                    fromView.frame = initialFromFrame
+                    toView?.frame = finalToFrame
+                    toView?.removeFromSuperview()
+                } else {
+                    toView?.frame = finalToFrame
+                }
+                transitionContext.completeTransition(!cancelled)
+                self.onCompleted?(!cancelled)
+            }
+
+            if transitionContext.isInteractive {
+                UIView.animate(
+                    withDuration: Self.dismissDuration,
+                    delay: 0,
+                    options: [.curveLinear],
+                    animations: animations,
+                    completion: completion
+                )
+            } else {
+                UIView.animate(
+                    withDuration: Self.dismissDuration,
+                    delay: 0,
+                    usingSpringWithDamping: 0.96,
+                    initialSpringVelocity: 0.2,
+                    options: [.allowUserInteraction],
+                    animations: animations,
+                    completion: completion
+                )
+            }
+        }
+    }
+}
+
+/// Manages `NagramHorizontalSlideAnimator` and the interactive right-swipe
+/// dismiss gesture on the Settings root page (`nav.viewControllers.count <= 1`).
+@MainActor
+final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerTransitioningDelegate, UIGestureRecognizerDelegate {
+    private(set) var activeInteraction: UIPercentDrivenInteractiveTransition?
+    private weak var presentedVC: UIViewController?
+    private weak var panGesture: UIPanGestureRecognizer?
+    var onDidDismiss: (() -> Void)?
+
+    func attach(to viewController: UIViewController) {
+        detach()
+        presentedVC = viewController
+        viewController.modalPresentationStyle = .fullScreen
+        viewController.transitioningDelegate = self
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = self
+        viewController.view.addGestureRecognizer(pan)
+        panGesture = pan
+    }
+
+    func detach() {
+        if let panGesture, let view = panGesture.view {
+            view.removeGestureRecognizer(panGesture)
+        }
+        panGesture = nil
+        presentedVC = nil
+        activeInteraction = nil
+    }
+
+    /// True only when `viewController` is sitting at its root navigation screen
+    /// with no nested modal/sheet presented on top and no active push/pop.
+    static func canBeginRootDismiss(in viewController: UIViewController) -> Bool {
+        if viewController.presentedViewController != nil { return false }
+        if viewController.isBeingDismissed || viewController.isBeingPresented { return false }
+        if let nav = nagramFindFirstNavigationController(in: viewController) {
+            if nav.viewControllers.count > 1 { return false }
+            if nav.transitionCoordinator != nil { return false }
+        }
+        return true
+    }
+
+    private static func isTouchInsideHorizontalControl(_ view: UIView?, stoppingAt root: UIView) -> Bool {
+        var cursor = view
+        while let current = cursor, current !== root {
+            if current is UISlider || current is UISwitch {
+                return true
+            }
+            if let scroll = current as? UIScrollView,
+               scroll.isScrollEnabled,
+               scroll.contentSize.width > scroll.bounds.width + 1.0 {
+                return true
+            }
+            cursor = current.superview
+        }
+        return false
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === panGesture,
+              let pan = gestureRecognizer as? UIPanGestureRecognizer,
+              let vc = presentedVC,
+              let view = vc.view else {
+            return false
+        }
+        guard Self.canBeginRootDismiss(in: vc) else { return false }
+        let vel = pan.velocity(in: view)
+        guard vel.x > 0 && abs(vel.x) > abs(vel.y) * 1.25 else { return false }
+        let hit = view.hitTest(pan.location(in: view), with: nil)
+        if Self.isTouchInsideHorizontalControl(hit, stoppingAt: view) {
+            return false
+        }
+        return true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        otherGestureRecognizer is UIScreenEdgePanGestureRecognizer
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard gestureRecognizer === panGesture,
+              let pan = gestureRecognizer as? UIPanGestureRecognizer,
+              let vc = presentedVC,
+              let view = vc.view,
+              otherGestureRecognizer.view is UIScrollView,
+              Self.canBeginRootDismiss(in: vc) else {
+            return false
+        }
+        return pan.location(in: view).x <= 48.0
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        false
+    }
+
+    @objc private func handleDismissPan(_ pan: UIPanGestureRecognizer) {
+        guard let vc = presentedVC, let view = vc.view else { return }
+        let width = max(1.0, view.bounds.width)
+        let tx = max(0.0, pan.translation(in: view).x)
+        let progress = max(0.0, min(1.0, tx / width))
+        let vx = pan.velocity(in: view).x
+
+        switch pan.state {
+        case .began:
+            guard activeInteraction == nil, Self.canBeginRootDismiss(in: vc) else { return }
+            let interaction = UIPercentDrivenInteractiveTransition()
+            interaction.completionCurve = .easeOut
+            activeInteraction = interaction
+            vc.dismiss(animated: true)
+        case .changed:
+            activeInteraction?.update(progress)
+        case .ended:
+            guard let interaction = activeInteraction else { return }
+            activeInteraction = nil
+            let shouldFinish = (progress > 0.32 && vx >= -150.0) || vx > 650.0
+            if shouldFinish {
+                interaction.completionSpeed = max(0.65, min(1.35, 1.0 - progress + 0.35))
+                interaction.finish()
+            } else {
+                interaction.completionSpeed = 0.85
+                interaction.cancel()
+            }
+        case .cancelled, .failed:
+            guard let interaction = activeInteraction else { return }
+            activeInteraction = nil
+            interaction.completionSpeed = 0.85
+            interaction.cancel()
+        default:
+            break
+        }
+    }
+
+    func animationController(
+        forPresented presented: UIViewController,
+        presenting: UIViewController,
+        source: UIViewController
+    ) -> UIViewControllerAnimatedTransitioning? {
+        NagramHorizontalSlideAnimator(operation: .present)
+    }
+
+    func animationController(
+        forDismissed dismissed: UIViewController
+    ) -> UIViewControllerAnimatedTransitioning? {
+        let animator = NagramHorizontalSlideAnimator(operation: .dismiss)
+        animator.onCompleted = { [weak self] finished in
+            guard finished else { return }
+            self?.onDidDismiss?()
+        }
+        return animator
+    }
+
+    func interactionControllerForDismissal(
+        using animator: UIViewControllerAnimatedTransitioning
+    ) -> UIViewControllerInteractiveTransitioning? {
+        activeInteraction
+    }
+}
+
+extension View {
+    /// Presents a full-screen cover that enters **left -> right** and exits
+    /// **left -> right**, with 1:1 interactive right-swipe dismissal on the
+    /// presented navigation stack's root page.
+    func nagramHorizontalSlideCover<Item: Identifiable, CoverContent: View>(
+        item: Binding<Item?>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping (Item) -> CoverContent
+    ) -> some View {
+        modifier(NagramHorizontalSlideCoverModifier(item: item, onDismiss: onDismiss, coverContent: content))
+    }
+}
+
+private struct NagramHorizontalSlideCoverModifier<Item: Identifiable, CoverContent: View>: ViewModifier {
+    @Binding var item: Item?
+    let onDismiss: (() -> Void)?
+    let coverContent: (Item) -> CoverContent
+
+    @Environment(\.appTheme) private var appTheme
+    @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View {
+        content.background(
+            NagramHorizontalCoverBridge(
+                item: $item,
+                onDismiss: onDismiss,
+                buildRootView: { presentedItem in
+                    AnyView(
+                        coverContent(presentedItem)
+                            .environment(\.appTheme, appTheme)
+                            .tint(appTheme.isDefault ? nil : appTheme.controlTint)
+                            .modifier(NagramGroupedListEnvironmentModifier())
+                            .environment(\.locale, locale)
+                            .environment(\.layoutDirection, layoutDirection)
+                            .dynamicTypeSize(dynamicTypeSize)
+                    )
+                }
+            )
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        )
+    }
+}
+
+private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewControllerRepresentable {
+    @Binding var item: Item?
+    let onDismiss: (() -> Void)?
+    let buildRootView: (Item) -> AnyView
+
+    final class HostViewController: UIViewController {
+        var onHostReady: (() -> Void)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            onHostReady?()
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        var itemBinding: Binding<Item?>
+        var onDismiss: (() -> Void)?
+        var buildRootView: (Item) -> AnyView
+        weak var hostVC: HostViewController?
+        weak var presentedHC: UIHostingController<AnyView>?
+        var presentedItemID: Item.ID?
+        var transitionDelegate: NagramHorizontalSlideTransitionDelegate?
+        var pendingRetryToken: Int = 0
+
+        init(item: Binding<Item?>, onDismiss: (() -> Void)?, buildRootView: @escaping (Item) -> AnyView) {
+            self.itemBinding = item
+            self.onDismiss = onDismiss
+            self.buildRootView = buildRootView
+        }
+
+        private func resolvePresenter(from hostVC: UIViewController) -> UIViewController? {
+            guard let window = hostVC.view.window,
+                  var top = window.rootViewController else {
+                return nil
+            }
+            while let next = top.presentedViewController, !next.isBeingDismissed {
+                if next === presentedHC { return top }
+                top = next
+            }
+            return top
+        }
+
+        func sync() {
+            guard let hostVC else { return }
+            let targetItem = itemBinding.wrappedValue
+
+            if let targetItem {
+                if let existing = presentedHC, presentedItemID == targetItem.id {
+                    if existing.isBeingDismissed {
+                        scheduleRetry()
+                        return
+                    }
+                    existing.rootView = buildRootView(targetItem)
+                    return
+                }
+                if let existing = presentedHC {
+                    existing.dismiss(animated: false)
+                    cleanupPresented()
+                }
+                guard let presenter = resolvePresenter(from: hostVC) else {
+                    scheduleRetry()
+                    return
+                }
+                if presenter.isBeingPresented || presenter.isBeingDismissed {
+                    scheduleRetry()
+                    return
+                }
+                let hc = UIHostingController(rootView: buildRootView(targetItem))
+                hc.view.backgroundColor = NagramOpticsThemeBridge.groupedPageBackground()
+                let delegate = NagramHorizontalSlideTransitionDelegate()
+                delegate.onDidDismiss = { [weak self, weak hc] in
+                    guard let self, let hc, self.presentedHC === hc else { return }
+                    self.cleanupPresented()
+                    if self.itemBinding.wrappedValue != nil {
+                        self.itemBinding.wrappedValue = nil
+                    }
+                    self.onDismiss?()
+                }
+                delegate.attach(to: hc)
+                self.presentedHC = hc
+                self.presentedItemID = targetItem.id
+                self.transitionDelegate = delegate
+                presenter.present(hc, animated: true)
+            } else if let existing = presentedHC {
+                if existing.presentingViewController != nil && !existing.isBeingDismissed {
+                    existing.dismiss(animated: true)
+                } else if !existing.isBeingDismissed {
+                    cleanupPresented()
+                }
+            }
+        }
+
+        func dismantle() {
+            pendingRetryToken &+= 1
+            if let existing = presentedHC {
+                if existing.presentingViewController != nil {
+                    existing.dismiss(animated: false)
+                }
+                cleanupPresented()
+            }
+            hostVC = nil
+        }
+
+        private func cleanupPresented() {
+            transitionDelegate?.detach()
+            transitionDelegate = nil
+            presentedHC = nil
+            presentedItemID = nil
+        }
+
+        private func scheduleRetry() {
+            pendingRetryToken &+= 1
+            let token = pendingRetryToken
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                guard let self, self.pendingRetryToken == token else { return }
+                self.sync()
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(item: $item, onDismiss: onDismiss, buildRootView: buildRootView)
+    }
+
+    func makeUIViewController(context: Context) -> HostViewController {
+        let vc = HostViewController()
+        vc.view.backgroundColor = .clear
+        vc.view.isUserInteractionEnabled = false
+        context.coordinator.hostVC = vc
+        vc.onHostReady = { [weak coord = context.coordinator] in
+            coord?.sync()
+        }
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: HostViewController, context: Context) {
+        context.coordinator.itemBinding = $item
+        context.coordinator.onDismiss = onDismiss
+        context.coordinator.buildRootView = buildRootView
+        context.coordinator.hostVC = uiViewController
+        context.coordinator.sync()
+    }
+
+    static func dismantleUIViewController(_ uiViewController: HostViewController, coordinator: Coordinator) {
+        coordinator.dismantle()
+    }
+}

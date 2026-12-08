@@ -107,6 +107,22 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-global-theme-20261206` · 2026-12-08 · 设置页水平左→右进出转场 + 设置根页交互式右滑返回首页
+- **改动目的**：将设置页的满屏进出转场从系统默认竖向滑出升级为与左上角设置齿轮及全站右滑返回习惯一致的水平左→右推动转场，并支持在设置根页跟手右滑回到会话列表首页：
+  1. **自定义 UIKit 水平转场与跟手手势（`NagramSettingsChrome.swift`）**：
+     - 新增 `NagramHorizontalSlideAnimator`（`modalPresentationStyle = .fullScreen`）：
+       - **进入设置（首页 → 设置）**：设置页从左侧（`-W → 0`）左→右平滑展开，同时首页向右做 30% 视差退让 + 轻微阴影与 `0.14` 压暗层；
+       - **退出设置（设置 → 首页）**：点击「完成」或交互式右滑均将设置页左→右（`0 → +W`）推离屏幕，首页从左侧（`-30%W → 0`）视差滑回原位；开启「减少动态效果」时自动降级为柔和淡入淡出。
+     - 新增 `NagramHorizontalSlideTransitionDelegate` + `UIPercentDrivenInteractiveTransition`：
+       - 在设置根页（`nav.viewControllers.count <= 1` 且无子弹窗/滑块/横向滚动冲突）支持左边缘优先及全屏水平右滑（`vx > 0 && |vx| > 1.25|vy|`）1:1 跟手返回首页（进度 `> 32%` 或速度 `> 650pt/s` 顺滑完成，否则弹性回弹取消）；
+       - 进入二级/三级设置页（`depth >= 2`）自动让位于原生 `UINavigationController.interactivePopGestureRecognizer`，互不冲突。
+     - 新增 `View.nagramHorizontalSlideCover`（透传 `appTheme`、`tint`、`NagramGroupedListEnvironmentModifier`、`locale`、`layoutDirection`、`dynamicTypeSize` 并支持语言切换重建安全拆装）。
+  2. **接入设置页路由（`BrowserSheetView.swift`）**：
+     - `BrowserReaderPresentation` 将 `isFullScreen && !usesRaisedPanel`（即 `.settings`）路由至 `.nagramHorizontalSlideCover`，保持浏览器抬升面板（`.fullScreenCover`）与其他普通 `.sheet` 零干扰。
+  3. **回归覆盖（`GroupedListCornerTests.swift` / `nagram_optics_menu_regression.py`）**：
+     - 新增真实模拟器根页/二级页 `canBeginRootDismiss` 门控断言及 `NagramHorizontalSlideTransitionDelegate` 真实 present/dismiss 闭环测试；接线合约扩展至 87 项。
+- **涉及文件**：`NagramSettingsChrome.swift`、`BrowserSheetView.swift`、`scripts/accordion-tests/GroupedListCornerTests.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
 ### `mod-global-theme-20261206` · 2026-12-08 · 修复 iOS 16 打开设置页 `UIViewControllerHierarchyInconsistency` 闪退
 - **根因定位（真机崩溃日志 `Minis-2026-12-08-110446.ips`）**：
   - `NagramSettingsTrailingHostView.attach(to: vc)` 无条件调用了 `vc.addChild(hostingController)`，紧接着 `NagramSettingsNavBackdropAttachment.syncPerVCChrome` 将 `trailingHost` 插入到祖先控制器视图 `nav.view` 中（`nav.view.insertSubview(trailingHost, aboveSubview: bar)`）。

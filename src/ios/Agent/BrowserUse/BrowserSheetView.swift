@@ -868,19 +868,34 @@ private struct BrowserReaderPresentation<Item: Identifiable, SheetContent: View>
         return legacyGlassEnabled && UIDevice.current.userInterfaceIdiom == .phone && isBrowser(item)
     }
 
-    private func usesFullScreenCover(for item: Item) -> Bool {
-        usesRaisedPanel(for: item) || isFullScreen(item)
+    private func usesHorizontalFullScreen(for item: Item) -> Bool {
+        isFullScreen(item) && !usesRaisedPanel(for: item)
     }
 
     private func route(raised: Bool) -> Binding<Item?> {
         Binding(get: {
-            guard let item, usesFullScreenCover(for: item) == raised else { return nil }
+            guard let item, !usesHorizontalFullScreen(for: item),
+                  usesRaisedPanel(for: item) == raised else { return nil }
             return item
         }, set: { value in
             if let value {
                 item = value
-            } else if let current = item, usesFullScreenCover(for: current) == raised {
-                // A dismissal from the other presenter must not clear a new item.
+            } else if let current = item, !usesHorizontalFullScreen(for: current),
+                      usesRaisedPanel(for: current) == raised {
+                // A dismissal from another presenter must not clear a new item.
+                item = nil
+            }
+        })
+    }
+
+    private func routeHorizontalFullScreen() -> Binding<Item?> {
+        Binding(get: {
+            guard let item, usesHorizontalFullScreen(for: item) else { return nil }
+            return item
+        }, set: { value in
+            if let value {
+                item = value
+            } else if let current = item, usesHorizontalFullScreen(for: current) {
                 item = nil
             }
         })
@@ -890,13 +905,12 @@ private struct BrowserReaderPresentation<Item: Identifiable, SheetContent: View>
         content
             .sheet(item: route(raised: false), onDismiss: onDismiss, content: sheetContent)
             .fullScreenCover(item: route(raised: true), onDismiss: onDismiss) { item in
-                if usesRaisedPanel(for: item) {
-                    BrowserReaderRaisedPanel { metrics in
-                        sheetContent(item).environment(\.browserReaderPanelLayout, metrics)
-                    }
-                } else {
-                    sheetContent(item)
+                BrowserReaderRaisedPanel { metrics in
+                    sheetContent(item).environment(\.browserReaderPanelLayout, metrics)
                 }
+            }
+            .nagramHorizontalSlideCover(item: routeHorizontalFullScreen(), onDismiss: onDismiss) { item in
+                sheetContent(item)
             }
     }
 }
