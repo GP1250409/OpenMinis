@@ -199,6 +199,12 @@ enum NagramGroupedListStyler {
     nonisolated(unsafe) private static var sheetCornerBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var searchBarBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var searchTextFieldBackupKey: UInt8 = 0
+    nonisolated(unsafe) private static var searchTopInsetBackupKey: UInt8 = 0
+
+    @MainActor
+    private final class SearchTopInsetBackup: NSObject {
+        var appliedTopCompensation: CGFloat = 0.0
+    }
 
     @MainActor
     private final class SearchBarStyleBackup: NSObject {
@@ -568,6 +574,7 @@ enum NagramGroupedListStyler {
             restoreCollectionViewIfNeeded(collectionView)
             return
         }
+        syncSearchBarBottomSpacingIfNeeded(for: collectionView)
         guard isInsetGroupedCollectionView(collectionView) else {
             return
         }
@@ -896,6 +903,7 @@ enum NagramGroupedListStyler {
     }
 
     private static func restoreCollectionViewIfNeeded(_ collectionView: UICollectionView) {
+        restoreSearchTopInsetIfNeeded(collectionView)
         guard let backup = objc_getAssociatedObject(collectionView, &collectionBackupKey) as? CollectionLayoutBackup else {
             return
         }
@@ -1125,6 +1133,14 @@ enum NagramGroupedListStyler {
     static let searchFieldTargetHeight: CGFloat = 44.0
     static let searchFieldCornerRadius: CGFloat = 22.0
     static let searchBarTopCapsuleGap: CGFloat = 14.0
+    /// Extra `contentInset.top` applied to `.searchable` SwiftUI lists so the
+    /// `6pt` bottom overhang of our `44pt` pill inside UIKit's `52pt` search
+    /// drawer never crushes the gap to the first grouped card (`0.33pt` → `14pt`,
+    /// strictly symmetric with `searchBarTopCapsuleGap = 14pt`).
+    static let searchBarDrawerBottomCompensation: CGFloat = 14.0
+    /// Smaller compensation while search is active (nav title row collapsed,
+    /// pill centered inside the bar without overhanging its bottom edge).
+    static let searchBarActiveBottomCompensation: CGFloat = 3.0
     static let searchBarBottomPadding: CGFloat = 8.0
     static let searchBarExpandedHeight: CGFloat = 60.0 // Nagram NavigationBarSearchContentNode.nominalHeight
     static let searchIconHorizontalOffset: CGFloat = 6.0
@@ -1738,10 +1754,136 @@ enum NagramGroupedListStyler {
         styleSearchTextFieldIfNeeded(textField, hasCustomBarImage: true)
 
         // Notify Settings chrome so persistent `<` back capsule hides immediately
-        // when search activates and reappears when search dismisses.
+        // when search activates and reappears when search dismisses, and keep the
+        // hosted `.searchable` list's bottom gap symmetric with `searchBarTopCapsuleGap`.
         if let navBar {
             NagramSettingsChromeBridge.syncSearchState(on: navBar)
+            syncSearchTopInsetForNavBar(navBar, searchActive: searchActive)
         }
+    }
+
+    private static func resolveOwningSearchController(for collectionView: UICollectionView) -> UISearchController? {
+        var responder: UIResponder? = collectionView.next
+        var nearestVC: UIViewController?
+        while let current = responder {
+            if let vc = current as? UIViewController {
+                nearestVC = vc
+                break
+            }
+            responder = current.next
+        }
+        var vcCursor = nearestVC
+        var depth = 0
+        while let vc = vcCursor, depth < 6 {
+            if vc is UINavigationController { break }
+            if let sc = vc.navigationItem.searchController {
+                return sc
+            }
+            vcCursor = vc.parent
+            depth += 1
+        }
+        return nil
+    }
+
+    private static func syncSearchTopInsetForNavBar(_ navBar: UINavigationBar, searchActive: Bool) {
+        var responder: UIResponder? = navBar.next
+        var ownerNav: UINavigationController?
+        while let current = responder {
+            if let nav = current as? UINavigationController {
+                ownerNav = nav
+                break
+            }
+            responder = current.next
+        }
+        guard let topView = ownerNav?.topViewController?.viewIfLoaded else { return }
+        var queue: [UIView] = topView.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if let cv = current as? UICollectionView,
+               cv.collectionViewLayout is UICollectionViewCompositionalLayout,
+               cv.contentInsetAdjustmentBehavior != .never,
+               cv.bounds.height >= 120.0 {
+                syncSearchBarBottomSpacingIfNeeded(for: cv, overrideSearchActive: searchActive)
+                continue
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+    }
+
+    static func syncSearchBarBottomSpacingIfNeeded(
+        for collectionView: UICollectionView,
+        overrideSearchActive: Bool? = nil
+    ) {
+        if #available(iOS 26.0, *) { return }
+        guard LiquidGlassLegacySettings.isEnabledNow else {
+            restoreSearchTopInsetIfNeeded(collectionView)
+            return
+        }
+        guard collectionView.window != nil,
+              collectionView.bounds.height >= 120.0,
+              collectionView.contentInsetAdjustmentBehavior != .never else {
+            return
+        }
+        guard let searchController = resolveOwningSearchController(for: collectionView) else {
+            restoreSearchTopInsetIfNeeded(collectionView)
+            return
+        }
+        let isActive = overrideSearchActive
+            ?? (searchController.isActive
+                || searchController.searchBar.showsCancelButton
+                || searchController.searchBar.searchTextField.isFirstResponder)
+        let desired: CGFloat = isActive
+            ? searchBarActiveBottomCompensation
+            : searchBarDrawerBottomCompensation
+
+        let backup: SearchTopInsetBackup
+        if let existing = objc_getAssociatedObject(collectionView, &searchTopInsetBackupKey) as? SearchTopInsetBackup {
+            backup = existing
+        } else {
+            let created = SearchTopInsetBackup()
+            objc_setAssociatedObject(
+                collectionView,
+                &searchTopInsetBackupKey,
+                created,
+                .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+            )
+            backup = created
+        }
+
+        let delta = desired - backup.appliedTopCompensation
+        guard abs(delta) > 0.25 else { return }
+
+        let oldAdjustedTop = collectionView.adjustedContentInset.top
+        let wasAtRestTop = !collectionView.isTracking
+            && !collectionView.isDragging
+            && !collectionView.isDecelerating
+            && abs(collectionView.contentOffset.y + oldAdjustedTop) <= 2.5
+
+        var inset = collectionView.contentInset
+        inset.top = max(0.0, inset.top + delta)
+        collectionView.contentInset = inset
+        backup.appliedTopCompensation = desired
+
+        if wasAtRestTop {
+            var offset = collectionView.contentOffset
+            offset.y -= delta
+            collectionView.contentOffset = offset
+        }
+    }
+
+    private static func restoreSearchTopInsetIfNeeded(_ collectionView: UICollectionView) {
+        guard let backup = objc_getAssociatedObject(collectionView, &searchTopInsetBackupKey) as? SearchTopInsetBackup else {
+            return
+        }
+        let applied = backup.appliedTopCompensation
+        if abs(applied) > 0.25 {
+            var inset = collectionView.contentInset
+            inset.top = max(0.0, inset.top - applied)
+            collectionView.contentInset = inset
+        }
+        objc_setAssociatedObject(collectionView, &searchTopInsetBackupKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
     static func restoreSearchBarIfNeeded(_ searchBar: UISearchBar) {

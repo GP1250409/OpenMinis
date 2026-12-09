@@ -2885,6 +2885,9 @@ private final class NagramSettingsNavBackdropAttachment {
                   vIdx > bIdx {
             nav.view.insertSubview(veil, belowSubview: bar)
         }
+        if let platterView = activePlatterView, nav.view.subviews.last !== platterView {
+            nav.view.bringSubviewToFront(platterView)
+        }
         veil.refresh()
     }
 
@@ -3522,6 +3525,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
                 guard let next = newSide.slots[role] else { return false }
                 return next.signature == slot.signature
                     && abs(next.frame.minX - slot.frame.minX) < 1.0
+                    && abs(next.frame.minY - slot.frame.minY) < 1.0
                     && abs(next.frame.width - slot.frame.width) < 1.0
             }
         if sameSignatures { return }
@@ -4713,10 +4717,16 @@ private enum NagramChatLegacyBarRegistry {
 @MainActor
 final class NagramChatLegacyBarHoldState: ObservableObject {
     @Published var isHeld: Bool = false
-    /// Separately gates the center title capsule so the title is NEVER held
-    /// invisible unless the platter transition actually owns a live `.center`
-    /// slot (eliminates late title pop-in on Home -> Chat push).
+    /// Separately gates the center title capsule so all chat bar capsules
+    /// (`<`, center title, `...`) stay hidden while owned by the stationary
+    /// top platter overlay (both Home -> Chat push and Chat -> Home pop).
     @Published var isCenterHeld: Bool = false
+
+    init() {
+        let startHeld = NagramMainNavPlatterCoordinator.shouldStartNewChatBarHeld
+        self.isHeld = startHeld
+        self.isCenterHeld = startHeld
+    }
 }
 
 /// Zero-footprint probe attached inside `ChatLegacyGlassNavBar` so the main
@@ -4730,7 +4740,11 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
     final class ProbeView: UIView {
         private final class WeakViewBox {
             weak var view: UIView?
-            init(_ view: UIView) { self.view = view }
+            let originalAlpha: CGFloat
+            init(_ view: UIView, originalAlpha: CGFloat) {
+                self.view = view
+                self.originalAlpha = originalAlpha
+            }
         }
 
         weak var holdState: NagramChatLegacyBarHoldState?
@@ -4778,8 +4792,9 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
             isHeldByTransition = held
             isCenterHeldByTransition = effectiveCenter
 
-            // Hide/restore the pure-UIKit `<` and `...` buttons synchronously
-            // inside CoreAnimation (0ms flicker, never blocked on SwiftUI async diff).
+            // Hide/restore the pure-UIKit `<`, `...`, and center title capsule
+            // views synchronously inside CoreAnimation (0ms flicker, never
+            // blocked on SwiftUI async diff).
             applyDirectEdgeButtonHold(held)
 
             if changed || holdState?.isHeld != held || holdState?.isCenterHeld != effectiveCenter {
@@ -4816,43 +4831,91 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
         }
 
         private func applyDirectEdgeButtonHold(_ held: Bool) {
+            applyDirectBarChromeHold(held: held, centerHeld: isCenterHeldByTransition)
+        }
+
+        private func applyDirectBarChromeHold(held: Bool, centerHeld: Bool) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             if held {
-                heldEdgeButtons.removeAll()
+                // Preserve previously captured original alphas across repeated layout passes.
+                var seen = Set<ObjectIdentifier>()
+                heldEdgeButtons = heldEdgeButtons.filter { box in
+                    guard let v = box.view else { return false }
+                    seen.insert(ObjectIdentifier(v))
+                    return true
+                }
                 if let vcView = attachedVC?.viewIfLoaded {
                     let barRect = barFrame(in: vcView)
                     let width = vcView.bounds.width
                     let hitBand = barRect.isEmpty
                         ? CGRect(x: 0, y: 0, width: width, height: 140.0)
                         : barRect.insetBy(dx: -16.0, dy: -16.0)
-                    var seen = Set<ObjectIdentifier>()
+                    let centerBand = barRect.isEmpty
+                        ? CGRect.null
+                        : CGRect(
+                            x: width * 0.14,
+                            y: barRect.minY - 6.0,
+                            width: width * 0.72,
+                            height: barRect.height + 12.0
+                        )
+                    let maxChromeHeight = max(barRect.height + 24.0, 76.0)
                     var queue: [UIView] = vcView.subviews
                     var idx = 0
                     while idx < queue.count {
                         let current = queue[idx]
                         idx += 1
+                        if current === self { continue }
+                        let frameInVC = current.convert(current.bounds, to: vcView)
+                        let center = CGPoint(x: frameInVC.midX, y: frameInVC.midY)
+
                         if let button = current as? UIButton {
-                            let frameInVC = button.convert(button.bounds, to: vcView)
-                            let center = CGPoint(x: frameInVC.midX, y: frameInVC.midY)
                             if hitBand.contains(center),
                                frameInVC.width >= 24.0,
                                frameInVC.width <= 80.0,
                                (center.x < width * 0.28 || center.x > width * 0.72) {
                                 let id = ObjectIdentifier(button)
                                 if seen.insert(id).inserted {
-                                    heldEdgeButtons.append(WeakViewBox(button))
-                                    button.alpha = 0.0
+                                    heldEdgeButtons.append(WeakViewBox(button, originalAlpha: max(button.alpha, 1.0)))
                                 }
+                                button.alpha = 0.0
                                 continue
                             }
+                        } else if current is NagramGlassUIView {
+                            let isEdge = (center.x < width * 0.28 || center.x > width * 0.72)
+                            if hitBand.contains(center),
+                               frameInVC.height <= maxChromeHeight,
+                               (centerHeld || isEdge) {
+                                let id = ObjectIdentifier(current)
+                                if seen.insert(id).inserted {
+                                    heldEdgeButtons.append(WeakViewBox(current, originalAlpha: max(current.alpha, 1.0)))
+                                }
+                                current.alpha = 0.0
+                                continue
+                            }
+                        } else if centerHeld,
+                                  !centerBand.isNull,
+                                  current.subviews.isEmpty,
+                                  !current.isHidden,
+                                  frameInVC.width > 1.0,
+                                  frameInVC.height > 1.0,
+                                  frameInVC.height <= maxChromeHeight,
+                                  centerBand.contains(frameInVC) {
+                            let id = ObjectIdentifier(current)
+                            if seen.insert(id).inserted, current.alpha > 0.01 {
+                                heldEdgeButtons.append(WeakViewBox(current, originalAlpha: current.alpha))
+                                current.alpha = 0.0
+                            } else if seen.contains(id) {
+                                current.alpha = 0.0
+                            }
+                            continue
                         }
                         queue.append(contentsOf: current.subviews)
                     }
                 }
             } else {
                 for box in heldEdgeButtons {
-                    box.view?.alpha = 1.0
+                    box.view?.alpha = box.originalAlpha
                 }
                 heldEdgeButtons.removeAll()
                 if let vcView = attachedVC?.viewIfLoaded {
@@ -4866,11 +4929,12 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
                     while idx < queue.count {
                         let current = queue[idx]
                         idx += 1
-                        if let button = current as? UIButton, button.alpha < 0.99 {
-                            let frameInVC = button.convert(button.bounds, to: vcView)
+                        if current === self { continue }
+                        if (current is UIButton || current is NagramGlassUIView), current.alpha < 0.99 {
+                            let frameInVC = current.convert(current.bounds, to: vcView)
                             let center = CGPoint(x: frameInVC.midX, y: frameInVC.midY)
                             if hitBand.contains(center) {
-                                button.alpha = 1.0
+                                current.alpha = 1.0
                                 continue
                             }
                         }
@@ -5106,8 +5170,33 @@ final class NagramMainNavPlatterCoordinator {
     private var isPopping: Bool = false
     private var isInteractiveTransition: Bool = false
     private var isHoldingHomeBarChrome: Bool = false
+    private var keepHomeNavBarSuppressed: Bool = false
     private var didFadeHomeNavBarIn: Bool = false
     private var hasArmedSafetyCap: Bool = false
+
+    /// Set right before a Home -> Chat push begins so newly-mounted
+    /// `ChatLegacyGlassNavBar` instances initialize with `isHeld = true` and
+    /// `isCenterHeld = true` on frame 0 (zero flash of sliding chat capsules).
+    private(set) static var shouldStartNewChatBarHeld: Bool = false
+    private static var pendingPushHoldToken: Int = 0
+
+    private static func armPendingPushChatBarHold() {
+        pendingPushHoldToken &+= 1
+        let token = pendingPushHoldToken
+        shouldStartNewChatBarHeld = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            MainActor.assumeIsolated {
+                if pendingPushHoldToken == token {
+                    shouldStartNewChatBarHeld = false
+                }
+            }
+        }
+    }
+
+    private static func clearPendingPushChatBarHold() {
+        pendingPushHoldToken &+= 1
+        shouldStartNewChatBarHeld = false
+    }
 
     @discardableResult
     static func ensureInstalled(on nav: UINavigationController) -> NagramMainNavPlatterCoordinator {
@@ -5138,12 +5227,16 @@ final class NagramMainNavPlatterCoordinator {
         guard LiquidGlassLegacySettings.isEnabledNow else { return }
         guard nav.viewControllers.count == 1 else { return }
         captureHomeSlots(in: nav)
+        Self.armPendingPushChatBarHold()
     }
 
     func prepareBeforeSetViewControllers(_ viewControllers: [UIViewController], in nav: UINavigationController) {
         guard LiquidGlassLegacySettings.isEnabledNow else { return }
         if nav.viewControllers.count == 1 {
             captureHomeSlots(in: nav)
+            if viewControllers.count == 2 {
+                Self.armPendingPushChatBarHold()
+            }
         }
     }
 
@@ -5155,9 +5248,9 @@ final class NagramMainNavPlatterCoordinator {
     }
 
     /// Keeps `activePlatterView` strictly frontmost above `nav.navigationBar`
-    /// and keeps Home's navigation bar chrome suppressed while interactive
-    /// swipe-back is in flight (UIKit's `viewWillLayoutSubviews` otherwise
-    /// re-orders `navigationBar` to the front and resets `ButtonBarButton.alpha`).
+    /// and keeps Home's navigation bar chrome suppressed while push/pop or
+    /// interactive swipe-back is in flight (UIKit's `viewWillLayoutSubviews`
+    /// otherwise re-orders `navigationBar` to the front and resets bar button alpha).
     func syncDuringTransition(in nav: UINavigationController) {
         guard let platterView = activePlatterView else { return }
         if platterView.frame != nav.view.bounds {
@@ -5170,8 +5263,18 @@ final class NagramMainNavPlatterCoordinator {
     }
 
     func syncNavBarDuringTransition(_ bar: UINavigationBar) {
-        guard activePlatterView != nil else { return }
-        if isInteractiveTransition && isPopping && !didFadeHomeNavBarIn {
+        guard let platterView = activePlatterView else { return }
+        if isPopping, cachedHomeSlots.isEmpty, bar.bounds.width > 100.0, let nav {
+            captureHomeSlots(in: nav)
+            if !cachedHomeSlots.isEmpty {
+                // Silently refresh target Home slots (including alarm pill if present)
+                // without switching mid-drag (Plan A: switch occurs strictly on release).
+                platterView.updateSide(isTop: false, side: buildHomeSide(in: nav))
+            }
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if keepHomeNavBarSuppressed && !didFadeHomeNavBarIn {
             if bar.alpha > 0.001 {
                 bar.alpha = 0.0
             }
@@ -5182,8 +5285,8 @@ final class NagramMainNavPlatterCoordinator {
             while idx < queue.count {
                 let current = queue[idx]
                 idx += 1
-                let name = NSStringFromClass(type(of: current))
-                if name.contains("ButtonBarButton") {
+                if current is UISearchBar { continue }
+                if isHomeBarCapsuleChrome(current, in: bar) {
                     if current.alpha > 0.001 {
                         current.alpha = 0.0
                     }
@@ -5192,19 +5295,19 @@ final class NagramMainNavPlatterCoordinator {
                 queue.append(contentsOf: current.subviews)
             }
         }
+        CATransaction.commit()
     }
 
     func chatBarDidLayout(for vc: UIViewController, in nav: UINavigationController) {
         guard let platterView = activePlatterView, activeChatVC === vc else { return }
         if let probe = NagramChatLegacyBarRegistry.probe(for: vc) {
             heldChatProbe = probe
-            // Only hold the edge capsules (`<` and `...`) during Home -> Chat
-            // push so the real session title capsule slides in immediately at
-            // frame 0 with zero delay.
-            probe.setHeldByTransition(true, centerHeld: isPopping && probe.isCenterHeldByTransition)
+            // Hold ALL real chat bar capsules (`<`, center title, `...`) while the
+            // stationary top platter owns them so two screens' capsules never appear together.
+            probe.setHeldByTransition(true, centerHeld: true)
         }
         guard !isPopping else { return }
-        let chatSide = buildChatSide(for: vc, in: nav, allowFallback: false, includeCenter: false)
+        let chatSide = buildChatSide(for: vc, in: nav, allowFallback: true, includeCenter: true)
         if !chatSide.slots.isEmpty {
             platterView.updateSide(isTop: true, side: chatSide)
         }
@@ -5226,6 +5329,7 @@ final class NagramMainNavPlatterCoordinator {
     private func fadeHomeNavBarTitleInIfNeeded(in nav: UINavigationController) {
         guard !didFadeHomeNavBarIn else { return }
         didFadeHomeNavBarIn = true
+        keepHomeNavBarSuppressed = false
         let bar = nav.navigationBar
         hideHomeBarButtons(in: nav)
         bar.layer.removeAnimation(forKey: "opacity")
@@ -5238,6 +5342,18 @@ final class NagramMainNavPlatterCoordinator {
         }
     }
 
+    private func fadeHomeNavBarTitleOutForPush(in nav: UINavigationController) {
+        let bar = nav.navigationBar
+        bar.layer.removeAnimation(forKey: "opacity")
+        UIView.animate(
+            withDuration: 0.14,
+            delay: 0.0,
+            options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
+        ) {
+            bar.alpha = 0.0
+        }
+    }
+
     func handleStackTransition(
         on nav: UINavigationController,
         previousCount: Int,
@@ -5246,6 +5362,7 @@ final class NagramMainNavPlatterCoordinator {
         guard LiquidGlassLegacySettings.isEnabledNow,
               animated,
               let coordinator = nav.transitionCoordinator else {
+            Self.clearPendingPushChatBarHold()
             finishHandover()
             return
         }
@@ -5253,11 +5370,13 @@ final class NagramMainNavPlatterCoordinator {
         let isPushHomeToChat = (previousCount == 1 && newCount == 2)
         let isPopChatToHome = (previousCount == 2 && newCount == 1)
         guard isPushHomeToChat || isPopChatToHome else {
+            Self.clearPendingPushChatBarHold()
             finishHandover()
             return
         }
         guard let fromVC = coordinator.viewController(forKey: .from),
               let toVC = coordinator.viewController(forKey: .to) else {
+            Self.clearPendingPushChatBarHold()
             finishHandover()
             return
         }
@@ -5268,57 +5387,58 @@ final class NagramMainNavPlatterCoordinator {
         }
         let homeSide = buildHomeSide(in: nav)
         guard !homeSide.slots.isEmpty else {
+            Self.clearPendingPushChatBarHold()
             finishHandover()
             return
         }
 
-        // On Home -> Chat push, Home has no center glass capsule, so omit
-        // `.center` from the platter transition and let Chat's real title
-        // capsule stay visible from frame 0 (no late pop-in, no extra
-        // UIHostingController creation or redundant full-view layout pass
-        // during push). On Chat -> Home pop (both tap `<` and interactive
-        // swipe-back), Chat is already laid out so `<`, center title capsule,
-        // and `...` stay pinned at the top and morph/dematerialize in place
-        // on release, matching Nagram-iOS.
+        // Include `.center` symmetrically on BOTH Home -> Chat push (in-place
+        // materialize) and Chat -> Home pop (in-place dematerialize), matching
+        // Nagram-iOS so two screens' capsules never coexist in the same viewport.
         let chatSide = buildChatSide(
             for: chatVC,
             in: nav,
             allowFallback: true,
-            includeCenter: isPopChatToHome
+            includeCenter: true
         )
         guard !chatSide.slots.isEmpty else {
+            Self.clearPendingPushChatBarHold()
             finishHandover()
             return
         }
 
         finishHandover()
+        if isPushHomeToChat {
+            // Keep pending push hold armed until the newly pushed SwiftUI chat
+            // bar finishes mounting and registers its probe.
+            Self.armPendingPushChatBarHold()
+        }
 
         isPopping = isPopChatToHome
         isInteractiveTransition = coordinator.isInteractive
         isHoldingHomeBarChrome = true
+        keepHomeNavBarSuppressed = isPopChatToHome
         didFadeHomeNavBarIn = false
         hasArmedSafetyCap = false
         activeChatVC = chatVC
         holdGeneration &+= 1
         let token = holdGeneration
 
-        // Hold real Home bar buttons & Chat capsules visually hidden while
-        // `NagramSettingsPlatterTransitionView` stays pinned at the top of
-        // `nav.view`. Only hold Chat's center title when `chatSide` actually
-        // contains a live `.center` slot.
-        let holdsChatCenter = (chatSide.slots[.center] != nil)
+        // Hold ALL real Home bar buttons & Chat capsules (`<`, center title, `...`)
+        // visually hidden while `NagramSettingsPlatterTransitionView` stays pinned
+        // stationary at the top of `nav.view`.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         hideHomeBarButtons(in: nav)
         if isPopChatToHome {
             // Suppress Home's sliding `Minis` title while dragging back (or at
             // pop start) so Chat's pinned glass capsules (`<`, title pill, `...`)
-            // sit cleanly above the sliding pages (matching Nagram-iOS).
+            // sit cleanly above the sliding pages (matching Nagram-iOS Plan A).
             nav.navigationBar.alpha = 0.0
         }
         if let probe = NagramChatLegacyBarRegistry.probe(for: chatVC) {
             heldChatProbe = probe
-            probe.setHeldByTransition(true, centerHeld: holdsChatCenter)
+            probe.setHeldByTransition(true, centerHeld: true)
         }
 
         let platterView = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
@@ -5342,6 +5462,8 @@ final class NagramMainNavPlatterCoordinator {
             scheduleSafetyCap(token: token)
             if isPopChatToHome {
                 fadeHomeNavBarTitleInIfNeeded(in: nav)
+            } else if isPushHomeToChat {
+                fadeHomeNavBarTitleOutForPush(in: nav)
             }
         }
 
@@ -5386,6 +5508,7 @@ final class NagramMainNavPlatterCoordinator {
 
     private func finishHandover() {
         holdGeneration &+= 1
+        Self.clearPendingPushChatBarHold()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         heldChatProbe?.setHeldByTransition(false)
@@ -5394,6 +5517,7 @@ final class NagramMainNavPlatterCoordinator {
         isPopping = false
         isInteractiveTransition = false
         isHoldingHomeBarChrome = false
+        keepHomeNavBarSuppressed = false
         didFadeHomeNavBarIn = false
         hasArmedSafetyCap = false
         if let bar = nav?.navigationBar {
@@ -5409,6 +5533,25 @@ final class NagramMainNavPlatterCoordinator {
         CATransaction.commit()
     }
 
+    private func isHomeBarCapsuleChrome(_ view: UIView, in bar: UINavigationBar) -> Bool {
+        if view is NagramGlassUIView {
+            return true
+        }
+        let name = NSStringFromClass(type(of: view))
+        if name.contains("ButtonBarButton") || name.contains("ButtonBarStackView") {
+            return true
+        }
+        if view is UIButton {
+            let barWidth = bar.bounds.width
+            if barWidth > 1.0 {
+                let frameInBar = view.convert(view.bounds, to: bar)
+                return frameInBar.midX < barWidth * 0.30 || frameInBar.midX > barWidth * 0.70
+            }
+            return true
+        }
+        return false
+    }
+
     private func hideHomeBarButtons(in nav: UINavigationController) {
         heldHomeButtons.removeAll()
         let bar = nav.navigationBar
@@ -5417,8 +5560,8 @@ final class NagramMainNavPlatterCoordinator {
         while idx < queue.count {
             let current = queue[idx]
             idx += 1
-            let name = NSStringFromClass(type(of: current))
-            if name.contains("ButtonBarButton") {
+            if current is UISearchBar { continue }
+            if isHomeBarCapsuleChrome(current, in: bar) {
                 heldHomeButtons.append(WeakViewBox(current))
                 current.alpha = 0.0
                 continue
@@ -5438,8 +5581,8 @@ final class NagramMainNavPlatterCoordinator {
         while idx < queue.count {
             let current = queue[idx]
             idx += 1
-            let name = NSStringFromClass(type(of: current))
-            if name.contains("ButtonBarButton") {
+            if current is UISearchBar { continue }
+            if isHomeBarCapsuleChrome(current, in: bar) {
                 current.alpha = 1.0
                 continue
             }

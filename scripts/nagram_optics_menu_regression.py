@@ -822,17 +822,17 @@ def check_wiring_contracts():
          and 'func loadAsync() async' in log_mgmt
          and '.task {\n            // rclone\'s config is in-memory only' in backup_settings,
          'Settings push latency is uniformly fast: NagramSettingsTrailingHostView slices a single cached snapshot, ProviderInstancesView uses non-blocking async-prewarmed Keychain cache, Appearance caches & lazy-loads wallpaper tiles, and Memory/Soul/Logs/Backup move disk/rclone prep off-main'),
-        # 36. Real-device follow-ups: guaranteed default-hidden Home search bar across async receive()/early layout passes, zero-delay Chat title on Home->Chat push, pure UIKit NagramNavBarIconCapsuleButton for Home ⚙️ / >_ / alarm
+        # 36. Real-device follow-ups: guaranteed default-hidden Home search bar across async receive()/early layout passes, symmetric Chat title platter transitions, pure UIKit NagramNavBarIconCapsuleButton for Home ⚙️ / >_ / alarm
         ('private func restoreInitialOffsetIfNeeded()' in accordion
          and 'private var userHasInteractedWithScroll = false' in accordion
          and 'let hasOldInset = oldTop > 1.0' in accordion
          and '@Published var isCenterHeld: Bool = false' in settings_chrome
-         and 'includeCenter: isPopChatToHome' in settings_chrome
+         and 'includeCenter: true' in settings_chrome
          and '.opacity(barHoldState.isCenterHeld ? 0.0 : 1.0)' in toolbar_host
          and 'struct NagramNavBarIconCapsuleButton: UIViewRepresentable' in surface
          and 'SidebarSettingsCapsuleButton(' in sidebar_toolbar
          and 'NagramNavBarIconCapsuleButton(' in sidebar_toolbar,
-         'Home search bar stays collapsed across async session loads & cold launch, Chat title stays visible from frame 0 on Home->Chat push, and Home ⚙️ / >_ / alarm use pure UIKit NagramNavBarIconCapsuleButton for unified CoreAnimation press swell'),
+         'Home search bar stays collapsed across async session loads & cold launch, Chat title participates symmetrically in Home<->Chat platter transitions, and Home ⚙️ / >_ / alarm use pure UIKit NagramNavBarIconCapsuleButton for unified CoreAnimation press swell'),
         # 37. Deep root-cause Settings push latency fix: eliminate 3x synchronous full-VC layoutIfNeeded() in NagramSettingsChrome, remove per-row sortedByReleaseRank() in ProviderInstancesView, pre-index entryById in ModelGroupsView, and async-render + prewarm TelegramWallpaperPreviewTile
         ('viewController.view.layoutIfNeeded()' not in settings_chrome
          and 'toVC.view.layoutIfNeeded()' not in settings_chrome
@@ -892,6 +892,20 @@ def check_wiring_contracts():
          and 'ToggleAnchorMath.cardAnchorPlan(' in footer_height_v3
          and 'bridge.onToggleUserTimestamp = (message.role == .user && !message.isQueued)' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+BridgeUpdates.swift'),
          'LiquidGlassSegmentedControl runs its sliding thumb via a 120Hz GPU render-server CASpringAnimation with post-glide store/tab deferral, and user message timestamp toggle executes in a single synchronous zero-bounce layout pass'),
+        # 42. Plan A zero-coexistence Home<->Chat & Settings platter transitions (frame-0 center+edge hold, pure-UIKit Home capsule suppression, push/pop symmetric center title) + symmetric 14pt search bar top/bottom spacing across Home and all .searchable lists
+        ('private(set) static var shouldStartNewChatBarHeld: Bool = false' in settings_chrome
+         and 'private func applyDirectBarChromeHold(held: Bool, centerHeld: Bool)' in settings_chrome
+         and 'private func isHomeBarCapsuleChrome(_ view: UIView, in bar: UINavigationBar) -> Bool' in settings_chrome
+         and 'private var keepHomeNavBarSuppressed: Bool = false' in settings_chrome
+         and 'private func fadeHomeNavBarTitleOutForPush(in nav: UINavigationController)' in settings_chrome
+         and 'if let platterView = activePlatterView, nav.view.subviews.last !== platterView' in settings_chrome
+         and 'static let topPadding: CGFloat = 14.0' in sidebar_chrome
+         and 'static let bottomPadding: CGFloat = 5.0' in sidebar_chrome
+         and 'static let activeTopPadding: CGFloat = 5.0' in sidebar_chrome
+         and 'static let searchBarDrawerBottomCompensation: CGFloat = 14.0' in grouped_list
+         and 'static let searchBarActiveBottomCompensation: CGFloat = 3.0' in grouped_list
+         and 'static func syncSearchBarBottomSpacingIfNeeded(' in grouped_list,
+         'Plan A platter transitions suppress both screens real glass capsules (including pure-UIKit Home buttons and Chat center title from frame 0) with symmetric push/pop title materialize/dematerialize, and Home + .searchable search bars enforce symmetric 14pt top/bottom spacing'),
     ]
 
     for ok, msg in checks:

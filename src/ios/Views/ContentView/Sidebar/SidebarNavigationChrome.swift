@@ -9,8 +9,15 @@ import UIKit
 enum SidebarTopSearchMetrics {
     nonisolated static let defaultsKey = "sidebarTopSearchBarEnabled"
     static let barHeight: CGFloat = 44.0
-    static let topPadding: CGFloat = 4.0
-    static let bottomPadding: CGFloat = 8.0
+    /// Matches `.searchable` top capsule gap (`NagramGroupedListStyler.searchBarTopCapsuleGap = 14pt`)
+    /// so Home's top search bar breathes evenly below `⚙️` / `>_` capsules.
+    static let topPadding: CGFloat = 14.0
+    /// Balances the `32pt` section label's internal top glyph inset (~9.6pt) so the visual
+    /// gap below the Home search pill (`~14.6pt`) stays symmetric with the `14pt` top gap.
+    static let bottomPadding: CGFloat = 5.0
+    /// Top inset when search is active and the Home navigation bar collapses, leaving
+    /// `slotHeight - activeTopPadding - barHeight = 14pt` below the active search pill.
+    static let activeTopPadding: CGFloat = 5.0
     static let slotHeight: CGFloat = topPadding + barHeight + bottomPadding
     static let horizontalInset: CGFloat = 16.0
 
@@ -111,7 +118,12 @@ struct SidebarTopSearchBar: View {
             }
         }
         .padding(.horizontal, SidebarTopSearchMetrics.horizontalInset)
-        .padding(.top, SidebarTopSearchMetrics.topPadding * progress)
+        .padding(
+            .top,
+            showSearchBar
+                ? SidebarTopSearchMetrics.activeTopPadding
+                : (SidebarTopSearchMetrics.topPadding * progress)
+        )
         .frame(maxWidth: .infinity, alignment: .top)
     }
 

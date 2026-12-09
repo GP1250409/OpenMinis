@@ -119,6 +119,23 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 方案 A 零同框胶囊转场（含 Push/Pop 对称标题胶囊）+ 全站搜索栏 14pt 上下对称间距
+- **问题根因**（对照 `NextAlone/Nagram-iOS` `NavigationBarTransitionLayer` / `NavigationBarPlatterTransitionView` 源码及三张 `@3x` 实机截图像素实测）：
+  1. **转场中两屏胶囊可能同框或重影**：
+     - `NagramChatLegacyBarProbe.applyDirectEdgeButtonHold` 此前仅同步隐藏左右 `UIButton`，未同步隐藏中间标题胶囊的 `NagramGlassUIView` 与文本视图；且 Home → Chat Push 故意传 `includeCenter: false`，导致聊天页真标题胶囊随页面滑入与首页胶囊同框，并在首次挂载时未在第 0 帧即持隐。
+     - `NagramMainNavPlatterCoordinator` 仅按 `"ButtonBarButton"` 隐藏首页按钮，首页纯 UIKit `NagramNavBarIconCapsuleButton`（内含 `NagramGlassUIView`）可能在松手 `0.24s` 渐入 `Minis` 标题期间提前浮出重影；设置页 `layoutBackdrop()` 未将 `activePlatterView` 维持在最前层。
+  2. **搜索栏上下间距失衡**：
+     - 首页 `IMG_9080.JPG` 顶部胶囊底边至搜索框顶边实测仅 `4.3pt`（`SidebarTopSearchMetrics.topPadding = 4.0`），远小于技能/环境变量页的 `14.0pt`；下方 `置顶 >` 视觉底距 `17.7pt`（`bottomPadding 8pt + 32pt label 内边距 ~9.5pt`）。
+     - 技能页 `IMG_9077.JPG` 与环境变量页 `IMG_9078.JPG` 搜索栏顶距为 `14.0pt`，但因 `44pt` 胶囊向下溢出 `52pt` `_UINavigationBarSearchContainer` 达 `+6pt`，叠加原生 `8pt` 底部内边距损失共吃掉 `14pt`，导致搜索栏底边至首个分组卡片仅剩 `0.33pt`（几乎贴死）。
+- **改动方案**：
+  1. **`NagramSettingsChrome.swift`**（严格对齐 Nagram 方案 A：交互拖拽全程仅显示出发屏固定胶囊，松手确认后原位 `Spring(0.416, bounce: 0.25)` 切换，两屏胶囊全程不同框）：
+     - `NagramChatLegacyBarHoldState` 新增 `shouldStartNewChatBarHeld` 第 0 帧预持隐，Push 启动前预武装、交接完成自动清除；`applyDirectBarChromeHold(held:centerHeld:)` 同步隐藏/按原 `alpha` 恢复聊天顶栏全部 `UIButton`、`NagramGlassUIView` 与中间标题胶囊叶子视图。
+     - `NagramMainNavPlatterCoordinator` 对 Home ↔ Chat 的 Push 与 Pop 均统一开启 `includeCenter: true`（Push 原位 `materialize`，Pop 原位 `dematerialize`）；Push 同步淡出首页 `Minis` 标题（`fadeHomeNavBarTitleOutForPush`）；新增 `isHomeBarCapsuleChrome` 同时覆盖 `NagramGlassUIView`、`ButtonBarButton`、`ButtonBarStackView` 与边缘 `UIButton`，确保松手淡入 `Minis` 标题时首页真实胶囊严格保持隐藏直至 `onSettled` 单帧交接；冷启动直入会话在 `syncNavBarDuringTransition` 静默补采首页完整槽位（不打断交互拖动手势）。
+     - `NagramSettingsNavBackdropAttachment.layoutBackdrop()` 持续保底 `activePlatterView` 位于 `nav.view` 最顶层；`NagramSettingsPlatterTransitionView.updateSide` 补充 `minY` 变更判定。
+  2. **`SidebarNavigationChrome.swift`**：以技能页 `14pt` 上边距为统一基准，调整 `SidebarTopSearchMetrics` 为 `topPadding = 14.0`、`bottomPadding = 5.0`（配合 `32pt` 列表标题内部 `~9.5pt` 顶距实现视觉底距 `~14.5pt` 上下对称）、`activeTopPadding = 5.0`（激活态 `slotHeight(63) - 5 - 44 = 14.0pt` 底距对称）。
+  3. **`NagramGroupedListStyle.swift`**：新增 `searchBarDrawerBottomCompensation = 14.0` / `searchBarActiveBottomCompensation = 3.0` 与 `syncSearchBarBottomSpacingIfNeeded`，为全部挂载 `UISearchController` 的 `.searchable` SwiftUI `List`（含技能页、环境变量页及各搜索 Sheet）精准补足 `contentInset.top` 并保护静止顶偏不触发误展开，使底距由 `0.33pt` 恢复至 `~14pt`（与顶距 `14pt` 严格上下对称），关闭液态玻璃时自动完整还原。
+  4. **`scripts/nagram_optics_menu_regression.py`**：更新第 36 项并新增第 42 项方案 A 转场与 14pt 对称间距接线契约。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 分段滑块升级 120Hz GPU `CASpringAnimation` + 点击用户消息显示时间单帧零抖动
 - **问题根因**（实机验收 `d32d2f5` 与 `点击发送消息显示时间页面抖动.MP4` 反馈）：
   1. **日志与推理强度分段选择仍有轻微卡顿**：`LiquidGlassSegmentedControl` 仍依赖 SwiftUI 主线程 `.offset` 动画，而 `ModelGroupDetailView`（`0.08s`）与 `LogManagementView`（`0.06s`）在滑块滑行中途触发 `ProviderConfigStore.updateGroup` / 首次挂载 `ConfigAuditView`，造成主线程抢帧。
