@@ -956,7 +956,7 @@ def check_wiring_contracts():
          and 'button.accessibilityIdentifier?.hasPrefix("home.nav.") == true' in settings_chrome
          and 'button.point(inside: bar.convert(point, to: button), with: event)' in settings_chrome
          and 'finishHandover(deferPlatterRemoval: true)' in settings_chrome
-         and re.search(r'restoreHomeBarButtons\(\)\n        if let platterView = activePlatterView[\s\S]*?platterView\.isHidden = true\n                DispatchQueue\.main\.async', settings_chrome) is not None,
+         and re.search(r'restoreHomeBarButtons\(\)\n        restoreFallbackChatChrome\(\)\n        if let platterView = activePlatterView[\s\S]*?platterView\.isHidden = true\n                DispatchQueue\.main\.async', settings_chrome) is not None,
          'After a committed return to Home, the real capsule is restored before UIKit resolves the same touch; the abandoned visual overlay detaches out of hit-testing'),
         # 49. Settings back and trailing hosts restore the real controls without relayout in hitTest.
         (settings_chrome.count('if event?.type == .touches, isHeldByTransition, !isHidden,') == 2
@@ -979,6 +979,14 @@ def check_wiring_contracts():
          and 'guard !cancelled, enabled, let nav, self.nav === nav, let target,' in settings_chrome
          and 'nav.topViewController === target, nav.viewControllers.count > 1' in settings_chrome,
          'An overlapping back tap is consumed once only if UIKit commits the exact destination and the destination remains in the foreground'),
+        # 51. One visible chrome set during Home <-> Chat: re-assert the hold each layout pass.
+        (settings_chrome.count('guard activePlatterView != nil,') >= 1
+         and 'syncNavBarDuringTransition(nav.navigationBar)\n        enforceChatBarSuppression(in: nav)' in settings_chrome
+         and 'probe.setHeldByTransition(true, centerHeld: ownsChatCenter)' in settings_chrome
+         and 'restoreFallbackChatChrome()' in settings_chrome
+         and 'guard frame.minY < 110.0, frame.maxY <= 120.0,' in settings_chrome
+         and 'fallbackHeldChatViews.append(WeakAlphaBox(current, originalAlpha: current.alpha))' in settings_chrome,
+         'While the stationary platter owns the visible capsules, remounted real bar chrome is hidden again instead of drawing a second title/back row'),
     ]
 
     for ok, msg in checks:

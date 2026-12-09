@@ -5287,6 +5287,15 @@ final class NagramMainNavPlatterCoordinator {
         init(_ view: UIView) { self.view = view }
     }
 
+    private final class WeakAlphaBox {
+        weak var view: UIView?
+        let originalAlpha: CGFloat
+        init(_ view: UIView, originalAlpha: CGFloat) {
+            self.view = view
+            self.originalAlpha = originalAlpha
+        }
+    }
+
     weak var nav: UINavigationController?
     private var cachedHomeSlots: [HomeSlotSnapshot] = []
     private var cachedHomeRowFrame: CGRect = .zero
@@ -5301,6 +5310,9 @@ final class NagramMainNavPlatterCoordinator {
     private var didCompleteHomePop = false
     private var isInteractiveTransition: Bool = false
     private var isHoldingHomeBarChrome: Bool = false
+    /// Real chat bar views hidden by the fallback scan while the stationary
+    /// platter owns the visible chrome.
+    private var fallbackHeldChatViews: [WeakAlphaBox] = []
     private var keepHomeNavBarSuppressed: Bool = false
     private var didFadeHomeNavBarIn: Bool = false
     private var hasArmedSafetyCap: Bool = false
@@ -5391,6 +5403,59 @@ final class NagramMainNavPlatterCoordinator {
             nav.view.bringSubviewToFront(platterView)
         }
         syncNavBarDuringTransition(nav.navigationBar)
+        enforceChatBarSuppression(in: nav)
+    }
+
+    /// The stationary platter is the only visible chrome while Chat animates in.
+    /// UIKit can remount or re-show the real bar mid-transition, which would
+    /// draw a second `‹` / title pill / `...` next to the platter's copy. Re-assert
+    /// the hold on every layout pass and restore it exactly once on handover.
+    private func enforceChatBarSuppression(in nav: UINavigationController) {
+        guard activePlatterView != nil,
+              let vc = activeChatVC, vc.viewIfLoaded?.window != nil else { return }
+        if let probe = NagramChatLegacyBarRegistry.probe(for: vc) {
+            heldChatProbe = probe
+            probe.setHeldByTransition(true, centerHeld: ownsChatCenter)
+            return
+        }
+        // The probe is not attached yet: hide the real bar chrome directly so it
+        // cannot appear beside the platter for the first frames of the push.
+        let root = vc.viewIfLoaded
+        guard let root else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        var seen = Set<ObjectIdentifier>()
+        fallbackHeldChatViews = fallbackHeldChatViews.filter { box in
+            guard let view = box.view else { return false }
+            seen.insert(ObjectIdentifier(view))
+            return true
+        }
+        var queue: [UIView] = root.subviews
+        while let current = queue.popLast() {
+            if current is UISearchBar { continue }
+            let frame = current.convert(current.bounds, to: root)
+            // Restrict to the navigation-bar band so the chat veil and content
+            // are never touched by this fallback.
+            guard frame.minY < 110.0, frame.maxY <= 120.0,
+                  frame.width > 1.0, frame.height <= 76.0 else { continue }
+            let hidesContent = (ownsChatCenter && current is NagramGlassUIView)
+                || (current is UIButton && (frame.midX < root.bounds.width * 0.30
+                                            || frame.midX > root.bounds.width * 0.70))
+            if hidesContent, current.alpha > 0.01, seen.insert(ObjectIdentifier(current)).inserted {
+                fallbackHeldChatViews.append(WeakAlphaBox(current, originalAlpha: current.alpha))
+                current.alpha = 0.0
+                continue
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+        CATransaction.commit()
+    }
+
+    private func restoreFallbackChatChrome() {
+        for box in fallbackHeldChatViews {
+            box.view?.alpha = box.originalAlpha
+        }
+        fallbackHeldChatViews.removeAll()
     }
 
     func syncNavBarDuringTransition(_ bar: UINavigationBar) {
@@ -5721,6 +5786,7 @@ final class NagramMainNavPlatterCoordinator {
             bar.alpha = 1.0
         }
         restoreHomeBarButtons()
+        restoreFallbackChatChrome()
         if let platterView = activePlatterView {
             activePlatterView = nil
             if deferPlatterRemoval {
