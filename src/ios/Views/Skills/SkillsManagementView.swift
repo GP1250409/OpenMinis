@@ -117,7 +117,7 @@ struct SkillsManagementView: View {
         }
         .navigationTitle("Skills")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .always),
+        .searchable(text: $searchQuery, placement: .navigationBarDrawer(displayMode: .automatic),
                     prompt: Text(AppLocalized("Search skills")))
         .task { await store.reloadAsync() }
         .nagramSettingsTrailingBar {

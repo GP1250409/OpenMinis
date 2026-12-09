@@ -62,7 +62,7 @@ struct EnvironmentVariablesView: View {
         .listStyle(.insetGrouped)
         .searchable(
             text: $searchText,
-            placement: .navigationBarDrawer(displayMode: .always),
+            placement: .navigationBarDrawer(displayMode: .automatic),
             prompt: "Filter by name"
         )
         .navigationTitle("Environment Variables")

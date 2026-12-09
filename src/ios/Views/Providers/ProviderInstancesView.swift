@@ -46,6 +46,7 @@ struct ProviderInstancesView: View {
                                     modelCount: entryCounts[instance.id] ?? 0
                                 )
                             }
+                            .nagramPreseedNavTitle(instance.label)
                             // [T-provider-group-swipe-actions] Swipe actions and
                             // `.onMove` coexist without extra work: UIKit routes a
                             // horizontal drag to the row's swipe actions and a

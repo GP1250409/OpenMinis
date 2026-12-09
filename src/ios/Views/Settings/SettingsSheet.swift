@@ -61,6 +61,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "key.fill", color: .blue)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Providers"))
 
                     NavigationLink {
                         ModelGroupsView()
@@ -71,6 +72,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "gearshape.fill", color: .blue)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Model Groups"))
 
                     NavigationLink {
                         UsageStatsView()
@@ -81,6 +83,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "chart.line.uptrend.xyaxis", color: .blue)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Usage"))
                 }
 
                 Section {
@@ -91,6 +94,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "paintbrush.fill", color: .indigo)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Appearance"))
                 }
 
                 Section {
@@ -104,6 +108,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "wrench.and.screwdriver.fill", color: .indigo)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Agent Tools"))
                     // [T-sub-agents-v1] Directly under Agent Tools: the two pages
                     // are the tool surface (which tools exist) and the delegation
                     // surface (who runs a delegated task), so they read as a pair.
@@ -119,6 +124,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: HelperAccent.glyph, color: HelperAccent.color, symbolSize: 13.5)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Sub Agents"))
                     NavigationLink {
                         SkillsManagementView()
                     } label: {
@@ -128,6 +134,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "puzzlepiece.extension.fill", color: .blue)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Skills"))
                     NavigationLink {
                         SoulSettingsView()
                     } label: {
@@ -137,6 +144,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "sparkles", color: .pink)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Soul"))
                     NavigationLink {
                         MemoryManagementView()
                     } label: {
@@ -146,6 +154,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "brain.head.profile", color: .purple)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Memory"))
                     NavigationLink {
                         MCPIntegrationsView()
                     } label: {
@@ -155,6 +164,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "square.stack.3d.up.fill", color: .teal)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("MCP Integrations"))
                     NavigationLink {
                         EnvironmentVariablesView()
                     } label: {
@@ -164,6 +174,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "terminal.fill", color: .green)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Environment Variables"))
                 }
 
                 Section {
@@ -176,6 +187,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "archivebox.fill", color: .blue)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Storage"))
                     NavigationLink {
                         SharedFoldersSettingsView()
                     } label: {
@@ -185,6 +197,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "folder.fill.badge.person.crop", color: .green)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Shared Folders"))
                     NavigationLink {
                         MountedFoldersSettingsView()
                     } label: {
@@ -194,6 +207,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "externaldrive.badge.plus", color: .orange)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Mount External Folders"))
                     if #available(iOS 17.0, *) {
                         NavigationLink {
                             // v2 is the default sync engine; legacy v1
@@ -206,6 +220,7 @@ struct SettingsSheet: View {
                                 NagramSettingsIconBadge(systemName: "icloud.fill", color: .cyan)
                             }
                         }
+                        .nagramPreseedNavTitle(AppLocalized("iCloud Sync"))
                     }
                     NavigationLink {
                         BackupAndRestoreView()
@@ -221,6 +236,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "arrow.triangle.2.circlepath", color: .indigo)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Backup & Restore"))
                 }
 
                 Section {
@@ -233,6 +249,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "lock.shield.fill", color: .red)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Permissions"))
                     if BiometricAuth.isAvailable {
                         NavigationLink {
                             FaceIDProtectionSettingsView()
@@ -245,6 +262,7 @@ struct SettingsSheet: View {
                                 NagramSettingsIconBadge(systemName: BiometricAuth.biometryIconName, color: .teal, symbolSize: 16)
                             }
                         }
+                        .nagramPreseedNavTitle(AppLocalized("\(BiometricAuth.biometryDisplayName) Protection"))
                     }
                 }
 
@@ -258,6 +276,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "doc.text.fill", color: .gray)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("Logs"))
                 }
 
                 Section {
@@ -270,6 +289,7 @@ struct SettingsSheet: View {
                             NagramSettingsIconBadge(systemName: "info", color: .indigo)
                         }
                     }
+                    .nagramPreseedNavTitle(AppLocalized("About"))
                     Link(destination: URL(string: "https://openminis.github.io/privacy-policy.html")!) {
                         Label {
                             Text("Privacy Policy")

@@ -564,7 +564,8 @@ def check_wiring_contracts():
          and 'outerHairlineLayer.cornerCurve = curve' in optics
          and 'ChatWallpaperBackdropView()' in ai_chat
          and re.search(r'ChatWallpaperBackdropView\(\)\s*\.ignoresSafeArea\(\)', ai_chat) is not None
-         and 'placement: .navigationBarDrawer(displayMode: .always)' in env_vars
+         and 'placement: .navigationBarDrawer(displayMode: .automatic)' in env_vars
+         and 'placement: .navigationBarDrawer(displayMode: .automatic)' in skills_mgmt
          and 'usingSpringWithDamping: 0.88' in settings_chrome
          and 'syncNavBarGlassCapsulesIfEnabled(' in settings_chrome,
          'NagramGlassUIView uses continuous CALayer borders (no circular corner arcs), ChatWallpaperBackdropView extends into bottom safe area (no bottom white band), EnvironmentVariablesView pins search bar without push flash, and Settings nav capsules bloom cleanly on push'),
@@ -859,6 +860,16 @@ def check_wiring_contracts():
          and 'private func retargetMotion(to target: [CGFloat])' in accordion
          and 'static func rowRevealAlpha(_ frac: CGFloat) -> CGFloat' in accordion_layout,
          'TextField alerts use NagramGlassAlertHostView, reasoning intensity picker avoids main-thread JSON writes and List animation glitches, chat message long-press uses LiquidGlassLongPressMenuModifier without white corner residue, and home accordion runs a 120Hz critically-damped spring with live retargeting'),
+        # 39. Default-hidden pull-down search bar on Skills & EnvVars + zero-delay pre-push Settings title seeding + cached zero-jank LogManagementView tab switch
+        ('enum NagramSettingsTitlePreseed' in settings_chrome
+         and 'func nagramPreseedNavTitle(_ title: String)' in settings_chrome
+         and 'NagramSettingsTitlePreseed.consumeIfFresh()' in settings_chrome
+         and '.nagramPreseedNavTitle(' in settings_sheet
+         and '.nagramPreseedNavTitle(group.name)' in model_groups
+         and '.nagramPreseedNavTitle(instance.label)' in provider_instances
+         and '@State private var hasMountedAuditTab: Bool = false' in log_mgmt
+         and 'try? await Task.sleep(nanoseconds: 50_000_000)' in read('Views/Settings/ConfigAuditView.swift'),
+         'Skills & EnvironmentVariables hide search bar by default (pull-down reveal), Settings rows passively pre-seed UINavigationItem.title on touch-down for frame-0 title slide-in without layoutIfNeeded, and LogManagementView caches ConfigAuditView + defers SQLite load off tap frame'),
     ]
 
     for ok, msg in checks:

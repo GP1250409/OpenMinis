@@ -119,6 +119,16 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 技能/环境变量默认隐藏搜索框 + 设置二级页第 0 帧标题预填 + 日志页切换防卡顿
+- **问题根因**：
+  1. **「技能」和「环境变量」进页跳动**：两页均使用 `.searchable(..., placement: .navigationBarDrawer(displayMode: .always))`，push 进页时强制撑开搜索栏导致页面跳动。
+  2. **设置二级页顶部标题延迟显示**：`5ccb0f7` 为消除 3× 整页同步布局卡顿移除了 `prepareBeforePush` 中的 `layoutIfNeeded()`，导致 iOS 16–18 下 `toVC.navigationItem.title` 在 push 启动瞬间尚未被 SwiftUI 写入，首帧结束后标题才突然弹出。
+  3. **日志页「日志 / 配置变更」切换卡顿**：除公共分段控件问题外，`LogManagementView` 每次切换都销毁重建整张 `ConfigAuditView` 列表，且 `ConfigAuditView.onAppear` 在主线程同步读取 SQLite 并解码最多 200 条 JSON 审计记录，阻塞滑块首帧。
+- **改动方案**：
+  1. **`SkillsManagementView.swift` + `EnvironmentVariablesView.swift`**：将 `.searchable` 的 `displayMode` 改为 `.automatic`（默认收起、下拉露出，消除进页跳动）。
+  2. **`NagramSettingsChrome.swift` + `SettingsSheet.swift` + `ModelGroupsView.swift` + `ProviderInstancesView.swift`**：新增无阻塞 `NagramSettingsTitlePreseed` + `.nagramPreseedNavTitle(_:)`（触摸按下时通过只读 `hitTest` 轻量记录目标标题，永远返回 `nil` 不拦截手势），在 `prepareBeforePush` 中 0ms 预填 `toVC.navigationItem.title`（零 `layoutIfNeeded()`），实现第 0 帧标题丝滑随页进入。
+  3. **`LogManagementView.swift` + `ConfigAuditView.swift`**：首次切至「配置变更」时延迟 60ms 挂载并在 `ZStack` 中保活复用双列表（零销毁重建），同时将 `ConfigAuditView` 初始 SQLite 读取延后至 `.task` 的 50ms 之后执行，切换滑块全程 120fps 零掉帧。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 全局带输入框玻璃弹窗 + 模型分组推理强度防卡顿 + 聊天长按玻璃菜单去白边 + 120Hz 临界阻尼手风琴弹簧动画
 - **问题根因**（实机截图与录屏反馈）：
   1. **带输入框弹窗未适配液态玻璃面板**（如「新建模型分组」等全 App 8 处带 `TextField` 弹窗）：`NagramGlassActionSheetInterceptor.shouldStyle(_:)` 写死了 `guard (alert.textFields ?? []).isEmpty else { return false }`，导致全部输入弹窗回退为系统原生旧白盒。

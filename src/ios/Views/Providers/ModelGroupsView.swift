@@ -59,6 +59,7 @@ struct ModelGroupsView: View {
                                 resolvedEntries: group.memberEntryIds.compactMap { entryById[$0] ?? store.entry(for: $0) }
                             )
                         }
+                        .nagramPreseedNavTitle(group.name)
                         // [T-provider-group-swipe-actions] Explicit swipe
                         // actions REPLACE the previous `.onDelete`, which gave
                         // a swipe-to-delete with NO confirmation: a group can

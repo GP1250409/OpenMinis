@@ -92,6 +92,78 @@ struct NagramSettingsAssetIconBadge: View {
     }
 }
 
+// MARK: - Zero-Latency Pre-Push Navigation Title Seeding
+
+/// Holds a short-lived title hint captured on touch-down of a Settings row
+/// (or right before programmatic navigation) so `prepareBeforePush` can populate
+/// `toVC.navigationItem.title` BEFORE `UINavigationController.pushViewController`
+/// begins — displaying the destination title from frame 0 without forcing a
+/// heavy synchronous full-VC `layoutIfNeeded()`.
+@MainActor
+enum NagramSettingsTitlePreseed {
+    private static var pendingTitle: String?
+    private static var pendingTimestamp: CFTimeInterval = 0
+
+    static func seed(_ title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        pendingTitle = trimmed
+        pendingTimestamp = CACurrentMediaTime()
+    }
+
+    static func consumeIfFresh() -> String? {
+        guard let title = pendingTitle else { return nil }
+        pendingTitle = nil
+        guard CACurrentMediaTime() - pendingTimestamp < 0.8 else { return nil }
+        return title
+    }
+}
+
+private struct NagramTitlePreseedProbe: UIViewRepresentable {
+    let title: String
+
+    final class ProbeView: UIView {
+        var title: String = ""
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isUserInteractionEnabled = true
+            accessibilityElementsHidden = true
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            if self.point(inside: point, with: event) {
+                NagramSettingsTitlePreseed.seed(title)
+            }
+            // Always return nil: strictly passive, never blocks taps, scrolls, or swipes.
+            return nil
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.title = title
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        uiView.title = title
+    }
+}
+
+extension View {
+    /// Passively seeds the upcoming pushed controller's `UINavigationItem.title`
+    /// on touch-down so iOS 16–18 Settings secondary pages slide in with their
+    /// title visible from frame 0 while avoiding pre-push `layoutIfNeeded()`.
+    func nagramPreseedNavTitle(_ title: String) -> some View {
+        self.overlay(NagramTitlePreseedProbe(title: title))
+    }
+}
+
 // MARK: - Full-Screen Settings Top Chrome (NavigationStack Root + All Secondary Screens)
 
 private struct NagramSettingsChromeActiveKey: EnvironmentKey {
@@ -1840,6 +1912,10 @@ private final class NagramSettingsNavBackdropAttachment {
         // force an off-window synchronous full-view layout pass before
         // `pushViewController` mounts the controller into `nav`, which would
         // trigger redundant full SwiftUI `List`/`Form` builds before frame 0.
+        if (viewController.navigationItem.title ?? "").isEmpty,
+           let preseeded = NagramSettingsTitlePreseed.consumeIfFresh() {
+            viewController.navigationItem.title = preseeded
+        }
         ensureBackCapsule(on: viewController, in: nav)
         syncPerVCChrome(for: viewController, in: nav, isTop: true, searchActive: false)
     }

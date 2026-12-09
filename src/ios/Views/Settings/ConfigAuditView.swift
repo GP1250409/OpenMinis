@@ -50,7 +50,13 @@ struct ConfigAuditView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .onAppear { reload() }
+        .task {
+            if entries.isEmpty {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            reload()
+        }
         .onChange(of: log.revision) { _ in reload() }
         .alert(item: $revertResult) { msg in
             Alert(title: Text(msg.title), message: Text(msg.body),

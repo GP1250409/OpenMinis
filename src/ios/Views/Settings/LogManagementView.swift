@@ -64,6 +64,9 @@ struct LogManagementView: View {
     /// the audit list. Stored as a String so the Picker can drive it.
     @State var initialTab: String = "logs"
     @State private var tab: String = "logs"
+    @State private var displayedTab: String = "logs"
+    @State private var hasMountedAuditTab: Bool = false
+    @State private var tabSwitchToken: UInt = 0
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
     @Environment(\.appTheme) private var appTheme
 
@@ -73,10 +76,39 @@ struct LogManagementView: View {
     }
 
     var body: some View {
+        let tabBinding = Binding<String>(
+            get: { tab },
+            set: { next in
+                guard tab != next else { return }
+                tab = next
+                tabSwitchToken &+= 1
+                let token = tabSwitchToken
+                if next == "config-audit", !hasMountedAuditTab {
+                    // Defer initial ConfigAuditView mount slightly off frame 0 so
+                    // the segmented thumb launches at full 60/120fps without a
+                    // synchronous List + SQLite stall on the tap frame.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                        guard tabSwitchToken == token else { return }
+                        var tx = Transaction()
+                        tx.disablesAnimations = true
+                        withTransaction(tx) {
+                            hasMountedAuditTab = true
+                            displayedTab = next
+                        }
+                    }
+                } else {
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        displayedTab = next
+                    }
+                }
+            }
+        )
         VStack(spacing: 0) {
             if usesGlassPillSwitcher {
                 LiquidGlassSegmentedControl(
-                    selection: $tab,
+                    selection: tabBinding,
                     segments: [
                         .init(option: "logs", title: "Logs"),
                         .init(option: "config-audit", title: "Config Changes"),
@@ -87,7 +119,7 @@ struct LogManagementView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 6)
             } else {
-                Picker("Tab", selection: $tab) {
+                Picker("Tab", selection: tabBinding) {
                     Text("Logs").tag("logs")
                     Text("Config Changes").tag("config-audit")
                 }
@@ -96,10 +128,20 @@ struct LogManagementView: View {
                 .padding(.vertical, 8)
             }
 
-            if tab == "config-audit" {
-                ConfigAuditView()
-            } else {
+            // Keep both lists alive once visited so switching tabs never tears
+            // down and rebuilds UICollectionView mid-spring.
+            ZStack {
                 logsBody
+                    .opacity(displayedTab == "logs" ? 1 : 0)
+                    .allowsHitTesting(displayedTab == "logs")
+                    .accessibilityHidden(displayedTab != "logs")
+
+                if hasMountedAuditTab {
+                    ConfigAuditView()
+                        .opacity(displayedTab == "config-audit" ? 1 : 0)
+                        .allowsHitTesting(displayedTab == "config-audit")
+                        .accessibilityHidden(displayedTab != "config-audit")
+                }
             }
         }
         .background(appTheme.groupedPageBg)
@@ -108,7 +150,12 @@ struct LogManagementView: View {
         .onAppear {
             // "crashes" is no longer a tab — crash reports now live in a
             // section of the Logs body. Fall back to "logs" for stale deep links.
-            tab = (initialTab == "crashes") ? "logs" : initialTab
+            let resolved = (initialTab == "crashes") ? "logs" : initialTab
+            tab = resolved
+            displayedTab = resolved
+            if resolved == "config-audit" {
+                hasMountedAuditTab = true
+            }
         }
         .task {
             await vm.loadAsync()
