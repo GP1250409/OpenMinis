@@ -119,6 +119,22 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-10 · 修复会话返回首页闪退 & 页面未停稳点击胶囊无反应（补全共用玻璃导航交接规范）
+- **实机问题**：
+  1. **会话页面返回首页闪退**（`crash-20261210-072215.log`，iOS 16.6 `Signal 6`）：返回首页完成离窗时 `ProbeView.didMoveToWindow()` 将 `holdState` 清理推迟到 `DispatchQueue.main.async`，紧接着同一帧 SwiftUI `AttributeGraph` 调用 `NagramChatLegacyBarProbe.dismantleUIView` → `detach()` → `syncHoldState(deferIfInLayout: false)` 同步修改 `@Published holdState.isHeld`，在节点销毁期向 `Combine` 发送 `objectWillChange` 触发断言闪退。
+  2. **页面没停稳后点击胶囊没反应**：
+     - `Chat → Home` 返回未停稳前，`releaseHomeHoldForTouch` 硬性等待 `didCompleteHomePop == true` 才放行，导致手势松手或点击返回收尾期点击首页 `⚙️` / `>_` / `alarm` 胶囊失效；
+     - `Home → Chat` 推入未停稳前，`HStack` 与 `applyDirectBarChromeHold` / `enforceChatBarSuppression` 将聊天 `<` / `...` 整个 `UIButton` 的 `alpha` 设为 `0.0`，UIKit `hitTest` 直接跳过透明按钮导致点击无反应；
+     - 设置页 `NagramSettingsGlassHold.interrupt(fromHitTest:)` 要求 `isSettledLingering == true`，导致非交互/已松手但尚未停稳时点击胶囊无法触发即时交接。
+- **共用交接架构与改动**：
+  - **共用层定位**：设置页（`NagramSettingsNavBackdropAttachment` + `NagramSettingsGlassHold`）与首页/会话页（`NagramMainNavPlatterCoordinator` + `NagramChatLegacyBarProbe`）共用 `NagramSettingsChrome.swift` 中的 `NagramSettingsNavRegistry` swizzle 调度中心、`NagramSettingsPlatterTransitionView` 变形浮层与 `UINavigationBar.nagramSettings_hitTest` 触摸交接机制。
+  - **防闪退（`NagramSettingsChrome.swift`）**：`ProbeView.detach(updatingHoldState:)` 在 `dismantleUIView` 和 `window == nil` 离窗时传入 `updatingHoldState: false`；`applyPendingHoldState()` / `syncHoldState()` 增加 `guard window != nil`，严禁在离窗或 `AttributeGraph` 销毁期同步发布 `@Published`。
+  - **未停稳首击交接（`NagramSettingsChrome.swift` + `ChatToolbarHost.swift`）**：
+    - `releaseHomeHoldForTouch` 放宽为 `isPopping && !isInteractiveTransition`（不可取消的返回过程或收尾期即可在命中 `home.nav.*` 时通过 `finishHandover(deferPlatterRemoval: true)` 即时交接）；
+    - 移除 `ChatLegacyGlassNavBar` 外层 `HStack` 的 `.opacity(barHoldState.isHeld ? 0.0 : 1.0)`，`applyDirectBarChromeHold` / `enforceChatBarSuppression` 与 `BackButton` / `HitPaddedButton` 改为仅隐藏 `UIButton` 视觉子视图而保持按钮自身 `alpha = 1.0`，并在 `hitTest` 命中时调用 `NagramMainNavPlatterCoordinator.releaseChatHoldForTouch(from: self)` 即时交接；
+    - 设置页 `NagramSettingsGlassHold` 记录 `isInteractiveHold`，允许 `!isInteractiveHold`（非交互或手势已松手）时由 `fromHitTest` 即时中断持隐交接。
+- **验证**：`scripts/nagram_optics_menu_regression.py` 116 项接线契约与 `scripts/bundle_identity_check.py` 通过（待 macOS CI 触发 `swiftc` / Xcode 编译与实机验证）。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-10 · 转场只保留一套顶栏胶囊
 - **实机问题**：进入会话的转场中出现两套胶囊（两个 `‹`、两份标题胶囊、两个右侧胶囊），其中叠加的一套不应出现。
 - **改动**：共享浮层存在期间，每次导航布局都重新确认“真实顶栏持隐”。探针已挂载时由其统一隐藏；尚未挂载时，只在顶栏高度带内直接隐藏真实玻璃胶囊与两侧按钮，并记录原始透明度，交接时精确还原。标题只在浮层真正拥有中间槽位时隐藏，避免浮层无标题时留下空白。

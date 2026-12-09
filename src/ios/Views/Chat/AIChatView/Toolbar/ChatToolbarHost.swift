@@ -312,7 +312,6 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                         )
                     }
                 }
-                .opacity(barHoldState.isHeld ? 0.0 : 1.0)
                 title()
                     .opacity(barHoldState.isCenterHeld ? 0.0 : 1.0)
                     .background(
@@ -394,6 +393,11 @@ private struct NagramChatBackCapsuleButton: UIViewRepresentable {
 
             addTarget(self, action: #selector(handleTap), for: .touchUpInside)
 
+            if NagramMainNavPlatterCoordinator.shouldStartNewChatBarHeld {
+                glassView.alpha = 0.0
+                chevronView.alpha = 0.0
+            }
+
             themeObserver = NotificationCenter.default.addObserver(
                 forName: NagramOpticsThemeBridge.themeDidChangeNotification,
                 object: nil,
@@ -427,6 +431,13 @@ private struct NagramChatBackCapsuleButton: UIViewRepresentable {
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             let pad = max(0, (44.0 - min(bounds.width, bounds.height)) * 0.5)
             return bounds.insetBy(dx: -pad, dy: -pad).contains(point)
+        }
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            if event?.type == .touches, !isHidden, alpha > 0.01, self.point(inside: point, with: event) {
+                NagramMainNavPlatterCoordinator.releaseChatHoldForTouch(from: self)
+            }
+            return super.hitTest(point, with: event)
         }
 
         @objc private func handleTap() {
@@ -907,10 +918,26 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             }
         }
 
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil, NagramMainNavPlatterCoordinator.shouldStartNewChatBarHeld {
+                for sub in subviews {
+                    sub.alpha = 0.0
+                }
+            }
+        }
+
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             let dx = min(0, (bounds.width - Self.minimumTouchSize) / 2)
             let dy = min(0, (bounds.height - Self.minimumTouchSize) / 2)
             return bounds.insetBy(dx: dx, dy: dy).contains(point)
+        }
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            if event?.type == .touches, !isHidden, alpha > 0.01, self.point(inside: point, with: event) {
+                NagramMainNavPlatterCoordinator.releaseChatHoldForTouch(from: self)
+            }
+            return super.hitTest(point, with: event)
         }
     }
 

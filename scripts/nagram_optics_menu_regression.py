@@ -952,7 +952,7 @@ def check_wiring_contracts():
          and 'let returnedToHome = isPopChatToHome && !isCancelled' in settings_chrome
          and 'if !platterView.isAnimating || !returnedToHome {' in settings_chrome
          and 'self.didCompleteHomePop = true' in settings_chrome
-         and 'guard didCompleteHomePop, isPopping, !isInteractiveTransition,' in settings_chrome
+         and 'guard isPopping, !isInteractiveTransition,' in settings_chrome
          and 'button.accessibilityIdentifier?.hasPrefix("home.nav.") == true' in settings_chrome
          and 'button.point(inside: bar.convert(point, to: button), with: event)' in settings_chrome
          and 'finishHandover(deferPlatterRemoval: true)' in settings_chrome
@@ -961,7 +961,7 @@ def check_wiring_contracts():
         # 49. Settings back and trailing hosts restore the real controls without relayout in hitTest.
         (settings_chrome.count('if event?.type == .touches, isHeldByTransition, !isHidden,') == 2
          and settings_chrome.count('self?.interrupt(fromHitTest: true)') == 2
-         and 'guard isHeld, !fromHitTest || isSettledLingering else { return }' in settings_chrome
+         and 'guard isHeld, !fromHitTest || !isInteractiveHold || isSettledLingering else { return }' in settings_chrome
          and 'self?.finishPlatterHandover(fromHitTest: fromHitTest)' in settings_chrome
          and re.search(r'func finishPlatterHandover\(fromHitTest:[\s\S]*?platterView\.isHidden = true\n                DispatchQueue\.main\.async[\s\S]*?if !fromHitTest \{\n            persistentBackButton\?\.transform = \.identity\n            layoutBackdrop\(\)', settings_chrome) is not None
          and 'let shouldShow = hasBack && !barHidden && !searchActive' in settings_chrome
@@ -985,8 +985,16 @@ def check_wiring_contracts():
          and 'probe.setHeldByTransition(true, centerHeld: ownsChatCenter)' in settings_chrome
          and 'restoreFallbackChatChrome()' in settings_chrome
          and 'guard frame.minY < 110.0, frame.maxY <= 120.0,' in settings_chrome
+         and 'fallbackHeldChatViews.append(WeakAlphaBox(sub, originalAlpha: sub.alpha))' in settings_chrome
          and 'fallbackHeldChatViews.append(WeakAlphaBox(current, originalAlpha: current.alpha))' in settings_chrome,
          'While the stationary platter owns the visible capsules, remounted real bar chrome is hidden again instead of drawing a second title/back row'),
+        # 52. Dismantle/off-window never publishes @Published holdState; chat edge capsules stay hittable during settle.
+        ('detach(updatingHoldState: false)' in settings_chrome
+         and 'guard window != nil, let holdState else { return }' in settings_chrome
+         and 'static func releaseChatHoldForTouch(from view: UIView)' in settings_chrome
+         and toolbar_host.count('NagramMainNavPlatterCoordinator.releaseChatHoldForTouch(from: self)') == 2
+         and '.opacity(barHoldState.isHeld ? 0.0 : 1.0)' not in toolbar_host,
+         'Chat probe dismantle never mutates @Published holdState synchronously and chat edge capsules stay hittable during push settle'),
     ]
 
     for ok, msg in checks:

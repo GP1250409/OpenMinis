@@ -114,7 +114,11 @@
   - `src/ios/Views/Chat/ChatMessageViews.swift`
 - **关键机制**：
   - 聊天顶栏采用 44pt 悬浮胶囊 + Nagram 方案 A 羽化渐隐（`veilHeight = topSafeArea + 84`，`maxBlurRadius = 1.0`，壁纸 `0.75` / 纯色 `0.85`）；标题胶囊带阅读进度填充。
-  - `Home <-> Chat` 主导航栈挂载 `NagramMainNavPlatterCoordinator`：`isHeld` 与 `isCenterHeld` 独立，Push 预持隐两侧，只有共享浮层拿到 `.center` 才隐藏真实标题；迟到的槽位由标题布局探针通知并无淡入交接，已加载的历史标题由列表快照预填。关闭预览 Sheet 后由 `LiquidGlassInteractivePopRestorer.enforceHiddenNavBarIfRestingTop()` 确保系统导航栏不复活遮挡 `<` 与 `...`。
+  - `Home <-> Chat` 主导航栈挂载 `NagramMainNavPlatterCoordinator`，与设置页（`NagramSettingsNavBackdropAttachment` + `NagramSettingsGlassHold`）**共用** `NagramSettingsChrome.swift` 内的运行时 swizzle 调度中心（`NagramSettingsNavRegistry`）、悬浮变形浮层（`NagramSettingsPlatterTransitionView`）及 `UINavigationBar.nagramSettings_hitTest` 触摸交接机制：
+    - `isHeld` 与 `isCenterHeld` 独立，Push 预持隐两侧，只有共享浮层拿到 `.center` 才隐藏真实标题；迟到的槽位由标题布局探针通知并无淡入交接，已加载的历史标题由列表快照预填；`enforceChatBarSuppression` 在每一轮布局复检，确保转场中仅存在一套胶囊。
+    - **可命中持隐与未停稳首击交接**：持隐期间仅隐藏边缘 `UIButton` 的视觉子视图（保持按钮自身 `alpha = 1.0`），确保在转场动画未停稳、但非交互或交互手势已松手确认后，点击首页 `home.nav.*`（`releaseHomeHoldForTouch`）、聊天 `<` / `...`（`releaseChatHoldForTouch`）或设置页胶囊（`NagramSettingsGlassHold.interrupt(fromHitTest: true)`）时，直接在 `hitTest` 阶段异步撤下浮层并立即响应本次点击。
+    - **防闪退红线**：`NagramChatLegacyBarProbe` 在 `dismantleUIView` 或 `didMoveToWindow`（`window == nil`）卸载时必须传入 `detach(updatingHoldState: false)`，**严禁在 SwiftUI `AttributeGraph` 拆除节点期间同步修改 `@Published` 状态**（否则 iOS 16 会因 `Combine` `objectWillChange` 触发 `Signal 6` 闪退）。
+    - 关闭预览 Sheet 后由 `LiquidGlassInteractivePopRestorer.enforceHiddenNavBarIfRestingTop()` 确保系统导航栏不复活遮挡 `<` 与 `...`。
   - **点击显示发送时间（1A）**：从 `RawMessage.createdAt` 恢复 `timestamp`，点击用户气泡切换显隐，通过 `withoutAnimation` + 锚点保持消除页面抖动。
   - **回复端到端耗时（Plan B）**：`responseDurationSeconds` 随消息持久化，在助手用量胶囊中以单空格紧凑前置显示（`3.4s ctx:56k in:56k out:29 cache:256`，超过 60s 为 `1m12s` / `1h5m`）。
 
