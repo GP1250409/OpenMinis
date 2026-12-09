@@ -870,6 +870,17 @@ def check_wiring_contracts():
          and '@State private var hasMountedAuditTab: Bool = false' in log_mgmt
          and 'try? await Task.sleep(nanoseconds: 50_000_000)' in read('Views/Settings/ConfigAuditView.swift'),
          'Skills & EnvironmentVariables hide search bar by default (pull-down reveal), Settings rows passively pre-seed UINavigationItem.title on touch-down for frame-0 title slide-in without layoutIfNeeded, and LogManagementView caches ConfigAuditView + defers SQLite load off tap frame'),
+        # 40. Nagram-parity interactive swipe-back & push/pop capsule platter transitions (stationary pinned capsules during drag, post-release 1.6s linger cap, synchronous endInteraction, direct UIKit edge hold, horizontalSizeClass forwarding for title slice)
+        ('func armSafetyCapIfNeeded()' in settings_chrome
+         and 'func syncDuringTransition(in nav: UINavigationController)' in settings_chrome
+         and 'func syncNavBarDuringTransition(_ bar: UINavigationBar)' in settings_chrome
+         and 'private func scheduleSafetyCap(token: Int)' in settings_chrome
+         and 'private func applyDirectEdgeButtonHold(_ held: Bool)' in settings_chrome
+         and 'static func ensureInstalled(on nav: UINavigationController) -> NagramMainNavPlatterCoordinator' in settings_chrome
+         and 'var suppressesShadowInLightMode: Bool = true' in settings_chrome
+         and '.environment(\\.horizontalSizeClass, horizontalSizeClass)' in toolbar_host
+         and '@Environment(\\.nagramSuppressGlassSurface) private var suppressGlassSurface' in surface,
+         'Interactive Home<->Chat and Settings swipe-back keep all top glass capsules pinned stationary above sliding pages without premature 1.6s teardown, morph/dematerialize synchronously on release, forward horizontalSizeClass to title slices, and use direct 0ms UIKit edge button holds without mid-layout @Published writes'),
     ]
 
     for ok, msg in checks:

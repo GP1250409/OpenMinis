@@ -99,6 +99,7 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
+    @Environment(\.nagramSuppressGlassSurface) private var suppressGlassSurface
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
     @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
@@ -126,44 +127,46 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                if usesNagramOptics {
-                    NagramGlassSwiftUIBackdrop(
-                        cornerMode: nagramCornerMode,
-                        tint: tint.map { UIColor($0) },
-                        showsShadow: showsShadow,
-                        usesWallpaperTint: chatWallpaperTintEnabled
-                    )
-                } else {
-                    ZStack {
-                        if style != .bubble && showsShadow {
-                            LiquidGlassHardwareShadow(
-                                style: style,
-                                colorScheme: colorScheme,
-                                cornerRadiusOverride: shadowCornerRadius
-                            )
-                        }
-                        if style == .bubble {
-                            // Zero-blur glass-styled fill for scrolling message cells:
-                            // avoids per-cell CABackdropLayer readbacks on iOS 16–18
-                            // while preserving the luminous glass aesthetic and rim.
-                            shape.fill(bubbleStaticFillColor)
-                        } else if reduceTransparency {
-                            shape.fill(opaqueFallbackColor)
-                        } else {
-                            shape.fill(style.material)
-                            if let wallpaperFallbackTint {
-                                shape.fill(wallpaperFallbackTint)
+                if !suppressGlassSurface {
+                    if usesNagramOptics {
+                        NagramGlassSwiftUIBackdrop(
+                            cornerMode: nagramCornerMode,
+                            tint: tint.map { UIColor($0) },
+                            showsShadow: showsShadow,
+                            usesWallpaperTint: chatWallpaperTintEnabled
+                        )
+                    } else {
+                        ZStack {
+                            if style != .bubble && showsShadow {
+                                LiquidGlassHardwareShadow(
+                                    style: style,
+                                    colorScheme: colorScheme,
+                                    cornerRadiusOverride: shadowCornerRadius
+                                )
                             }
+                            if style == .bubble {
+                                // Zero-blur glass-styled fill for scrolling message cells:
+                                // avoids per-cell CABackdropLayer readbacks on iOS 16–18
+                                // while preserving the luminous glass aesthetic and rim.
+                                shape.fill(bubbleStaticFillColor)
+                            } else if reduceTransparency {
+                                shape.fill(opaqueFallbackColor)
+                            } else {
+                                shape.fill(style.material)
+                                if let wallpaperFallbackTint {
+                                    shape.fill(wallpaperFallbackTint)
+                                }
+                            }
+                            if let tint {
+                                shape.fill(tint)
+                            }
+                            shape.fill(innerSpecularWash)
                         }
-                        if let tint {
-                            shape.fill(tint)
-                        }
-                        shape.fill(innerSpecularWash)
                     }
                 }
             }
             .overlay {
-                if !usesNagramOptics {
+                if !suppressGlassSurface && !usesNagramOptics {
                     ZStack {
                         shape.strokeBorder(specularRimGradient, lineWidth: 0.8)
                         if colorScheme == .light {

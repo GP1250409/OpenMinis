@@ -278,6 +278,7 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
     @Environment(\.appTheme) private var appTheme
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @StateObject private var barHoldState = NagramChatLegacyBarHoldState()
 
@@ -324,10 +325,13 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                     titleContentOnly: AnyView(
                         title()
                             .environment(\.nagramSuppressGlassSurface, true)
+                            .environment(\.horizontalSizeClass, horizontalSizeClass)
+                            .environment(\.chatWallpaperTintEnabled, true)
                             .environment(\.colorScheme, colorScheme)
                             .environment(\.appTheme, appTheme)
                             .environment(\.locale, locale)
                             .environment(\.layoutDirection, layoutDirection)
+                            .environment(\.dynamicTypeSize, dynamicTypeSize)
                             .allowsHitTesting(false)
                     )
                 )

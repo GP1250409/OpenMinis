@@ -119,6 +119,22 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 对齐 Nagram 交互式右滑返回与导航栏胶囊转场动画
+- **问题根因**（对比 `minismod转场胶囊动画.MP4` 与 `nagram转场胶囊动画.MP4`）：
+  1. **1.6s 安全兜底在慢速手势拖拽中途提前销毁转场层**：`NagramMainNavPlatterCoordinator` 与 `NagramSettingsGlassHold` 在转场启动瞬间即启动 1.6s 定时器，未区分 `isInteractive == true`；实机慢速右滑返回超过 1.6s 时 `activePlatterView` 被提前拆除。
+  2. **`NagramChatLegacyBarProbe` 在 `layoutSubviews()` / `updateUIView()` 内同步修改 `@Published var isHeld`**：iOS 16 SwiftUI 禁止布局周期内发布状态变更，导致 `<` / `...` 的 `.opacity` 可能失同步或卡死在透明态。
+  3. **中央标题胶囊切片丢失 `horizontalSizeClass` 且离屏首帧未布局**：`ChatLegacyGlassNavBar` 传给 `NagramPlatterContentSliceView` 的 `titleContentOnly` 未转发 `.environment(\.horizontalSizeClass, horizontalSizeClass)`，`UIHostingController` 内 `usesCompactGlassNav` 退化为 `false`，且未在 `didMoveToWindow()` 刷新布局；同时 `LiquidGlassSurface` 未监听 `nagramSuppressGlassSurface`。
+  4. **交互式右滑期间缺少层级与兜底保护**：UIKit `UINavigationController.viewWillLayoutSubviews()` 会将 `navigationBar` 重新提至 `platterView` 之上并恢复 `ButtonBarButton.alpha`；冷启动直入会话时 `cachedHomeSlots` 为空会直接放弃胶囊转场；`notifyWhenInteractionChanges` 使用异步 `Task` 延迟调用 `endInteraction` 造成松手卡顿与竞态。
+- **改动方案**：
+  1. **`NagramSettingsChrome.swift`**：
+     - `NagramMainNavPlatterCoordinator` 与 `NagramSettingsGlassHold` 改为仅在非交互转场或手势松手（`notifyWhenInteractionChanges` / `markSettled`）后才启动 1.6s 兜底，拖拽全程（无论持续多久）顶部 `<`、标题胶囊、`...` 均稳固悬浮在屏幕顶部不动，完全对齐 Nagram。
+     - `notifyWhenInteractionChanges` 与完成回调改用同步 `MainActor.assumeIsolated` 零帧延迟触发 `endInteraction(towardTop:)`（`< ↔ ⚙️`、`... ↔ >_` 按 `Spring(0.416, bounce: 0.25)` 原地变形，标题胶囊原地虚化淡出，同时首页 `Minis` 标题平滑渐入）。
+     - `NagramSettingsNavRegistry` 接入 `prepareBeforeSetViewControllers`、`syncIfManaged`（`viewWillLayoutSubviews` 保底 `platterView` 最前层）与 `syncBarIfManaged`（持续隐藏首页 `ButtonBarButton` 并在交互拖拽期隐藏首页 `navigationBar` 避免重叠）。
+     - `NagramChatLegacyBarProbe` 改为纯 UIKit `CATransaction` 同步隐藏/恢复 `<` 和 `...` 按钮（0ms 零闪烁），并将布局期 `@Published` 同步安全延后且在无转场时自愈恢复；新增 `NagramMainNavPlatterCoordinator.ensureInstalled(on:)` 与冷启动首页几何兜底槽位。
+     - `SideSlot` / `Platter` 支持按侧控制 `suppressesShadowInLightMode`（聊天胶囊悬浮期保持 Nagram 浅色柔和阴影），`NagramPlatterContentSliceView` 在 `didMoveToWindow()` 强制无动画首帧布局。
+  2. **`ChatToolbarHost.swift` + `LiquidGlassSurface.swift`**：`titleContentOnly` 转发 `horizontalSizeClass`、`chatWallpaperTintEnabled`、`dynamicTypeSize`；`LiquidGlassSurface` 响应 `nagramSuppressGlassSurface` 彻底屏蔽底层材质/描边/阴影。
+  3. **`scripts/nagram_optics_menu_regression.py`**：新增第 40 项接线契约。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 技能/环境变量默认隐藏搜索框 + 设置二级页第 0 帧标题预填 + 日志页切换防卡顿
 - **问题根因**：
   1. **「技能」和「环境变量」进页跳动**：两页均使用 `.searchable(..., placement: .navigationBarDrawer(displayMode: .always))`，push 进页时强制撑开搜索栏导致页面跳动。
