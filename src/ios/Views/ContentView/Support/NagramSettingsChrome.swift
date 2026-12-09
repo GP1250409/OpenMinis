@@ -1568,6 +1568,12 @@ private extension UINavigationBar {
     }
 
     @objc func nagramSettings_hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // Restore a held Home capsule before UIKit resolves this same touch.
+        // The visual platter stays non-interactive; never replay a button action.
+        if event?.type == .touches {
+            NagramSettingsNavRegistry.mainPlatterCoordinator(for: self)?
+                .releaseHomeHoldForTouch(at: point, in: self, event: event)
+        }
         let hit = self.nagramSettings_hitTest(point, with: event)
         guard let hit else { return nil }
         if NagramSettingsNavRegistry.shouldPassThroughNavBarHit(hit, at: point, in: self) {
@@ -5217,6 +5223,7 @@ final class NagramMainNavPlatterCoordinator {
     private var scheduledChatRefreshGeneration: Int?
     private var ownsChatCenter = false
     private var isPopping: Bool = false
+    private var didCompleteHomePop = false
     private var isInteractiveTransition: Bool = false
     private var isHoldingHomeBarChrome: Bool = false
     private var keepHomeNavBarSuppressed: Bool = false
@@ -5583,12 +5590,37 @@ final class NagramMainNavPlatterCoordinator {
                 }
                 if !platterView.isAnimating {
                     self.finishHandover()
+                } else if isPopChatToHome && !isCancelled {
+                    // Only the visual spring may linger from here on. The
+                    // destination page has finished UIKit's navigation transition.
+                    self.didCompleteHomePop = true
                 }
             }
         }
     }
 
-    private func finishHandover() {
+    func releaseHomeHoldForTouch(at point: CGPoint, in bar: UINavigationBar, event: UIEvent?) {
+        guard didCompleteHomePop, isPopping, !isInteractiveTransition,
+              isHoldingHomeBarChrome, activePlatterView != nil,
+              let nav, nav.navigationBar === bar, nav.viewControllers.count == 1,
+              !bar.isHidden, bar.point(inside: point, with: event) else { return }
+
+        // Ignore the temporary hold alpha. Only a real, currently mounted
+        // Home button may interrupt the spring, not a snapshot or empty space.
+        var pending = bar.subviews
+        while let view = pending.popLast() {
+            guard !view.isHidden, view.isUserInteractionEnabled, !(view is UISearchBar) else { continue }
+            if let button = view as? NagramNavBarIconCapsuleButton.CapsuleButton,
+               button.isEnabled, button.accessibilityIdentifier?.hasPrefix("home.nav.") == true,
+               button.point(inside: bar.convert(point, to: button), with: event) {
+                finishHandover(deferPlatterRemoval: true)
+                return
+            }
+            pending.append(contentsOf: view.subviews)
+        }
+    }
+
+    private func finishHandover(deferPlatterRemoval: Bool = false) {
         holdGeneration &+= 1
         Self.clearPendingPushChatBarHold()
         CATransaction.begin()
@@ -5599,6 +5631,7 @@ final class NagramMainNavPlatterCoordinator {
         scheduledChatRefreshGeneration = nil
         ownsChatCenter = false
         isPopping = false
+        didCompleteHomePop = false
         isInteractiveTransition = false
         isHoldingHomeBarChrome = false
         keepHomeNavBarSuppressed = false
@@ -5610,9 +5643,19 @@ final class NagramMainNavPlatterCoordinator {
         }
         restoreHomeBarButtons()
         if let platterView = activePlatterView {
-            platterView.stopAndClear()
-            platterView.removeFromSuperview()
             activePlatterView = nil
+            if deferPlatterRemoval {
+                // Hit-testing is traversing UIKit's hierarchy. Show the real
+                // controls now; detach the retired overlay after traversal.
+                platterView.isHidden = true
+                DispatchQueue.main.async {
+                    platterView.stopAndClear()
+                    platterView.removeFromSuperview()
+                }
+            } else {
+                platterView.stopAndClear()
+                platterView.removeFromSuperview()
+            }
         }
         CATransaction.commit()
     }

@@ -947,6 +947,16 @@ def check_wiring_contracts():
          and 'cornerMode == .capsule || allowsIridescentGlow' in optics
          and 'rimMask.cornerCurve = curve' in optics,
          'The rounded chat composer uses the existing iridescent switch on both render paths, keeping its continuous outline'),
+        # 48. The first real touch after a completed Chat -> Home pop can end the visual hold.
+        (re.search(r'nagramSettings_hitTest\(_ point:[\s\S]*?if event\?\.type == \.touches[\s\S]*?\.releaseHomeHoldForTouch\(at: point[\s\S]*?let hit = self\.nagramSettings_hitTest\(point', settings_chrome) is not None
+         and 'else if isPopChatToHome && !isCancelled {' in settings_chrome
+         and 'self.didCompleteHomePop = true' in settings_chrome
+         and 'guard didCompleteHomePop, isPopping, !isInteractiveTransition,' in settings_chrome
+         and 'button.accessibilityIdentifier?.hasPrefix("home.nav.") == true' in settings_chrome
+         and 'button.point(inside: bar.convert(point, to: button), with: event)' in settings_chrome
+         and 'finishHandover(deferPlatterRemoval: true)' in settings_chrome
+         and re.search(r'restoreHomeBarButtons\(\)\n        if let platterView = activePlatterView[\s\S]*?platterView\.isHidden = true\n                DispatchQueue\.main\.async', settings_chrome) is not None,
+         'After a committed return to Home, the real capsule is restored before UIKit resolves the same touch; the abandoned visual overlay detaches out of hit-testing'),
     ]
 
     for ok, msg in checks:
