@@ -3,8 +3,9 @@
 > **维护约定**：每次向 MinisMod 分支提交代码变更时，同步在本文档「四、逐次提交变更日志」最上方追加一条记录（含提交哈希、日期、改动目的、涉及文件、关键参数及验证/CI 状态）。
 > 当上游 OpenMinis 更新（如 Tailscale、定时任务优化、底层引擎升级等）需要 `merge` / `rebase` 时，按「一、改造模块与上游接入点映射」逐项核对即可快速解决冲突。
 
-- **当前维护分支**：`mod-nagram-clean-20261205`（远端 `GP1250409/OpenMinis`）
+- **当前维护分支**：`mod`（已于 2026-12-09 合并 `mod-appearance-corners-20261208`，实机验收通过 CI `#48204884675` / `53f0800`；远端 `GP1250409/OpenMinis`）
 - **历史与阶段交接文档**：
+  - [HANDOFF-20261206-CHAT-THEME-COLORS.md](./HANDOFF-20261206-CHAT-THEME-COLORS.md)（2026-12-06 全局主题配色与壁纸卡片协调基线）
   - [HANDOFF-20261205-HOME-SETTINGS.md](./HANDOFF-20261205-HOME-SETTINGS.md)（2026-12-05 验收基线 & 首页会话列表 / 设置页面改造交接）
   - [CHANGELOG-20261112.md](./CHANGELOG-20261112.md)（`show_ui` 卡片与工具过程折叠基线）
   - [HANDOFF-20261126-CHAT-SCROLL-PERF.md](./HANDOFF-20261126-CHAT-SCROLL-PERF.md)（地图 / Markdown 表格 / 图片滚动性能优化）
@@ -73,6 +74,16 @@
    - `ContentView.swift` 通过 `browserAwareSheet(..., isFullScreen: { $0 == .settings })` 经由单一 `.fullScreenCover` 路由全屏展示 `SettingsSheet`（彻底消除 `.sheet` 顶部缩小露出的首页叠层），并移除原 `LiquidGlassSheetChrome()`。
    - `NagramSettingsChrome` 在 `SettingsSheet` 所属 `UINavigationController` 上安装透明 `UINavigationBarAppearance` + `NagramEdgeEffectUIView`（`band + 24`、`.systemGroupedBackground`），自动覆盖设置主页及全部 push 进入的二级/三级设置菜单，关闭液态玻璃时即时还原。
    - 图标体系：`NagramSettingsIconBadge` / `NagramSettingsAssetIconBadge` 采用 `29×29pt` 连续圆角矩形（`cornerRadius = 7.5pt`、符号 `15pt` semibold、柔和渐变底），统一替换设置主页全部 21 项及二级设置菜单的旧 `21×21pt` 小圆圈图标。
+   - 性能基线：`NagramSettingsChrome` push 阶段不执行整页同步 `layoutIfNeeded()`（3× → 1×）；`ProviderConfigStore.visibleEntryCountsByInstance()` 单次 O(M) 计数；`ModelGroupsView` 预建 `entryById` 映射；`TelegramWallpaperPreviewTile` 后台 `Task.detached` 渲染并在 `SettingsSheet.task` 预热前 6 张壁纸。
+7. **首页顶部搜索栏、标题对齐与全局胶囊按压动效（2026-12-09 合入 `mod`）**
+   - 顶部搜索栏（`SidebarTopSearchBar`，外观设置开关 `sidebarTopSearchBarEnabled` 默认关闭）：冷启动及异步载入后默认隐藏于导航栏上方，下滑展开、上滑按 Nagram 曲线折叠；激活态隐藏顶栏、全中文「搜索」占位、空白遮罩；外层 `sessionList` 使用具象 `ZStack` 锚定搜索栏，输入首字符切换搜索列表时保持 `TextField` 身份与键盘/拼音聚焦不中断。
+   - 首页章节标签（`置顶` / `最近` / `分组` / `本周`）：统一 `.padding(.leading, 22)`，四组左缘垂直对齐，双字文字中心落在 `37.0pt`，精准居中于左上角 `44pt` `⚙️` 胶囊正下方（不受右侧 `>` / `⌄` 影响）。
+   - 全局胶囊弹性按压与转场：首页 `⚙️`、`>_`、`alarm` 使用纯 UIKit `NagramNavBarIconCapsuleButton` 驱动原生 `NagramHighlightGestureRecognizer` 弹性放大；`Home <-> Chat` 主 `NavigationStack` 接入 `NagramMainNavPlatterCoordinator`（`Home -> Chat` 标题零延迟直入）。
+8. **消息点击显示时间与回复耗时胶囊（2026-12-09 合入 `mod`）**
+   - 用户气泡点击切换发送时间（从 `RawMessage.createdAt` 恢复），经由 `withoutAnimation` + 锚点保持消除页面跳动。
+   - 助手用量胶囊前置端到端响应耗时并与 Token 统计单空格紧凑衔接（如 `3.4s ctx:56k in:56k out:29 cache:256`、`1m12s`）。
+9. **全局外观同步、代码块/表格圆角与预览顶栏羽化（2026-12-09 合入 `mod`）**
+   - `AppAppearanceSync` 通过 `UIWindow.overrideUserInterfaceStyle` 驱动浅色/深色/跟随系统即时切换；代码块采用 `20pt` 连续圆角 + 动态 `0.5pt` 边框，Markdown 表格采用 `14pt` 连续圆角；Markdown/文本/HTML/链接/文件预览 Sheet 统一挂载页面底色羽化顶栏，且关闭 Sheet 后保持自定义聊天顶栏不恢复透明系统导航栏。
 
 ---
 
