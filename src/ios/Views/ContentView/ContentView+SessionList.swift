@@ -16,7 +16,13 @@ extension ContentView {
 
     @ViewBuilder
     func sessionList(useNavigationLinks: Bool) -> some View {
-        Group {
+        // Concrete ZStack (NOT transparent Group): modifiers like
+        // `.modifier(SidebarNavigationChrome)` and `.overlay(alignment: .top) { SidebarTopSearchBar(...) }`
+        // must stay anchored to ONE identity-stable container so swapping
+        // `stackList` between `nativeAccordionSidebar` and `ScrollViewReader`
+        // when the user types the 1st search character (`isSearching`: false → true)
+        // never destroys the active TextField or dismisses the keyboard.
+        ZStack {
             if useNavigationLinks {
                 stackList
             } else {
@@ -74,7 +80,7 @@ extension ContentView {
         // [T-ios-migration-timer-toolbar-uaf-crash / T-ios-migration-timer-sessionlist-uaf-crash]
         // Own the migration-subtitle refresh driver here, on the stable sidebar list
         // body, instead of on the churny toolbar principal item (see `titleLabel`).
-        // This Group has identity-stable lifetime across the sidebar's life — the
+        // This ZStack has identity-stable lifetime across the sidebar's life — the
         // inner if/else only swaps which List renders, the wrapper itself is never
         // torn down — so the driver isn't rebuilt when the list content changes.
         //
@@ -94,7 +100,7 @@ extension ContentView {
         // [T-ios-soul-name-sidebar-stale] Refresh the sidebar title from SOUL.md.
         // Moved here off the churny toolbar `titleLabel` Text (which rebuilds on
         // every canOpenSync/soulName/migrationSubtitle/isSelecting change) for the
-        // same reason as the migration timer above: this Group's identity is stable
+        // same reason as the migration timer above: this ZStack's identity is stable
         // across the sidebar's life, so the sink is never torn down mid-transaction
         // and can't drop a .soulMdChanged notification arriving during reconstruction.
         .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
@@ -255,11 +261,6 @@ extension ContentView {
         } else {
             ScrollViewReader { scrollProxy in
                 stackListBody(scrollProxy: scrollProxy)
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        if sidebarTopSearchBarEnabled && showSearchBar {
-                            Color.clear.frame(height: SidebarTopSearchMetrics.slotHeight)
-                        }
-                    }
             }
         }
     }

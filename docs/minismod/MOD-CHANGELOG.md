@@ -107,6 +107,15 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-appearance-corners-20261208` · 2026-12-09 · 修复首页顶部搜索框输入首字符键盘退出 + 首页分组标题与左上角胶囊居中对齐
+- **问题根因**（实机验收 `#48193300578` 反馈）：
+  1. **搜索框输入第 1 个字符即退出键盘**：`ContentView+SessionList.swift` 的 `sessionList(useNavigationLinks:)` 使用透明容器 `Group { ... }` 包裹 `stackList`，SwiftUI 会将挂在 `Group` 上的 `.overlay(alignment: .top) { SidebarTopSearchBar(...) }` 与 `.modifier(SidebarNavigationChrome)` 分发到内部 `if/else` 两个分支；输入第 1 个字符使 `isSearching` 从 `false → true`，`stackList` 从 `nativeAccordionSidebar` 切换到 `ScrollViewReader` 时把原分支连同 `SidebarTopSearchBar` 及其 `TextField` 一起销毁重建，导致第一响应者丢失、键盘瞬间收起（同时 `stackList` 与 `stackListBody` 还叠加了两层 `56pt` 顶部 `safeAreaInset`）。
+  2. **「置顶」「最近」「分组」标题相对左上角 `⚙️` 胶囊明显靠右**：左上角 `44pt` 圆形设置胶囊位于 `x = 16...60pt`（中心 `38pt`），而 `ContentView+NativeAccordion.swift` 使用了 `.padding(.leading, 27)`，使「分组」（`27...57pt`，中心 `42pt`）和「置顶 ⌄」（`27...72pt`，中心 `49.5pt`）整体向右偏移。
+- **改动方案**：
+  1. **`ContentView+SessionList.swift`**：将 `sessionList(useNavigationLinks:)` 外层透明 `Group` 改为具象 `ZStack`，让 `SidebarTopSearchBar`（及 `SidebarNavigationChrome`、空查询遮罩、迁移刷新 `.task`）真正锚定在身份稳定的根容器上，在 `nativeAccordionSidebar` 与 `ScrollViewReader` 切换时绝不销毁 `TextField` 或中断拼音输入；同步移除 `stackList` 上与 `stackListBody` 重复的 `.safeAreaInset(edge: .top)`。
+  2. **`ContentView+NativeAccordion.swift`**：将章节标签 `.padding(.leading, 27)` 调整为 `.padding(.leading, 20)`（与 iOS 原生列表章节左缩进一致），使「置顶 ⌄」「最近 ⌄」视觉重心落在 `~38.5pt`、「分组」「本周」居于 `20...50pt`，与上方 `16...60pt` 的 `⚙️` 胶囊光学居中对齐。
+  3. **`scripts/nagram_optics_menu_regression.py`**：更新 `.padding(.leading, 20)` 契约并新增 `sessionList` 使用 `ZStack` 保持顶部搜索栏身份稳定的回归校验。
+
 ### `mod-appearance-corners-20261208` · 2026-12-09 · 收紧用量胶囊内用时与 Token 统计的间距
 - **改动目的**：等宽字体下 `"3.4s · ctx:56k"` 中的 `" · "` 占满 3 个字符格、与后续 `ctx:56k in:56k` 间距不统一且浪费横向空间。
 - **改动方案**：[BridgedAssistantFooterV3.swift](file:///home/iphone/OpenMinis/src/ios/Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedAssistantFooterV3.swift) 与 [ChatMessageViews.swift](file:///home/iphone/OpenMinis/src/ios/Views/Chat/ChatMessageViews.swift) 去掉多余的 `" ·"` 分隔符，改为单空格拼接（`3.4s ctx:56k in:56k out:29 cache:256`），并将 `>= 60s` 格式同步收紧为 `1m12s` / `1h5m`。

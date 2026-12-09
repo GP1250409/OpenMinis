@@ -718,8 +718,8 @@ def check_wiring_contracts():
          and 'container.layer.borderWidth = 0.5' in code_block_att
          and 'scrollView.layer.cornerRadius = min(theme.tableCornerRadius, stackHeight / 2)' in table_att
          and 'scrollView.layer.cornerCurve = .continuous' in table_att
-         and '.padding(.leading, 27)' in native_accordion,
-         'Code blocks avoid Default-light double-darkening and use 20pt continuous capsule corners + dynamic 0.5pt hairline borders, Markdown tables use 14pt continuous corners, and home section labels align vertically with the Settings gear icon'),
+         and '.padding(.leading, 20)' in native_accordion,
+         'Code blocks avoid Default-light double-darkening and use 20pt continuous capsule corners + dynamic 0.5pt hairline borders, Markdown tables use 14pt continuous corners, and home section labels align optically beneath the top-left Settings capsule'),
         (minis_media.count('LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)') >= 3
          and 'private final class MinisPreviewTextView: UITextView' in minis_media
          and 'MinisTextView(text: text)\n                        .ignoresSafeArea(.container, edges: [.top, .bottom])' in minis_media
@@ -743,8 +743,9 @@ def check_wiring_contracts():
          and 'updateTopSearchBarProgress()' in accordion
          and 'scrollViewWillEndDragging(' in accordion
          and 'if !sidebarTopSearchBarEnabled {' in fab
-         and 'SidebarTopSearchBar(' in session_list,
-         'AppearanceSettingsView exposes default-OFF Home Top Search Bar toggle right after Liquid Glass, and Home renders Nagram scroll-collapsing top search bar while hiding the bottom search FAB'),
+         and 'SidebarTopSearchBar(' in session_list
+         and 'ZStack {\n            if useNavigationLinks {' in session_list,
+         'AppearanceSettingsView exposes default-OFF Home Top Search Bar toggle right after Liquid Glass, and Home renders Nagram scroll-collapsing top search bar on an identity-stable ZStack while hiding the bottom search FAB'),
         # 30. Full Nagram TouchEffect (unclipped light-mode nav bar & UIControl host resolution) + all Settings push subpages on .nagramSettingsTrailingBar
         ('guard showsShadow else { return }' not in optics
          and 'className.contains("ButtonBarButton")' in optics
