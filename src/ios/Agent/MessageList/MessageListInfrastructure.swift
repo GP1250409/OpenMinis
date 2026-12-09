@@ -774,6 +774,9 @@ class SelfSizingCell: UICollectionViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        for key in ["nagramSendTransform", "nagramSendOpacity"] {
+            layer.removeAnimation(forKey: key)
+        }
         // [T-toolgroup-accordion] A recycled cell must not inherit the previous
         // row's clip window, whether the reuse path or a new configuration
         // comes first (one override only — a second one is a compile error,
@@ -1206,6 +1209,14 @@ final class NoAnimationCollectionView: UICollectionView {
 final class MessageListViewController: UIViewController {
     var collectionView: UICollectionView!
     var messageListLayout: MessageListLayout!
+    /// Invoked synchronously when UIKit updates the host VC's safe area insets
+    /// (e.g. bottom 34pt ↔ 0pt during keyboard presentation/dismissal).
+    var onSafeAreaInsetsChanged: (() -> Void)?
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        onSafeAreaInsetsChanged?()
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()

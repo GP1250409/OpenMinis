@@ -105,7 +105,8 @@ extension CollectionViewMessageListV3.Coordinator {
                   let cv = viewController?.collectionView, cv.window != nil,
                   cv.bounds.height > 0, cv.contentSize.height > 0 else { return nil }
             let base = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
-            guard let bottom = bottomRestingOffset(cv, bottomInsetBase: base) else { return nil }
+            let effectiveBase = effectiveBottomInsetBase(cv, rawBase: base)
+            guard let bottom = bottomRestingOffset(cv, bottomInsetBase: effectiveBase) else { return nil }
             return ChatCapsuleReadingProgressGeometry.fraction(
                 offset: cv.contentOffset.y,
                 top: -cv.adjustedContentInset.top,
@@ -373,6 +374,130 @@ extension CollectionViewMessageListV3.Coordinator {
         /// `baseBottomInset + (needs ? overflow : 0)`.
         ///
         /// Returns true if compensation is currently active.
+        /// UIKit automatically adds `cv.safeAreaInsets.bottom` on top of
+        /// `cv.contentInset.bottom` (`contentInsetAdjustmentBehavior = .automatic`).
+        /// When `ignoresBottomSafeArea` is active (Dock-positioned composer),
+        /// `rawBase` already measures from the physical bottom edge, so cancel
+        /// `cv.safeAreaInsets.bottom` synchronously to keep
+        /// `cv.adjustedContentInset.bottom == rawBase` invariant.
+        func effectiveBottomInsetBase(_ cv: UIScrollView, rawBase: CGFloat) -> CGFloat {
+            ignoresBottomSafeArea ? max(0, rawBase - cv.safeAreaInsets.bottom) : rawBase
+        }
+
+        /// Register single-owner keyboard transition observers once per
+        /// attached collection view (`keyboardSubs` auto-cancels on deinit).
+        func installKeyboardTransitionObservers() {
+            keyboardSubs.removeAll()
+            let nc = NotificationCenter.default
+            nc.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] note in
+                    self?.handleKeyboardWillChangeFrame(note)
+                }
+                .store(in: &keyboardSubs)
+            nc.publisher(for: UIResponder.keyboardDidShowNotification)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in
+                    self?.handleKeyboardDidSettle()
+                }
+                .store(in: &keyboardSubs)
+            nc.publisher(for: UIResponder.keyboardDidHideNotification)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in
+                    self?.handleKeyboardDidSettle()
+                }
+                .store(in: &keyboardSubs)
+        }
+
+        /// Armed when `inputFocused` transitions while the user is pinned at
+        /// the bottom. Lets keyboard notifications own the follow-bottom move
+        /// with a safety fallback for hardware/undocked keyboards that never
+        /// emit `keyboardDidShow` / `keyboardDidHide`.
+        func armKeyboardBottomFollow() {
+            shouldFollowBottomOnKeyboardTransition = true
+            isKeyboardTransitionActive = true
+            keyboardFollowToken &+= 1
+            let token = keyboardFollowToken
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
+                guard let self, self.keyboardFollowToken == token else { return }
+                self.handleKeyboardDidSettle()
+            }
+        }
+
+        private func handleKeyboardWillChangeFrame(_ note: Notification) {
+            guard shouldFollowBottomOnKeyboardTransition,
+                  scrollMode == .autoScrolling,
+                  let cv = viewController?.collectionView,
+                  !cv.isTracking, !cv.isDecelerating else { return }
+            isKeyboardTransitionActive = true
+            let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval) ?? 0.25
+            let rawCurve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
+            let options = UIView.AnimationOptions(rawValue: rawCurve << 16).union([.beginFromCurrentState, .allowUserInteraction])
+            // Wait one runloop turn so SwiftUI/UIKit applies the keyboard-resized
+            // bounds & safeAreaInsets, then glide `contentOffset.y` along the
+            // keyboard's exact animation curve.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.shouldFollowBottomOnKeyboardTransition,
+                      self.scrollMode == .autoScrolling,
+                      let cv = self.viewController?.collectionView,
+                      !cv.isTracking, !cv.isDecelerating else { return }
+                self.handleSafeAreaInsetsChanged()
+                let rawBase = self.searchHidesComposer ? Self.searchBottomInset : self.baseBottomInset
+                let effectiveBase = self.effectiveBottomInsetBase(cv, rawBase: rawBase)
+                guard let target = self.bottomRestingOffset(cv, bottomInsetBase: effectiveBase),
+                      abs(cv.contentOffset.y - target) > 1.0 else { return }
+                if duration > 0.01 && !UIAccessibility.isReduceMotionEnabled {
+                    UIView.animate(withDuration: duration, delay: 0, options: options) {
+                        cv.contentOffset.y = target
+                    }
+                } else {
+                    cv.contentOffset.y = target
+                }
+            }
+        }
+
+        private func handleKeyboardDidSettle() {
+            let wasFollowing = shouldFollowBottomOnKeyboardTransition
+            isKeyboardTransitionActive = false
+            shouldFollowBottomOnKeyboardTransition = false
+            guard wasFollowing,
+                  scrollMode == .autoScrolling,
+                  let cv = viewController?.collectionView,
+                  !cv.isTracking, !cv.isDecelerating else { return }
+            handleSafeAreaInsetsChanged()
+            let rawBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
+            let effectiveBase = effectiveBottomInsetBase(cv, rawBase: rawBase)
+            guard let target = bottomRestingOffset(cv, bottomInsetBase: effectiveBase),
+                  abs(cv.contentOffset.y - target) > 1.5 else {
+                syncScrollFlags()
+                return
+            }
+            scrollToBottomNow(animated: true)
+        }
+
+        /// Synchronously re-balances `cv.contentInset.bottom` at the exact
+        /// UIKit layout pass where `cv.safeAreaInsets.bottom` changes (34 ↔ 0
+        /// on keyboard presentation/dismissal), keeping
+        /// `cv.adjustedContentInset.bottom` invariant with zero bounce.
+        func handleSafeAreaInsetsChanged() {
+            guard ignoresBottomSafeArea, let cv = viewController?.collectionView else { return }
+            let rawBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
+            guard rawBase > 0 else {
+                lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
+                return
+            }
+            let newSafeBottom = cv.safeAreaInsets.bottom
+            guard abs(newSafeBottom - lastAppliedBottomSafeArea) > 0.5 else { return }
+            let prevBase = max(0, rawBase - lastAppliedBottomSafeArea)
+            let priorInflation = max(0, cv.contentInset.bottom - prevBase)
+            let newBase = max(0, rawBase - newSafeBottom)
+            lastAppliedBottomSafeArea = newSafeBottom
+            let targetInset = newBase + priorInflation
+            if abs(cv.contentInset.bottom - targetInset) > 0.5 {
+                cv.contentInset.bottom = targetInset
+            }
+        }
+
         @discardableResult
         func applySubViewportCompensation(caller: String = "?", forceRelax: Bool = false) -> Bool {
             guard let cv = viewController?.collectionView else { return false }
@@ -383,8 +508,11 @@ extension CollectionViewMessageListV3.Coordinator {
             // just inflated and concluding we don't need to inflate any more.
             // [T-in-chat-search] Not while searching: the composer it makes
             // room for is hidden (see `searchHidesComposer`).
-            let bottomInsetBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
-            let visibleH = cv.bounds.height - safeAreaTop - bottomInsetBase
+            let rawBottomBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
+            let bottomInsetBase = effectiveBottomInsetBase(cv, rawBase: rawBottomBase)
+            lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
+            let physicalBottomBase = ignoresBottomSafeArea ? rawBottomBase : (rawBottomBase + cv.safeAreaInsets.bottom)
+            let visibleH = cv.bounds.height - safeAreaTop - physicalBottomBase
             let overflow = cv.contentSize.height - visibleH
             // Active compensation: content overflows but UIKit thinks no scroll
             // is needed. UIKit's natural maxContentOffset is
@@ -393,7 +521,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // omitting it under-counts maxOffset by safeAreaTop (~116pt) and
             // wrongly engages compensation when content already fits naturally.
             let rawMaxOff = cv.contentSize.height - cv.bounds.height
-                          + bottomInsetBase + safeAreaTop
+                          + physicalBottomBase + safeAreaTop
             let needsCompensation = overflow > 0 && rawMaxOff <= 0
             let prevBottomInset = cv.contentInset.bottom
 
@@ -466,7 +594,7 @@ extension CollectionViewMessageListV3.Coordinator {
             if StatusBarScrollToTopPolicy.allowsBottomPin(
                    isActive: statusBarScrollToTop.isActive,
                    isAutoScrolling: scrollMode == .autoScrolling,
-                   isAnimatingScrollToBottom: isAnimatingScrollToBottom),
+                   isAnimatingScrollToBottom: isAnimatingScrollToBottom || isKeyboardTransitionActive),
                let target = bottomRestingOffset(cv, bottomInsetBase: bottomInsetBase),
                abs(cv.contentOffset.y - target) > 0.5 {
                 cv.contentOffset.y = target
@@ -588,7 +716,8 @@ extension CollectionViewMessageListV3.Coordinator {
             // Inset bookkeeping only while animating: the pin inside is skipped
             // for the flight (see `bottomRestingOffset` for the target).
             applySubViewportCompensation(caller: "scrollToBottom")
-            let bottomInsetBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
+            let rawBottomBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
+            let bottomInsetBase = effectiveBottomInsetBase(cv, rawBase: rawBottomBase)
             guard let target = bottomRestingOffset(cv, bottomInsetBase: bottomInsetBase) else {
                 isAnimatingScrollToBottom = false
                 syncScrollFlags()

@@ -30,32 +30,41 @@ struct ChatScreenshotPreviewSheet: View {
                     .padding(.vertical, 16)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(UIColor.systemBackground).ignoresSafeArea())
+            .background(ChatColors.sheetBg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    HStack(spacing: 16) {
-                        Button {
-                            copyImage(image)
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 14))
-                        }
-                        Button {
-                            shareImage(image)
-                        } label: {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                        Button {
-                            saveImageToPhotos(image)
-                        } label: {
-                            Image(systemName: "square.and.arrow.down")
-                        }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        copyImage(image)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 14, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareImage(image)
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        saveImageToPhotos(image)
+                    } label: {
+                        Image(systemName: "square.and.arrow.down")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
             }
@@ -64,10 +73,10 @@ struct ChatScreenshotPreviewSheet: View {
                 if let toast {
                     Text(toast)
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(Color(UIColor.systemBackground))
+                        .foregroundStyle(ChatColors.background)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Color(UIColor.label).opacity(0.75))
+                        .background(ChatColors.primaryText.opacity(0.75))
                         .clipShape(Capsule())
                         .padding(.bottom, 32)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))

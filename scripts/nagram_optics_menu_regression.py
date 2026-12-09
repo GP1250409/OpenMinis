@@ -1,0 +1,1210 @@
+#!/usr/bin/env python3
+"""
+Nagram Optics, Edge Feathering & Pure UIKit Context Menu Regression Gate.
+Runs on Linux & macOS (Tier 1 static parse + Tier 2 executable Swift logic & wiring contracts).
+"""
+from pathlib import Path
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+IOS = ROOT / 'src/ios'
+
+
+def read(rel: str) -> str:
+    return (IOS / rel).read_text(encoding='utf-8')
+
+
+def slice_between(text: str, start: str, end: str, label: str) -> str:
+    i = text.find(start)
+    assert i >= 0, f'missing start marker for {label}: {start}'
+    j = text.find(end, i + len(start))
+    assert j >= 0, f'missing end marker for {label}: {end}'
+    return text[i + len(start):j]
+
+
+def check_wiring_contracts():
+    optics = read('Views/ContentView/Support/NagramOptics.swift')
+    wallpaper = read('Views/Chat/AIChatView/Support/ChatWallpaper.swift')
+    popover = read('Views/ContentView/Support/LiquidGlassPopoverMenu.swift')
+    surface = read('Views/ContentView/Support/LiquidGlassSurface.swift')
+    nav_mod = read('Views/Chat/AIChatView/Toolbar/NavBarModifiers.swift')
+    input_bar = read('Views/Chat/AIChatView/AIChatView+InputBar.swift')
+    input_popups = read('Views/Chat/AIChatView/AIChatView+InputPopups.swift')
+    ai_chat = read('Views/Chat/AIChatView/AIChatView.swift')
+    link_drop = read('Views/Chat/AIChatView/AIChatView+LinkAndDrop.swift')
+    minis_app = read('MinisApp.swift')
+    browser_mgr = read('Agent/BrowserUse/BrowserUseManager.swift')
+    sidebar_chrome = read('Views/ContentView/Sidebar/SidebarNavigationChrome.swift')
+    floating_surface = read('Views/ContentView/Sidebar/FloatingSidebarSurface.swift')
+    native_accordion = read('Views/ContentView/ContentView+NativeAccordion.swift')
+    accordion = read('Views/ContentView/Sidebar/NativeAccordionList.swift')
+    accordion_layout = read('Views/ContentView/Sidebar/AccordionCollectionLayout.swift')
+    rows = read('Views/ContentView/Sidebar/SessionListRows.swift')
+    fab = read('Views/ContentView/ContentView+FAB.swift')
+    infra = read('Agent/MessageList/MessageListInfrastructure.swift')
+    grouped_list = read('Views/ContentView/Support/NagramGroupedListStyle.swift')
+    settings_chrome = read('Views/ContentView/Support/NagramSettingsChrome.swift')
+    content_view = read('Views/ContentView/ContentView.swift')
+    settings_sheet = read('Views/Settings/SettingsSheet.swift')
+    backup_icon = read('Views/Settings/BackupCategoryIcon.swift')
+    shared_folders = read('Views/Settings/SharedFoldersSettingsView.swift')
+    storage_mgmt = read('Views/Settings/StorageManagementView.swift')
+    mount_detail = read('Views/Settings/MountDetailView.swift')
+    backup_settings = read('Views/Settings/BackupSettingsView.swift')
+    backup_restore_container = read('Views/Settings/BackupAndRestoreView.swift')
+    cloud_sync = read('Views/Settings/CloudSyncSettingsView.swift')
+    env_vars = read('Views/Settings/EnvironmentVariablesView.swift')
+    helper_settings = read('Views/Settings/HelperSettingsView.swift')
+    provider_instances = read('Views/Providers/ProviderInstancesView.swift')
+    delete_sheet = read('Views/ContentView/Sheets/DeleteConfirmSheet.swift')
+    export_sheet = read('Views/ContentView/Sheets/ExportPreviewSheet.swift')
+    selection_toolbar = read('Views/ContentView/ContentView+SelectionToolbar.swift')
+    file_browser = read('Views/Rootfs/FileBrowserView.swift')
+    chat_share = read('Views/Chat/ChatShareSelectionView.swift')
+    compact_sheet = read('Views/Chat/AIChatView/Sheets/CompactSummarySheet.swift')
+    session_memory = read('Views/Chat/SessionMemoryView.swift')
+    unified_model_picker = read('Views/Providers/UnifiedModelPicker.swift')
+    browser_sheet = read('Agent/BrowserUse/BrowserSheetView.swift')
+    model_groups = read('Views/Providers/ModelGroupsView.swift')
+    mounted_folders = read('Views/Settings/MountedFoldersSettingsView.swift')
+    offload_perms = read('Views/Settings/OffloadPermissionSettingsView.swift')
+    log_mgmt = read('Views/Settings/LogManagementView.swift')
+    session_list = read('Views/ContentView/ContentView+SessionList.swift')
+    chat_colors = read('Views/Chat/AIChatView/Support/ChatColors.swift')
+    chat_input_bar = read('Views/Chat/ChatInputBar.swift')
+    assistant_block = read('Views/Chat/AssistantBlockView.swift')
+    footer_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedAssistantFooterV3.swift')
+    user_ask = read('Views/Chat/UserAskCardView.swift')
+    helper_block = read('Views/Chat/HelperBlockView.swift')
+    tool_live = read('Views/Chat/ToolLiveSheet.swift')
+    chat_export = read('Views/Chat/ChatExportRenderer.swift')
+    minis_media = read('Views/Chat/MinisMediaViews.swift')
+    web_preview = read('Views/Chat/WebPreviewSheet.swift')
+    table_att = read('Views/Chat/Markdown/Attachments/Table/TableAttachment.swift')
+    minis_toast = read('Views/Chat/Markdown/Support/MinisToast.swift')
+    nav_title = read('Views/Chat/AIChatView/AIChatView+NavigationTitle.swift')
+    composer_surface = read('Views/Chat/AIChatView/Composer/ComposerSurface.swift')
+    toolbar_host = read('Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift')
+    offload_dialog = read('Views/Chat/OffloadPermissionDialog.swift')
+    sidebar_surfaces = read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+    session_row = read('Views/ContentView/Sidebar/SessionRow.swift')
+    markdown_bridge = read('Views/Chat/Markdown/Bridge/SelectableMarkdownView.swift')
+    markdown_coord = read('Views/Chat/Markdown/Bridge/SelectableMarkdownView+Coordinator.swift')
+    mcp_view = read('Views/MCP/MCPIntegrationsView.swift')
+    icloud_backup = read('Views/Backup/ICloudBackupView.swift')
+    minis_ui_view = read('Views/Chat/AIChatView/MinisUI/MinisUIView.swift')
+    minis_ui_map = read('Views/Chat/AIChatView/MinisUI/MinisUIMapView.swift')
+    markdown_theme = read('Views/Chat/Markdown/Support/MarkdownTheme.swift')
+    code_block_att = read('Views/Chat/Markdown/Attachments/CodeBlockAttachment.swift')
+    layout_mgr = read('Views/Chat/Markdown/TextKit/MinisLayoutManager.swift')
+    table_cell_views = read('Views/Chat/Markdown/Attachments/Table/TableCellViews.swift')
+    v3_bindings = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Bindings.swift')
+    v3_sheets = read('Agent/MessageList/CollectionViewMessageListV3/Sheets/MessageListV3SheetPresenters.swift')
+    ai_chat_messages = read('Views/Chat/AIChatView/AIChatView+MessagesArea.swift')
+    move_sheet = read('Views/Chat/AIChatView/Sheets/MoveToSessionSheet.swift')
+    skills_mgmt = read('Views/Skills/SkillsManagementView.swift')
+    session_skills = read('Views/Chat/SessionSkillsView.swift')
+    skill_store = read('Agent/Session/SkillStore.swift')
+    chat_search_bar = read('Views/Chat/AIChatView/Overlays/ChatSearchBar.swift')
+    ish_terminal = read('Views/Rootfs/ISHTerminalView.swift')
+    mcp_integrations = read('Views/MCP/MCPIntegrationsView.swift')
+    usage_stats = read('Views/Chat/UsageStatsView.swift')
+    thinking_rules = read('Views/Providers/ThinkingRulesSection.swift')
+    model_group_detail = read('Views/Providers/ModelGroupDetailView.swift')
+    appearance_settings = read('Views/Settings/AppearanceSettingsView.swift')
+    chat_msg_views = read('Views/Chat/ChatMessageViews.swift')
+    composer_controls = read('Views/Chat/AIChatView/AIChatView+ComposerControls.swift')
+    mic_button = read('Views/Chat/AIChatView/Composer/MicButton.swift')
+    send_button = read('Views/Chat/AIChatView/Composer/ChatSendButton.swift')
+    inline_voice = read('Views/Chat/Voice/InlineVoiceInputView.swift')
+    soul_settings = read('Views/Settings/SoulSettingsView.swift')
+    memory_mgmt = read('Views/Settings/MemoryManagementView.swift')
+    content_layout = read('Views/ContentView/ContentView+Layout.swift')
+    sidebar_toolbar = read('Views/ContentView/ContentView+SidebarToolbar.swift')
+    audio_playback = read('Views/Chat/Media/AudioPlayback.swift')
+    chat_models = read('Agent/Chat/ChatModels.swift')
+    chat_store_models = read('Agent/Chat/ChatStoreModels.swift')
+    raw_conv = read('Agent/Chat/RawMessage+Conversion.swift')
+    agent_loop = read('Agent/Chat/AIChatViewModel+AgentLoop.swift')
+    vm_persist = read('Agent/Chat/AIChatViewModel+Persistence.swift')
+    whole_msg_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedWholeMessageV3.swift')
+    footer_height_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+FooterHeight.swift')
+    msg_layout = read('Agent/MessageList/MessageListLayout.swift')
+    v3_snapshot = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Snapshot.swift')
+
+    checks = [
+        # 1. Nagram Optics runtime & parameters
+        ('CABackdropLayer' in optics and 'gaussianBlur' in optics and 'colorMatrix' in optics and 'variableBlur' in optics,
+         'NagramOptics declares CABackdropLayer + gaussianBlur + colorMatrix + variableBlur'),
+        ('2.6705' in optics or '2.67' in optics, 'NagramOptics uses Nagram saturation colorMatrix'),
+        ('NagramOpticsThemeBridge' in optics, 'NagramOptics stays zero-dependency via NagramOpticsThemeBridge'),
+        ('NagramOpticsBridgeInstaller.installIfNeeded()' in minis_app,
+         'MinisApp installs NagramOpticsThemeBridge on launch'),
+        # 2. Seamless wallpaper & edge feathering (Option A Nagram proportions)
+        ('ChatWallpaperBackdropView()' in ai_chat, 'AIChatView mounts ChatWallpaperBackdropView'),
+        ('NagramChatEdgeEffect' in nav_mod and 'edge: .top' in nav_mod and 'chatCapsuleHeight + 40' in nav_mod,
+         'NavBarModifiers uses NagramChatEdgeEffect(.top) with Option A veilHeight (topSafeArea + 84)'),
+        ('b.height - 24.0' in optics and 'maxBlurRadius: CGFloat = 1.0' in optics and 'vb.maxBlurRadius = 1.0' in optics,
+         'NagramEdgeEffectUIView uses Option A blurHeight (height - 24) and maxBlurRadius = 1.0'),
+        ('reduce ? 0.96 : 0.75' in optics and '(edge == .top) ? 0.85 : 0.94' in optics,
+         'NagramEdgeEffectUIView uses Option A top alphas (0.75 wallpaper / 0.85 solid)'),
+        ('NagramChatEdgeEffect' in input_bar and 'edge: .bottom' in input_bar,
+         'AIChatView+InputBar uses NagramChatEdgeEffect(.bottom)'),
+        ('NagramEdgeEffectUIView' in sidebar_chrome and 'fallbackPageBackground()' in sidebar_chrome and 'band + 24' in sidebar_chrome,
+         'SidebarNavigationChrome uses NagramEdgeEffectUIView with bridged theme color and band + 24 flush blur'),
+        ('[.top, .bottom]' in floating_surface and 'LiquidGlassLegacySettings.defaultsKey' in floating_surface,
+         'FloatingSidebarSurface extends native session list behind top navigation chrome when Liquid Glass is active'),
+        ('resolvedTopInset()' in accordion and 'viewSafeAreaInsetsDidChange()' in accordion and 'lastKnownNavBarBottom' in accordion,
+         'NativeAccordionController resolves nav-bar top inset safely without push/pop jump'),
+        ('.ultraThinMaterial' not in native_accordion and 'Color.clear' in native_accordion and 'fallbackPageBackground()' in native_accordion,
+         'StickySectionLabelBackdrop uses transparent Color.clear under Liquid Glass without gray strip'),
+        ('min(max(y, top), ends[indexPath.section] + translation - s.labelHeight)' in accordion_layout,
+         'AccordionCollectionLayout keeps section labels sticky below the navigation bar'),
+        # 3. Pure UIKit window-hosted context menu (no modal VC stealing keyboard)
+        ('NagramContextMenuOverlayView' in popover and 'sourceWindow' in popover,
+         'LiquidGlassPopoverMenu hosts overlay directly in UIWindow'),
+        ('present(vc' not in popover and '.present(controller' not in popover,
+         'LiquidGlassPopoverMenu never presents a modal VC that drops the keyboard'),
+        ('NagramGlassUIView' in popover, 'LiquidGlassPopoverMenu uses real NagramGlassUIView'),
+        ('NagramGlassSwiftUIBackdrop' in surface, 'LiquidGlassSurface routes to NagramGlassSwiftUIBackdrop'),
+        ('NagramKeyboardTracker.shared.start()' in popover and 'UIResponder.keyboardWillChangeFrameNotification' in popover,
+         'NagramKeyboardTracker observes keyboard frame notifications globally'),
+        ('expandedItemID' in popover and 'toggleSubmenu' in popover and 'pageStack' not in popover,
+         'NagramMenuPageView uses inline submenu expansion without page-push jump'),
+        ('maxWidth - 26' not in popover and 'reserveLeadingGutter' in popover,
+         'Leading disclosure chevron sits in left gutter aligned with sibling titles'),
+        ('showsVerticalScrollIndicator = scrollable' in popover and 'alwaysBounceVertical = scrollable' in popover,
+         'Overflowing menus enable vertical bounce and scroll indicators'),
+        ('composerAnchorProbe' in ai_chat and 'LiquidGlassAnchorProbeView(probe: composerAnchorProbe)' in input_bar,
+         'Composer card exposes live LiquidGlassAnchorProbe for + attachment menu'),
+        ('CADisplayLink' in popover and 'liveWindowFrame' in popover,
+         'Anchored popovers track live anchor view frames smoothly across keyboard animations'),
+        # 4. Input popups live backdrop (no compositingGroup flattening)
+        (re.search(r'^\s*\.compositingGroup\(\)', input_popups, re.M) is None,
+         'AIChatView+InputPopups does not flatten CABackdropLayer'),
+        # 5. Chat links open primary BrowserSheetView + Browser KVO for back/forward
+        ('openChatLinkInPrimaryBrowser' in link_drop, 'Chat links open primary BrowserSheetView'),
+        (r'\.canGoBack' in browser_mgr and r'\.canGoForward' in browser_mgr,
+         'BrowserUseManager observes WKWebView.canGoBack and .canGoForward via KVO'),
+        # 6. Home sidebar theme consistency + synchronous Search FAB
+        ('ThemedSidebarPageBackground' in rows, 'SessionListRows uses ThemedSidebarPageBackground'),
+        ('applyThemeBackground()' in accordion, 'NativeAccordionList syncs background with active ChatTheme'),
+        ('if !sessions.isEmpty' not in fab, 'Search FAB renders synchronously alongside New Chat FAB'),
+        # 7. Send flight cell reuse hygiene
+        ('"nagramSendTransform"' in infra and '"nagramSendOpacity"' in infra,
+         'SelfSizingCell.prepareForReuse clears send-flight animations'),
+        # 8. Unified 20pt insetGrouped card geometry + 56pt row height for iOS 16–25 Liquid Glass
+        ('cornerRadius: CGFloat = 20.0' in grouped_list and 'minRowHeight: CGFloat = 56.0' in grouped_list
+         and 'horizontalInset: CGFloat = 16.0' in grouped_list and 'sectionSpacing: CGFloat = 24.0' in grouped_list,
+         'NagramGroupedListMetrics defines exact 20pt corner, 56pt min row height, 16pt side inset, 24pt section spacing'),
+        ('if #available(iOS 26.0, *) { return }' in grouped_list and 'LiquidGlassLegacySettings.isEnabledNow' in grouped_list,
+         'NagramGroupedListStyler is strictly iOS 16–25 Liquid Glass gated and no-op on iOS 26+'),
+        ('shouldPreserveCustomCornerRadius' in grouped_list and 'className.contains("Hosting")' in grouped_list
+         and 'resolveCellBackgroundViews' in grouped_list
+         and 'SystemBackgroundView' in grouped_list
+         and 'nagramGrouped_systemBgSetConfiguration' in grouped_list
+         and 'cell.backgroundView === backgroundView' not in grouped_list,
+         'NagramGroupedListStyler discovers _UISystemBackgroundView from cell.subviews (since cell.backgroundView is nil under backgroundConfiguration), hooks setConfiguration:, and preserves custom corners'),
+        ('NagramGroupedListStyler.installIfNeeded()' in minis_app
+         and '.modifier(NagramGroupedListEnvironmentModifier())' in minis_app,
+         'MinisApp installs NagramGroupedListStyler on launch and attaches NagramGroupedListEnvironmentModifier at root'),
+        (file_browser.count('.environment(\\.defaultMinListRowHeight, 44)') >= 2
+         and '.environment(\\.defaultMinListRowHeight, 44)' in browser_sheet
+         and session_list.count('.environment(\\.defaultMinListRowHeight, 44)') >= 2,
+         'All non-debug .listStyle(.plain) lists explicitly keep default 44pt min row height'),
+        # 9. Full-screen Nagram Settings chrome & 29×29pt System-scale icons
+        ('isFullScreen: { $0 == .settings }' in content_view
+         and browser_sheet.count('.fullScreenCover(item:') == 1
+         and 'usesHorizontalFullScreen(for:' in browser_sheet,
+         'SettingsSheet presents via horizontal full-screen cover without conflicting with browser raised fullScreenCover'),
+        ('.modifier(NagramSettingsChrome())' in settings_sheet
+         and 'LiquidGlassSheetChrome()' not in settings_sheet
+         and 'frame(width: 21, height: 21)' not in settings_sheet
+         and settings_sheet.count('NagramSettingsIconBadge(') >= 20,
+         'SettingsSheet uses NagramSettingsChrome and 29pt NagramSettingsIconBadge for all rows'),
+        ('badgeSize: CGFloat = 29.0' in settings_chrome
+         and 'badgeCornerRadius: CGFloat = 7.5' in settings_chrome
+         and 'backCapsuleDiameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter' in settings_chrome
+         and 'NagramSettingsBackCapsuleButton' in settings_chrome
+         and 'NagramSettingsPopGestureDelegate' in settings_chrome
+         and 'NagramEdgeEffectUIView' in settings_chrome
+         and 'findDescendantNavigationController' in settings_chrome
+         and 'compactScrollEdgeAppearance' in settings_chrome
+         and 'UICollectionViewListCell' not in settings_chrome,
+         'NagramSettingsChrome defines 29pt icon badges, unified 44pt < glass back capsule, swipe-back preservation, and descendant-safe feathered top nav bar'),
+        ('ToolbarItem(placement: .topBarLeading)' not in provider_instances
+         and 'EditButton()' not in provider_instances
+         and '.environment(\\.editMode, $editMode)' in provider_instances
+         and 'LiquidGlassNavBarPillChrome()' in provider_instances
+         and 'LiquidGlassNavBarIconChrome()' in provider_instances,
+         'ProviderInstancesView keeps leading edge exclusively for < back capsule and places Edit pill beside trailing + circle'),
+        # 10. Nagram 1:1 capsule sizing (44pt), modal sheet 38pt corner radius, 50pt CTA pills & 48pt floating action circles
+        ('var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter' in surface
+         and '.frame(height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter)' in surface
+         and 'enum LiquidGlassSheetMetrics' in surface
+         and 'static let cornerRadius: CGFloat = 38.0' in surface
+         and 'static let ctaHeight: CGFloat = 50.0' in surface
+         and 'static let actionCircleDiameter: CGFloat = 48.0' in surface,
+         'LiquidGlassSurface aligns nav bar icon/text capsules to 44pt and defines Nagram 38pt sheet corner, 50pt CTA pill, and 48pt action circle metrics'),
+        ('.presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)' in surface
+         and 'sheet.preferredCornerRadius = LiquidGlassSheetMetrics.cornerRadius' in surface
+         and 'styleSheetPresentationIfNeeded' in grouped_list
+         and 'nagramGrouped_presentationTransitionWillBegin' in grouped_list,
+         'LiquidGlassSheetChrome and NagramGroupedListStyler enforce Nagram 38pt concentric corner radius across modal sheets'),
+        ('LiquidGlassProminentPillButtonStyle(tint: .red)' in delete_sheet
+         and 'LiquidGlassSecondaryPillButtonStyle()' in delete_sheet
+         and 'LiquidGlassFloatingActionCircle(' in selection_toolbar
+         and 'LiquidGlassFloatingActionCircle(' in export_sheet,
+         'DeleteConfirmSheet uses 50pt Nagram CTA pills and selection/export toolbars use independent 48pt floating glass circles'),
+        # 11. Chat "..." secondary modal sheets: unified 38pt sheet corners, 44pt < back capsule & toolbar buttons, 50pt CTAs
+        ('enablesTrailingHost: false' in surface
+         and 'NagramSettingsChrome(' in surface
+         and 'var installsTopFeather: Bool = false' in surface
+         and 'var usesPageBackgroundFeather: Bool = false' in surface
+         and 'var installsTopFeather: Bool = true' in settings_chrome
+         and 'var enablesTrailingHost: Bool = true' in settings_chrome
+         and 'var usesPageBackgroundFeather: Bool = false' in settings_chrome
+         and 'if vc.presentingViewController != nil' in settings_chrome,
+         'LiquidGlassSheetChrome installs modal-safe NagramSettingsChrome (enablesTrailingHost: false, optional top feather & page-bg veil) for unified 44pt < back capsules across all modal sheet stacks'),
+        (re.search(r'\.sheet\(isPresented:\s*\$showFileBrowser\)[\s\S]{0,400}\.modifier\(LiquidGlassSheetChrome\(', ai_chat) is not None
+         and file_browser.count('LiquidGlassNavBarPillChrome()') >= 4
+         and file_browser.count('LiquidGlassNavBarIconChrome()') >= 2
+         and file_browser.count('LiquidGlassSheetChrome(') >= 2,
+         'FileBrowserView and its preview/directory sub-sheets use LiquidGlassSheetChrome and 44pt Nagram toolbar capsules'),
+        (chat_share.count('LiquidGlassSheetChrome()') >= 2
+         and chat_share.count('LiquidGlassNavBarPillChrome()') >= 3
+         and 'LiquidGlassProminentPillButtonStyle(tint: ChatColors.tint, foreground: ChatColors.onTint)' in chat_share
+         and 'RoundedRectangle(cornerRadius: 26, style: .continuous)' in chat_share,
+         'ChatShareSelectionView and ChatSharePreviewSheet use 38pt glass sheets, 44pt toolbar pills, 50pt onTint-contrasted Share CTA, and floating 26pt control strip'),
+        ('LiquidGlassProminentPillButtonStyle(tint: ChatColors.danger)' in compact_sheet
+         and session_memory.count('LiquidGlassNavBarPillChrome()') >= 3
+         and session_memory.count('LiquidGlassNavBarIconChrome()') >= 3
+         and unified_model_picker.count('LiquidGlassSheetChrome(') >= 3,
+         'CompactSummarySheet, SessionMemoryView subpages, and UnifiedModelPicker sheets align to Nagram capsules and sheet chrome'),
+        (all('NagramSettingsIconBadge(' in src for src in (backup_icon, shared_folders, storage_mgmt, mount_detail, backup_settings, cloud_sync, env_vars))
+         and 'NagramSettingsAssetIconBadge(' in helper_settings
+         and all('frame(width: 21, height: 21)' not in src for src in (backup_icon, shared_folders, storage_mgmt, mount_detail, backup_settings, cloud_sync, env_vars, helper_settings)),
+         'Secondary settings pages upgrade legacy 21pt circles to unified 29pt NagramSettingsIconBadge'),
+        # 12. Chat theme color sync & hardcoded-color anti-regression contracts
+        (all('ChatColors' not in src and 'ChatThemeStore' not in src for src in (optics, surface, popover))
+         and 'themeDidChangeNotification = Notification.Name("minis.chatThemeChanged")' in optics
+         and 'UserDefaults.didChangeNotification' not in optics
+         and optics.count('NagramOpticsThemeBridge.themeDidChangeNotification') >= 2
+         and '@AppStorage(ChatThemeStore.key)' in wallpaper,
+         'NagramOptics/LiquidGlassSurface/LiquidGlassPopoverMenu remain zero-dependency via NagramOpticsThemeBridge, subscribe cleanly to chatThemeChanged (glass + edge feather), and NagramChatEdgeEffect observes chatThemeId'),
+        ('NagramOpticsThemeBridge.primaryTextColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.secondaryTextColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.tertiaryTextColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.dangerColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.borderColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.customThemeBubbleSurfaceColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.primaryTextColor()' in surface
+         and 'NagramOpticsThemeBridge.primaryTextColor()' in popover
+         and 'NagramOpticsThemeBridge.dangerColor()' in popover,
+         'NagramOpticsBridgeInstaller wires full semantic text/danger/border/bubble tokens into LiquidGlassSurface and LiquidGlassPopoverMenu'),
+        ('static var toolPillBg: Color' in chat_colors
+         and 'static var toolCardBg: Color' in chat_colors
+         and 'static var toolCardHeaderBg: Color' in chat_colors
+         and 'static var toolCardBorder: Color' in chat_colors
+         and 'static var placeholderTextUIColor: UIColor' in chat_colors,
+         'ChatColors defines themed toolPillBg/toolCard*/divider/UIKit text tokens with pixel-identical Default Theme fallbacks'),
+        ('Color(UIColor.systemGray6)' not in assistant_block
+         and 'ChatColors.toolPillBg' in assistant_block
+         and 'Color(.systemGray6)' not in minis_media
+         and 'Color.secondary.opacity' not in nav_title
+         and 'Color(.systemBackground)' not in composer_surface,
+         'Chat main-screen tool pills, media tiles, nav thinking badge, and composer surface use ChatColors instead of hardcoded system grays/backgrounds'),
+        ('Color.red' not in footer_v3
+         and 'Color.orange' not in footer_v3
+         and 'ChatColors.danger' in footer_v3
+         and 'ChatColors.warning' in footer_v3
+         and 'var primaryForeground: Color = ChatColors.onTint' in user_ask
+         and 'Color.gray.opacity' not in user_ask,
+         'Assistant footer banners use ChatColors.danger/warning and UserAskCardView primary buttons use ChatColors.onTint for ChatGPT dark contrast'),
+        ('tv.textColor = ChatColors.primaryTextUIColor' in chat_input_bar
+         and 'tv.tintColor = ChatColors.tintUIColor' in chat_input_bar
+         and 'ChatColors.placeholderTextUIColor' in chat_input_bar
+         and 'ChatColors.backgroundUIColor.resolvedColor' in chat_export
+         and 'ChatColors.secondaryTextUIColor.resolvedColor' in chat_export
+         and 'ChatColors.primaryTextUIColor' in minis_toast,
+         'ChatInputBar UITextView, ChatExportRenderer image/PDF canvas, and MinisToast sync with active ChatTheme'),
+        ('ChatColors.toolCardBg' in helper_block
+         and 'ChatColors.toolCardHeaderBg' in helper_block
+         and 'ChatColors.toolCardBorder' in helper_block
+         and 'ChatColors.toolCardBg' in tool_live
+         and 'ChatColors.toolCardHeaderBg' in tool_live
+         and 'ChatColors.toolCardBorder' in tool_live
+         and 'UIColor(white: 0.13' not in tool_live
+         and 'UIColor(white: 0.10' not in tool_live,
+         'AgentDetailCard (HelperBlockView) and ToolLiveSheet card containers use ChatColors.toolCard* tokens'),
+        ('NagramOpticsThemeBridge.primaryTextColor()' in settings_chrome
+         and 'NagramOpticsThemeBridge.themeDidChangeNotification' in settings_chrome
+         and 'ChatColors' not in settings_chrome
+         and 'ChatColors.primaryTextUIColor' in toolbar_host
+         and 'UIColor(ChatColors.primaryText)' not in toolbar_host
+         and '.chatThemeChanged' in toolbar_host
+         and 'ChatColors.groupedSheetBg' in offload_dialog
+         and 'ChatColors.onTint' in offload_dialog
+         and 'ChatColors.primaryText' in move_sheet,
+         'Back capsule chevron, ChatToolbarHost menu buttons, OffloadPermissionDialog, and MoveToSessionSheet stay in sync with active ChatTheme'),
+        # 13. Concentric 38pt modal sheets, clipped-shadow fix, double-back guard, unified nav chrome & browser progress bar
+        ('concentricTopInset(forNavBarHeight' in surface
+         and 'additionalSafeAreaInsets.top' in grouped_list
+         and 'didApplyConcentricTopInset' in grouped_list,
+         'Modal sheets compute and apply concentric 38pt top inset (38 - 22 = 16pt) with clean glass-OFF restoration'),
+        ('nagramSuppressesLightModeGlassShadow' in optics
+         and 'unclipNavigationBarAncestorsIfNeeded' in optics
+         and 'suppressesShadowInLightMode' in optics
+         and 'nagramSuppressesLightModeGlassShadow' in settings_chrome
+         and 'nagramSuppressesLightModeGlassShadow' in grouped_list
+         and 'var shadowPolicy: LiquidGlassNavBarShadowPolicy = .noneInLightMode' in surface,
+         'Nav-bar glass capsules unclip intermediate UIKit bar containers and suppress light-mode drop shadow on Settings & modal sheet nav bars'),
+        ('observe(\\.hidesBackButton' in settings_chrome
+         and 'observe(\\.leftItemsSupplementBackButton' in settings_chrome
+         and 'navItem.leftItemsSupplementBackButton = false' in settings_chrome
+         and 'navItem.setHidesBackButton(true, animated: false)' in settings_chrome,
+         'NagramSettingsChrome guards hidesBackButton and leftItemsSupplementBackButton via KVO to prevent double < Settings + [<] back buttons'),
+        ('.scrollContentBackground(.hidden)' in file_browser
+         and 'Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom)' in file_browser,
+         'FileBrowserView and DirectoryPickerView fill bottom list background cleanly without translucent gap'),
+        ('EditButton()' not in model_groups
+         and 'LiquidGlassNavBarPillChrome()' in model_groups
+         and 'EditButton()' not in helper_settings
+         and 'LiquidGlassNavBarPillChrome()' in helper_settings
+         and 'LiquidGlassNavBarIconChrome()' in env_vars
+         and 'LiquidGlassNavBarIconChrome()' in mounted_folders
+         and 'LiquidGlassNavBarPillChrome()' in offload_perms
+         and 'LiquidGlassNavBarIconChrome()' in log_mgmt,
+         'ModelGroupsView, HelperSettingsView, EnvironmentVariablesView, MountedFolders, Permissions, and Logs use unified Liquid Glass top nav bar capsules'),
+        ('header: { Text("LLM Providers") }' not in settings_sheet
+         and 'Section("Appearance")' not in settings_sheet
+         and 'Section("Permissions")' not in settings_sheet,
+         'SettingsSheet home screen omits external section headers and footers for clean grouped cards'),
+        ('@Published var pageLoadProgress: Double = 0.0' in browser_mgr
+         and 'estimatedProgress' in browser_mgr
+         and 'BrowserReaderLoadingProgressBar' in browser_sheet
+         and 'estimatedProgress' not in browser_sheet,
+         'BrowserUseManager exposes KVO pageLoadProgress and BrowserSheetView renders Nagram-style address bar loading progress line'),
+        # 14. Zero-flash back-button interception, global capsule .searchable styling, search-bar veil, and dark terminal nav capsules
+        ('nagramSettings_setHidesBackButton' in settings_chrome
+         and 'nagramSettings_setLeftItemsSupplementBackButton' in settings_chrome
+         and 'nagramSettings_setLeftBarButtonItems' in settings_chrome
+         and 'prepareBeforePush' in settings_chrome
+         and 'prepareBeforeSetViewControllers' in settings_chrome
+         and 'emptyBackIndicatorImage' in settings_chrome
+         and 'appearance.backButtonAppearance = backAppearance' in settings_chrome,
+         'NagramSettingsChrome synchronously intercepts UINavigationItem back-button resets, prepares back capsules pre-push, and blanks native back indicator'),
+        ('nagramGrouped_searchBarLayoutSubviews' in grouped_list
+         and 'nagramGrouped_setShowsCancelButton' in grouped_list
+         and 'nagramGrouped_searchBarPointInside' in grouped_list
+         and 'nagramGrouped_searchContainerLayoutSubviews' in grouped_list
+         and '_UISearchBarSearchContainerView' in grouped_list
+         and 'nagramGrouped_searchBarSizeThatFits' in grouped_list
+         and 'nagramGrouped_searchBarIntrinsicContentSize' in grouped_list
+         and 'nagramGrouped_searchTextFieldLayoutSubviews' in grouped_list
+         and 'styleSearchBarIfNeeded' in grouped_list
+         and 'styleSearchTextFieldIfNeeded' in grouped_list
+         and 'restoreSearchBarIfNeeded' in grouped_list
+         and 'searchFieldTargetHeight: CGFloat = 44.0' in grouped_list
+         and 'searchFieldCornerRadius: CGFloat = 22.0' in grouped_list
+         and 'searchBarTopCapsuleGap: CGFloat = 14.0' in grouped_list
+         and 'searchBarExpandedHeight: CGFloat = 60.0' in grouped_list
+         and 'searchIconHorizontalOffset: CGFloat = 6.0' in grouped_list
+         and 'NagramSearchCancelGlassOverlay' in grouped_list
+         and 'NagramSettingsChromeBridge' in grouped_list
+         and 'NagramSettingsChromeBridge' in settings_chrome
+         and 'isSearchActive(' in settings_chrome
+         and 'setSearchFieldBackgroundImage' in grouped_list
+         and 'navContentRowHeight' in grouped_list
+         and 'visibleSearchBar' in settings_chrome
+         and 'solidTopAlphaOverride' in optics
+         and 'reloadAsync()' in skill_store
+         and '.task { await store.reloadAsync() }' in skills_mgmt
+         and '.task { await store.reloadAsync() }' in session_skills
+         and 'Image(systemName: "xmark")' in chat_search_bar
+         and 'usesLegacyGlassChrome' in chat_search_bar
+         and 'solidTopAlphaOverride' in settings_chrome
+         and '.navigationBarTitleDisplayMode(.inline)' in skills_mgmt,
+         'UISearchBar / UISearchTextField enforce Nagram 44pt/22pt capsule, +6pt icon inset, 44pt circular xmark cancel pill, collapse anti-flash, active-search back-capsule hiding, and tight non-clipping search veil'),
+        ('persistentBackButton' in settings_chrome
+         and 'NagramSettingsBackSpacerView' in settings_chrome
+         and 'layoutPersistentBackButton' in settings_chrome
+         and 'handleStackTransition' in settings_chrome
+         and 'nagramSettings_popViewController' in settings_chrome
+         and 'nagramSettings_layoutSubviews' in settings_chrome
+         and 'previousCount >= 2 && newCount >= 2' in settings_chrome,
+         'NagramSettingsChrome mounts one persistent zero-flicker < back capsule on UINavigationBar with transparent spacer items on pushed controllers'),
+        ('struct LiquidGlassSegmentedControl' in surface
+         and 'LiquidGlassSegmentedControl(' in backup_restore_container
+         and 'LiquidGlassSegmentedControl(' in log_mgmt
+         and 'LiquidGlassSegmentedControl(' in model_group_detail
+         and 'LiquidGlassSegmentedControl(' in helper_settings
+         and 'LiquidGlassSegmentedControl(' in skills_mgmt
+         and '.pickerStyle(.segmented)' in backup_restore_container
+         and '.pickerStyle(.segmented)' in log_mgmt,
+         'All segmented controls (Backup & Restore, Logs, ModelGroupDetail, HelperSettings, ImportSkillSheet) use shared LiquidGlassSegmentedControl with native fallback'),
+        ('enum NagramSystemMenuInterceptor' in popover
+         and 'nagramMenu_controlContextMenuInteraction' in popover
+         and 'nagramMenu_buttonContextMenuInteraction' in popover
+         and 'performWithSender(' in popover
+         and 'LiquidGlassAnchorMenuButton(' in mcp_integrations
+         and 'LiquidGlassAnchorMenuButton(' in skills_mgmt
+         and 'enum NagramGlassActionSheetInterceptor' in popover
+         and 'NagramGlassActionSheetHostView' in popover
+         and 'swizzleSubclassInstanceMethod' in popover
+         and 'NagramSystemMenuInterceptor.installIfNeeded()' in grouped_list
+         and 'NagramGlassActionSheetInterceptor.installIfNeeded()' in grouped_list,
+         'Global UIMenu (Picker/Menu) & UIAlertController(.actionSheet / .confirmationDialog) Liquid Glass interceptors + direct MCP/Skills glass toolbar menus are wired cleanly'),
+        ('.tint(.primary)' in usage_stats and '.tint(.primary)' in thinking_rules,
+         'UsageStatsView and ThinkingRulesSection DisclosureGroup chevrons use adaptive .primary tint instead of system blue'),
+        ('struct LiquidGlassChatCardSurface' in surface
+         and 'customThemeInputBorderColor' in optics
+         and 'customThemeInputBorderColor' in wallpaper
+         and 'LiquidGlassChatCardSurface(' in assistant_block
+         and 'LiquidGlassChatCardSurface(' in user_ask
+         and 'LiquidGlassChatCardSurface(' in helper_block,
+         'Deep Thinking, Tool Call pills, UserAsk cards, and Helper cards share composer-matched translucent LiquidGlassChatCardSurface with live theme background and border sync'),
+        ('.toolbarColorScheme(.dark, for: .navigationBar)' in ish_terminal
+         and '.preferredColorScheme(.dark)' in ish_terminal
+         and 'LiquidGlassNavBarIconChrome(foregroundTint: .white)' in ish_terminal
+         and 'overrideUserInterfaceStyle' in optics
+         and re.search(r'ISHTerminalView\(showCloseButton:\s*true\)[\s\S]{0,120}\.preferredColorScheme\(\.dark\)', content_view) is not None
+         and re.search(r'ISHTerminalView\(sessionId:\s*vm\.sessionId[\s\S]{0,650}\.preferredColorScheme\(\.dark\)', ai_chat) is not None
+         and re.search(r'ISHTerminalView\([\s\S]{0,200}initCommand:\s*terminalPrefillCommand[\s\S]{0,120}\.preferredColorScheme\(\.dark\)', tool_live) is not None,
+         'ISHTerminalView and all 3 terminal fullScreenCovers enforce dark color scheme and dark obsidian glass nav capsules'),
+        # 15. Global AppTheme hierarchy, Nagram presets, root tint & glass-independent grouped list theming
+        ('struct AppTheme:' in optics
+         and 'final class AppThemeStore:' in optics
+         and 'var appTheme: AppTheme' in optics
+         and 'groupedPageBackground' in optics
+         and 'groupedCardBackground' in optics
+         and 'controlTintColor' in optics
+         and 'syncAppThemeStore()' in wallpaper
+         and '.environment(\\.appTheme, themeStore.current)' in minis_app
+         and 'AppThemeGroupedSurfaceStyler.installIfNeeded()' in minis_app
+         and 'themeStore.syncWindowTint()' in minis_app,
+         'Global AppTheme, AppThemeStore, @Environment(\\.appTheme), root controlTint, and AppThemeGroupedSurfaceStyler are wired cleanly without coupling Support/ to ChatColors'),
+        ('static let nagramDay = ChatTheme(' in chat_colors
+         and 'static let nagramNightTinted = ChatTheme(' in chat_colors
+         and 'static let nagramNightPureBlack = ChatTheme(' in chat_colors
+         and 'let groupedPageBg, groupedCardBg, controlTint: ChatThemePair' in chat_colors
+         and 'enum AppThemeGroupedSurfaceStyler' in grouped_list
+         and 'isDataRowListCell(' in grouped_list
+         and 'isThemeableGroupedDataCell(' in grouped_list
+         and 'layoutAttributes.representedElementCategory == .cell' in grouped_list
+         and 'NagramOpticsThemeBridge.groupedPageBackground()' in settings_chrome
+         and 'NagramOpticsThemeBridge.groupedPageBackground()' in surface
+         and '.environment(\\.appTheme, theme)' in settings_chrome
+         and '.environment(\\.appTheme, theme)' in surface
+         and 'NagramOpticsThemeBridge.themeDidChangeNotification' in accordion
+         and 'UserDefaults.didChangeNotification' not in accordion,
+         'ChatTheme provides Apple HIG grouped surfaces + safe controlTint + 3 Nagram presets, and Settings/Sheets/GroupedLists/NativeAccordionList react live via AppTheme & themeDidChangeNotification while strictly excluding Header/Footer supplementary views'),
+        ('appTheme.controlTint' in appearance_settings
+         and 'appTheme.groupedPageBg' in backup_restore_container
+         and 'appTheme.groupedPageBg' in log_mgmt
+         and '.foregroundStyle(.blue)' not in appearance_settings,
+         'AppearanceSettingsView, BackupAndRestoreView, and LogManagementView follow AppTheme without hardcoded .blue or systemGroupedBackground'),
+        # 16. Plan 1: Chat wallpaper-adaptive glass tinting + seamless Settings inter-section canvas
+        ('activeWallpaperTintColor' in optics
+         and 'activeWallpaperCardColor' in optics
+         and 'activeWallpaperBubbleColor' in optics
+         and 'isChatWallpaperVisibleInWindow' in optics
+         and 'var chatWallpaperTintEnabled: Bool' in optics
+         and 'var usesWallpaperTint: Bool = false' in optics
+         and '!isClearStyle && !hasWallpaperTint' in optics
+         and 'representativeTintColor(isDark:' in wallpaper
+         and 'harmonizedChromeSurfaceColor(isDark:' in wallpaper
+         and 'harmonizedCardSurfaceColor(isDark:' in wallpaper
+         and 'harmonizedBubbleColor(isDark:' in wallpaper
+         and 'isVisibleWallpaperActive(in window:' in wallpaper
+         and 'NagramOpticsThemeBridge.activeWallpaperTintColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.activeWallpaperCardColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.activeWallpaperBubbleColor =' in wallpaper
+         and 'NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow =' in wallpaper
+         and 'usesWallpaperTint: chatWallpaperTintEnabled' in surface
+         and 'NagramOpticsThemeBridge.activeWallpaperCardColor(' in surface
+         and 'glassView.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(hostWindow)' in popover
+         and '.environment(\\.chatWallpaperTintEnabled, true)' in ai_chat
+         and 'disc.usesWallpaperTint = true' in toolbar_host
+         and 'harmonizedBubbleColor(isDark:' in chat_msg_views,
+         'Chat chrome, tool/thinking pills, user bubbles, and chat-hosted popovers use 3-tier wallpaper tonal harmony without white-clipping colorMatrix while scoping Home/Settings untouched'),
+        ('iOS16InterSectionSpacingDelta: CGFloat = 0.0' in grouped_list
+         and 'isSectionBackgroundDecorationView(' in grouped_list
+         and 'SectionBackground' in grouped_list
+         and 'InteractivePopGestureDisabler' not in appearance_settings
+         and 'hit is UISlider' in settings_chrome,
+         'NagramGroupedListStyle keeps iOS 16 interSectionSpacing flush (0.0), themes per-section background decoration views, and AppearanceSettingsView allows edge swipe-back while yielding to UISlider drags'),
+        # 17. Composer/voice inner buttons wallpaper harmony, smooth glass toggle, and iOS 16 ChatTheme picker sync
+        ('enum ChatWallpaperControlColors' in wallpaper
+         and 'harmonizedControlSurfaceColor(isDark:' in wallpaper
+         and 'harmonizedMicFocalColor(isDark:' in wallpaper
+         and 'harmonizedSendDisabledColor(isDark:' in wallpaper
+         and 'ChatWallpaperControlColors.iconBg(' in composer_controls
+         and 'ChatWallpaperControlColors.iconBg(' in mic_button
+         and 'ChatWallpaperControlColors.sendDisabled(' in send_button
+         and 'ChatWallpaperControlColors.micFocalFill(' in inline_voice,
+         'Inner composer & inline voice controls (+, /, keyboard, mic, collapse, globe, disabled send) harmonize with active chat wallpaper hue'),
+        ('nagramGlassCornerTransition' in grouped_list
+         and 'isAnimatingToggleTransition' in grouped_list
+         and 'syncSwitchTint(' in grouped_list
+         and 'UIView.transition(' in settings_chrome
+         and 'Text("ChatGPT").tag(ChatTheme.chatgpt.id)' in appearance_settings
+         and 'ForEach(ChatTheme.custom)' not in appearance_settings
+         and '.transaction { $0.animation = nil }' in appearance_settings
+         and 'if Thread.isMainThread' in chat_colors,
+         'Liquid Glass toggle animates corners/nav smoothly, ChatTheme Picker uses homogeneous static tags + atomic synchronous select without iOS 16 ChatGPT label desync or jitter, and UISwitch syncs controlTint'),
+        # 18. Continuous squircle glass borders, full-bleed bottom safe-area wallpaper, stable EnvVars search bar, and Nagram-snappy settings nav capsule push
+        ('private let innerRimLayer = CALayer()' in optics
+         and 'private let outerHairlineLayer = CALayer()' in optics
+         and 'innerRimLayer.cornerCurve = curve' in optics
+         and 'outerHairlineLayer.cornerCurve = curve' in optics
+         and 'ChatWallpaperBackdropView()' in ai_chat
+         and re.search(r'ChatWallpaperBackdropView\(\)\s*\.ignoresSafeArea\(\)', ai_chat) is not None
+         and 'placement: .navigationBarDrawer(displayMode: .always)' in env_vars
+         and 'usingSpringWithDamping: 0.88' in settings_chrome
+         and 'syncNavBarGlassCapsulesIfEnabled(' in settings_chrome,
+         'NagramGlassUIView uses continuous CALayer borders (no circular corner arcs), ChatWallpaperBackdropView extends into bottom safe area (no bottom white band), EnvironmentVariablesView pins search bar without push flash, and Settings nav capsules bloom cleanly on push'),
+        # 19. Unified 20pt continuous chat capsules/cards, synchronized trailing nav capsule transitions, zero Default-Theme corner bounce, and zero Liquid Glass bottom slide
+        ('shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in assistant_block
+         and 'shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in user_ask
+         and 'shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in helper_block
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in chat_msg_views
+         and 'return .fixed(LiquidGlassPopupMetrics.cornerRadius)' in surface
+         and 'accelerateTrailingBarTransition(' in settings_chrome
+         and 'snapshotTrailingButtonsBeforeTransition(' in settings_chrome
+         and 'restoreNeedsConfigUpdate(' in grouped_list
+         and '.animation(.easeInOut(duration: 0.26), value: isLegacyGlassActive)' not in grouped_list
+         and 'window.layoutIfNeeded()' not in grouped_list,
+         'Chat tool/thinking/user_ask/helper/user-bubble capsules share unified 20pt continuous radius, Settings trailing capsules sync with < on push/pop, Default Theme switch keeps 26pt corners locked, and Liquid Glass toggle animates in-place without bottom slide'),
+        # 20. Plan A: Nagram trailing bar host (0ms push/pop, bypassing iOS 16 ToolbarBridge) + window snapshot cross-dissolve on Liquid Glass toggle
+        ('func nagramSettingsTrailingBar<' in settings_chrome
+         and 'final class NagramSettingsTrailingHostView: UIView' in settings_chrome
+         and 'shouldPassThroughNavBarHit(' in settings_chrome
+         and 'nagramSettings_hitTest(_:with:)' in settings_chrome
+         and 'edgeEffectView: NagramEdgeEffectUIView?' in settings_chrome
+         and 'let erased = AnyView(content)' not in slice_between(settings_chrome, 'struct NagramSettingsTrailingBarModifier', 'private final class NagramPlatterContentSliceView', 'NagramSettingsTrailingBarModifier')
+         and '.nagramSettingsTrailingBar {' in settings_sheet
+         and '.nagramSettingsTrailingBar {' in skills_mgmt
+         and '.nagramSettingsTrailingBar {' in env_vars
+         and '.nagramSettingsTrailingBar {' in provider_instances
+         and '.nagramSettingsTrailingBar {' in model_groups
+         and '.nagramSettingsTrailingBar {' in helper_settings
+         and '.nagramSettingsTrailingBar {' in mcp_integrations
+         and '.nagramSettingsTrailingBar {' in mounted_folders
+         and '.nagramSettingsTrailingBar {' in offload_perms
+         and '.nagramSettingsTrailingBar {' in log_mgmt
+         and 'performLiquidGlassCrossDissolve' in appearance_settings
+         and 'snapshotView(afterScreenUpdates: false)' in appearance_settings,
+         'NagramSettingsTrailingHostView + stationary edgeEffectView + AnyView-free trailing modifier eliminate iOS 16 ToolbarBridge delay & root Done/title loss across Settings, and Liquid Glass toggle uses smooth window snapshot cross-dissolve'),
+        # 21. Full 1:1 NextAlone/Nagram-iOS TouchEffect press expansion & floating platter nav-bar transition
+        ('struct NagramNavigationSpring:' in optics
+         and 'enum NagramNavigationGlassSettings' in optics
+         and 'duration: 0.416, bounce: 0.25' in optics
+         and 'pulseDownHeightDelay: Double = 0.113' in optics
+         and 'pulseDownWidthDelay: Double = 0.142' in optics
+         and 'kickFactor: CGFloat = 6.0' in optics
+         and 'pressRelease = NagramNavigationSpring(dampingRatio: 0.375, response: 0.4)' in optics
+         and 'defaultSizeIncrease: CGFloat = 20.0' in optics
+         and 'updateRadialTouchHighlight(' in optics
+         and 'NagramHitScopedTouchRecognizer' in optics
+         and 'normalizeEdges: false' in optics
+         and 'struct NagramSpringCurve:' in optics
+         and 'struct NagramGlassPulseCurve:' in optics
+         and 'struct NagramKickCurve:' in optics
+         and 'func animateShape(' in optics
+         and 'var nagramSuppressGlassSurface: Bool' in optics
+         and 'final class NagramSettingsGlassHold' in settings_chrome
+         and 'final class NagramSettingsPlatterTransitionView: UIView' in settings_chrome
+         and 'func beginTransition(isInteractive: Bool, toTop: Bool)' in settings_chrome
+         and 'func endInteraction(towardTop: Bool)' in settings_chrome
+         and 'func updateSide(isTop: Bool, side newSide: Side)' in settings_chrome
+         and 'func extractCapsuleSlots(' in settings_chrome
+         and 'notifyWhenInteractionChanges' in settings_chrome
+         and 'isHeldByTransition' in settings_chrome
+         and 'isSettledLingering' in settings_chrome,
+         'Settings nav bar and all interactive glass capsules implement 1:1 NextAlone/Nagram-iOS TouchEffect (20pt swell, radial sheen, rubber stretch, pressRelease handoff) and detached floating platter transitions'),
+        # 22. Unified 20pt popover/action-sheet cards + global UIAlertController(.alert) Liquid Glass & wallpaper/theme host
+        ('glassView.cornerMode = .fixed(20)' in popover
+         and 'pageClipView.layer.cornerRadius = 20' in popover
+         and 'alert.preferredStyle == .actionSheet || alert.preferredStyle == .alert' in popover
+         and 'final class NagramGlassAlertHostView: UIView' in popover
+         and 'glassCard.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(window)' in popover
+         and 'NagramOpticsThemeBridge.controlTintColor()' in popover,
+         'Popover menus, action sheets, and centered UIAlertController(.alert) confirmation dialogs share unified 20pt Liquid Glass surfaces with wallpaper & AppTheme color harmony'),
+        # 23. Phase 3: Home sidebar, BrowserSheet, UnifiedModelPicker, residual .tint(.blue) cleanup, and Markdown theme revision unification
+        ('NagramOpticsThemeBridge.sidebarCardEdgeColor()' in accordion
+         and 'refreshVisible()' in accordion
+         and '@Environment(\\.appTheme) private var appTheme' in sidebar_surfaces
+         and 'appTheme.isDefault ? folderEdgeHighlight : appTheme.cardEdge' in sidebar_surfaces
+         and '@Environment(\\.appTheme) private var appTheme' in session_row
+         and '@Environment(\\.appTheme) private var appTheme' in browser_sheet
+         and '@Environment(\\.appTheme) private var appTheme' in unified_model_picker
+         and '.foregroundStyle(.blue)' not in unified_model_picker
+         and '.tint(.blue)' not in provider_instances
+         and '.tint(.blue)' not in model_groups
+         and '.tint(.blue)' not in mcp_view
+         and '.tint(.blue)' not in icloud_backup
+         and '.tint(.blue)' not in backup_settings
+         and 'NagramOpticsThemeBridge.themeRevision()' in markdown_bridge
+         and 'NagramOpticsThemeBridge.themeRevision()' in markdown_coord,
+         'Phase 3 home sidebar, BrowserSheet, UnifiedModelPicker, swipe actions, and Markdown cache invalidation consume AppTheme / themeRevision uniformly'),
+        # 24. Wallpaper representative color & chat visual linkage (ShowUI MUCard, code block, inline code, table border, V3 live refresh) with zero-dep isolation
+        ('func representativeColor(isDark: Bool) -> UIColor?' in wallpaper
+         and 'CIAreaAverage' in wallpaper
+         and 'ChatColors.wallpaperRepresentativeColor =' in wallpaper
+         and 'static var wallpaperRepresentativeColor:' in chat_colors
+         and 'ChatWallpaperStore' not in chat_colors
+         and 'NagramOptics' not in chat_colors
+         and 'ChatWallpaperStore' not in minis_ui_view
+         and 'NagramOptics' not in minis_ui_view
+         and 'ChatWallpaperStore' not in minis_ui_map
+         and 'NagramOptics' not in minis_ui_map
+         and 'ChatColors.showUICardSurfaceUIColor' in minis_ui_view
+         and 'ChatMarkdownColors.resolvedCodeBackground' in markdown_theme
+         and 'ChatMarkdownColors.resolvedInlineCodeBackground' in markdown_theme
+         and 'ChatMarkdownColors.resolvedTableBorder' in markdown_theme
+         and 'ChatMarkdownColors.resolvedInlineCodeBackground' in layout_mgr
+         and 'ChatMarkdownColors.resolvedInlineCodeBackground' in table_cell_views
+         and 'container.backgroundColor = theme.codeBlockBackground' in code_block_att
+         and 'NagramOpticsThemeBridge.wallpaperDidChangeNotification' in v3_bindings
+         and 'lastWallpaperColorRevision' in v3_bindings,
+         'Wallpaper representative color drives ShowUI MUCard, code blocks, inline code (3 sites unified), theme-tinted table borders, and V3 live refresh without breaking standalone isolation'),
+        # 25. iOS 16 UIViewControllerHierarchyInconsistency guard for NagramSettingsTrailingHostView mounted on nav.view
+        ('func detachFromParentControllerIfNeeded()' in settings_chrome
+         and 'let hostedOnNavigationView = (vc.navigationController != nil)' in settings_chrome
+         and 'trailingHost.detachFromParentControllerIfNeeded()' in settings_chrome
+         and '.nagramSettingsTrailingBar {' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
+         'NagramSettingsTrailingHostView detaches hostingController before mounting on nav.view to prevent iOS 16 UIViewControllerHierarchyInconsistency crash, covered by GroupedListCornerTests'),
+        # 26. Horizontal left-to-right Settings presentation/dismissal & interactive root right-swipe back
+        ('final class NagramHorizontalSlideAnimator:' in settings_chrome
+         and 'final class NagramHorizontalSlideTransitionDelegate:' in settings_chrome
+         and 'func nagramHorizontalSlideCover<' in settings_chrome
+         and 'UIPercentDrivenInteractiveTransition' in settings_chrome
+         and 'static func canBeginRootDismiss(in viewController: UIViewController) -> Bool' in settings_chrome
+         and 'toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)' in settings_chrome
+         and 'fromView.frame = initialFromFrame.offsetBy(dx: width, dy: 0)' in settings_chrome
+         and '.nagramHorizontalSlideCover(item: routeHorizontalFullScreen()' in browser_sheet
+         and 'NagramHorizontalSlideTransitionDelegate.canBeginRootDismiss' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
+         'Settings full-screen cover uses NagramHorizontalSlideAnimator (left-to-right enter & exit) and interactive root-page right-swipe back without conflicting with sub-page pop'),
+        # 27. Searchable model picker & modal sheets install top feather veil matching EnvironmentVariablesView
+        ('guard installsTopFeather || activeSearchBar != nil else {' in settings_chrome
+         and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in ai_chat
+         and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in unified_model_picker,
+         'SessionModelPicker, UnifiedModelPicker, and searchable glass sheets mount NagramEdgeEffectUIView top feather veil to cleanly separate title/search bar from scrolling cards'),
+        # 28. Immediate Dark/Light -> System switch (AppAppearanceSync), unified 20pt continuous code-block/table corners + hairline borders, and translucent feathered top bar on in-chat file/markdown/web previews
+        ('enum AppAppearanceSync' in chat_colors
+         and 'UIWindow.didBecomeVisibleNotification' in chat_colors
+         and 'AlwaysOnWindow' in chat_colors
+         and 'AppAppearanceSync.installIfNeeded()' in minis_app
+         and 'AppAppearanceSync.apply(mode: appearanceMode)' in minis_app
+         and 'AppAppearanceSync.apply(mode: newMode)' in minis_app
+         and 'AppAppearanceSync.apply(mode: newMode)' in appearance_settings
+         and '.preferredColorScheme(' not in minis_app
+         and '.preferredColorScheme(' not in settings_sheet
+         and '.preferredColorScheme(' not in minis_media
+         and '.preferredColorScheme(' not in web_preview,
+         'AppAppearanceSync drives appearanceMode via UIWindow.overrideUserInterfaceStyle without sticky SwiftUI .preferredColorScheme(nil) overrides so Dark/Light -> System switches immediately'),
+        ('minBri: 0.14, maxBri: 0.14' not in chat_colors
+         and 'minBri: 0.20, maxBri: 0.72' in chat_colors
+         and 'static let resolvedCodeBorder: UIColor' in chat_colors
+         and 'let codeBlockCornerRadius: CGFloat = LiquidGlassPopupMetrics.cornerRadius' in markdown_theme
+         and 'let tableCornerRadius: CGFloat = 14' in markdown_theme
+         and 'private final class CodeBlockContainerView: UIView' in code_block_att
+         and 'container.layer.cornerCurve = .continuous' in code_block_att
+         and 'container.layer.borderWidth = 0.5' in code_block_att
+         and 'scrollView.layer.cornerRadius = min(theme.tableCornerRadius, stackHeight / 2)' in table_att
+         and 'scrollView.layer.cornerCurve = .continuous' in table_att
+         and '.padding(.leading, 22)' in native_accordion,
+         'Code blocks avoid Default-light double-darkening and use 20pt continuous capsule corners + dynamic 0.5pt hairline borders, Markdown tables use 14pt continuous corners, and home section labels center their 2-char titles beneath the top-left Settings capsule'),
+        (minis_media.count('LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)') >= 3
+         and 'private final class MinisPreviewTextView: UITextView' in minis_media
+         and 'MinisTextView(text: text)\n                        .ignoresSafeArea(.container, edges: [.top, .bottom])' in minis_media
+         and 'LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)' in web_preview
+         and 'LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)' in file_browser
+         and ai_chat.count('LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)') >= 3,
+         'In-chat Markdown/Text/HTML/Link preview sheets and FileBrowserView sheets mount translucent page-background feathered top veil matching browser chrome'),
+        ('.toolbar(hidesNavigationBar ? .hidden : .visible, for: .navigationBar)' in v3_sheets
+         and 'usesCustomLegacyGlassBar: true' in ai_chat_messages
+         and 'enforceHiddenNavBarIfRestingTop()' in surface,
+         'SheetOverlayView and LiquidGlassInteractivePopRestorer keep system UINavigationBar hidden on custom-glass AIChatView so dismissed sheets cannot resurface a transparent bar blocking < and ... taps'),
+        # 29. Nagram home top search bar toggle (default OFF, placed after Liquid Glass) & scroll-driven collapse
+        ('@AppStorage("sidebarTopSearchBarEnabled") private var sidebarTopSearchBarEnabled: Bool = false' in appearance_settings
+         and appearance_settings.index('sidebarTopSearchBarEnabled') > appearance_settings.index('liquidGlassLegacyEnabled')
+         and 'enum SidebarTopSearchMetrics' in sidebar_chrome
+         and 'struct SidebarTopSearchBar: View' in sidebar_chrome
+         and 'final class SidebarTopSearchScrollBridge' in sidebar_chrome
+         and 'innerContentAlpha(for expansionProgress:' in sidebar_chrome
+         and 'outerBackgroundAlpha(for expansionProgress:' in sidebar_chrome
+         and 'var stickyTopOffset: CGFloat = 0' in accordion_layout
+         and 'updateTopSearchBarProgress()' in accordion
+         and 'scrollViewWillEndDragging(' in accordion
+         and 'if !sidebarTopSearchBarEnabled {' in fab
+         and 'SidebarTopSearchBar(' in session_list
+         and 'ZStack {\n            if useNavigationLinks {' in session_list,
+         'AppearanceSettingsView exposes default-OFF Home Top Search Bar toggle right after Liquid Glass, and Home renders Nagram scroll-collapsing top search bar on an identity-stable ZStack while hiding the bottom search FAB'),
+        # 30. Full Nagram TouchEffect (unclipped light-mode nav bar & UIControl host resolution) + all Settings push subpages on .nagramSettingsTrailingBar
+        ('guard showsShadow else { return }' not in optics
+         and 'className.contains("ButtonBarButton")' in optics
+         and 'nagramTouchEffect(sizeIncrease: 14' in surface
+         and '.nagramSettingsTrailingBar {' in soul_settings
+         and '.nagramSettingsTrailingBar {' in storage_mgmt
+         and skills_mgmt.count('.nagramSettingsTrailingBar {') >= 3
+         and '.nagramTouchEffect()' in accordion
+         and '.nagramTouchEffect()' in input_bar
+         and '.nagramTouchEffect()' in audio_playback
+         and '.nagramTouchEffect()' in chat_share,
+         'All Settings push subpages use .nagramSettingsTrailingBar for PlatterTransition, nav-bar capsules stay unclipped in Light Mode, and floating glass pills enable Nagram TouchEffect'),
+        # 31. Home <-> Chat main NavigationStack PlatterTransition (⚙️ <-> <, >_ <-> ..., center title materialize/dematerialize)
+        ('case center' in settings_chrome
+         and 'final class NagramMainNavPlatterCoordinator' in settings_chrome
+         and 'struct NagramMainNavPlatterInstaller: UIViewRepresentable' in settings_chrome
+         and 'struct NagramChatLegacyBarProbe: UIViewRepresentable' in settings_chrome
+         and 'final class NagramChatLegacyBarHoldState: ObservableObject' in settings_chrome
+         and 'NagramChatLegacyBarProbe(' in toolbar_host
+         and 'NagramMainNavPlatterInstaller()' in content_layout
+         and '.accessibilityIdentifier("home.nav.settings")' in sidebar_toolbar
+         and '.accessibilityIdentifier("home.nav.tools")' in sidebar_toolbar,
+         'Home <-> Chat NavigationStack runs NagramSettingsPlatterTransitionView for leading/trailing morphing and center title materialize/dematerialize without altering hidden nav bar invariants'),
+        # 32. Tap-to-reveal user message timestamp (1A, restored from RawMessage.createdAt) + end-to-end assistant response duration in usage capsule (Plan B)
+        ('timestamp: Date = Date()' in chat_models
+         and 'var responseDurationSeconds: Double? = nil' in chat_models
+         and 'var responseDurationSeconds: Double? = nil' in chat_store_models
+         and 'timestamp: createdAt' in raw_conv
+         and 'responseDurationSeconds: usage.responseDurationSeconds' in raw_conv
+         and 'responseDurationSeconds: ($0.responseDurationSeconds ?? 0) >= 0.05' in vm_persist
+         and 'let stampTurnDuration: () -> Void =' in agent_loop
+         and 'externalShowUserTimestamp:' in whole_msg_v3
+         and 'toggleUserTimestamp()' in whole_msg_v3
+         and 'CompletionStampParts(message.timestamp).singleLine' in chat_msg_views
+         and 'case .wholeMessage(let mid):' in footer_height_v3
+         and 'self.reconfigureUserTimestampCell(messageId: targetMsgId)' in v3_bindings
+         and 'snap.reconfigureItems([wholeItem])' in footer_height_v3
+         and 'fmtResponseDuration(' in footer_v3
+         and 'parts.append(durText)' in footer_v3,
+         'User bubbles restore persisted createdAt and toggle matching CompletionStampParts timestamp on tap with V3 cell height reconfigure, and assistant turns measure/persist end-to-end responseDurationSeconds shown in the left usage capsule (Plan B)'),
+        # 33. Zero-jitter tap-to-reveal timestamp/usage toggle (clamp layout contentOffsetAdjustment + top-anchor in-place & inserted footers/user rows)
+        ('let clampedDelta = min(max(viewportTop + delta, minOff), maxOff) - viewportTop' in msg_layout
+         and 'ctx.contentOffsetAdjustment = CGPoint(x: 0, y: clampedDelta)' in msg_layout
+         and 'func reconfigureUserTimestampCell(messageId: UUID) -> Bool' in footer_height_v3
+         and 'func reconfigureInPlaceUsageFooters()' in footer_height_v3
+         and 'func anchorInsertedUsageFooterIfNeeded(' in footer_height_v3
+         and 'layout.beginTopAnchor(index:' in footer_height_v3
+         and 'reconfigureInPlaceUsageFooters()' in v3_snapshot
+         and 'anchorInsertedUsageFooterIfNeeded(inserted: inserted, newItems: newItems)' in v3_snapshot,
+         'Timestamp/usage toggle clamps MessageListLayout contentOffsetAdjustment to legal scroll bounds and top-anchors in-place/inserted footers and user timestamp rows to prevent viewport jump'),
+        # 34. Default-hidden pull-down home search bar (Nagram ChatListController model) + direct CoreAnimation NagramHighlightGestureRecognizer on Chat < and UINavigationBar capsules (⚙️ / >_ / pills)
+        ('var expansionProgress: CGFloat = 0.0' in sidebar_chrome
+         and 'func resetCollapsed()' in sidebar_chrome
+         and 'var searchClearanceMinHeight: CGFloat = 0' in accordion_layout
+         and 'func defaultRestOffsetY() -> CGFloat' in accordion
+         and 'updateSearchClearanceMinHeight(navTop:' in accordion
+         and 'private struct NagramChatBackCapsuleButton: UIViewRepresentable' in toolbar_host
+         and 'NagramChatBackCapsuleButton(' in toolbar_host
+         and 'private var directHighlightRecognizer: NagramHighlightGestureRecognizer?' in optics
+         and 'if let navBar = foundNavBar {' in optics
+         and '.buttonStyle(.plain)' in sidebar_toolbar,
+         'Home top search bar defaults hidden and reveals on pull-down (even on short lists), Chat < uses pure UIKit NagramChatBackCapsuleButton, and nav-bar capsules unclip ancestors and drive CoreAnimation NagramHighlightGestureRecognizer directly'),
+        # 35. Uniform fast Settings push latency (snapshot-cropped trailing platter slices, off-main Provider Keychain prewarm, cached/lazy wallpaper tiles, off-main Settings disk I/O)
+        ('private var cachedContentOnlySnapshot: (size: CGSize, image: UIImage)?' in settings_chrome
+         and 'snapshotContainsVisiblePixels(' in settings_chrome
+         and 'func cachedValue(for instanceId: String, revision: UInt) -> Display?' in provider_instances
+         and 'func prewarmAsync(instances: [ProviderInstance], revision: UInt)' in provider_instances
+         and 'ProviderRowCredentialCache.shared.prewarmAsync(' in settings_sheet
+         and 'tileCache: NSCache<NSString, UIImage>' in wallpaper
+         and 'LazyHStack(spacing: 10)' in appearance_settings
+         and 'private func loadFilesAsync() async' in memory_mgmt
+         and 'private func reloadAsync() async' in soul_settings
+         and 'func loadAsync() async' in log_mgmt
+         and '.task {\n            // rclone\'s config is in-memory only' in backup_settings,
+         'Settings push latency is uniformly fast: NagramSettingsTrailingHostView slices a single cached snapshot, ProviderInstancesView uses non-blocking async-prewarmed Keychain cache, Appearance caches & lazy-loads wallpaper tiles, and Memory/Soul/Logs/Backup move disk/rclone prep off-main'),
+        # 36. Real-device follow-ups: guaranteed default-hidden Home search bar across async receive()/early layout passes, zero-delay Chat title on Home->Chat push, pure UIKit NagramNavBarIconCapsuleButton for Home ⚙️ / >_ / alarm
+        ('private func restoreInitialOffsetIfNeeded()' in accordion
+         and 'private var userHasInteractedWithScroll = false' in accordion
+         and 'let hasOldInset = oldTop > 1.0' in accordion
+         and '@Published var isCenterHeld: Bool = false' in settings_chrome
+         and 'includeCenter: isPopChatToHome' in settings_chrome
+         and '.opacity(barHoldState.isCenterHeld ? 0.0 : 1.0)' in toolbar_host
+         and 'struct NagramNavBarIconCapsuleButton: UIViewRepresentable' in surface
+         and 'SidebarSettingsCapsuleButton(' in sidebar_toolbar
+         and 'NagramNavBarIconCapsuleButton(' in sidebar_toolbar,
+         'Home search bar stays collapsed across async session loads & cold launch, Chat title stays visible from frame 0 on Home->Chat push, and Home ⚙️ / >_ / alarm use pure UIKit NagramNavBarIconCapsuleButton for unified CoreAnimation press swell'),
+        # 37. Deep root-cause Settings push latency fix: eliminate 3x synchronous full-VC layoutIfNeeded() in NagramSettingsChrome, remove per-row sortedByReleaseRank() in ProviderInstancesView, pre-index entryById in ModelGroupsView, and async-render + prewarm TelegramWallpaperPreviewTile
+        ('viewController.view.layoutIfNeeded()' not in settings_chrome
+         and 'toVC.view.layoutIfNeeded()' not in settings_chrome
+         and 'store.visibleEntries(for: instance.id).count' not in provider_instances
+         and 'store.visibleEntryCountsByInstance()' in provider_instances
+         and 'func visibleEntryCountsByInstance() -> [String: Int]' in read('Providers/ProviderConfigStore.swift')
+         and 'let entryById = Dictionary(' in model_groups
+         and 'nonisolated static func drawPresetMeshAndPattern(' in wallpaper
+         and 'static func prewarmVisiblePresets(' in wallpaper
+         and 'TelegramWallpaperPreviewTile.prewarmVisiblePresets(' in settings_sheet,
+         'Settings push eliminates 2 redundant synchronous full-VC layoutIfNeeded() passes, removes per-row sortedByReleaseRank() and O(N^2) entry lookups, and async-renders/prewarms wallpaper preview tiles off-main'),
+    ]
+
+    for ok, msg in checks:
+        assert ok, f'CONTRACT_FAIL: {msg}'
+    print(f'NAGRAM_WIRING_CONTRACTS_OK checks={len(checks)}')
+
+
+def run_executable_swift_tests():
+    optics = read('Views/ContentView/Support/NagramOptics.swift')
+    popover = read('Views/ContentView/Support/LiquidGlassPopoverMenu.swift')
+    grouped_list = read('Views/ContentView/Support/NagramGroupedListStyle.swift')
+
+    # Extract rawAlphas & locations verbatim from NagramOptics.swift
+    lut_block = slice_between(
+        optics,
+        'enum NagramEdgeGradientLUT {',
+        '/// Generates an alpha mask image',
+        'NagramEdgeGradientLUT',
+    )
+    placement_block = slice_between(
+        popover,
+        '// BEGIN NagramContextMenuPlacement',
+        '// END NagramContextMenuPlacement',
+        'NagramContextMenuPlacement',
+    )
+    grouped_metrics_block = slice_between(
+        grouped_list,
+        '// BEGIN NagramGroupedListMetrics',
+        '// END NagramGroupedListMetrics',
+        'NagramGroupedListMetrics',
+    )
+
+    harness = f'''import Foundation
+
+#if canImport(CoreGraphics)
+import CoreGraphics
+#else
+public struct CGPoint: Equatable {{
+    public var x: Double
+    public var y: Double
+    public static let zero = CGPoint(x: 0, y: 0)
+    public init(x: Double, y: Double) {{ self.x = x; self.y = y }}
+}}
+public struct CGSize: Equatable {{
+    public var width: Double
+    public var height: Double
+    public static let zero = CGSize(width: 0, height: 0)
+    public init(width: Double, height: Double) {{ self.width = width; self.height = height }}
+}}
+public struct CGRect: Equatable {{
+    public var origin: CGPoint
+    public var size: CGSize
+    public static let zero = CGRect(x: 0, y: 0, width: 0, height: 0)
+    public init(x: Double, y: Double, width: Double, height: Double) {{
+        self.origin = CGPoint(x: x, y: y)
+        self.size = CGSize(width: width, height: height)
+    }}
+    public init(origin: CGPoint, size: CGSize) {{
+        self.origin = origin
+        self.size = size
+    }}
+    public var minX: Double {{ origin.x }}
+    public var midX: Double {{ origin.x + size.width * 0.5 }}
+    public var maxX: Double {{ origin.x + size.width }}
+    public var minY: Double {{ origin.y }}
+    public var maxY: Double {{ origin.y + size.height }}
+    public var width: Double {{ size.width }}
+    public var height: Double {{ size.height }}
+    public func intersects(_ other: CGRect) -> Bool {{
+        return minX < other.maxX && maxX > other.minX && minY < other.maxY && maxY > other.minY
+    }}
+}}
+public typealias CGFloat = Double
+#endif
+
+#if canImport(QuartzCore)
+import QuartzCore
+#else
+public struct CACornerMask: OptionSet, Equatable, Sendable {{
+    public let rawValue: UInt
+    public init(rawValue: UInt) {{ self.rawValue = rawValue }}
+    public static let layerMinXMinYCorner = CACornerMask(rawValue: 1 << 0)
+    public static let layerMaxXMinYCorner = CACornerMask(rawValue: 1 << 1)
+    public static let layerMinXMaxYCorner = CACornerMask(rawValue: 1 << 2)
+    public static let layerMaxXMaxYCorner = CACornerMask(rawValue: 1 << 3)
+}}
+#endif
+
+#if canImport(UIKit)
+import UIKit
+#else
+public struct UIEdgeInsets: Equatable, Sendable {{
+    public var top: CGFloat
+    public var left: CGFloat
+    public var bottom: CGFloat
+    public var right: CGFloat
+    public static let zero = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+    public init(top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) {{
+        self.top = top; self.left = left; self.bottom = bottom; self.right = right
+    }}
+}}
+#endif
+
+enum NagramEdgeGradientLUT {{
+{lut_block}
+}}
+
+{placement_block}
+
+{grouped_metrics_block}
+
+var passed = 0
+func check(_ cond: Bool, _ name: String) {{
+    guard cond else {{
+        fputs("FAIL: \\(name)\\n", stderr)
+        exit(1)
+    }}
+    passed += 1
+}}
+
+// 1. NagramEdgeGradientLUT invariants
+check(NagramEdgeGradientLUT.rawAlphas.count == 90, "LUT has 90 alpha stops")
+check(NagramEdgeGradientLUT.locations.count == 90, "LUT has 90 location stops")
+check(abs(NagramEdgeGradientLUT.rawAlphas.first! - 0.84705882) < 1e-6, "LUT starts at Nagram peak alpha")
+check(NagramEdgeGradientLUT.rawAlphas.last! == 0.0, "LUT ends at 0.0 alpha")
+check(NagramEdgeGradientLUT.locations.first! == 0.0, "LUT location starts at 0.0")
+check(NagramEdgeGradientLUT.locations.last! == 1.0, "LUT location ends at 1.0")
+for i in 1..<90 {{
+    check(NagramEdgeGradientLUT.rawAlphas[i] <= NagramEdgeGradientLUT.rawAlphas[i - 1], "LUT alphas monotonic non-increasing at \\(i)")
+    check(NagramEdgeGradientLUT.locations[i] > NagramEdgeGradientLUT.locations[i - 1], "LUT locations strictly increasing at \\(i)")
+}}
+
+// 2. Collision-free long-press placement sweep across screen sizes, row heights, and menu heights
+let screens: [(CGSize, CGFloat, CGFloat)] = [
+    (CGSize(width: 375, height: 667), 20, 0),    // iPhone SE
+    (CGSize(width: 393, height: 852), 59, 34),   // iPhone 15/16 Pro
+    (CGSize(width: 430, height: 932), 59, 34),   // iPhone Pro Max
+    (CGSize(width: 320, height: 568), 20, 0),    // Narrow compact
+]
+
+for (screen, safeTop, safeBottom) in screens {{
+    let minTop = max(safeTop + 8, 52)
+    let maxBottom = screen.height - max(safeBottom + 8, 16)
+    for rowH in [56.0, 68.0, 120.0, 340.0, 480.0] {{
+        for menuH in [180.0, 260.0, 380.0] {{
+            for yFrac in [0.05, 0.25, 0.5, 0.72, 0.90] {{
+                let y = minTop + (maxBottom - minTop - min(rowH, 100)) * yFrac
+                let anchor = CGRect(x: 16, y: y, width: screen.width - 32, height: rowH)
+                let res = NagramContextMenuPlacement.solve(
+                    containerSize: screen,
+                    safeTop: safeTop,
+                    safeBottom: safeBottom,
+                    naturalMenuSize: CGSize(width: 256, height: menuH),
+                    anchorRect: anchor,
+                    hasPreview: true,
+                    preferAboveAnchor: false,
+                    cornerLeadsLeading: false,
+                    visibleKeyboardTop: nil
+                )
+                // NEVER overlap lifted preview and menu
+                check(!res.previewRect.intersects(res.menuRect),
+                      "no overlap screen=\\(screen) rowH=\\(rowH) menuH=\\(menuH) y=\\(y): preview=\\(res.previewRect) menu=\\(res.menuRect)")
+                // Stay within horizontal margins
+                check(res.menuRect.minX >= 11.9 && res.menuRect.maxX <= screen.width - 11.9,
+                      "menu horizontal bounds screen=\\(screen)")
+                // Stay within vertical safe band
+                check(res.menuRect.minY >= minTop - 0.5 && res.menuRect.maxY <= maxBottom + 0.5,
+                      "menu vertical bounds screen=\\(screen) rowH=\\(rowH) menuH=\\(menuH)")
+            }}
+        }}
+    }}
+}}
+
+// 3. Composer `+` menu anchored to full-width composer card aligns with FloatingToolBar
+//    leading edge (x=12) and ToolPreviewThumbnail bottom edge (composer.minY - 8),
+//    both with keyboard open AND after keyboard dismisses.
+let kbTop: CGFloat = 485
+let composerCardUp = CGRect(x: 12, y: 382, width: 369, height: 95)
+let plusUpRes = NagramContextMenuPlacement.solve(
+    containerSize: CGSize(width: 393, height: 852),
+    safeTop: 59,
+    safeBottom: 34,
+    naturalMenuSize: CGSize(width: 248, height: 140),
+    anchorRect: composerCardUp,
+    hasPreview: false,
+    preferAboveAnchor: true,
+    cornerLeadsLeading: false,
+    visibleKeyboardTop: kbTop,
+    horizontalAnchor: .leading
+)
+check(plusUpRes.opensAbove, "composer + opens above composer card when keyboard is up")
+check(abs(plusUpRes.menuRect.minX - 12) < 0.1, "composer + left edge aligns with FloatingToolBar (12pt)")
+check(abs(plusUpRes.menuRect.maxY - (composerCardUp.minY - 8)) < 0.1,
+      "composer + bottom edge aligns with ToolPreviewThumbnail bottom (composer.minY - 8)")
+check(!plusUpRes.alignsTrailing, "composer + aligns leading even for full-width composer card")
+
+let composerCardDown = CGRect(x: 12, y: 745, width: 369, height: 95)
+let plusDownRes = NagramContextMenuPlacement.solve(
+    containerSize: CGSize(width: 393, height: 852),
+    safeTop: 59,
+    safeBottom: 34,
+    naturalMenuSize: CGSize(width: 248, height: 140),
+    anchorRect: composerCardDown,
+    hasPreview: false,
+    preferAboveAnchor: true,
+    cornerLeadsLeading: false,
+    visibleKeyboardTop: nil,
+    horizontalAnchor: .leading
+)
+check(plusDownRes.opensAbove, "composer + stays above composer after keyboard dismisses")
+check(abs(plusDownRes.menuRect.minX - 12) < 0.1, "composer + keeps leading alignment after keyboard dismisses")
+check(abs(plusDownRes.menuRect.maxY - (composerCardDown.minY - 8)) < 0.1,
+      "composer + follows composer smoothly down to bottom")
+
+// 4. Top-right `...` corner dropdown (both with keyboard hidden and keyboard open)
+let moreRes = NagramContextMenuPlacement.solve(
+    containerSize: CGSize(width: 393, height: 852),
+    safeTop: 59,
+    safeBottom: 34,
+    naturalMenuSize: CGSize(width: 252, height: 540),
+    anchorRect: nil,
+    hasPreview: false,
+    preferAboveAnchor: false,
+    cornerLeadsLeading: false,
+    visibleKeyboardTop: nil
+)
+check(moreRes.alignsTrailing, "top-right dropdown aligns trailing")
+check(!moreRes.opensAbove, "top-right dropdown opens downward")
+check(abs(moreRes.menuRect.maxX - (393 - 12)) < 0.5, "top-right dropdown respects 12pt side margin")
+check(abs(moreRes.menuRect.minY - (59 + 50)) < 0.5, "top-right dropdown starts below nav bar button")
+
+let moreWithKbRes = NagramContextMenuPlacement.solve(
+    containerSize: CGSize(width: 393, height: 852),
+    safeTop: 59,
+    safeBottom: 34,
+    naturalMenuSize: CGSize(width: 252, height: 540),
+    anchorRect: nil,
+    hasPreview: false,
+    preferAboveAnchor: false,
+    cornerLeadsLeading: false,
+    visibleKeyboardTop: kbTop
+)
+check(moreWithKbRes.menuRect.maxY <= kbTop - 8 + 0.1, "top-right menu with keyboard stays strictly above keyboard")
+check(abs(moreWithKbRes.menuRect.minY - (59 + 50)) < 0.5, "top-right menu with keyboard stays anchored below nav bar")
+check(moreWithKbRes.menuRect.height < 540, "tall top-right menu clamps height so scrollView enables scrolling to last item")
+check(moreWithKbRes.menuRect.height >= 200, "top-right menu keeps comfortable scrollable viewport above keyboard")
+
+// 5. NagramGroupedListMetrics — 20pt continuous cards, 56pt min row, 16pt side inset, 24pt spacing
+check(NagramGroupedListMetrics.cornerRadius == 20.0, "grouped list corner radius matches unified 20pt")
+check(NagramGroupedListMetrics.minRowHeight == 56.0, "grouped list min row height matches 56pt")
+check(NagramGroupedListMetrics.horizontalInset == 16.0, "grouped list horizontal inset matches Nagram 16pt")
+check(NagramGroupedListMetrics.sectionSpacing == 24.0, "grouped list section spacing matches Nagram 24pt")
+check(NagramGroupedListMetrics.systemDefaultMinRowHeight == 44.0, "system default row height is 44pt")
+check(NagramGroupedListMetrics.legacySystemCornerRadius == 10.0, "legacy iOS grouped corner radius is 10pt")
+
+let allFour: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+let topTwo: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+let bottomTwo: CACornerMask = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+
+// Single-row card (56pt -> 20pt exact; 36pt -> 18pt clamped; 88pt -> 20pt)
+let single56 = NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: 1, cellHeight: 56.0)
+check(single56.radius == 20.0 && single56.maskedCorners == allFour && single56.isSingleRow && single56.clipsToBounds,
+      "single-row 56pt card forms unified 20pt continuous card")
+let single36 = NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: 1, cellHeight: 36.0)
+check(single36.radius == 18.0 && single36.maskedCorners == allFour && single36.isSingleRow,
+      "single-row 36pt card clamps cleanly to half height (18pt)")
+let single88 = NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: 1, cellHeight: 88.0)
+check(single88.radius == 20.0 && single88.maskedCorners == allFour && single88.isSingleRow,
+      "tall single-row 88pt card keeps 20pt corners")
+
+// Multi-row sections (2, 3, 5 rows): first top-only, middle square, last bottom-only
+for count in [2, 3, 5, 10] {{
+    let first = NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: count, cellHeight: 56.0)
+    check(first.radius == 20.0 && first.maskedCorners == topTwo && !first.isSingleRow && first.clipsToBounds,
+          "multi-row (\\(count)) first row rounds top corners only at 20pt")
+    for midIdx in 1..<(count - 1) {{
+        let mid = NagramGroupedListMetrics.cornerSpec(row: midIdx, rowCount: count, cellHeight: 56.0)
+        check(mid.radius == 0.0 && mid.maskedCorners.isEmpty && !mid.isSingleRow && !mid.clipsToBounds,
+              "multi-row (\\(count)) middle row \\(midIdx) stays square (prevents per-row capsule bug)")
+    }}
+    let last = NagramGroupedListMetrics.cornerSpec(row: count - 1, rowCount: count, cellHeight: 56.0)
+    check(last.radius == 20.0 && last.maskedCorners == bottomTwo && !last.isSingleRow && last.clipsToBounds,
+          "multi-row (\\(count)) last row rounds bottom corners only at 20pt")
+}}
+
+// Native 10pt restoration spec when glass is toggled OFF
+let restoreSingle = NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: 1, cellHeight: 44.0, targetRadius: 10.0)
+check(restoreSingle.radius == 10.0 && restoreSingle.maskedCorners == allFour, "restore single row to 10pt")
+let restoreMid = NagramGroupedListMetrics.cornerSpec(row: 1, rowCount: 3, cellHeight: 44.0, targetRadius: 10.0)
+check(restoreMid.radius == 0.0 && restoreMid.maskedCorners.isEmpty, "restore middle row to square")
+
+// Invalid / zero inputs stay safe
+check(NagramGroupedListMetrics.cornerSpec(row: -1, rowCount: 2, cellHeight: 52.0).radius == 0.0, "negative row safe")
+check(NagramGroupedListMetrics.cornerSpec(row: 2, rowCount: 2, cellHeight: 52.0).radius == 0.0, "out-of-bounds row safe")
+check(NagramGroupedListMetrics.cornerSpec(row: 0, rowCount: 1, cellHeight: 0.0).radius == 0.0, "zero height safe")
+
+// InsetGrouped vs Plain geometry detection
+check(NagramGroupedListMetrics.isInsetGroupedGeometry(
+    cellFrame: CGRect(x: 16, y: 0, width: 358, height: 52),
+    collectionBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
+    safeAreaInsets: .zero
+), "390pt iPhone with 16pt side margins detected as insetGrouped")
+check(NagramGroupedListMetrics.isInsetGroupedGeometry(
+    cellFrame: CGRect(x: 20, y: 0, width: 390, height: 52),
+    collectionBounds: CGRect(x: 0, y: 0, width: 430, height: 932),
+    safeAreaInsets: .zero
+), "430pt Pro Max with 20pt side margins detected as insetGrouped")
+check(NagramGroupedListMetrics.isInsetGroupedGeometry(
+    cellFrame: CGRect(x: 75, y: 0, width: 694, height: 52),
+    collectionBounds: CGRect(x: 0, y: 0, width: 844, height: 390),
+    safeAreaInsets: UIEdgeInsets(top: 0, left: 59, bottom: 21, right: 59)
+), "landscape insetGrouped with 59pt safe area + 16pt inset detected correctly")
+check(!NagramGroupedListMetrics.isInsetGroupedGeometry(
+    cellFrame: CGRect(x: 0, y: 0, width: 390, height: 44),
+    collectionBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
+    safeAreaInsets: .zero
+), "full-bleed plain list row is NOT classified as insetGrouped")
+check(!NagramGroupedListMetrics.isInsetGroupedGeometry(
+    cellFrame: CGRect(x: 16, y: 0, width: 260, height: 52),
+    collectionBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
+    safeAreaInsets: .zero
+), "asymmetric non-grouped layout is NOT classified as insetGrouped")
+
+// Custom corner preservation (already-customized corners must remain untouched)
+for sysR in [0.0, 10.0, 11.0, 12.0, 20.0] {{
+    check(!NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(sysR, wasAppliedByStyler: false),
+          "system/square/target radius \\(sysR) is eligible for Nagram styling")
+}}
+for customR in [3.0, 5.0, 6.0, 14.0, 16.0, 18.0, 22.0, 25.0, 26.0, 30.0] {{
+    check(NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(customR, wasAppliedByStyler: false),
+          "already-customized corner radius \\(customR)pt is preserved untouched")
+    check(!NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(customR, wasAppliedByStyler: true),
+          "styler-applied radius \\(customR)pt can be dynamically updated on row changes")
+}}
+
+print("NAGRAM_OPTICS_MENU_LOGIC_OK checks=\\(passed)")
+'''
+
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / 'main.swift'
+        exe = Path(td) / 'nagram_test'
+        src.write_text(harness, encoding='utf-8')
+        comp = subprocess.run(
+            ['swiftc', '-O', str(src), '-o', str(exe)],
+            cwd='/tmp',
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        if comp.returncode != 0:
+            print(comp.stdout, file=sys.stderr)
+            raise SystemExit(f'swiftc compile failed ({comp.returncode})')
+        run = subprocess.run([str(exe)], cwd='/tmp', text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        print(run.stdout, end='')
+        if run.returncode != 0:
+            raise SystemExit(f'nagram_test failed ({run.returncode})')
+
+
+def main():
+    check_wiring_contracts()
+    run_executable_swift_tests()
+
+
+if __name__ == '__main__':
+    main()

@@ -58,14 +58,7 @@ struct AgentLoopModelsSection: View {
                     .font(.subheadline)
             }
         } header: {
-            HStack {
-                Text("Models Minis Can Call at Runtime")
-                Spacer()
-                if !currentEntries.isEmpty || !currentGroups.isEmpty {
-                    EditButton()
-                        .font(.caption)
-                }
-            }
+            Text("Models Minis Can Call at Runtime")
         } footer: {
             Text("During a Minis task, the agent calls these models for sub-tasks such as generating an image or summarizing text — work its own model can't do. Also callable from the terminal via minis-model-use. Only these are visible to the agent.")
         }
@@ -77,7 +70,7 @@ struct AgentLoopModelsSection: View {
         HStack(spacing: 10) {
             Image(systemName: "square.stack.3d.up.fill")
                 .font(.caption)
-                .foregroundStyle(.blue)
+                .foregroundStyle(Color(NagramOpticsThemeBridge.controlTintColor()))
                 .frame(width: 16)
 
             VStack(alignment: .leading, spacing: 1) {
@@ -264,13 +257,21 @@ struct AddAgentLoopGroupsSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Cancel") { dismiss() }
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Cancel")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Add (\(selectedGroupIds.count))") {
+                Button {
                     addSelected()
+                } label: {
+                    Text("Add (\(selectedGroupIds.count))")
+                        .font(.body.weight(.semibold))
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
-                .font(.body.weight(.semibold))
                 .disabled(selectedGroupIds.isEmpty)
             }
         }

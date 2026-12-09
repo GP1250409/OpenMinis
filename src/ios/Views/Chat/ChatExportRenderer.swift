@@ -163,7 +163,8 @@ enum ChatExportContent {
                 let runs = ToolFoldPlanner.foldedRuns(in: Array(m.blocks.prefix(horizon)),
                                                       ended: m.id != runningMessageId,
                                                       liveFolding: settings.live,
-                                                      endFolding: settings.end)
+                                                      endFolding: settings.end,
+                                                      liveVisibleCount: settings.liveVisibleCount)
                 if !runs.isEmpty {
                     folds[m.id] = runs.map { run in
                         // [T-fold-lead-gap] A gap keeps its row in the chat, so
@@ -569,7 +570,7 @@ final class ChatExportRenderer {
         let started = Date()
         let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         style = options.dark ? .dark : .light
-        pageColor = UIColor.systemBackground.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+        pageColor = ChatColors.backgroundUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
         let base = Self.rowWidth(wide: options.wideLayout)
         let groups = groups.map { $0.filter { byId[$0.messageId] != nil } }.filter { !$0.isEmpty }
         guard !groups.isEmpty else { throw ChatExportError.nothingToExport }
@@ -728,7 +729,7 @@ final class ChatExportRenderer {
             // [T-share-hide-title] Page number only when the title is hidden.
             let label = (title.isEmpty ? "\(openPage + 1)" : "\(title) · \(openPage + 1)") as NSString
             UIGraphicsPushContext(ctx)
-            let footerColor = UIColor.secondaryLabel.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            let footerColor = ChatColors.secondaryTextUIColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
             label.draw(at: CGPoint(x: m, y: pageHeight - m - 12),
                        withAttributes: [.font: UIFont.systemFont(ofSize: 9), .foregroundColor: footerColor])
             UIGraphicsPopContext()

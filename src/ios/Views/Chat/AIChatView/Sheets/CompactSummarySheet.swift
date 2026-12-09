@@ -30,8 +30,14 @@ struct CompactSummarySheet: View {
     /// AIChatViewModel.revertCompact()) and dismisses the sheet.
     var onRevert: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @State private var copied = false
     @State private var showRevertConfirm = false
+
+    private var usesLegacyGlassCTA: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
 
     var body: some View {
         NavigationStack {
@@ -40,20 +46,35 @@ struct CompactSummarySheet: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                 if onRevert != nil {
-                    Divider()
-                    Button(role: .destructive) {
-                        showRevertConfirm = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "arrow.uturn.backward")
-                            Text("Revert Compact")
+                    if usesLegacyGlassCTA {
+                        Button(role: .destructive) {
+                            showRevertConfirm = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.uturn.backward")
+                                Text("Revert Compact")
+                            }
                         }
-                        .font(.system(size: 15, weight: .medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
+                        .buttonStyle(LiquidGlassProminentPillButtonStyle(tint: ChatColors.danger))
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 12)
+                    } else {
+                        Divider()
+                        Button(role: .destructive) {
+                            showRevertConfirm = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.uturn.backward")
+                                Text("Revert Compact")
+                            }
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(ChatColors.danger)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(ChatColors.danger)
                 }
             }
             .navigationTitle("Compact Summary")

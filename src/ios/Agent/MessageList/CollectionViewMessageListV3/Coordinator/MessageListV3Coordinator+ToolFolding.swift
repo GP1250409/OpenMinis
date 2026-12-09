@@ -106,7 +106,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 var folded = ToolFoldPlanner.foldedRuns(in: Array(message.blocks.prefix(horizon)),
                                                         ended: !isRunning,
                                                         liveFolding: settings.live,
-                                                        endFolding: settings.end)
+                                                        endFolding: settings.end,
+                                                        liveVisibleCount: settings.liveVisibleCount)
                 // [T-fold-two-switches] With "fold after the reply" off, a run a
                 // reply closed is dropped from the plan — that IS the expansion
                 // the user asked for once the reply lands. The one exception is
@@ -118,7 +119,8 @@ extension CollectionViewMessageListV3.Coordinator {
                     let settled = ToolFoldPlanner.foldedRuns(in: Array(message.blocks.prefix(horizon)),
                                                              ended: !isRunning,
                                                              liveFolding: settings.live,
-                                                             endFolding: true)
+                                                             endFolding: true,
+                                                             liveVisibleCount: settings.liveVisibleCount)
                     let planned = Set(folded.map(\.firstBlockId))
                     folded += settled.filter { run in
                         !planned.contains(run.firstBlockId)

@@ -75,7 +75,9 @@ extension AIChatView {
                 floatingBarHeight: floatingBarHeight,
                 inputBarHeight: inputBarHeight,
                 extraTopInset: Self.listTopInset(forTopBanners: topBannersHeight),
-                composerLiveHeight: composerLiveHeight
+                composerLiveHeight: composerLiveHeight,
+                ignoresBottomSafeArea: ComposerGeometry.usesDockConcentricGeometry,
+                usesCustomLegacyGlassBar: true
             )
             // Empty/loading overlay for tap-to-dismiss-keyboard.
             // Placed BEFORE the directory timeline in the ZStack so the

@@ -149,6 +149,9 @@ final class CachedViewModel: ObservableObject {
 
 struct AIChatView: View {
     @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage(ChatWallpaperStore.selectionDefaultsKey) var chatWallpaperIdObserver: String = "none"
+    @AppStorage(ChatWallpaperStore.dimDefaultsKey) var chatWallpaperDimObserver: Int = 0
+    @Environment(\.colorScheme) var colorScheme
     var sessionId: String? = nil
     /// The draft ID from the parent (e.g. "__new__<UUID>") for notification correlation.
     var draftId: String? = nil
@@ -156,6 +159,21 @@ struct AIChatView: View {
     var remoteDeviceId: String? = nil
     /// Model group to bind when creating a new session (from long-press FAB).
     var initialGroupId: String? = nil
+    /// Optional one-shot startup handoff. Does not participate in layout or
+    /// navigation; the parent can safely enqueue the deferred sidebar fetch.
+    private let onLaunchChatReady: (@MainActor () -> Void)?
+
+    private var launchChatIsReady: Bool {
+        guard onLaunchChatReady != nil, isChatViewVisible else { return false }
+        // The startup kernel overlay can still be covering an otherwise loaded chat.
+        switch vm.kernelStatus {
+        case .booted, .failed: break
+        default: return false
+        }
+        if sessionId == nil { return totalSessionCount != nil }
+        return !vm.isLoadingSession && (vm.hasCompletedInitialLoad || !vm.messages.isEmpty)
+    }
+
     @EnvironmentObject var shareCoordinator: ShareCoordinator
     @StateObject var cached: CachedViewModel
     /// [T-ios-crash-objectdestroy-composer-uaf] Relay for the composer's key
@@ -185,11 +203,13 @@ struct AIChatView: View {
         )
     }
 
-    init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil, initialGroupId: String? = nil) {
+    init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil,
+         initialGroupId: String? = nil, onLaunchChatReady: (@MainActor () -> Void)? = nil) {
         self.sessionId = sessionId
         self.draftId = draftId
         self.remoteDeviceId = remoteDeviceId
         self.initialGroupId = initialGroupId
+        self.onLaunchChatReady = onLaunchChatReady
         // [T-ios-aichatview-eager-cachedvm] Build the CachedViewModel INSIDE the
         // StateObject autoclosure so SwiftUI only constructs it the first time
         // this view's StateObject is created — NOT on every struct re-init.
@@ -240,31 +260,41 @@ struct AIChatView: View {
     /// composer has nothing to scroll.
     @State var inputAtScrollBottom: Bool = true
     @State var inputBarHeight: CGFloat = 0
-    @State var inputBarHeightDebounce: Task<Void, Never>?
-    /// [T-voice-inputbar-anim-tail] The most recent ON-SCREEN composer height
-    /// reported by onGeometryChange. The debounced commit reads THIS instead of
-    /// the height captured when its 300ms timer was armed: the panel's
-    /// expand/collapse + transcript-band animations are 280ms, so the value that
-    /// arms the timer is routinely a mid-animation sample, and committing it
-    /// froze the bottom inset at a transitional height (log 07-14 15:34:
-    /// settled=312.67 / 363 while the panel was really 232 → 210). Writing every
-    /// callback here and committing the freshest one makes the debounce a
-    /// genuine trailing edge.
-    @State var latestInputBarFrameH: CGFloat = 0
+    /// Non-reactive bookkeeping for `inputBar` geometry callbacks (latest height,
+    /// liveness tick/timestamp, debounce and foreground health probe tasks).
+    /// Stored in a reference box so position-only `frame.origin.y` changes
+    /// during keyboard animation never trigger `AIChatView.body` re-evaluation
+    /// or spurious `CollectionViewMessageListV3.updateUIViewController` passes.
+    @State var inputBarGeometry = InputBarGeometryBookkeeping()
+    var inputBarHeightDebounce: Task<Void, Never>? {
+        get { inputBarGeometry.debounceTask }
+        nonmutating set { inputBarGeometry.debounceTask = newValue }
+    }
+    var latestInputBarFrameH: CGFloat {
+        get { inputBarGeometry.latestFrameH }
+        nonmutating set { inputBarGeometry.latestFrameH = newValue }
+    }
     /// [T-send-composer-shrink-absorb] The same measurement, handed to the
     /// message list the moment it is made (a reference box: writing it does not
     /// re-evaluate this body). See `ComposerShrinkAbsorption`.
     @State var composerLiveHeight = ComposerLiveHeight()
-    /// [T-voice-inputbar-collapse-selfheal] Liveness signal for the composer's
-    /// geometry reporting: bumped on EVERY onGeometryChange callback (including
-    /// off-screen ones, which still prove the host is laying out), plus the wall
-    /// clock of the last one. The foreground health probe compares the tick
-    /// across a 900ms window to tell "the composer woke up" apart from "the host
-    /// is silent and the bottom of the screen is blank" — the 2026-08-18 01:29
-    /// failure, where the last callback preceded the blank bar by minutes.
-    @State var inputBarGeometryTick: Int = 0
-    @State var inputBarLastGeometryAt: CFAbsoluteTime?
-    @State private var inputBarHealthProbe: Task<Void, Never>?
+    /// Live UIView probe for the composer card so the `+` attachment popover
+    /// aligns its left edge with `FloatingToolBar`, sits cleanly above the
+    /// composer (aligned with the bottom of the tool preview thumbnail), and
+    /// follows the composer smoothly when the keyboard animates.
+    @State var composerAnchorProbe = LiquidGlassAnchorProbe()
+    var inputBarGeometryTick: Int {
+        get { inputBarGeometry.tick }
+        nonmutating set { inputBarGeometry.tick = newValue }
+    }
+    var inputBarLastGeometryAt: CFAbsoluteTime? {
+        get { inputBarGeometry.lastAt }
+        nonmutating set { inputBarGeometry.lastAt = newValue }
+    }
+    private var inputBarHealthProbe: Task<Void, Never>? {
+        get { inputBarGeometry.healthProbe }
+        nonmutating set { inputBarGeometry.healthProbe = newValue }
+    }
     /// [T-voice-inputbar-stale-height] False until the FIRST non-zero
     /// inputBarHeight lands. The first write (session open / initial composer
     /// layout) is applied IMMEDIATELY (leading edge) so the message list computes
@@ -526,6 +556,7 @@ struct AIChatView: View {
     @State var safariURL: URL?
     @State var fullBrowserURL: URL?
     @State private var fullBrowserIsLocal = false
+    @State var showChatLinkTabLimit = false
     /// Filename to show in the "file missing" alert. Set by `handleMinisURLTap`
     /// when `resolveMinisFileURL` returns nil for a tapped `minis://` link
     /// (file was deleted, the session was pruned, or iCloud hasn't synced yet).
@@ -624,6 +655,7 @@ struct AIChatView: View {
                                 // [T-in-chat-search] Leaves with the composer while searching.
                                 .modifier(ChatSearchComposerHider(hidden: isChatSearchActive))
                                 .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.25) : UIColor(white: 0, alpha: 0) }), radius: 6, x: 0, y: 4)
+                                .zIndex(1)
                             #if DEBUG
                             if isReadOnly {
                                 forkBanner
@@ -754,7 +786,12 @@ struct AIChatView: View {
             // Full-screen kernel boot overlay
             kernelBootOverlay
         })
-        .background(ChatColors.background)
+        .environment(\.chatWallpaperTintEnabled, true)
+        .ignoresSafeArea(.container, edges: ComposerGeometry.usesDockConcentricGeometry ? .bottom : [])
+        .background {
+            ChatWallpaperBackdropView()
+                .ignoresSafeArea()
+        }
         .onDrop(of: [.image, .movie, .fileURL, .data], isTargeted: $isDropTargeted) { providers in
             handleDropProviders(providers)
             return true
@@ -788,6 +825,7 @@ struct AIChatView: View {
                 .equatable()
                 topBanners
             }
+            .environment(\.chatWallpaperTintEnabled, true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 if abs(height - topBannersHeight) > 0.5 { topBannersHeight = height }
             }
@@ -819,6 +857,7 @@ struct AIChatView: View {
                 trailingMenu
             })
             .equatable()
+            .environment(\.chatWallpaperTintEnabled, true)
         )
         // [T-ios-navbar-menu-baritem] Outside the equatable host on purpose:
         // its update pass is what refreshes the menu's action closures.
@@ -876,6 +915,7 @@ struct AIChatView: View {
             NavigationStack {
                 FileBrowserView(rootPath: target.root, initialPath: target.folder, rootLabel: target.label)
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         }
         .sheet(item: $locateDownloadTarget) { target in
             if let sid = vm.sessionId {
@@ -886,6 +926,7 @@ struct AIChatView: View {
                         highlightFileName: target.filename
                     )
                 }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
             }
         }
         .alert("Enhanced Cache", isPresented: $showEnhancedCacheAlert) {
@@ -1111,8 +1152,9 @@ struct AIChatView: View {
                 let base = RootfsManager.shared.dataPath
                 FileBrowserView(rootPath: base, initialPath: base.appendingPathComponent("var/minis"), rootLabel: "/")
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         }
-        .sheet(isPresented: $showBrowserSheet, onDismiss: {
+        .browserReaderSheet(isPresented: $showBrowserSheet, onDismiss: {
             vm.resumeFromBrowserTakeover()
         }) {
             BrowserSheetView(pool: vm.browserTabPool, onTakeover: {
@@ -1125,7 +1167,7 @@ struct AIChatView: View {
                     await vm.ensureSessionReturningId()
                 }
             }
-            .modifier(LiquidGlassSheetChrome())
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
             .presentationDetents([.large])
         }
         .sheet(isPresented: $showThinkingLevelSheet) {
@@ -1249,6 +1291,7 @@ struct AIChatView: View {
                         }
                     }
             }
+            .preferredColorScheme(.dark)
         }
         .fullScreenCover(isPresented: $showCamera, onDismiss: {
             minisLogger.info("[QuickAction] fullScreenCover(camera) onDismiss showCamera=\(showCamera)")
@@ -1369,6 +1412,13 @@ struct AIChatView: View {
             if let newId, isChatViewVisible {
                 AlwaysOnController.shared.chatKeyChanged(from: vm.draftId, to: newId)
             }
+        }
+        .task(id: launchChatIsReady, priority: .utility) { @MainActor in
+            guard launchChatIsReady else { return }
+            // Hand off on a separate turn, not from a scroll/layout callback.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            onLaunchChatReady?()
         }
         .onAppear {
             wireComposerActions()
@@ -1853,6 +1903,12 @@ struct AIChatView: View {
                     }
                 }
             }
+        }
+        .alert(AppLocalized("Tabs"), isPresented: $showChatLinkTabLimit) {
+            Button(AppLocalized("Open Browser")) { showBrowserSheet = true }
+            Button(AppLocalized("Cancel"), role: .cancel) {}
+        } message: {
+            Text(AppLocalized("Close a browser tab before opening another link."))
         }
         // [T-ios-retry-hide-when-processing] Inject the view model so deep
         // descendants (e.g. ToolCapsuleView's long-press menu) can react to

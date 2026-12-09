@@ -47,14 +47,14 @@ enum MinisToast {
         label.text = message
         label.font = .preferredFont(forTextStyle: .subheadline)
         label.adjustsFontForContentSizeCategory = true
-        label.textColor = usesLegacyGlass ? .label : .white
+        label.textColor = usesLegacyGlass ? ChatColors.primaryTextUIColor : .white
         // Wraps instead of truncating: a hint that names where to find a
         // setting is useless cut off. Short messages still take one line.
         label.numberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
 
         let check = UIImageView(image: UIImage(systemName: systemImage))
-        check.tintColor = usesLegacyGlass ? .label : .white
+        check.tintColor = usesLegacyGlass ? ChatColors.primaryTextUIColor : .white
         check.contentMode = .scaleAspectFit
         check.translatesAutoresizingMaskIntoConstraints = false
 
@@ -75,12 +75,15 @@ enum MinisToast {
 
             if reduceTransparency {
                 capsule.backgroundColor = UIColor { traits in
-                    traits.userInterfaceStyle == .dark
+                    if let themed = ChatThemeStore.current {
+                        return (traits.userInterfaceStyle == .dark ? themed.secondaryBg.dark : themed.background.light)
+                    }
+                    return traits.userInterfaceStyle == .dark
                         ? .secondarySystemBackground
                         : .systemBackground
                 }
                 capsule.layer.borderWidth = 0.75
-                capsule.layer.borderColor = UIColor.separator.cgColor
+                capsule.layer.borderColor = ChatColors.dividerUIColor.cgColor
             } else {
                 let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
                 blur.layer.cornerRadius = 18

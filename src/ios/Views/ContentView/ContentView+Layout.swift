@@ -52,11 +52,14 @@ extension ContentView {
                     if id.hasPrefix("remote:") {
                         let parts = id.split(separator: ":", maxSplits: 2)
                         if parts.count == 3 {
-                            AIChatView(sessionId: String(parts[2]), remoteDeviceId: String(parts[1]))
+                            AIChatView(sessionId: String(parts[2]), remoteDeviceId: String(parts[1]),
+                                       onLaunchChatReady: launchChatReadyHandler(for: id))
                                 .id(id)
                         }
                     } else {
-                        AIChatView(sessionId: Self.isNewSessionId(id) ? nil : id, draftId: Self.isNewSessionId(id) ? id : nil, initialGroupId: Self.extractGroupId(from: id))
+                        AIChatView(sessionId: Self.isNewSessionId(id) ? nil : id, draftId: Self.isNewSessionId(id) ? id : nil,
+                                   initialGroupId: Self.extractGroupId(from: id),
+                                   onLaunchChatReady: launchChatReadyHandler(for: id))
                             .id(id)
                             .onAppear {
                                 if currentStackSessionId != id {
@@ -90,6 +93,11 @@ extension ContentView {
                     }
                 }
         }
+        .background(
+            NagramMainNavPlatterInstaller()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        )
     }
 
     // MARK: - Detail View
@@ -101,7 +109,8 @@ extension ContentView {
             // on first send. The .id() ensures each draft gets its own View lifecycle.
             let isDraft = Self.isNewSessionId(id)
             let effectiveId: String? = isDraft ? nil : id
-            AIChatView(sessionId: effectiveId, draftId: isDraft ? id : nil, initialGroupId: Self.extractGroupId(from: id))
+            AIChatView(sessionId: effectiveId, draftId: isDraft ? id : nil, initialGroupId: Self.extractGroupId(from: id),
+                       onLaunchChatReady: launchChatReadyHandler(for: id))
                 .id(id)
                 .onAppear {
                     draftLog.info("🔑DRAFT detailView APPEAR id=\(id) effectiveId=\(effectiveId ?? "nil") isDraft=\(isDraft)")

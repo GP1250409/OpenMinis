@@ -145,13 +145,21 @@ struct BrowserHistoryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if !historyStore.entries.isEmpty {
-                        Button("Clear", role: .destructive) {
+                        Button(role: .destructive) {
                             showClearConfirm = true
+                        } label: {
+                            Text("Clear")
+                                .modifier(LiquidGlassNavBarPillChrome(foregroundTint: .red))
                         }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
             .confirmationDialog("Clear Browsing History?", isPresented: $showClearConfirm, titleVisibility: .visible) {

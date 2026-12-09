@@ -1,57 +1,414 @@
 import SwiftUI
 import UIKit
 
+// MARK: - Nagram Home Top Search Bar Metrics & Zero-Diff Scroll Bridge
+
+/// Exact geometry & collapse curves ported from Nagram-iOS:
+/// - `NavigationBarSearchContentNode.swift` (`fieldHeight = 44.0`, `padding = 16.0`)
+/// - `SearchBarPlaceholderNode.swift` (inner fade `0.77...1.0`, outer fade `0.0...0.30`)
+enum SidebarTopSearchMetrics {
+    nonisolated static let defaultsKey = "sidebarTopSearchBarEnabled"
+    static let barHeight: CGFloat = 44.0
+    static let topPadding: CGFloat = 4.0
+    static let bottomPadding: CGFloat = 8.0
+    static let slotHeight: CGFloat = topPadding + barHeight + bottomPadding
+    static let horizontalInset: CGFloat = 16.0
+
+    static func expansionProgress(forScrolledDistance scrolled: CGFloat) -> CGFloat {
+        guard slotHeight > 0 else { return 1.0 }
+        return max(0.0, min(1.0, 1.0 - scrolled / slotHeight))
+    }
+
+    static func innerContentAlpha(for expansionProgress: CGFloat) -> CGFloat {
+        max(0.0, min(1.0, (expansionProgress - 0.77) / 0.23))
+    }
+
+    static func outerBackgroundAlpha(for expansionProgress: CGFloat) -> CGFloat {
+        max(0.0, min(1.0, expansionProgress / 0.30))
+    }
+}
+
+/// Lightweight observable owned ONLY by `SidebarTopSearchBar` so per-frame
+/// scroll-collapse updates never invalidate `ContentView.body`.
+@MainActor
+final class SidebarTopSearchBarModel: ObservableObject {
+    @Published var expansionProgress: CGFloat = 0.0
+}
+
+/// Reference-type bridge connecting `NativeAccordionController` (UIKit scroll
+/// delegate) directly to `SidebarTopSearchBar` and `SidebarNavigationChrome`'s
+/// feathered top veil at 120Hz without causing `ContentView` body passes.
+@MainActor
+final class SidebarTopSearchScrollBridge {
+    let barModel = SidebarTopSearchBarModel()
+    private(set) var expansionProgress: CGFloat = 0.0
+    var onEdgeHeightProgressChanged: ((CGFloat) -> Void)?
+
+    func updateExpansionProgress(_ raw: CGFloat) {
+        let clamped = max(0.0, min(1.0, raw))
+        guard abs(clamped - expansionProgress) > 0.002 else { return }
+        expansionProgress = clamped
+        barModel.expansionProgress = clamped
+        onEdgeHeightProgressChanged?(clamped)
+    }
+
+    func resetCollapsed() {
+        updateExpansionProgress(0.0)
+    }
+
+    func resetExpanded() {
+        updateExpansionProgress(1.0)
+    }
+}
+
+/// Nagram-style home top search bar mounted directly below the home navigation
+/// bar: idle `44pt` centered capsule that progressively collapses on upward
+/// scroll (`SearchBarPlaceholderNode.swift` curve) and morphs on tap into a
+/// Liquid Glass input capsule paired with a `44×44pt` circular glass cancel
+/// button (`SearchBarNode.swift`).
+struct SidebarTopSearchBar: View {
+    @ObservedObject var model: SidebarTopSearchBarModel
+    @Binding var showSearchBar: Bool
+    @Binding var searchText: String
+    var searchFocused: FocusState<Bool>.Binding
+    let onActivate: () -> Void
+    let onSearchChanged: () -> Void
+    let onDismiss: () -> Void
+
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @Environment(\.appTheme) private var appTheme
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var effectiveProgress: CGFloat {
+        showSearchBar ? 1.0 : model.expansionProgress
+    }
+
+    private var idleFillColor: Color {
+        if !appTheme.isDefault {
+            return appTheme.controlFill.opacity(colorScheme == .dark ? 0.90 : 0.92)
+        }
+        return colorScheme == .dark
+            ? Color.white.opacity(0.11)
+            : Color.black.opacity(0.065)
+    }
+
+    var body: some View {
+        let progress = effectiveProgress
+        let currentHeight = SidebarTopSearchMetrics.barHeight * progress
+        let innerAlpha = SidebarTopSearchMetrics.innerContentAlpha(for: progress)
+        let outerAlpha = SidebarTopSearchMetrics.outerBackgroundAlpha(for: progress)
+
+        Group {
+            if showSearchBar {
+                activeBar
+            } else {
+                idleBar(
+                    currentHeight: currentHeight,
+                    innerAlpha: innerAlpha,
+                    outerAlpha: outerAlpha,
+                    interactive: progress > 0.35
+                )
+            }
+        }
+        .padding(.horizontal, SidebarTopSearchMetrics.horizontalInset)
+        .padding(.top, SidebarTopSearchMetrics.topPadding * progress)
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private func idleBar(
+        currentHeight: CGFloat,
+        innerAlpha: CGFloat,
+        outerAlpha: CGFloat,
+        interactive: Bool
+    ) -> some View {
+        Button(action: onActivate) {
+            ZStack {
+                Capsule(style: .circular)
+                    .fill(idleFillColor)
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 16, weight: .medium))
+                    Text(AppLocalized("Search"))
+                        .font(.system(size: 17, weight: .regular))
+                }
+                .foregroundStyle(appTheme.textSecondary.opacity(colorScheme == .dark ? 0.90 : 0.84))
+                .opacity(innerAlpha)
+                .allowsHitTesting(false)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: max(0.01, currentHeight))
+            .clipShape(Capsule(style: .circular))
+            .contentShape(Capsule(style: .circular))
+            .nagramTouchEffect(enabled: interactive && liquidGlassEnabled)
+        }
+        .buttonStyle(.plain)
+        .opacity(outerAlpha)
+        .allowsHitTesting(interactive)
+        .accessibilityLabel(AppLocalized("Search"))
+    }
+
+    private var activeBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(appTheme.textSecondary)
+                TextField(AppLocalized("Search"), text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 17))
+                    .foregroundStyle(appTheme.textPrimary)
+                    .autocorrectionDisabled()
+                    .focused(searchFocused)
+                    .onChange(of: searchText) { _ in onSearchChanged() }
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                        onSearchChanged()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(appTheme.textTertiary)
+                            .frame(width: 28, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(AppLocalized("Clear"))
+                }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, searchText.isEmpty ? 14 : 6)
+            .frame(maxWidth: .infinity)
+            .frame(height: SidebarTopSearchMetrics.barHeight)
+            .modifier(ActiveTopSearchFieldSurface(idleFillColor: idleFillColor))
+            .contentShape(Capsule(style: .circular))
+
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 17, weight: .regular))
+                    .modifier(
+                        LiquidGlassNavBarIconChrome(
+                            diameter: SidebarTopSearchMetrics.barHeight,
+                            shadowPolicy: .noneInLightMode
+                        )
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(AppLocalized("Cancel"))
+            .transition(.scale(scale: 0.5).combined(with: .opacity))
+        }
+        .frame(height: SidebarTopSearchMetrics.barHeight)
+    }
+}
+
+private struct ActiveTopSearchFieldSurface: ViewModifier {
+    let idleFillColor: Color
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else if liquidGlassEnabled {
+            content.modifier(
+                LiquidGlassSurface(
+                    shape: Capsule(),
+                    style: .navBarButton,
+                    showsShadow: colorScheme != .light
+                )
+            )
+        } else {
+            content.background(idleFillColor, in: Capsule(style: .circular))
+        }
+    }
+}
+
+/// Environment config bridging `ContentView`'s top-search toggle/active state
+/// into `SidebarNavigationChrome` while keeping `SidebarNavigationChrome { ... }`
+/// call sites verbatim for `minismod_accordion_regression.py`.
+struct SidebarTopSearchChromeConfig {
+    var visible: Bool = false
+    var active: Bool = false
+    var bridge: SidebarTopSearchScrollBridge? = nil
+}
+
+private struct SidebarTopSearchChromeKey: EnvironmentKey {
+    static let defaultValue = SidebarTopSearchChromeConfig()
+}
+
+extension EnvironmentValues {
+    var sidebarTopSearchChrome: SidebarTopSearchChromeConfig {
+        get { self[SidebarTopSearchChromeKey.self] }
+        set { self[SidebarTopSearchChromeKey.self] = newValue }
+    }
+}
+
 /// Navigation chrome belongs to the identity-stable session-list wrapper, not
 /// to either its native, search or selection renderer. Keep visibility explicit
 /// at this root only; pushed chats and presented tools retain their own policy.
 ///
-/// Kept standalone (literal key + inline top fade) so `minismod_accordion_regression.py`
-/// can compile this file without pulling in `ContentView/Support/LiquidGlassSurface.swift`.
+/// Uses `NagramEdgeEffectUIView` (`NagramOptics.swift`) for a seamless 80pt
+/// feathered top blur + `.systemBackground` fade without shifting toolbar items
+/// or sticky `"置顶"` / `"分组"` headers.
 struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
     let items: Items
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassEnabled: Bool = true
+    @Environment(\.sidebarTopSearchChrome) private var topSearchChrome
+    @Environment(\.appTheme) private var appTheme
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    init(@ToolbarContentBuilder items: () -> Items) { self.items = items() }
+    init(@ToolbarContentBuilder items: () -> Items) {
+        self.items = items()
+    }
 
     func body(content: Content) -> some View {
+        let navBarVisibility: Visibility = (topSearchChrome.visible && topSearchChrome.active) ? .hidden : .visible
         if #available(iOS 26.0, *) {
             content
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.visible, for: .navigationBar)
+                .toolbar(navBarVisibility, for: .navigationBar)
                 .toolbar { items }
+                .overlay { topChromeFade }
         } else if liquidGlassEnabled {
             content
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.visible, for: .navigationBar)
+                .toolbar(navBarVisibility, for: .navigationBar)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .toolbar { items }
-                .overlay(alignment: .top) {
-                    GeometryReader { geo in
-                        let bg = Color(UIColor.systemBackground)
-                        // Pure lightweight transparent gradient strictly bounded to
-                        // `safeAreaInsets.top` (status bar + navbar) so section
-                        // headers like "置顶" directly below are never blurred.
-                        LinearGradient(
-                            stops: [
-                                .init(color: bg.opacity(0.88), location: 0.0),
-                                .init(color: bg.opacity(0.62), location: 0.68),
-                                .init(color: bg.opacity(0.0), location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: geo.safeAreaInsets.top)
-                        .ignoresSafeArea(edges: .top)
-                        .allowsHitTesting(false)
-                    }
-                    .frame(height: 0)
-                    .allowsHitTesting(false)
-                }
+                .overlay { topChromeFade }
         } else {
             content
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.visible, for: .navigationBar)
+                .toolbar(navBarVisibility, for: .navigationBar)
                 .toolbar { items }
         }
+    }
+
+    private var topChromeFade: some View {
+        GeometryReader { geo in
+            let windowTop = max(0, geo.frame(in: .global).minY)
+            let band = max(geo.safeAreaInsets.top, windowTop)
+            // With `NagramEdgeEffectUIView`'s `blurH = max(80, height - 24)`,
+            // `band + 24` terminates the variable blur flush at `y = band`
+            // (exact bottom of the nav bar) so sticky `"置顶"` / `"最近"` text
+            // stays 100% crisp while the top nav chrome matches the chat bar's
+            // Nagram Option A optics (`maxBlurRadius = 1.0`, `alpha = 0.85`).
+            let maxExtra = topSearchChrome.visible ? SidebarTopSearchMetrics.slotHeight : 0
+            let height = band + maxExtra + 24
+            if height > 1 {
+                SidebarTopEdgeEffectRepresentable(
+                    baseHeight: band + 24,
+                    maxExtraHeight: maxExtra,
+                    topSearchActive: topSearchChrome.active,
+                    topSearchBridge: topSearchChrome.bridge,
+                    colorScheme: colorScheme,
+                    reduceTransparency: reduceTransparency,
+                    themeRevision: appTheme.revision
+                )
+                .frame(width: geo.size.width, height: height)
+                .offset(y: -windowTop)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SidebarTopEdgeEffectRepresentable: UIViewRepresentable {
+    let baseHeight: CGFloat
+    let maxExtraHeight: CGFloat
+    let topSearchActive: Bool
+    let topSearchBridge: SidebarTopSearchScrollBridge?
+    let colorScheme: ColorScheme
+    let reduceTransparency: Bool
+    let themeRevision: String
+
+    final class ContainerView: UIView {
+        let edgeView = NagramEdgeEffectUIView()
+        var baseHeight: CGFloat = 0
+        var maxExtraHeight: CGFloat = 0
+        var topSearchActive: Bool = false
+        var currentProgress: CGFloat = 0.0
+        weak var bridge: SidebarTopSearchScrollBridge?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+            clipsToBounds = false
+
+            edgeView.edge = .top
+            edgeView.featherHeight = 80
+            edgeView.blurEnabled = true
+            edgeView.usesChatWallpaper = false
+            edgeView.solidColorProvider = { NagramOpticsThemeBridge.fallbackPageBackground() }
+            addSubview(edgeView)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        func bind(bridge: SidebarTopSearchScrollBridge?) {
+            if self.bridge !== bridge {
+                self.bridge?.onEdgeHeightProgressChanged = nil
+                self.bridge = bridge
+            }
+            if let bridge {
+                currentProgress = bridge.expansionProgress
+                bridge.onEdgeHeightProgressChanged = { [weak self] progress in
+                    self?.currentProgress = progress
+                    self?.layoutEdgeView()
+                }
+            } else {
+                currentProgress = 0.0
+            }
+            layoutEdgeView()
+        }
+
+        func layoutEdgeView() {
+            let extra = maxExtraHeight > 0
+                ? maxExtraHeight * (topSearchActive ? 1.0 : currentProgress)
+                : 0.0
+            let h = max(1.0, baseHeight + extra)
+            let target = CGRect(x: 0, y: 0, width: bounds.width, height: h)
+            if abs(edgeView.frame.width - target.width) > 0.25
+                || abs(edgeView.frame.height - target.height) > 0.25 {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                edgeView.frame = target
+                edgeView.layoutIfNeeded()
+                CATransaction.commit()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            layoutEdgeView()
+        }
+    }
+
+    func makeUIView(context: Context) -> ContainerView {
+        let v = ContainerView()
+        v.baseHeight = baseHeight
+        v.maxExtraHeight = maxExtraHeight
+        v.topSearchActive = topSearchActive
+        v.bind(bridge: topSearchBridge)
+        v.edgeView.refresh()
+        return v
+    }
+
+    func updateUIView(_ uiView: ContainerView, context: Context) {
+        _ = colorScheme
+        _ = reduceTransparency
+        _ = themeRevision
+        uiView.baseHeight = baseHeight
+        uiView.maxExtraHeight = maxExtraHeight
+        uiView.topSearchActive = topSearchActive
+        uiView.bind(bridge: topSearchBridge)
+        uiView.edgeView.refresh()
+    }
+
+    static func dismantleUIView(_ uiView: ContainerView, coordinator: ()) {
+        uiView.bridge?.onEdgeHeightProgressChanged = nil
     }
 }

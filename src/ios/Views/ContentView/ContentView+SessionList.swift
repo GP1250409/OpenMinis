@@ -16,7 +16,13 @@ extension ContentView {
 
     @ViewBuilder
     func sessionList(useNavigationLinks: Bool) -> some View {
-        Group {
+        // Concrete ZStack (NOT transparent Group): modifiers like
+        // `.modifier(SidebarNavigationChrome)` and `.overlay(alignment: .top) { SidebarTopSearchBar(...) }`
+        // must stay anchored to ONE identity-stable container so swapping
+        // `stackList` between `nativeAccordionSidebar` and `ScrollViewReader`
+        // when the user types the 1st search character (`isSearching`: false → true)
+        // never destroys the active TextField or dismisses the keyboard.
+        ZStack {
             if useNavigationLinks {
                 stackList
             } else {
@@ -26,6 +32,41 @@ extension ContentView {
         // One stable toolbar owner across native/search/selection renderers.
         // A renderer swap must not remove the root's navigation preferences.
         .modifier(SidebarNavigationChrome { sidebarToolbarContent })
+        .environment(
+            \.sidebarTopSearchChrome,
+            SidebarTopSearchChromeConfig(
+                visible: sidebarTopSearchBarEnabled && !isSelecting,
+                active: showSearchBar,
+                bridge: sidebarTopSearchBridge
+            )
+        )
+        .overlay {
+            if sidebarTopSearchBarEnabled && !isSelecting && showSearchBar && searchText.isEmpty {
+                Color(NagramOpticsThemeBridge.fallbackPageBackground())
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissSearch() }
+                    .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .top) {
+            if sidebarTopSearchBarEnabled && !isSelecting {
+                SidebarTopSearchBar(
+                    model: sidebarTopSearchBridge.barModel,
+                    showSearchBar: $showSearchBar,
+                    searchText: $searchText,
+                    searchFocused: $searchFocused,
+                    onActivate: {
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                            showSearchBar = true
+                        }
+                        DispatchQueue.main.async { searchFocused = true }
+                    },
+                    onSearchChanged: { scheduleSearch() },
+                    onDismiss: { dismissSearch() }
+                )
+            }
+        }
         // Hardware ⌘F → focus search, available while the session list is on
         // screen (iPad/Mac keyboards). A zero-opacity button carries the
         // shortcut without affecting layout; it lives in the list's view tree so
@@ -39,7 +80,7 @@ extension ContentView {
         // [T-ios-migration-timer-toolbar-uaf-crash / T-ios-migration-timer-sessionlist-uaf-crash]
         // Own the migration-subtitle refresh driver here, on the stable sidebar list
         // body, instead of on the churny toolbar principal item (see `titleLabel`).
-        // This Group has identity-stable lifetime across the sidebar's life — the
+        // This ZStack has identity-stable lifetime across the sidebar's life — the
         // inner if/else only swaps which List renders, the wrapper itself is never
         // torn down — so the driver isn't rebuilt when the list content changes.
         //
@@ -59,7 +100,7 @@ extension ContentView {
         // [T-ios-soul-name-sidebar-stale] Refresh the sidebar title from SOUL.md.
         // Moved here off the churny toolbar `titleLabel` Text (which rebuilds on
         // every canOpenSync/soulName/migrationSubtitle/isSelecting change) for the
-        // same reason as the migration timer above: this Group's identity is stable
+        // same reason as the migration timer above: this ZStack's identity is stable
         // across the sidebar's life, so the sink is never torn down mid-transaction
         // and can't drop a .soulMdChanged notification arriving during reconstruction.
         .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
@@ -171,7 +212,7 @@ extension ContentView {
                     .font(.system(size: 14, weight: .medium))
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(Color(NagramOpticsThemeBridge.controlTintColor()))
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .contentShape(Rectangle())
@@ -340,7 +381,7 @@ extension ContentView {
                     } else if group.showsGroupsHeader {
                         Text("Groups")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                            .foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
                             .textCase(nil)
                     }
                 }
@@ -350,7 +391,11 @@ extension ContentView {
 
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 44)
+        .scrollContentBackground(.hidden)
+        .background(ThemedSidebarPageBackground().ignoresSafeArea())
         .onAppear {
+            stablePinnedTitle.setSurfaceBackgroundColor(NagramOpticsThemeBridge.fallbackPageBackground())
             stablePinnedTitle.configure(
                 ids: groupedSessionIDs(filteredSessions).first(where: { $0.label == "Pinned" && $0.folderId == nil })?.ids ?? [],
                 enabled: !isSelecting && !isSearching)
@@ -366,6 +411,13 @@ extension ContentView {
         .opacity(didInitialLoad ? 1 : 0)
         .overlay { if didInitialLoad, filteredSessions.isEmpty, !isSearching { emptyState } }
         .overlay(alignment: .top) { folderMiniBarOverlay(scrollProxy) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if sidebarTopSearchBarEnabled && !isSelecting {
+                Color.clear
+                    .frame(height: SidebarTopSearchMetrics.slotHeight)
+                    .allowsHitTesting(false)
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if isSelecting { selectionToolbar }
             else if !hidesFABForOnboarding(listIsEmpty: filteredSessions.isEmpty) { fabRow }
@@ -377,7 +429,7 @@ extension ContentView {
         // bg-snapshot dismiss) and must not push the New/Search FABs up. With
         // the search bar open its TextField legitimately rises with the
         // keyboard, so normal avoidance is restored.
-        .ignoresSafeArea(.keyboard, edges: showSearchBar ? [] : .bottom)
+        .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         )
     }
 
@@ -448,11 +500,13 @@ extension ContentView {
                     // group only — the "Groups" divider label.
                     if group.folderId == nil || isSelecting {
                         sectionHeader(index: index, group: group)
+                            .padding(.leading, isSelecting ? 0 : 7)
                     } else if group.showsGroupsHeader {
                         Text("Groups")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                            .foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
                             .textCase(nil)
+                            .padding(.leading, 7)
                     }
                 }
                 .listSectionSeparator(.hidden)
@@ -461,6 +515,9 @@ extension ContentView {
 
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 44)
+        .scrollContentBackground(.hidden)
+        .background(ThemedSidebarPageBackground().ignoresSafeArea())
         .navigationSplitViewColumnWidth(min: 340, ideal: 380, max: 500)
         // [T-macos27-liquid-glass-navbar] See MacOS27GlassWorkaround. Applied to
         // the Mac sidebar List only; the iPhone compact list (the other branch
@@ -469,6 +526,13 @@ extension ContentView {
         .opacity(didInitialLoad ? 1 : 0)
         .overlay { if didInitialLoad, displaySessions.isEmpty, !isSearching { emptyState } }
         .overlay(alignment: .top) { folderMiniBarOverlay(scrollProxy) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if sidebarTopSearchBarEnabled && !isSelecting {
+                Color.clear
+                    .frame(height: SidebarTopSearchMetrics.slotHeight)
+                    .allowsHitTesting(false)
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if isSelecting { selectionToolbar }
             else if !hidesFABForOnboarding(listIsEmpty: displaySessions.isEmpty) { fabRow }
@@ -477,7 +541,7 @@ extension ContentView {
         // list above — see that call site for the full rationale. On iPad the
         // sidebar column never hosts a keyboard unless the inline search bar
         // is open (the chat column's composer avoidance is its own subtree).
-        .ignoresSafeArea(.keyboard, edges: showSearchBar ? [] : .bottom)
+        .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         }
     }
 }

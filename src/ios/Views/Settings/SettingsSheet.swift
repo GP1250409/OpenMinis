@@ -42,8 +42,8 @@ enum SettingsDestination: Hashable {
 
 struct SettingsSheet: View {
     @Binding var showTerminal: Bool
-    @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @State private var navPath = NavigationPath()
     @State private var showFeedbackDialog = false
@@ -55,45 +55,45 @@ struct SettingsSheet: View {
                     NavigationLink {
                         ProviderInstancesView()
                     } label: {
-                        if #available(iOS 26, *) {
-                            Label("Manage Providers", systemImage: "key.circle.fill")
-                        } else {
-                            Label("Manage Providers", systemImage: "lock.circle.fill")
+                        Label {
+                            Text("Manage Providers")
+                        } icon: {
+                            NagramSettingsIconBadge(systemName: "key.fill", color: .blue)
                         }
                     }
 
                     NavigationLink {
                         ModelGroupsView()
                     } label: {
-                        Label("Model Groups", systemImage: "gearshape.circle.fill")
+                        Label {
+                            Text("Model Groups")
+                        } icon: {
+                            NagramSettingsIconBadge(systemName: "gearshape.fill", color: .blue)
+                        }
                     }
 
                     NavigationLink {
                         UsageStatsView()
                     } label: {
-                        Label("Token Usage", systemImage: "chart.line.uptrend.xyaxis.circle.fill")
-                    }
-                } header: {
-                    Text("LLM Providers")
-                } footer: {
-                    Text("Configure which models the agent uses, manage API keys & OAuth for each provider, and create model groups for fallback or load balancing.")
-                }
-
-                Section("Appearance") {
-                    NavigationLink(value: SettingsDestination.appearance) {
                         Label {
-                            Text("Appearance")
+                            Text("Token Usage")
                         } icon: {
-                            Image(systemName: "paintbrush.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
+                            NagramSettingsIconBadge(systemName: "chart.line.uptrend.xyaxis", color: .blue)
                         }
                     }
                 }
 
-                Section("Agent Runtime") {
+                Section {
+                    NavigationLink(value: SettingsDestination.appearance) {
+                        Label {
+                            Text("Appearance")
+                        } icon: {
+                            NagramSettingsIconBadge(systemName: "paintbrush.fill", color: .indigo)
+                        }
+                    }
+                }
+
+                Section {
                     // [T-tools-granular-switches] First row: per-tool switches.
                     NavigationLink {
                         ToolsSettingsView()
@@ -101,11 +101,7 @@ struct SettingsSheet: View {
                         Label {
                             Text(AppLocalized("Agent Tools"))
                         } icon: {
-                            Image(systemName: "wrench.and.screwdriver.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
+                            NagramSettingsIconBadge(systemName: "wrench.and.screwdriver.fill", color: .indigo)
                         }
                     }
                     // [T-sub-agents-v1] Directly under Agent Tools: the two pages
@@ -119,15 +115,8 @@ struct SettingsSheet: View {
                         } icon: {
                             // [T-agent-icon] Same violet and glyph the agent block
                             // and tool sheet use in chat, so the settings row reads
-                            // as the same feature. `glyph` is the bare figure pair
-                            // meant for a caller that already draws the disc — the
-                            // wider person.2.wave.2 reached the edge of the 21pt
-                            // circle at this section's icon size.
-                            Image(systemName: HelperAccent.glyph)
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(HelperAccent.color, in: Circle())
+                            // as the same feature.
+                            NagramSettingsIconBadge(systemName: HelperAccent.glyph, color: HelperAccent.color, symbolSize: 13.5)
                         }
                     }
                     NavigationLink {
@@ -136,11 +125,7 @@ struct SettingsSheet: View {
                         Label {
                             Text("Skills")
                         } icon: {
-                            Image(systemName: "puzzlepiece.extension")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.blue, in: Circle())
+                            NagramSettingsIconBadge(systemName: "puzzlepiece.extension.fill", color: .blue)
                         }
                     }
                     NavigationLink {
@@ -149,11 +134,7 @@ struct SettingsSheet: View {
                         Label {
                             Text("Soul")
                         } icon: {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.pink, in: Circle())
+                            NagramSettingsIconBadge(systemName: "sparkles", color: .pink)
                         }
                     }
                     NavigationLink {
@@ -162,11 +143,7 @@ struct SettingsSheet: View {
                         Label {
                             Text("Memory")
                         } icon: {
-                            Image(systemName: "brain.head.profile")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.purple, in: Circle())
+                            NagramSettingsIconBadge(systemName: "brain.head.profile", color: .purple)
                         }
                     }
                     NavigationLink {
@@ -175,11 +152,7 @@ struct SettingsSheet: View {
                         Label {
                             Text("MCP Integrations")
                         } icon: {
-                            Image(systemName: "square.stack.3d.up")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.teal, in: Circle())
+                            NagramSettingsIconBadge(systemName: "square.stack.3d.up.fill", color: .teal)
                         }
                     }
                     NavigationLink {
@@ -188,27 +161,19 @@ struct SettingsSheet: View {
                         Label {
                             Text("Environment Variables")
                         } icon: {
-                            Image(systemName: "terminal")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.green, in: Circle())
+                            NagramSettingsIconBadge(systemName: "terminal.fill", color: .green)
                         }
                     }
                 }
 
-                Section("Storage") {
+                Section {
                     NavigationLink {
                         StorageManagementView()
                     } label: {
                         Label {
                             Text("Storage")
                         } icon: {
-                            Image(systemName: "archivebox")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.blue, in: Circle())
+                            NagramSettingsIconBadge(systemName: "archivebox.fill", color: .blue)
                         }
                     }
                     NavigationLink {
@@ -217,11 +182,7 @@ struct SettingsSheet: View {
                         Label {
                             Text("Shared Folders")
                         } icon: {
-                            Image(systemName: "folder.fill.badge.person.crop")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.green, in: Circle())
+                            NagramSettingsIconBadge(systemName: "folder.fill.badge.person.crop", color: .green)
                         }
                     }
                     NavigationLink {
@@ -230,11 +191,7 @@ struct SettingsSheet: View {
                         Label {
                             Text("Mount External Folders")
                         } icon: {
-                            Image(systemName: "externaldrive.badge.plus")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.orange, in: Circle())
+                            NagramSettingsIconBadge(systemName: "externaldrive.badge.plus", color: .orange)
                         }
                     }
                     if #available(iOS 17.0, *) {
@@ -246,11 +203,7 @@ struct SettingsSheet: View {
                             Label {
                                 Text("iCloud Sync")
                             } icon: {
-                                Image(systemName: "icloud")
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 21, height: 21)
-                                    .background(.cyan, in: Circle())
+                                NagramSettingsIconBadge(systemName: "icloud.fill", color: .cyan)
                             }
                         }
                     }
@@ -265,27 +218,19 @@ struct SettingsSheet: View {
                         } icon: {
                             // arrow.triangle.2.circlepath reads as a round trip
                             // rather than a one-way export.
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
+                            NagramSettingsIconBadge(systemName: "arrow.triangle.2.circlepath", color: .indigo)
                         }
                     }
                 }
 
-                Section("Permissions") {
+                Section {
                     NavigationLink {
                         OffloadPermissionSettingsView()
                     } label: {
                         Label {
                             Text("Permissions")
                         } icon: {
-                            Image(systemName: "lock.shield")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.red, in: Circle())
+                            NagramSettingsIconBadge(systemName: "lock.shield.fill", color: .red)
                         }
                     }
                     if BiometricAuth.isAvailable {
@@ -297,55 +242,39 @@ struct SettingsSheet: View {
                             } icon: {
                                 // Match SF Symbol to the device's actual sensor — Touch ID
                                 // devices showed a Face ID glyph here before.
-                                Image(systemName: BiometricAuth.biometryIconName)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 21, height: 21)
-                                    .background(.teal, in: Circle())
+                                NagramSettingsIconBadge(systemName: BiometricAuth.biometryIconName, color: .teal, symbolSize: 16)
                             }
                         }
                     }
                 }
 
-                Section("Logs") {
+                Section {
                     NavigationLink {
                         LogManagementView()
                     } label: {
                         Label {
                             Text("Logs")
                         } icon: {
-                            Image(systemName: "doc.text")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.gray, in: Circle())
+                            NagramSettingsIconBadge(systemName: "doc.text.fill", color: .gray)
                         }
                     }
                 }
 
-                Section("About") {
+                Section {
                     NavigationLink {
                         AboutView()
                     } label: {
                         Label {
                             Text("About Minis")
                         } icon: {
-                            Image(systemName: "info")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
+                            NagramSettingsIconBadge(systemName: "info", color: .indigo)
                         }
                     }
                     Link(destination: URL(string: "https://openminis.github.io/privacy-policy.html")!) {
                         Label {
                             Text("Privacy Policy")
                         } icon: {
-                            Image(systemName: "hand.raised")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.teal, in: Circle())
+                            NagramSettingsIconBadge(systemName: "hand.raised.fill", color: .teal)
                         }
                     }
                     Button {
@@ -354,11 +283,7 @@ struct SettingsSheet: View {
                         Label {
                             Text("Feedback")
                         } icon: {
-                            Image(systemName: "bubble.left.and.bubble.right.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
+                            NagramSettingsIconBadge(systemName: "bubble.left.and.bubble.right.fill", color: .indigo)
                         }
                     }
                     .foregroundStyle(.primary)
@@ -379,14 +304,12 @@ struct SettingsSheet: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Text("Done")
-                            .modifier(LiquidGlassNavBarPillChrome())
-                    }
+            .nagramSettingsTrailingBar {
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Done")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             }
             .navigationDestination(for: SettingsDestination.self) { dest in
@@ -479,9 +402,20 @@ struct SettingsSheet: View {
             .onChange(of: deepLink.pendingSettingsTarget) { _ in
                 applyPendingDeepLink()
             }
+            .task {
+                // Prewarm provider Keychain summaries and wallpaper preview tiles
+                // off the main thread as soon as Settings opens so tapping
+                // "Manage Providers" or "Appearance" pays zero main-thread IPC
+                // or PNG pattern decoding on push.
+                let store = ProviderConfigStore.shared
+                ProviderRowCredentialCache.shared.prewarmAsync(
+                    instances: store.instances,
+                    revision: store.authRevision
+                )
+                TelegramWallpaperPreviewTile.prewarmVisiblePresets(isDark: colorScheme == .dark)
+            }
         }
-        .modifier(LiquidGlassSheetChrome())
-        .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
+        .modifier(NagramSettingsChrome())
         .appFontScale()
     }
 

@@ -654,11 +654,21 @@ struct RcloneFolderBrowser: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save Here") { onPicked(currentDir) }
-                        .disabled(isListing)
+                    Button {
+                        onPicked(currentDir)
+                    } label: {
+                        Text("Save Here")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                    .disabled(isListing)
                 }
             }
             .alert("New Folder", isPresented: $showNewFolder) {
@@ -825,13 +835,23 @@ struct RcloneConnectionEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if isTesting {
                         ProgressView()
                     } else {
-                        Button("Save") { Task { await save() } }
+                        Button {
+                            Task { await save() }
+                        } label: {
+                            Text("Save")
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
                     }
                 }
             }

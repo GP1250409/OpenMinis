@@ -4,7 +4,7 @@ import UIKit
 // MARK: - View Model
 
 class LogManagementViewModel: ObservableObject {
-    struct LogFile: Identifiable {
+    struct LogFile: Identifiable, Sendable {
         let id: String
         let name: String
         let url: URL
@@ -32,12 +32,22 @@ class LogManagementViewModel: ObservableObject {
         formatter.string(fromByteCount: bytes)
     }
 
+    @MainActor
+    func loadAsync() async {
+        let result = await Task.detached(priority: .userInitiated) { () -> ([LogFile], Int64) in
+            let files = LoggingManager.shared.logFiles()
+            let mapped = files.map {
+                LogFile(id: $0.name, name: $0.name, url: $0.url, date: $0.date, size: $0.size, type: $0.type)
+            }
+            let total = mapped.reduce(Int64(0)) { $0 + $1.size }
+            return (mapped, total)
+        }.value
+        logFiles = result.0
+        totalSize = result.1
+    }
+
     func load() {
-        let files = LoggingManager.shared.logFiles()
-        logFiles = files.map {
-            LogFile(id: $0.name, name: $0.name, url: $0.url, date: $0.date, size: $0.size, type: $0.type)
-        }
-        totalSize = LoggingManager.shared.totalLogSize()
+        Task { await loadAsync() }
     }
 }
 
@@ -54,16 +64,37 @@ struct LogManagementView: View {
     /// the audit list. Stored as a String so the Picker can drive it.
     @State var initialTab: String = "logs"
     @State private var tab: String = "logs"
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
+    @Environment(\.appTheme) private var appTheme
+
+    private var usesGlassPillSwitcher: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassLegacyEnabled
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Tab", selection: $tab) {
-                Text("Logs").tag("logs")
-                Text("Config Changes").tag("config-audit")
+            if usesGlassPillSwitcher {
+                LiquidGlassSegmentedControl(
+                    selection: $tab,
+                    segments: [
+                        .init(option: "logs", title: "Logs"),
+                        .init(option: "config-audit", title: "Config Changes"),
+                    ],
+                    size: .pageHeader
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 6)
+            } else {
+                Picker("Tab", selection: $tab) {
+                    Text("Logs").tag("logs")
+                    Text("Config Changes").tag("config-audit")
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.vertical, 8)
 
             if tab == "config-audit" {
                 ConfigAuditView()
@@ -71,13 +102,16 @@ struct LogManagementView: View {
                 logsBody
             }
         }
+        .background(appTheme.groupedPageBg)
         .navigationTitle("Logs")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             // "crashes" is no longer a tab — crash reports now live in a
             // section of the Logs body. Fall back to "logs" for stale deep links.
             tab = (initialTab == "crashes") ? "logs" : initialTab
-            vm.load()
+        }
+        .task {
+            await vm.loadAsync()
         }
     }
 
@@ -203,14 +237,14 @@ struct LogManagementView: View {
                 }
             }
         }
-        .toolbar {
+        .nagramSettingsTrailingBar {
             if !vm.logFiles.isEmpty && tab == "logs" {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showShareSheet = true
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
-                    }
+                Button {
+                    showShareSheet = true
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
         }
@@ -247,9 +281,11 @@ struct LogDetailView: View {
         }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: url)
+        .nagramSettingsTrailingBar {
+            ShareLink(item: url) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 15, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
             }
         }
         .task {

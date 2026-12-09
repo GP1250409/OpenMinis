@@ -27,7 +27,7 @@ struct BackupHistoryDetailView: View {
         .navigationTitle(record.startedAt.formatted(date: .abbreviated, time: .shortened))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { keepScreenAwake = BackupScreenAwake.isEnabled }
-        .toolbar {
+        .nagramSettingsTrailingBar {
             // The list offers this as a swipe action, which is invisible until
             // discovered — and a record opened from a notification or a deep
             // link is reachable without ever seeing the list. Deleting from
@@ -37,13 +37,14 @@ struct BackupHistoryDetailView: View {
             // while the upload kept running would strand a job with nothing
             // tracking it. Stop it first — this button is then right here.
             if !isLive {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(role: .destructive) {
-                        showDeleteConfirm = true
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
+                Button(role: .destructive) {
+                    showDeleteConfirm = true
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome(foregroundTint: .red))
                 }
+                .accessibilityLabel("Delete")
             }
         }
         // Confirmed, unlike the list's swipe action: a swipe is deliberate and

@@ -507,7 +507,7 @@ struct ScheduledTaskDetailView: View {
                 .padding(.vertical, 14)
             }
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(Color(NagramOpticsThemeBridge.groupedPageBackground()).ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if let copiedToast {
                 Text(copiedToast)
@@ -786,7 +786,7 @@ struct ScheduledTaskDetailView: View {
 
     private var cardBackground: some View {
         RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(Color(.secondarySystemGroupedBackground))
+            .fill(Color(NagramOpticsThemeBridge.groupedCardBackground()))
     }
 
     private func sectionTitle(_ title: String, systemImage: String) -> some View {

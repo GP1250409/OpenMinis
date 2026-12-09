@@ -83,7 +83,7 @@ final class MinisLayoutManager: NSLayoutManager {
         // against the current traits explicitly so the CGColor is correct even
         // if UITraitCollection.current isn't the drawing view's during this
         // TextKit callback.
-        let bgColor = (ChatMarkdownColors.inlineCodeBackground ?? minisInlineCodeBackgroundColor).resolvedColor(with: UITraitCollection.current)
+        let bgColor = ChatMarkdownColors.resolvedInlineCodeBackground.resolvedColor(with: UITraitCollection.current)
         context.saveGState()
         context.setFillColor(bgColor.cgColor)
 

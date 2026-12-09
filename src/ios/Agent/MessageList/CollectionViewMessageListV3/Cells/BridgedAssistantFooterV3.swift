@@ -190,9 +190,9 @@ struct BridgedAssistantFooterV3: View {
         HStack(alignment: .center, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.red)
+                    .font(.caption).foregroundStyle(ChatColors.danger)
                 SearchHighlightText(error, key: ChatSearchUnitKey(messageId: message.id, blockId: nil, field: .footerError))
-                    .font(.caption).foregroundStyle(.red).lineLimit(2)
+                    .font(.caption).foregroundStyle(ChatColors.danger).lineLimit(2)
             }
             .contentShape(Rectangle())
             .contextMenu {
@@ -205,9 +205,9 @@ struct BridgedAssistantFooterV3: View {
             Spacer()
             if bridge.autoRetryAttempt > 0 {
                 Text("Retry in \(bridge.autoRetryCountdown)s (\(bridge.autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .font(.caption.weight(.semibold)).foregroundStyle(ChatColors.secondaryText)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.12)).clipShape(Capsule())
+                    .background(ChatColors.secondaryText.opacity(0.12)).clipShape(Capsule())
             } else if let onRetry = bridge.onRetry {
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
@@ -221,14 +221,14 @@ struct BridgedAssistantFooterV3: View {
             }
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10))
+        .background(ChatColors.danger.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
     private var resumeBanner: some View {
         HStack(alignment: .center, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "pause.circle.fill").font(.caption).foregroundStyle(.orange)
-                Text(AppLocalized("Interrupted — tap Resume to continue")).font(.caption).foregroundStyle(.secondary)
+                Image(systemName: "pause.circle.fill").font(.caption).foregroundStyle(ChatColors.warning)
+                Text(AppLocalized("Interrupted — tap Resume to continue")).font(.caption).foregroundStyle(ChatColors.secondaryText)
             }
             Spacer()
             if let onResume = bridge.onResume {
@@ -239,12 +239,12 @@ struct BridgedAssistantFooterV3: View {
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color.orange).clipShape(Capsule())
+                    .background(ChatColors.warning).clipShape(Capsule())
                 }
             }
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 10))
+        .background(ChatColors.warning.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
     @ViewBuilder
@@ -261,6 +261,9 @@ struct BridgedAssistantFooterV3: View {
 
     private func usageSummary(_ u: TokenUsage) -> String {
         var parts: [String] = []
+        if let dur = u.responseDurationSeconds, let durText = fmtResponseDuration(dur) {
+            parts.append(durText)
+        }
         if u.latestContextTokens > 0 { parts.append("ctx:\(fmtTok(u.latestContextTokens))") }
         parts.append("in:\(fmtTok(u.inputTokens))")
         parts.append("out:\(fmtTok(u.outputTokens))")
@@ -270,5 +273,20 @@ struct BridgedAssistantFooterV3: View {
     }
     private func fmtTok(_ c: Int) -> String {
         c >= 1000 ? (c >= 10000 ? "\(c/1000)k" : String(format: "%.1fk", Double(c)/1000)) : "\(c)"
+    }
+    private func fmtResponseDuration(_ seconds: Double) -> String? {
+        guard seconds.isFinite, seconds >= 0.05 else { return nil }
+        if seconds < 60.0 {
+            return String(format: "%.1fs", seconds)
+        }
+        let totalSecs = Int(seconds.rounded())
+        if totalSecs < 3600 {
+            let mins = totalSecs / 60
+            let secs = totalSecs % 60
+            return secs > 0 ? "\(mins)m\(secs)s" : "\(mins)m"
+        }
+        let hrs = totalSecs / 3600
+        let mins = (totalSecs % 3600) / 60
+        return mins > 0 ? "\(hrs)h\(mins)m" : "\(hrs)h"
     }
 }

@@ -58,12 +58,16 @@ enum MUSurface {
 // The same root path is used by chat cards and the native regression fixture.
 struct MURootSurface: ViewModifier {
     @AppStorage(ChatThemeStore.key) private var appThemeId = ""
+    @AppStorage("nagramChatWallpaperId") private var wallpaperId = "none"
+    @AppStorage("nagramChatWallpaperDimPercent") private var wallpaperDim = 0
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         let surface = MUSurface.rgb(ChatColors.backgroundUIColor, over: MUSurface.base(nil, scheme: scheme), scheme: scheme)
         // AppStorage invalidates this root even outside the chat coordinator.
         // Surface keys already segregate the chart contrast cache by true RGB.
         let _ = appThemeId
+        let _ = wallpaperId
+        let _ = wallpaperDim
         content.environment(\.muSurface, surface)
             .foregroundStyle(MUSurface.foreground(ChatColors.primaryText, on: surface, scheme: scheme))
             .tint(ChatColors.tint)

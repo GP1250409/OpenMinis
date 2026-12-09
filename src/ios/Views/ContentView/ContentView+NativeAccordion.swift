@@ -27,11 +27,18 @@ extension ContentView {
         }
         return AnyView(
             FloatingSidebarSurface {
-                NativeAccordionList(sections: items, viewport: accordionViewport, bottomInset: nativeFabInset,
+                NativeAccordionList(
+                    sections: items,
+                    viewport: accordionViewport,
+                    bottomInset: nativeFabInset,
+                    topSearchBarEnabled: sidebarTopSearchBarEnabled && !isSelecting,
+                    topSearchActive: showSearchBar,
+                    topSearchBridge: sidebarTopSearchBridge,
                     toggle: { id in toggleFolderCollapsed(id) },
                     render: { group, index, role in
                         nativeAccordionCell(group, index: index, role: role)
-                    })
+                    }
+                )
                 .opacity(didInitialLoad ? 1 : 0)
                 .overlay { if didInitialLoad, filteredSessions.isEmpty { emptyState } }
             } controls: {
@@ -46,7 +53,7 @@ extension ContentView {
                         }
                 }
             }
-            .ignoresSafeArea(.keyboard, edges: showSearchBar ? [] : .bottom)
+            .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         )
     }
 
@@ -56,15 +63,16 @@ extension ContentView {
             return AnyView(
                 HStack {
                     if group.folderId != nil {
-                        Text("Groups").font(.subheadline.weight(.semibold)).foregroundStyle(Color(UIColor.secondaryLabel))
+                        Text("Groups").font(.subheadline.weight(.semibold)).foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
                     } else {
                         sectionHeader(index: index, group: group)
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 16)
+                .padding(.leading, 22)
+                .padding(.trailing, 16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .background(Color(UIColor.systemBackground))
+                .background(StickySectionLabelBackdrop())
             )
         case .folder:
             return AnyView(folderSectionHeader(group, nativeAccordion: true))
@@ -79,6 +87,37 @@ extension ContentView {
                 stackRow(id, group: group)
                     .opacity(group.isDimmed(id) ? RecentSectionPlanner.dimOpacity : 1)
             )
+        }
+    }
+}
+
+/// Transparent backdrop for sticky date/group labels ("置顶", "最近", "本月", "Groups")
+/// under Liquid Glass so scrolling session rows pass visibly beneath and into the
+/// feathered top navigation bar without a gray or opaque divider strip. Falls back
+/// to the active theme page background when Liquid Glass is disabled or Reduce
+/// Transparency is enabled.
+private struct StickySectionLabelBackdrop: View {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @Environment(\.appTheme) private var appTheme
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var usesTransparentStickyLabel: Bool {
+        guard !reduceTransparency else { return false }
+        if #available(iOS 26.0, *) { return true }
+        return liquidGlassEnabled
+    }
+
+    var body: some View {
+        let _ = colorScheme
+        if usesTransparentStickyLabel {
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            (appTheme.isDefault ? Color(NagramOpticsThemeBridge.fallbackPageBackground()) : appTheme.pageBg)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }

@@ -466,7 +466,7 @@ struct SpeechPlayerControl: View {
     private func speakerGlyph(size: CGFloat, ring: CGFloat) -> some View {
         // Muted → dimmed slashed speaker; otherwise active accent speaker.
         let tint: Color = showFailureFlash ? ChatColors.danger
-            : (state.isMuted ? Color.secondary : ChatColors.tint)
+            : (state.isMuted ? ChatColors.secondaryText : ChatColors.tint)
         Image(systemName: state.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             .font(.system(size: size, weight: .medium))
             .foregroundStyle(tint)
@@ -526,7 +526,7 @@ struct SpeechPlayerControl: View {
         HStack(spacing: 8) {
             Image(systemName: state.readAloudVolume <= 0 ? "speaker.fill" : "speaker.wave.1.fill")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ChatColors.secondaryText)
                 .frame(width: 16)
                 .accessibilityHidden(true)
             Slider(value: Binding(
@@ -538,7 +538,7 @@ struct SpeechPlayerControl: View {
             .accessibilityValue(Text(verbatim: "\(ReadAloudVolume.percent(state.readAloudVolume))%"))
             Text(verbatim: "\(ReadAloudVolume.percent(state.readAloudVolume))%")
                 .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ChatColors.secondaryText)
                 .lineLimit(1)
                 // Large Dynamic Type shrinks the digits instead of truncating
                 // them inside the fixed-width row.
@@ -571,14 +571,14 @@ struct SpeechPlayerControl: View {
                 HStack(spacing: 4) {
                     Image(systemName: "waveform")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ChatColors.secondaryText)
                     Text(modelLabel.isEmpty ? "Voice" : modelLabel)
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(ChatColors.primaryText)
                         .lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ChatColors.tertiaryText)
                 }
                 .frame(maxWidth: 130)
             }
@@ -591,12 +591,12 @@ struct SpeechPlayerControl: View {
                 Text(Self.speedLabel(state.speechSpeed))
                     .font(.caption2.weight(.bold))
                     .lineLimit(1)
-                    .foregroundStyle(state.speechSpeed > 1.0 ? ChatColors.tint : .secondary)
+                    .foregroundStyle(state.speechSpeed > 1.0 ? ChatColors.tint : ChatColors.secondaryText)
                     // Fixed width sized for the widest label ("1.25×") so cycling
                     // through speeds doesn't change the chip width (→ no jitter).
                     .frame(width: 34)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                    .background(Capsule().fill(ChatColors.secondaryText.opacity(0.15)))
             }
             .buttonStyle(.plain)
 
@@ -606,7 +606,7 @@ struct SpeechPlayerControl: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
                     .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
@@ -781,7 +781,7 @@ private struct SpeechFloatingGlassSurface<S: InsettableShape>: ViewModifier {
         } else {
             content
                 .background(shape.fill(.ultraThinMaterial))
-                .overlay(shape.stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
+                .overlay(shape.stroke(ChatColors.toolBorder, lineWidth: 0.5))
         }
     }
 }

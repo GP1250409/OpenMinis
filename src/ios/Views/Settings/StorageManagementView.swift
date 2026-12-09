@@ -659,15 +659,16 @@ struct StorageManagementView: View {
             guard !isSelecting, vm.processingIds.isEmpty, !vm.isCleaningOrphans else { return }
             await vm.load().value
         }
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                if isSelecting || (!vm.isLoading && !vm.sessions.isEmpty) {
-                    Button(isSelecting ? AppLocalized("Done") : AppLocalized("Select")) {
-                        withAnimation {
-                            isSelecting.toggle()
-                            selection = []
-                        }
+        .nagramSettingsTrailingBar {
+            if isSelecting || (!vm.isLoading && !vm.sessions.isEmpty) {
+                Button {
+                    withAnimation {
+                        isSelecting.toggle()
+                        selection = []
                     }
+                } label: {
+                    Text(isSelecting ? AppLocalized("Done") : AppLocalized("Select"))
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             }
         }
@@ -958,11 +959,7 @@ struct StorageManagementView: View {
 
     private func storageRow(icon: String, color: Color, label: String, value: String) -> some View {
         HStack {
-            Image(systemName: icon)
-                .font(.system(size: 9))
-                .foregroundStyle(.white)
-                .frame(width: 21, height: 21)
-                .background(color, in: Circle())
+            NagramSettingsIconBadge(systemName: icon, color: color)
             // [T-storage-orphan-cleanup] `Text(label)` with a String shows the
             // key itself: every overview row was English in every language,
             // although all of them are in the catalog.

@@ -1,0 +1,752 @@
+# MinisMod 项目改造文档与提交变更记录
+
+> **维护约定**：每次向 MinisMod 分支提交代码变更时，同步在本文档「四、逐次提交变更日志」最上方追加一条记录（含提交哈希、日期、改动目的、涉及文件、关键参数及验证/CI 状态）。
+> 当上游 OpenMinis 更新（如 Tailscale、定时任务优化、底层引擎升级等）需要 `merge` / `rebase` 时，按「一、改造模块与上游接入点映射」逐项核对即可快速解决冲突。
+
+- **当前维护分支**：`mod`（已于 2026-12-09 合并 `mod-appearance-corners-20261208`，实机验收通过 CI `#48204884675` / `53f0800`；远端 `GP1250409/OpenMinis`）
+- **历史与阶段交接文档**：
+  - [HANDOFF-20261206-CHAT-THEME-COLORS.md](./HANDOFF-20261206-CHAT-THEME-COLORS.md)（2026-12-06 全局主题配色与壁纸卡片协调基线）
+  - [HANDOFF-20261205-HOME-SETTINGS.md](./HANDOFF-20261205-HOME-SETTINGS.md)（2026-12-05 验收基线 & 首页会话列表 / 设置页面改造交接）
+  - [CHANGELOG-20261112.md](./CHANGELOG-20261112.md)（`show_ui` 卡片与工具过程折叠基线）
+  - [HANDOFF-20261126-CHAT-SCROLL-PERF.md](./HANDOFF-20261126-CHAT-SCROLL-PERF.md)（地图 / Markdown 表格 / 图片滚动性能优化）
+  - [CHARTS.md](./CHARTS.md) · [MAPS.md](./MAPS.md) · [../bundleid-com-minismod-migration.md](../bundleid-com-minismod-migration.md)
+
+---
+
+## 一、改造模块与上游接入点映射（上游合并速查）
+
+### 1.1 纯新增独立模块（合并上游通常零冲突）
+
+| 类别 | 文件路径 | 职责说明 |
+| --- | --- | --- |
+| Nagram 光学引擎 | `src/ios/Views/ContentView/Support/NagramOptics.swift` | 零依赖实现：`CABackdropLayer` + `gaussianBlur` + `colorMatrix`(饱和度 2.67) + `variableBlur`（90-stop 80pt LUT）、`NagramGlassUIView`、`NagramEdgeEffectUIView`、非阻塞弹性按压 `NagramHighlightGestureRecognizer`、`NagramOpticsThemeBridge`。 |
+| 液态玻璃公共层 | `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift` | iOS 16–25 液态玻璃统一表面、胶囊/按钮/Sheet/弹窗尺寸度量（`LiquidGlassNavBarMetrics`）与降级策略。 |
+| 玻璃主题圆角分组列表 | `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift` | iOS 16–25 液态玻璃开启时，统一全局 `.insetGrouped` 分组页面几何参数为 Nagram 规范（26pt 连续圆角、52pt 单行最小行高、16pt 紧凑侧边距、24pt 分组间距），严格豁免已自定义圆角、`.plain` 列表及 iOS 26+。 |
+| 满屏设置顶栏与图标体系 | `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift` | 为标准满屏 `SettingsSheet` 及其全部二级/三级设置页面提供透明羽化导航栏（`NagramEdgeEffectUIView`，方案 A 参数）与系统设置尺寸对齐的 `29×29pt` 连续圆角图标徽章（`NagramSettingsIconBadge` / `NagramSettingsAssetIconBadge`）。 |
+| 纯 UIKit 弹出菜单 | `src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift` | 直接挂载 `UIWindow` 的液态玻璃弹出菜单（不弹 Modal VC、不顶掉键盘）、全局键盘追踪 `NagramKeyboardTracker`、行内子菜单展开、锚点 `CADisplayLink` 实时跟随、溢出自动滚动。 |
+| 聊天壁纸系统 | `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift` + `Assets.xcassets/TGPattern*.imageset`（8 套） | 内置 8 套 Telegram 矢量底纹壁纸、自定义图库照片导入、渐变叠加与顶底边缘无缝克隆渲染。 |
+| 发送飞行动画 | `src/ios/Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift` | Telegram/Nagram 风格消息发送上浮入列动画。 |
+| 聊天顶栏进度与热区 | `src/ios/Views/Chat/AIChatView/Support/ChatCapsuleReadingProgressFill.swift`、`CompactChatCapsuleHitTargets.swift` | 聊天页标题胶囊阅读进度填充与全区域点击热区扩展。 |
+| 冷启动直达会话 | `src/ios/Views/ContentView/ContentView+Launch.swift` | 启动优先路由到目标会话后再加载侧边栏，减少首屏阻塞。 |
+| 自动化回归脚本 | `scripts/nagram_optics_menu_regression.py`、`scripts/browser_reader_chrome_regression.py`、`scripts/browser_tab_ui_regression.py`、`scripts/chat_capsule_reading_progress_regression.py`、`scripts/glass_home_popup_chrome_regression.py`、`scripts/launch_session_regression.py` | Linux/macOS 可执行的 Swift 逻辑与源码接线回归测试。 |
+
+### 1.2 上游文件最小接入点（合并冲突重点核对表）
+
+| 功能域 | 上游修改文件 | MinisMod 接入内容 |
+| --- | --- | --- |
+| App 启动与配置 | `src/ios/MinisApp.swift`、`ConfigRegistry+Builtins.swift`、`AppStorageFields.swift`、`Localizable.xcstrings` | 启动调用 `NagramOpticsBridgeInstaller.installIfNeeded()` 与 `NagramGroupedListStyler.installIfNeeded()`；根视图挂载 `NagramGroupedListEnvironmentModifier()`；新增壁纸/液态玻璃/最近分组的 `@AppStorage` 键及中英文本地化词条。 |
+| 聊天页顶栏与背景 | `AIChatView.swift`、`NavBarModifiers.swift`、`ChatToolbarHost.swift` | 挂载 `ChatWallpaperBackdropView()`；自定义 44pt 悬浮顶栏 + `ChatLegacyTopEdgeBlurVeil`（`NagramChatEdgeEffect(.top)`）；暴露 `composerAnchorProbe`。 |
+| 聊天页输入栏与发送 | `AIChatView+InputBar.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputPopups.swift`、`AIChatView+Send.swift`、`ComposerSurface.swift`、`MessageListInfrastructure.swift` | Dock 同心圆角输入栏；底部 `NagramChatEdgeEffect(.bottom)`；`+` 菜单绑定 `composerAnchorProbe`；输入弹窗去 `.compositingGroup()` 保持实时玻璃；`SelfSizingCell.prepareForReuse` 清理 `nagramSendTransform`/`nagramSendOpacity`。 |
+| 聊天链接与内置浏览器 | `AIChatView+LinkAndDrop.swift`、`BrowserSheetView.swift`、`BrowserWebView.swift`、`BrowserUseManager.swift`、`BrowserTabPool.swift`、`BrowserHistory.swift` | 聊天链接走主 `BrowserSheetView`；悬浮折叠阅读顶/底栏、同心 iPhone 屏幕圆角、`WKWebView` KVO 监听 `canGoBack`/`canGoForward`、静态顶部吸顶留白 `topViewportOffset`。 |
+| 首页侧边栏与顶栏 | `ContentView+SessionList.swift`、`ContentView+NativeAccordion.swift`、`ContentView+FAB.swift`、`FloatingSidebarSurface.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`SessionListRows.swift` | 「最近」/「置顶」手风琴分组折叠；`FloatingSidebarSurface` 延伸列表至顶栏背后（`[.top, .bottom]`）；`NativeAccordionList` 精确解析顶栏底边内边距并防 push/pop 跳动；`SidebarNavigationChrome` 接入 `NagramEdgeEffectUIView`；`StickySectionLabelBackdrop` 液态玻璃下无背景纯透明（保留吸顶）；搜索 FAB 与新建对话 FAB 同步渲染。 |
+| 外观设置与全站玻璃 | `AppearanceSettingsView.swift`、`ChatMessageViews.swift`、`ChatExportRenderer.swift` 及各弹窗/Sheet/Provider/Media 视图 | 外观页新增壁纸选择与 iOS 16 液态玻璃开关；菜单/Sheet 统一接入 `LiquidGlassSurface` / `LiquidGlassPopoverMenu`。 |
+| 工具过程折叠 | `ToolFoldPlanner.swift`、`MessageListV3Coordinator+Snapshot.swift`、`+ToolFolding.swift` | 工具/思考过程折叠规则与展示计数优化。 |
+| CI 与通知 | `.github/workflows/build-ios.yml` | 支持 `macos-latest` runner 选择、增量测试范围与 Bark 构建通知。 |
+
+---
+
+## 二、核心视觉与交互参数基线（防回归备忘）
+
+1. **聊天页顶栏渐隐光学（方案 A，完全对齐 Nagram 视觉比例）**
+   - `veilHeight = topSafeArea + 84`（`LiquidGlassNavBarMetrics.chatCapsuleHeight(44) + 40`；非紧凑导航栏 `topSafeArea + 74`）
+   - `blurHeight = min(height, max(80, height - 24))`
+   - `maxBlurRadius = 1.0`（90-stop 80pt `NagramEdgeGradientLUT`）
+   - 顶栏遮罩透明度：**壁纸 `0.75` / 纯色主题 `0.85`**（底部纯色 `0.94`，减少透明度开启时 `0.96`）
+2. **首页会话列表顶栏与吸顶分组标签（`置顶` / `最近` / `分组` / `本周`）**
+   - `FloatingSidebarSurface` 在开启液态玻璃（iOS 26+ 或 iOS 16–25 `liquidGlassLegacyEnabled`）时对列表内容启用 `.ignoresSafeArea(.container, edges: [.top, .bottom])`，使滚动会话行真正穿透到顶部透明导航栏和状态栏背后。
+   - `NativeAccordionController` 通过 `resolvedTopInset()` + `lastKnownNavBarBottom` 同步 `collection.contentInset.top`（及 `AccordionMiniBarView` 纵坐标），防止早帧偏移及 push/pop 隐藏顶栏时列表跳动。
+   - `SidebarNavigationChrome.topChromeFade` 高度 `band + 24`，使 `blurHeight = band` 正好收尾于导航栏底边，顶栏呈现与会话页同款的 Nagram 方案 A 羽化通透感，同时不模糊正下方吸顶标签文字。
+   - `StickySectionLabelBackdrop` 禁止使用 `.ultraThinMaterial`；液态玻璃模式下采用无背景纯透明（`Color.clear`）并保留 `AccordionCollectionLayout` 吸顶行为，仅在关闭液态玻璃或开启「降低透明度」时退回 `NagramOpticsThemeBridge.fallbackPageBackground()`。
+3. **内置浏览器吸顶净空（折叠态 & 展开态均不遮挡）**
+   - 抬升面板：`BrowserReaderPanelLayout.stickyTopClearance = topGap(16) + controlSize(44) + 8 = 68pt`；原生 Sheet：`BrowserReaderChrome.compactTopClearance = topPadding(8) + controlSize(44) + 8 = 60pt`。
+   - 保持 `topViewportOffset` 滚动期静态不变，同时设置 `webView.clipsToBounds = false` 与 `scrollView.clipsToBounds = false` 让普通页面内容自然透出顶栏背后。
+   - 折叠态顶部轻柔渐隐高度独立为 `foldedVeilHeight`（面板 `49pt` / 原生 Sheet `48pt`）。
+4. **弹出菜单定位与交互规范**
+   - 聊天 `+` 附件菜单：左边对齐工具调用条（`FloatingToolBar`），底边对齐工具预览小窗，通过 `CADisplayLink` 实时追踪键盘收放动画。
+   - 顶栏 `...` 等长菜单：根据 `NagramKeyboardTracker` 在键盘上方自动限高并开启垂直滚动（`showsVerticalScrollIndicator` + `alwaysBounceVertical`）。
+   - 子菜单：采用行内原地展开（`expandedItemID`），左留白槽统一放置 `>` / `v` / `✓`，所有菜单项标题左对齐。
+5. **玻璃主题全局 `.insetGrouped` 圆角分组页面参数（完全对齐 Nagram-iOS 实测与源码基线）**
+   - 仅在 iOS 16–25 且开启 `liquidGlassLegacyEnabled` 时生效；iOS 26+ 严格 no-op，关闭开关立即免重启还原为系统 10pt/44pt 样式。
+   - 分组卡片圆角：`26.0 pt`（`.continuous` 连续曲率）——单行自动钳位 `min(26, height/2)` 成完美全胶囊，多行首行仅上两角、中间行严格 `0pt` 直角、末行仅下两角。
+   - 单行最小行高：`52.0 pt`（`= 2 × 26 pt`）；紧凑宽度左右外边距：`16.0 pt`；分组间距：`24.0 pt`（iOS 17–25 走 SwiftUI `.listSectionSpacing(.custom(24))`，iOS 16 通过 `UICollectionViewCompositionalLayoutConfiguration.interSectionSpacing` 补足）。
+   - 非侵入豁免：已自定义的非系统圆角、`cell.contentView` 内子视图、`NativeAccordionList`、`MessageList` 及全部 `.listStyle(.plain)` 列表（`FileBrowserView`、`BrowserSheetView`、`ContentView+SessionList` 显式保留 `44pt` 最小行高）均保持原样不动。
+6. **设置页面满屏呈现、羽化顶栏与 29×29pt 系统级图标**
+   - `ContentView.swift` 通过 `browserAwareSheet(..., isFullScreen: { $0 == .settings })` 经由单一 `.fullScreenCover` 路由全屏展示 `SettingsSheet`（彻底消除 `.sheet` 顶部缩小露出的首页叠层），并移除原 `LiquidGlassSheetChrome()`。
+   - `NagramSettingsChrome` 在 `SettingsSheet` 所属 `UINavigationController` 上安装透明 `UINavigationBarAppearance` + `NagramEdgeEffectUIView`（`band + 24`、`.systemGroupedBackground`），自动覆盖设置主页及全部 push 进入的二级/三级设置菜单，关闭液态玻璃时即时还原。
+   - 图标体系：`NagramSettingsIconBadge` / `NagramSettingsAssetIconBadge` 采用 `29×29pt` 连续圆角矩形（`cornerRadius = 7.5pt`、符号 `15pt` semibold、柔和渐变底），统一替换设置主页全部 21 项及二级设置菜单的旧 `21×21pt` 小圆圈图标。
+   - 性能基线：`NagramSettingsChrome` push 阶段不执行整页同步 `layoutIfNeeded()`（3× → 1×）；`ProviderConfigStore.visibleEntryCountsByInstance()` 单次 O(M) 计数；`ModelGroupsView` 预建 `entryById` 映射；`TelegramWallpaperPreviewTile` 后台 `Task.detached` 渲染并在 `SettingsSheet.task` 预热前 6 张壁纸。
+7. **首页顶部搜索栏、标题对齐与全局胶囊按压动效（2026-12-09 合入 `mod`）**
+   - 顶部搜索栏（`SidebarTopSearchBar`，外观设置开关 `sidebarTopSearchBarEnabled` 默认关闭）：冷启动及异步载入后默认隐藏于导航栏上方，下滑展开、上滑按 Nagram 曲线折叠；激活态隐藏顶栏、全中文「搜索」占位、空白遮罩；外层 `sessionList` 使用具象 `ZStack` 锚定搜索栏，输入首字符切换搜索列表时保持 `TextField` 身份与键盘/拼音聚焦不中断。
+   - 首页章节标签（`置顶` / `最近` / `分组` / `本周`）：统一 `.padding(.leading, 22)`，四组左缘垂直对齐，双字文字中心落在 `37.0pt`，精准居中于左上角 `44pt` `⚙️` 胶囊正下方（不受右侧 `>` / `⌄` 影响）。
+   - 全局胶囊弹性按压与转场：首页 `⚙️`、`>_`、`alarm` 使用纯 UIKit `NagramNavBarIconCapsuleButton` 驱动原生 `NagramHighlightGestureRecognizer` 弹性放大；`Home <-> Chat` 主 `NavigationStack` 接入 `NagramMainNavPlatterCoordinator`（`Home -> Chat` 标题零延迟直入）。
+8. **消息点击显示时间与回复耗时胶囊（2026-12-09 合入 `mod`）**
+   - 用户气泡点击切换发送时间（从 `RawMessage.createdAt` 恢复），经由 `withoutAnimation` + 锚点保持消除页面跳动。
+   - 助手用量胶囊前置端到端响应耗时并与 Token 统计单空格紧凑衔接（如 `3.4s ctx:56k in:56k out:29 cache:256`、`1m12s`）。
+9. **全局外观同步、代码块/表格圆角与预览顶栏羽化（2026-12-09 合入 `mod`）**
+   - `AppAppearanceSync` 通过 `UIWindow.overrideUserInterfaceStyle` 驱动浅色/深色/跟随系统即时切换；代码块采用 `20pt` 连续圆角 + 动态 `0.5pt` 边框，Markdown 表格采用 `14pt` 连续圆角；Markdown/文本/HTML/链接/文件预览 Sheet 统一挂载页面底色羽化顶栏，且关闭 Sheet 后保持自定义聊天顶栏不恢复透明系统导航栏。
+
+---
+
+## 三、上游合入后的校验清单
+
+每次合入上游 OpenMinis 更新（如 Tailscale、定时任务、核心 Agent 更新）并解决冲突后，建议按顺序执行：
+
+```bash
+# 1. 核心 Mod 文件 Swift 5 / 6 语法校验
+swiftc -parse -swift-version 5 \
+  src/ios/Views/ContentView/Support/NagramOptics.swift \
+  src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift \
+  src/ios/Views/ContentView/Support/LiquidGlassSurface.swift \
+  src/ios/Views/Chat/AIChatView/Toolbar/NavBarModifiers.swift \
+  src/ios/Views/ContentView/Sidebar/SidebarNavigationChrome.swift \
+  src/ios/Views/ContentView/ContentView+NativeAccordion.swift \
+  src/ios/Agent/BrowserUse/BrowserWebView.swift \
+  src/ios/Agent/BrowserUse/BrowserSheetView.swift
+
+# 2. 本地 Linux/macOS 回归脚本
+python3 scripts/nagram_optics_menu_regression.py
+python3 scripts/browser_reader_chrome_regression.py
+python3 scripts/glass_home_popup_chrome_regression.py
+python3 scripts/sidebar_recent_regression.py
+python3 scripts/bundle_identity_check.py
+
+# 3. 触发 GitHub Actions 完整 iOS 编译与 UIKit 回归
+gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runner=macos-latest
+```
+
+---
+
+## 四、逐次提交变更日志（倒序，最新在最前）
+
+### `mod-appearance-corners-20261208` · 2026-12-09 · 修复首页顶部搜索框输入首字符键盘退出 + 首页分组标题与左上角胶囊居中对齐
+- **问题根因**（实机验收 `#48193300578` 反馈）：
+  1. **搜索框输入第 1 个字符即退出键盘**：`ContentView+SessionList.swift` 的 `sessionList(useNavigationLinks:)` 使用透明容器 `Group { ... }` 包裹 `stackList`，SwiftUI 会将挂在 `Group` 上的 `.overlay(alignment: .top) { SidebarTopSearchBar(...) }` 与 `.modifier(SidebarNavigationChrome)` 分发到内部 `if/else` 两个分支；输入第 1 个字符使 `isSearching` 从 `false → true`，`stackList` 从 `nativeAccordionSidebar` 切换到 `ScrollViewReader` 时把原分支连同 `SidebarTopSearchBar` 及其 `TextField` 一起销毁重建，导致第一响应者丢失、键盘瞬间收起（同时 `stackList` 与 `stackListBody` 还叠加了两层 `56pt` 顶部 `safeAreaInset`）。
+  2. **「置顶」「最近」「分组」标题相对左上角 `⚙️` 胶囊明显靠右**：左上角 `44pt` 圆形设置胶囊位于 `x = 16...60pt`（中心 `38pt`），而 `ContentView+NativeAccordion.swift` 使用了 `.padding(.leading, 27)`，使「分组」（`27...57pt`，中心 `42pt`）和「置顶 ⌄」（`27...72pt`，中心 `49.5pt`）整体向右偏移。
+- **改动方案**：
+  1. **`ContentView+SessionList.swift`**：将 `sessionList(useNavigationLinks:)` 外层透明 `Group` 改为具象 `ZStack`，让 `SidebarTopSearchBar`（及 `SidebarNavigationChrome`、空查询遮罩、迁移刷新 `.task`）真正锚定在身份稳定的根容器上，在 `nativeAccordionSidebar` 与 `ScrollViewReader` 切换时绝不销毁 `TextField` 或中断拼音输入；同步移除 `stackList` 上与 `stackListBody` 重复的 `.safeAreaInset(edge: .top)`。
+  2. **`ContentView+NativeAccordion.swift`**：按实机 3x 像素实测（顶部 `⚙️` 胶囊中心 `37.17pt`、图标中心 `36.83pt`，15pt 苹方双字标题宽 `30pt`），将章节标签 `.padding(.leading, 27)` 调整为 `.padding(.leading, 22)`，使「分组」「本周」「最近」「置顶」全部保持同一垂直左缘且双字文字中心精准落在 `37.0pt`（不受「最近」「置顶」右侧 `>`/`⌄` 箭头影响）。
+  3. **`scripts/nagram_optics_menu_regression.py`**：更新 `.padding(.leading, 22)` 契约并新增 `sessionList` 使用 `ZStack` 保持顶部搜索栏身份稳定的回归校验。
+
+### `mod-appearance-corners-20261208` · 2026-12-09 · 收紧用量胶囊内用时与 Token 统计的间距
+- **改动目的**：等宽字体下 `"3.4s · ctx:56k"` 中的 `" · "` 占满 3 个字符格、与后续 `ctx:56k in:56k` 间距不统一且浪费横向空间。
+- **改动方案**：[BridgedAssistantFooterV3.swift](file:///home/iphone/OpenMinis/src/ios/Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedAssistantFooterV3.swift) 与 [ChatMessageViews.swift](file:///home/iphone/OpenMinis/src/ios/Views/Chat/ChatMessageViews.swift) 去掉多余的 `" ·"` 分隔符，改为单空格拼接（`3.4s ctx:56k in:56k out:29 cache:256`），并将 `>= 60s` 格式同步收紧为 `1m12s` / `1h5m`。
+
+### `mod-appearance-corners-20261208` · 2026-12-09 · 根治设置页 Push 延迟：消除 3× 同步整页 `layoutIfNeeded()`、去除逐行模型排序与主线程壁纸解码
+- **二次复盘根因**（针对实机验收 `#48101472300` 反馈“上一版 P0+P1 优化未明显生效”）：
+  1. **`NagramSettingsChrome.swift` 每次 push 触发 3 次同步整页 `layoutIfNeeded()`**：swizzle 的 `nagramSettings_pushViewController` 先在 `prepareBeforePush`（尚未入窗）强制跑一遍 `viewController.view.layoutIfNeeded()`，接着 `super.pushViewController` 入窗重排第二遍，紧接着 `startPlatterTransition` 又强制跑第三遍 `toVC.view.setNeedsLayout() + layoutIfNeeded()`！对于重表单/长列表（外观、模型分组、管理 AI 服务商），点击瞬间白白付出 3 倍同步 `UICollectionView` 构建耗时，而空首帧的「Token 用量」与 3 开关的「可用工具」受影响极小。
+  2. **`ProviderInstancesView` 每行仍触发 `sortedByReleaseRank()`**：`InstanceRow.modelCount` 调用 `store.visibleEntries(for: instance.id).count`，内部会对每个服务商的全部模型执行 `ModelReleaseIndex` 排序（还叠加 3 次布局 Pass），且 `shadowVoiceProviders()` / `hasFoldedShadowDuplicates()` 在首帧同步全量扫描。
+  3. **`ModelGroupsView` 逐成员 O(N²) 线性查找**：`GroupRow` 在 `memberSummary` 与 `topModalities` 中为每个成员重复调用 `store.entry(for:)` 线性遍历 `modelEntries`。
+  4. **`AppearanceSettingsView` 首次进入仍同步解码 5 套 `TGPattern*` PNG 壁纸纹理**：`LazyHStack` 仍会在主线程同步光栅化首屏可见的 5 张缩略图。
+- **改动方案**：
+  1. **`NagramSettingsChrome.swift`**：移除 `prepareBeforePush` 与 `startPlatterTransition` 中的整页 `view.layoutIfNeeded()`（仅保留轻量 `ensureBackCapsule` 与 `syncPerVCChrome`；若右侧宿主在首帧挂载，既有 `handleTrailingHostUpdate` 会无缝 retarget 胶囊动画），把所有设置页 push 同步布局次数从 3× 降为 1×。
+  2. **`ProviderConfigStore.swift` + `ProviderInstancesView.swift`**：新增单次 O(M) 计数 `visibleEntryCountsByInstance()`（零排序、零 `ModelReleaseIndex` 查询），单次 `Dictionary(grouping:)` 按厂商分组，并将 `shadowVoiceProviders()` 延迟到 `.task`。
+  3. **`ModelGroupsView.swift`**：在 `body` 顶层一次构建 `entryById` 哈希表并传入 `GroupRow`，消除 O(N²) 线性扫描。
+  4. **`ChatWallpaper.swift` + `SettingsSheet.swift`**：`drawPresetMeshAndPattern` 标为 `nonisolated`，`TelegramWallpaperPreviewTile` 未命中缓存时先用 0.05ms SwiftUI 渐变占位并在 `Task.detached` 异步解码渲染，同时在 `SettingsSheet.task` 后台预热前 6 张壁纸缩略图，点开外观时直接 0ms 命中缓存。
+- **涉及文件**：`NagramSettingsChrome.swift`、`ProviderConfigStore.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`、`ChatWallpaper.swift`、`SettingsSheet.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
+### `mod-appearance-corners-20261208` · 2026-12-09 · 修复首页搜索栏默认可见、进入会话标题延迟及首页顶栏胶囊按压动画
+- **问题根因**（对应 `#48085043579` 实机验收 3 项反馈）：
+  1. **进入首页搜索栏仍默认可见**：冷启动首帧 `viewDidLayoutSubviews()` 运行时 `sections` 尚未加载完或 `oldTop == 0`（导致 `wasAtExpandedTop = abs(0 + 0) <= 1.5` 误判为真），UIKit 先把 `contentOffset.y` 钳制到 `-top`（展开位 `progress = 1.0`）；随后 `ChatStore` 载入会话触发 `receive(_:)` 时未调用初始滚动位恢复，`viewWillDisappear` 也可能在 `!restored` 前写入未就绪偏移。
+  2. **进入会话时标题延迟出现**：`Home -> Chat` push 阶段 `NagramMainNavPlatterCoordinator` 用 `barHoldState.isHeld = true` 整体隐藏了 `ChatLegacyGlassNavBar`（含中央 `title()`），但 `t = 0` 时 `title()` 尚未完成首帧布局导致 `buildChatSide` 回退仅生成 `<` 与 `...`、无 `.center` 槽位，之后 `NagramChatLegacyBarProbe` 外框未变不再触发 `layoutSubviews`，令真实标题被藏到弹簧落地（~0.6s）后才突然弹出。
+  3. **首页左上角 `⚙️` 与右上角 `>_` 胶囊无按压放大动效**：SwiftUI `ToolbarItem { Button { ... } }` 在 iOS 16–18 会被桥接为 `_UIButtonBarButton`，内层 label 不接收独立手势，`NagramTouchAttachmentBridge` 无法像 `Settings <` / `Chat <` 那样直接驱动弹性放大。
+- **改动方案**：
+  1. **`NativeAccordionList.swift`**：新增 `restoreInitialOffsetIfNeeded()`（同时在 `viewDidLayoutSubviews` 与 `receive(_:)` 调用）及 `userHasInteractedWithScroll` 保护；以 `hasOldInset = oldTop > 1.0` 杜绝 `oldTop == 0` 误判展开态；未恢复前先停靠在 `-navTop` 并 `resetCollapsed()`；`viewWillDisappear` / `stop()` 仅在 `restored == true` 时保存且对搜索栏半开偏移钳回 `-navTop`。
+  2. **`NagramSettingsChrome.swift` + `ChatToolbarHost.swift`**：将 `NagramChatLegacyBarHoldState` 拆分为 `isHeld`（仅控制 `<` 与 `...`）与 `isCenterHeld`（仅当转场实际持有 `.center` 槽位时隐藏标题）；`Home -> Chat` push 传 `includeCenter: false`，让真实会话标题胶囊从第 0 帧随页面零延迟滑入（同时省去 push 期新建 `UIHostingController`）。
+  3. **`LiquidGlassSurface.swift` + `ContentView+SidebarToolbar.swift`**：新增纯 UIKit `NagramNavBarIconCapsuleButton: UIViewRepresentable`（结构 1:1 对齐 `NagramSettingsBackCapsuleButton` 与 `NagramChatBackCapsuleButton`：真实 `UIButton` + `NagramGlassUIView` + `UIImageView` + `NagramHighlightGestureRecognizer` + 解除至 `UINavigationBar` 裁剪 + `anchorView` 透传），替换首页 `⚙️`、`>_` 与 `alarm` 按钮。
+- **涉及文件**：`NativeAccordionList.swift`、`NagramSettingsChrome.swift`、`ChatToolbarHost.swift`、`LiquidGlassSurface.swift`、`ContentView+SidebarToolbar.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
+### `mod-appearance-corners-20261208` · 2026-12-08 · 全面消除设置页各二级入口 Push 延迟不均（P0 + P1 性能优化）
+- **问题根因**（对应实机录屏 `/mnt/Swipterm/设置延迟响应.MP4` 与全部 20+ 设置二级页排查）：
+  1. **P0-1 右侧胶囊转场同步新建 SwiftUI 容器**：`NagramSettingsTrailingHostView.makeContentSliceView(for:)` 在每次 `willShowViewController` 转场首帧为每个右侧胶囊同步构造新 `UIHostingController(rootView:)` 并强行执行 `layoutIfNeeded()`，令拥有多个右侧胶囊的页面（如「管理 AI 服务商」「模型分组」）在点击瞬间主线程卡顿明显慢于「可用工具」等页面。
+  2. **P0-2 服务商列表首帧主线程同步 Keychain IPC**：`ProviderInstancesView` 的 `InstanceRow` 在 `body` 求值阶段对每个已配置服务商同步调用 `SecItemCopyMatching`（TTL 仅 30 秒），首帧 push 阶段串行阻塞主线程。
+  3. **P1-1 外观页壁纸预览无缓存全量光栅化**：`AppearanceSettingsView` 横向壁纸条使用非懒加载 `HStack`，且 `TelegramWallpaperPreviewTile` 在每次 `body` 求值均同步用 `UIGraphicsImageRenderer` 重绘全部 8 套多径向渐变 + Telegram 底纹贴图。
+  4. **P1-2 其余设置页主线程同步磁盘 / rclone 准备**：`MemoryManagementView`（含编辑器）、`SoulSettingsView`、`LogManagementView`（还存在双次 `logFiles()` 扫描）及 `BackupSettingsView` 在 `.onAppear` 同步阻塞主线程。
+- **改动方案**：
+  1. **`NagramSettingsChrome.swift`**：在 `extractCapsuleSlots` 单次隐藏玻璃背景并渲染一份 `@scale` `UIImage` 缓存（`cachedContentOnlySnapshot`，含可见像素校验），`makeContentSliceView(for:)` 直接裁切该缓存图（零额外 `UIHostingController`、零额外 `layoutIfNeeded()`），仅在极端空快照时保留原 `NagramPlatterContentSliceView` 兜底。
+  2. **`ProviderInstancesView.swift` + `SettingsSheet.swift`**：将 `ProviderRowCredentialCache` 升级为 `ObservableObject`（`@MainActor @Published var cacheRevision` + `invalidationGeneration`，300s 兜底 TTL），`InstanceRow` 改为纯 O(1) 内存读取 `cachedValue(for:revision:)`（零主线程 Keychain IPC）；设置页打开（`SettingsSheet.task`）与进入服务商页（`ProviderInstancesView.task`）异步后台预热。
+  3. **`ChatWallpaper.swift` + `AppearanceSettingsView.swift`**：为 `TelegramWallpaperPreviewTile` 增加进程级 `NSCache<NSString, UIImage>`（按 `preset.id | isDark | WxH` 缓存），外观页壁纸条改为 `LazyHStack(spacing: 10)` 按需渲染可见项。
+  4. **`MemoryManagementView.swift` + `SoulSettingsView.swift` + `LogManagementView.swift` + `BackupSettingsView.swift`**：全部改为 `.task` + `Task.detached(priority: .userInitiated)` 异步读写（`LogManagementViewModel` 合并为单次目录扫描，`MemoryManagementView` 复用单一 `DateFormatter`，`BackupSettingsView` 将 `RcloneRemoteStore.syncToRclone()` 移入 `.task` 避免阻塞首帧且保持 `BackupUploadDeadlineTests` 契约不动）。
+- **涉及文件**：`NagramSettingsChrome.swift`、`ProviderInstancesView.swift`、`SettingsSheet.swift`、`ChatWallpaper.swift`、`AppearanceSettingsView.swift`、`MemoryManagementView.swift`、`SoulSettingsView.swift`、`LogManagementView.swift`、`BackupSettingsView.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
+### `mod-appearance-corners-20261208` · 2026-12-08 · 首页搜索栏改为 Nagram 默认隐藏下滑展开 + 聊天 `<` / 首页 `⚙️` `>_` 胶囊接入纯 CoreAnimation 按压放大动效
+- **改动目的**（对应实机验收 `#48053482975` 与录屏 `/mnt/Swipterm/胶囊动画.MP4`）：
+  1. **首页顶部搜索栏改为默认隐藏、下拉出现（1:1 对齐 Nagram `ChatListController` 原理）**：
+     - `SidebarNavigationChrome.swift`：`SidebarTopSearchBarModel`、`SidebarTopSearchScrollBridge` 与 `SidebarTopEdgeEffectRepresentable` 初始 `expansionProgress = 0.0`（默认折叠隐藏），新增 `resetCollapsed()`。
+     - `AccordionCollectionLayout.swift` + `NativeAccordionList.swift`：新增 `searchClearanceMinHeight` 保证即使会话少于一屏也能稳停在隐藏位 `defaultRestOffsetY() = -resolvedNavBarInset()`；首页打开时「置顶 / 分组」紧贴顶栏，下拉渐进展开搜索栏（过半或带下滑速度自动吸附展开，上滑或取消搜索自动收起隐藏）。
+  2. **统一所有导航栏胶囊为 120fps 纯 CoreAnimation `NagramHighlightGestureRecognizer` 按压放大动效**：
+     - `ChatToolbarHost.swift`：`ChatLegacyGlassNavBar` 左侧返回胶囊升级为纯 UIKit `NagramChatBackCapsuleButton`（`UIButton` + `NagramGlassUIView(usesWallpaperTint: true)` + `NagramHighlightGestureRecognizer`），与设置二级页返回胶囊 `NagramSettingsBackCapsuleButton` 保持 100% 一致的 `+20pt` 弹性按压放大、橡胶拉伸、300pt 径向高光与 `PlatterTransition` 实态交接。
+     - `NagramOptics.swift` + `ContentView+SidebarToolbar.swift`：修复 `NagramTouchAttachmentBridge` 匹配 `_UIButtonBarButton` 后提前 `break` 导致导航栏祖先裁剪未解除的根因（始终向上解除至 `UINavigationBar`），并在单胶囊 `_UIButtonBarButton` / 单胶囊 `NagramSettingsTrailingHostView` 上直接挂载 `NagramHighlightGestureRecognizer` 驱动 `CASpringAnimation(keyPath: "sublayerTransform")`，同步在 `touchesBegan` 二次兜底防裁剪、为首页 `⚙️` 与 `>_` 按钮补充 `.buttonStyle(.plain)`，消除 SwiftUI 默认变暗并恢复与设置返回胶囊一致的按压放大手感。
+- **涉及文件**：`AccordionCollectionLayout.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`NagramOptics.swift`、`ChatToolbarHost.swift`、`ContentView+SidebarToolbar.swift`、`AppearanceSettingsView.swift`、`Localizable.xcstrings`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **本地化与激活态交互对齐 Nagram**：为 `Localizable.xcstrings` 补齐 `"Search"` 18 语种翻译（`zh-Hans`: `"搜索"`、`zh-Hant`: `"搜尋"`）；点击顶部搜索栏激活时隐藏首页导航栏，搜索输入框（占位 `"搜索"`、`17pt`）与右侧 `44×44pt` 圆形玻璃 `×` 按钮直接顶替到顶栏位，空查询时以纯主题背景遮罩覆盖列表，输入后在搜索栏下方安全区展示搜索结果。
+
+### `mod-appearance-corners-20261208` · 2026-12-08 · 修复点按显示/隐藏时间戳时聊天页面上下跳动抖动
+- **问题根因**（对应实机录屏 `/mnt/Swipterm/页面跳动.MP4`）：
+  1. `MessageListLayout.invalidationContext(forPreferredLayoutAttributes:withOriginalAttributes:)` 对可见区域内发生高度变化的非流式 Cell 会直接写入 `ctx.contentOffsetAdjustment = CGPoint(x: 0, y: delta)`，且未限制到合法滚动范围 `[minOff, maxOff]`。在短会话（内容高度小于视口，`minOff == maxOff == -adjustedContentInset.top`）或列表顶部边缘，展开 `+22pt` / 收起 `-22pt` 会先把 `contentOffset.y` 强行拉出边界（如 `-116 → -94` 或 `-138`），随后 UIKit 立即弹回 `-116`，形成肉眼可见的整页上下跳动。
+  2. 最后一条助手消息的 `.assistantFooter` 已存在于快照中（`isLastAssistant == true`），点按显隐时间戳触发 `applySnapshot(..., caller: "usageToggle")` 时因 `newItems == previousSnapshotIds` 直接 early-return，既未走 `suppressContentOffsetAdjustment` 也未设 `topAnchoredIndex`；隐藏时还残留了 `quietSeed = 21pt` 估算值。同时新增的用户气泡 `.wholeMessage` 点按时间戳重排路径也缺少 `topAnchoredIndex` 保护。
+- **改动方案**：
+  1. `MessageListLayout.swift`：对 `invalidationContext` 的 `contentOffsetAdjustment` 按 `[minOff, maxOff]` 做合法滚动区间钳制（`clampedDelta = min(max(viewportTop + delta, minOff), maxOff) - viewportTop`），彻底杜绝短会话与顶边越界回弹。
+  2. `MessageListV3Coordinator+FooterHeight.swift` + `MessageListV3Coordinator+Bindings.swift` + `MessageListV3Coordinator+Snapshot.swift`：新增 `reconfigureUserTimestampCell(messageId:)`、`reconfigureInPlaceUsageFooters()` 与 `anchorInsertedUsageFooterIfNeeded(inserted:newItems:)`，在原地重算用户时间戳 / 最后一条助手 Footer / 新插入 Footer 时统一挂入 token-owned `beginTopAnchor(index:)`（`0.35s` 自动释放）并在同步 `layoutIfNeeded()` 期间抑制 `suppressContentOffsetAdjustment`；隐藏原地 Footer 时同步将估算高度归零（避免经 `quietSeed = 21pt` 折返）。
+- **涉及文件**：`MessageListLayout.swift`、`MessageListV3Coordinator+FooterHeight.swift`、`MessageListV3Coordinator+Bindings.swift`、`MessageListV3Coordinator+Snapshot.swift`、`ChatModels.swift`、`ChatMessageViews.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **顺带修复（CI `#48056497192` 编译报错）**：恢复 `QueuedPrompt.timestamp = Date()` 默认值、修正 `MessageListItem.wholeMessage(messageId)` 无标签实参、为 `ChatMessageRow.userRow` 补齐 `@ViewBuilder`。
+
+### `mod-appearance-corners-20261208` · 2026-12-08 · 发送消息点按时间戳（1A）+ 整轮回复总耗时统计（方案 B）
+- **改动目的**（基于 `8bf1ade`）：
+  1. **发送消息时间戳（方案 1A：点按用户气泡显隐，与回复消息样式完全一致）**：
+     - `ChatModels.swift` + `RawMessage+Conversion.swift`：`ChatMessage` 构造函数新增 `timestamp: Date = Date()` 并在历史会话加载时还原数据库已持久化的 `RawMessage.createdAt`，确保历史发送消息显示真实发送时间而非打开会话时刻。
+     - `ChatMessageViews.swift` + `BridgedWholeMessageV3.swift` + `MessageListV3Coordinator+FooterHeight.swift` + `MessageListV3Coordinator+Bindings.swift`：点击非排队状态的用户气泡平滑显隐右对齐时间戳胶囊（复用 `CompletionStampParts(message.timestamp)`，当天 `HH:mm`、跨天 `MM/dd EEE HH:mm`、`10pt monospaced` + `userBubble.opacity(0.6)`），并通过 `reconfigureItems([.wholeMessage(messageId)])` 精准重算单条 Cell 高度，不裁切且保持长按预览仅抬起气泡本身。
+  2. **整轮回复总耗时（方案 B：显示于左侧 Usage 统计胶囊首部，右侧保持纯时间戳对称）**：
+     - `ChatModels.swift` + `ChatStoreModels.swift` + `AIChatViewModel+Persistence.swift` + `RawMessage+Conversion.swift`：在 `TokenUsage` / `StoredTokenUsage` JSON 新增可选字段 `responseDurationSeconds: Double? = nil`（零数据库表迁移，兼容旧记录及跨端备份）。
+     - `AIChatViewModel+AgentLoop.swift`：在 `runAgentLoopCore` 记录整轮活跃起点并在所有结束/持久化路径打点总耗时（涵盖思考 + 工具调用 + 流式输出 + 网络往返；Resume 续传自动累加前期活跃耗时；队列切入新回复时自动重置计时器）。
+     - `BridgedAssistantFooterV3.swift` + `ChatMessageViews.swift` + `scripts/accordion-tests/UsageStampTests.swift`：在左侧统计胶囊内以 `18.4s · ctx:...` / `2m 10s · ctx:...` 展示整轮耗时，窄屏保持原单行截断及点击展开交互。
+- **涉及文件**：`ChatModels.swift`、`ChatStoreModels.swift`、`RawMessage+Conversion.swift`、`AIChatViewModel+Persistence.swift`、`AIChatViewModel+AgentLoop.swift`、`ChatMessageViews.swift`、`BridgedWholeMessageV3.swift`、`BridgedAssistantFooterV3.swift`、`MessageListV3Coordinator+FooterHeight.swift`、`MessageListV3Coordinator+Bindings.swift`、`scripts/accordion-tests/UsageStampTests.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
+### `mod-appearance-corners-20261208` · 2026-12-08 · 首页 Nagram 顶部折叠搜索栏开关 + 全量胶囊 Nagram 按压/过渡动效统一
+- **改动目的**（基于 `31ad514`）：
+  1. **外观设置新增「首页顶部搜索栏」开关（默认关闭，位于液态玻璃开关后）**：
+     - `AppearanceSettingsView.swift` 新增独立字面量 `@AppStorage("sidebarTopSearchBarEnabled") = false`（保持 `appearance_secondary_regression.py` 独立编译零依赖及 6 个 menu picker 回归契约不变）。
+     - `SidebarNavigationChrome.swift` 移植 Nagram-iOS 顶部搜索栏（`44pt` 全圆角胶囊、`16pt` 水平边距、居中放大镜与占位文字、上滑 `0.77~1.0` 内容淡出 / `0~0.30` 外框淡出渐进折叠；点击展开为液态玻璃输入胶囊 + `44×44pt` 圆形玻璃取消按钮）。
+     - `NativeAccordionList.swift` + `AccordionCollectionLayout.swift` 通过零 `ContentView` 重算桥接 `SidebarTopSearchScrollBridge` 实时同步滚动折叠进度、吸顶标签位置、松手吸附与顶部羽化遮罩高度；开启顶部搜索栏时在 `ContentView+FAB.swift` 中隐藏左下角悬浮搜索按钮。
+  2. **全应用胶囊按钮 Nagram `TouchEffect` 修复与补全**：
+     - 修复 `NagramOptics.swift` 中 `unclipNavigationBarAncestorsIfNeeded()` 在浅色模式 `showsShadow == false` 时提前返回导致顶栏胶囊按压放大被裁剪的问题，并优化 `NagramTouchAttachmentBridge` 对 `_UIButtonBarButton` / `UIControl` 宿主的挂载与反裁剪。
+     - 将 `SoulSettingsView`、`StorageManagementView`、`SkillsManagementView`（详情/文件编辑页）等剩余设置二级页统一迁移至 `.nagramSettingsTrailingBar`，全部纳入 0ms 零延迟托管与 `PlatterTransition`。
+     - 为 `LiquidGlassProminentPillButtonStyle`、`LiquidGlassSecondaryPillButtonStyle`、`AccordionMiniBarSurface`、`MoveToPillSurface`、`MiniAudioPlayerGlassSurface`、`ChatShareFloatingButtonSurface` 统一补齐 `.nagramTouchEffect()`。
+  3. **首页 ⇄ 会话页顶部胶囊接入 Nagram `PlatterTransition` 过渡动画**：
+     - 扩展 `NagramSettingsPlatterTransitionView` 支持 `.center` 角色及 `usesWallpaperTint`，在 `NagramSettingsChrome.swift` 新增 `NagramMainNavPlatterCoordinator`、`NagramMainNavPlatterInstaller`、`NagramChatLegacyBarProbe` / `NagramChatLegacyBarHoldState`，在不触碰 `UINavigationController.isNavigationBarHidden` 的前提下实现 `⚙️ ⇄ <`、`>_ ⇄ ...` 原地液态形变、居中标题胶囊 Materialize/Dematerialize 及侧滑返回中途取消回弹。
+- **涉及文件**：`AppearanceSettingsView.swift`、`SidebarNavigationChrome.swift`、`AccordionCollectionLayout.swift`、`NativeAccordionList.swift`、`ContentView.swift`、`ContentView+NativeAccordion.swift`、`ContentView+SessionList.swift`、`ContentView+FAB.swift`、`ContentView+SidebarToolbar.swift`、`ContentView+Layout.swift`、`NagramOptics.swift`、`LiquidGlassSurface.swift`、`NagramSettingsChrome.swift`、`ChatToolbarHost.swift`、`SoulSettingsView.swift`、`StorageManagementView.swift`、`SkillsManagementView.swift`、`AIChatView+InputBar.swift`、`AudioPlayback.swift`、`ChatShareSelectionView.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
+### `mod-appearance-corners-20261208` · 2026-12-08 · 深色切回跟随系统即时生效 + 代码块/表格 20pt 胶囊圆角边框统一 + 文件/Markdown 预览顶栏半透明羽化
+- **改动目的**（基于 `54f8bc7`）：
+  1. **修复深色/浅色切回「跟随系统（System）」需重启才生效（FB8385094）**：
+     - 在 `ChatColors.swift`（零依赖共享基础层，兼容 `settings_menu_regression.py` 等独立夹具编译）新增 `@MainActor enum AppAppearanceSync`，直接通过 `UIWindow.overrideUserInterfaceStyle` 驱动全部 `UIWindowScene` 窗口外观（显式跳过常亮黑屏 `AlwaysOnWindow`），监听 `UIWindow.didBecomeVisibleNotification` / `UIWindow.didBecomeKeyNotification` 并刷新状态栏。
+     - `MinisApp.swift` 启动安装并监听 `appearanceMode`；`AppearanceSettingsView.swift` / `DebugRPCProviderChat.swift` 统一走 `AppAppearanceSync.apply(mode:)`；移除 `MinisApp.swift`、`SettingsSheet.swift`、`MinisMediaViews.swift`、`WebPreviewSheet.swift` 共 5 处黏滞 `.preferredColorScheme(appearanceMode == ...)`（终端 `.preferredColorScheme(.dark)` 保持不动）。
+  2. **修复 Default 浅色代码块双重压暗 & 优化代码块/表格圆角与边框**：
+     - `ChatColors.swift`：修复 `ChatMarkdownColors.resolvedCodeBackground`（Default 浅色改为 `clampHSB(..., maxSat: 0.40, minBri: 0.20, maxBri: 0.72)` @ `10%` 混入 `.black`，避免 `#040504` 双重压暗；非 Default 浅色补 `minBri: 0.84`），并新增 `ChatMarkdownColors.resolvedCodeBorder` 动态细边色。
+     - `MarkdownTheme.swift` / `CodeBlockAttachment.swift` / `TableAttachment.swift`：代码块圆角统一为 `LiquidGlassPopupMetrics.cornerRadius`（`20pt` `.continuous`，配 `0.5pt` 动态细边 `CodeBlockContainerView` 及适配内边距）；Markdown 表格圆角由原 `8pt` 调整为 `14pt` `.continuous`（避免 `20pt` 吃掉 36pt 表头高度，兼顾圆润感与表头留白），实时视图与「复制为图片」同步圆角裁切与高度钳位。
+  3. **会话内文件/Markdown/文本/网页预览与文件浏览器顶栏升级为半透明羽化效果**：
+     - `LiquidGlassSurface.swift` / `NagramSettingsChrome.swift`：`LiquidGlassSheetChrome` 与 `NagramSettingsChrome` 新增 `usesPageBackgroundFeather: Bool = false`，为普通页面底色（`fallbackPageBackground`）提供无色差的可变模糊 + 渐变羽化顶栏。
+     - `MinisMediaViews.swift`（`MinisMarkdownPreviewView`、`MinisTextPreviewView`、`MinisHTMLPreviewView` 同步升级 `NavigationStack`；`MinisTextPreviewView` 背景统一 `ChatColors.background` 并通过 `.ignoresSafeArea(.container, edges: [.top, .bottom])` + `MinisPreviewTextView` 自适应顶栏 `contentInset`，使 `.csv`/纯文本内容真正滚入半透明羽化顶栏后方而非在导航栏下沿硬裁切）、`WebPreviewSheet.swift`（`MinisLinkPreviewView` 去除生硬 `.toolbarBackground(.visible)` 实心块）、`FileBrowserView.swift`（`FilePreviewSheet` 及 `HTMLFilePreview` 延展至安全区上下沿）与 `AIChatView.swift`（三处 `FileBrowserView` 弹窗）统一挂载 `LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)`，滚动内容从半透明羽化顶栏下方自然滑过。
+  4. **修复弹窗关闭后会话顶栏左右胶囊（`<` / `...`）偶发点击无响应**：
+     - **根因**：`MessageListViewController` 内挂载的子 `UIHostingController`（`SheetOverlayView`）无条件写了 `.toolbar(.visible, for: .navigationBar)`。在 iOS 16–25 液态玻璃会话页（使用自定义 `ChatLegacyGlassNavBar` 并隐藏原生 `UINavigationBar`）关闭弹窗后，SwiftUI 导航栏状态桥接会被 `SheetOverlayView` 覆写为 `.visible`，唤出一个全透明的原生 `UINavigationBar` 覆盖在 `<` 和 `...` 正上方拦截所有点击（切后台回前台触发 `AIChatView` 重绘后才重新隐藏恢复）。
+     - **修复**：`CollectionViewMessageListV3` / `SheetOverlayView` 透传 `usesCustomLegacyGlassBar`（`AIChatView+MessagesArea.swift` 置 `true`，`HelperTranscriptPage` 保持 `false` 不破坏 `[T-agent-transcript-navbar-lost]`），在液态玻璃会话页统一桥接 `.hidden`；同时在 `LiquidGlassInteractivePopRestorer` 中为处于栈顶静息态的会话页增加 `navigationBar.isHidden` KVO 兜底重藏（严格排除转场与弹窗期，不影响返回首页与手势右滑）。
+  5. **首页分组标题左缘垂直对齐设置齿轮图标**：
+     - `ContentView+NativeAccordion.swift` / `ContentView+SessionList.swift`：将「置顶 / 最近 / 分组 / 今天 / …」等首页分组标题左边距由 `16pt` 调整至 `27pt`（与左上角 `44pt` 设置圆形按钮内的齿轮图标左缘垂直对齐，右边距保持 `16pt`）。
+  6. **回归合约**：`scripts/nagram_optics_menu_regression.py` 新增合约 #28（总计 92 项）。
+
+### `mod-global-theme-20261206` · 2026-12-08 · 会话「选择模型」及带搜索框弹窗启用同款顶部羽化渐隐遮罩
+- **改动目的**：修复会话页点击标题胶囊弹出「选择模型」弹窗下滑列表时，顶栏标题（「选择模型」/「完成」）与搜索框（「🔍 搜索模型」）因全透明导致与下方白色模型卡片叠字难辨的问题，对齐「环境变量」页的顶部羽化层次：
+  1. `NagramSettingsChrome.swift`：拆分 `installsTopFeather`（控制 `NagramEdgeEffectUIView` 顶部羽化）与 `enablesTrailingHost`（控制全屏设置专属 trailing host），并在 `layoutStationaryEdgeEffect` 中放宽为 `installsTopFeather || activeSearchBar != nil`，使所有含 `.searchable` 搜索框的玻璃弹窗均自动获得与「环境变量」一致的 `groupedPageBackground` + 实时可变模糊顶部羽化带（紧贴搜索框底部向下 10pt、`featherHeight = 24pt`）。
+  2. `LiquidGlassSurface.swift`：`LiquidGlassSheetChrome` 新增 `installsTopFeather: Bool = false` 参数并固定 `enablesTrailingHost: false`。
+  3. `AIChatView.swift` / `UnifiedModelPicker.swift`：为 `SessionModelPicker` 与新建分组 `UnifiedModelPicker` 弹窗启用 `LiquidGlassSheetChrome(installsTopFeather: true)`，确保首帧即带顶部羽化遮罩。
+  4. `scripts/nagram_optics_menu_regression.py`：接线合约更新至 88 项。
+- **涉及文件**：`NagramSettingsChrome.swift`、`LiquidGlassSurface.swift`、`AIChatView.swift`、`UnifiedModelPicker.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
+### `mod-global-theme-20261206` · 2026-12-08 · 设置页水平左→右进出转场 + 设置根页交互式右滑返回首页
+- **改动目的**：将设置页的满屏进出转场从系统默认竖向滑出升级为与左上角设置齿轮及全站右滑返回习惯一致的水平左→右推动转场，并支持在设置根页跟手右滑回到会话列表首页：
+  1. **自定义 UIKit 水平转场与跟手手势（`NagramSettingsChrome.swift`）**：
+     - 新增 `NagramHorizontalSlideAnimator`（`modalPresentationStyle = .fullScreen`）：
+       - **进入设置（首页 → 设置）**：设置页从左侧（`-W → 0`）左→右平滑展开，同时首页向右做 30% 视差退让 + 轻微阴影与 `0.14` 压暗层；
+       - **退出设置（设置 → 首页）**：点击「完成」或交互式右滑均将设置页左→右（`0 → +W`）推离屏幕，首页从左侧（`-30%W → 0`）视差滑回原位；开启「减少动态效果」时自动降级为柔和淡入淡出。
+     - 新增 `NagramHorizontalSlideTransitionDelegate` + `UIPercentDrivenInteractiveTransition`：
+       - 在设置根页（`nav.viewControllers.count <= 1` 且无子弹窗/滑块/横向滚动冲突）支持左边缘优先及全屏水平右滑（`vx > 0 && |vx| > 1.25|vy|`）1:1 跟手返回首页（进度 `> 32%` 或速度 `> 650pt/s` 顺滑完成，否则弹性回弹取消）；
+       - 进入二级/三级设置页（`depth >= 2`）自动让位于原生 `UINavigationController.interactivePopGestureRecognizer`，互不冲突。
+     - 新增 `View.nagramHorizontalSlideCover`（透传 `appTheme`、`tint`、`NagramGroupedListEnvironmentModifier`、`locale`、`layoutDirection`、`dynamicTypeSize` 并支持语言切换重建安全拆装）。
+  2. **接入设置页路由（`BrowserSheetView.swift`）**：
+     - `BrowserReaderPresentation` 将 `isFullScreen && !usesRaisedPanel`（即 `.settings`）路由至 `.nagramHorizontalSlideCover`，保持浏览器抬升面板（`.fullScreenCover`）与其他普通 `.sheet` 零干扰。
+  3. **回归覆盖（`GroupedListCornerTests.swift` / `nagram_optics_menu_regression.py`）**：
+     - 新增真实模拟器根页/二级页 `canBeginRootDismiss` 门控断言及 `NagramHorizontalSlideTransitionDelegate` 真实 present/dismiss 闭环测试；接线合约扩展至 87 项。
+- **涉及文件**：`NagramSettingsChrome.swift`、`BrowserSheetView.swift`、`scripts/accordion-tests/GroupedListCornerTests.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
+### `mod-global-theme-20261206` · 2026-12-08 · 修复 iOS 16 打开设置页 `UIViewControllerHierarchyInconsistency` 闪退
+- **根因定位（真机崩溃日志 `Minis-2026-12-08-110446.ips`）**：
+  - `NagramSettingsTrailingHostView.attach(to: vc)` 无条件调用了 `vc.addChild(hostingController)`，紧接着 `NagramSettingsNavBackdropAttachment.syncPerVCChrome` 将 `trailingHost` 插入到祖先控制器视图 `nav.view` 中（`nav.view.insertSubview(trailingHost, aboveSubview: bar)`）。
+  - UIKit 在 `_associatedViewControllerForwardsAppearanceCallbacks:performHierarchyCheck:isRoot:` 检测到子控制器（`hostingController.parent == vc`）的视图被插入了祖先控制器（`nav !== vc`）视图，抛出 `NSInternalInconsistencyException`（`SIGABRT`），导致 iOS 16 点击进入设置页瞬间闪退。
+- **修复方案**：
+  1. `NagramSettingsChrome.swift`：在 `NagramSettingsTrailingHostView` 新增 `detachFromParentControllerIfNeeded()`；当 `vc.navigationController != nil`（由 `nav.view` 托管）时不再调用 `vc.addChild(hostingController)`，保持 `hostingController.parent == nil`（其 `colorScheme`/`appTheme`/`locale`/`layoutDirection` 已由 `NagramSettingsTrailingBarModifier` 显式注入）；并在 `syncPerVCChrome` 插入 `nav.view` 前强制调用 `trailingHost.detachFromParentControllerIfNeeded()` 双重兜底。
+  2. `scripts/accordion-tests/GroupedListCornerTests.swift`：在 `SettingsNavFixture` 根页与二级页补齐真实 `.nagramSettingsTrailingBar` 挂载，断言根页「Done」、push 子页及 pop 回根页均在 `nav.view` 正常显示且 `hostingController.parent == nil`、零崩溃。
+  3. `scripts/nagram_optics_menu_regression.py`：新增第 86 项接线合约锁死 `detachFromParentControllerIfNeeded()` 与 Simulator 回归覆盖。
+- **涉及文件**：`NagramSettingsChrome.swift`、`scripts/accordion-tests/GroupedListCornerTests.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
+### `mod-global-theme-20261206` · 2026-12-08 · 会话视觉配色联动：壁纸代表色缓存 + ShowUI 卡片/代码块/行内代码随壁纸混色 + Markdown 表格细线随主题色 + V3 实时刷新
+- **改动目的**：打通聊天壁纸与主题色在会话内容区的最后 4 处视觉断层，同时严守 `ChatColors.swift` / `MinisUI*` 零依赖隔离红线与长会话无模糊滚动性能：
+  1. **壁纸代表色统一缓存（`ChatWallpaper.swift`）**：
+     - 新增 `ChatWallpaperStore.representativeColor(isDark: Bool) -> UIColor?` 与 `wallpaperColorRevision`：无壁纸返回 `nil`；8 套预设取 sRGB 均值；自定义图片使用 `CIAreaAverage`（回退 16×16 `CGContext`）+ HSB 温和钳位（`S <= 0.45`，浅色 `B ∈ [0.65, 0.88]`、深色 `B ∈ [0.16, 0.34]`），再按 `dimOpacityPercent` 折算混入黑/白遮罩（`min(dim/100 * 0.70, 0.50)`）；缓存随 `invalidateRenderedCache()` 同步失效。
+     - 通过零依赖闭包 `ChatColors.wallpaperRepresentativeColor` / `ChatColors.wallpaperColorRevision` 由 `NagramOpticsBridgeInstaller` 注入，保持 `ChatColors` / `MinisUI*` 在 6 套独立回归夹具中零外部依赖。
+  2. **ShowUI 外层 `MUCard` 随壁纸不透明 sRGB 混色（`MinisUIView.swift` / `MinisUIMapView.swift`）**：
+     - 顶层 `MUCard` 走 `ChatColors.showUICardSurface(UIColor)`（浅色 15% / 深色 16% 壁纸代表色不透明混入 `secondaryBgUIColor`），通过 `MUCardSurface` 将实际不透明 `surface` 透传给 `\.muSurface`，内部图表/表格 `genuiChartPalette` 独立配色保持不变。
+  3. **Markdown 代码块与行内代码随壁纸混色（`MarkdownTheme.swift` / `CodeBlockAttachment.swift` / `MinisLayoutManager.swift` / `TableCellViews.swift`）**：
+     - 代码块使用低饱和 sRGB 混色（自定义主题 12%，Default 浅色黑底绿字采用压暗色偏 14% 混入以保持高对比度），并在 `CodeBlockAttachment.updateExistingView` 同步刷新复用容器底色与 Chrome 色；
+     - 行内代码三处绘制（`MarkdownTheme`、`MinisLayoutManager`、`TableCellViews`）统一收口到单一来源 `ChatMarkdownColors.resolvedInlineCodeBackground`（浅色 18% / 深色 20% + 深色亮度底限 `>= 0.23`）。
+  4. **Markdown 表格细线边框随主题色（`ChatColors.swift` / `MarkdownTheme.swift` / `TableAttachment.swift`）**：
+     - `ChatMarkdownColors.resolvedTableBorder` 在各主题中性分隔线基础上混入 12% `controlTintUIColor`，覆盖外框、列/行分隔线与「复制为图片」全部 4 处。
+  5. **V3 消息列表壁纸变更实时刷新（`MessageListV3Coordinator.swift` / `+Bindings.swift`）**：
+     - 订阅 `NagramOpticsThemeBridge.wallpaperDidChangeNotification` 并按 `lastWallpaperColorRevision` 去重，壁纸/暗度/模糊有效变化时自动清 Markdown 缓存并重绘已挂载 cell，无壁纸状态零开销。
+- **涉及文件**：`ChatColors.swift`、`ChatWallpaper.swift`、`MinisUIView.swift`、`MinisUIMapView.swift`、`MarkdownTheme.swift`、`CodeBlockAttachment.swift`、`MinisLayoutManager.swift`、`TableCellViews.swift`、`MessageListV3Coordinator.swift`、`MessageListV3Coordinator+Bindings.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
+### `mod-global-theme-20261206` · 2026-12-08 · Phase 3：首页侧边栏 / 浏览器 / 模型选择器全局 `AppTheme` 适配与 Markdown Revision 收口
+- **改动目的**：完成全应用主题变量化架构 Phase 3 收口，打通首页侧边栏、内置浏览器、模型选择器与剩余交互控件的 `AppTheme` 随色，同时保持 Default Theme 像素 100% 不变与 UIKit `NativeAccordionList`（`duration = 0.25`）不动：
+  1. **首页侧边栏与 `NativeAccordionList` 随色**：
+     - `NativeAccordionList.swift`：`applyThemeBackground()` 同步刷新 `liveBottomCapLayer.strokeColor`（走 `NagramOpticsThemeBridge.sidebarCardEdgeColor()`）、`miniBarHost` 与可见 cell；`AccordionMiniBarView` 接入 `@Environment(\.appTheme)`。
+     - `SidebarSurfaces.swift` / `SessionRow.swift` / `SessionListRows.swift` / `SidebarNavigationChrome.swift`：`FolderSurface` / `FolderCardFill` / `FolderCardBackground` / `SearchBarSurface` / `PinnedSectionHeaderRow` / `RecentSectionHeaderRow` / `SessionRow` / `RemoteSessionRow` / `SessionSplitRow` / `ThemedSidebarPageBackground` 接入 `@Environment(\.appTheme)`（Default Theme 原值回退）；`StablePinnedTitle` 订阅 `themeDidChangeNotification` 同步底色与标题/箭头色。
+     - `ContentView+SectionHeaders.swift` / `ContentView+FAB.swift` / `ContentView+SidebarToolbar.swift` / `ContentView+NativeAccordion.swift` / `ContentView+SessionList.swift` / `ContentView+EmptyState.swift`：文件夹标题、分组标题、搜索高亮、FAB 按钮与引导步骤卡片接入 `AppTheme` / `NagramOpticsThemeBridge`（保持 `ProductionFolderHeaderFixture` 独立编译及 `DraggableFAB` 零 `self` 捕获约束）。
+  2. **内置浏览器、模型选择器与残余 `.tint(.blue)` 清理**：
+     - `BrowserSheetView.swift`：工具栏、地址栏、标签页、阅读页底色、Loading 进度与接管按钮接入 `@Environment(\.appTheme)`（完整保留 `browser_reader_chrome_regression.py` 全部几何约束）。
+     - `UnifiedModelPicker.swift` & `AgentLoopModelsView.swift`：清理分组图标、默认标签与勾选态的硬编码 `.blue`，统一使用 `appTheme.controlTint`。
+     - 清理 `ProviderInstancesView.swift`、`ModelGroupsView.swift`、`MCPIntegrationsView.swift`、`ICloudBackupView.swift`、`BackupSettingsView.swift`、`RcloneAddServerView.swift` 中的硬编码 `.tint(.blue)` / 选中态 `.blue`，以及 `ScheduledTaskDetailView.swift`、`ModelQuickTestSheet.swift` 中的硬编码 `.systemGroupedBackground` / `.secondarySystemGroupedBackground`。
+  3. **Markdown 缓存失效键收口**：
+     - `SelectableMarkdownView.swift` / `SelectableMarkdownView+Coordinator.swift` 与 `ChatWallpaper.swift` 统一以 `NagramOpticsThemeBridge.themeRevision()`（对齐 `AppTheme.revision`）作为 Markdown 渲染缓存键，为后续自定义强调色/暗夜底面扩展做好准备。
+- **涉及文件**：`NativeAccordionList.swift`、`SidebarSurfaces.swift`、`SessionRow.swift`、`SessionListRows.swift`、`SidebarNavigationChrome.swift`、`ContentView+SectionHeaders.swift`、`ContentView+FAB.swift`、`ContentView+SidebarToolbar.swift`、`ContentView+NativeAccordion.swift`、`ContentView+SessionList.swift`、`ContentView+EmptyState.swift`、`BrowserSheetView.swift`、`UnifiedModelPicker.swift`、`AgentLoopModelsView.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`、`MCPIntegrationsView.swift`、`ICloudBackupView.swift`、`BackupSettingsView.swift`、`RcloneAddServerView.swift`、`ScheduledTaskDetailView.swift`、`ModelQuickTestSheet.swift`、`SelectableMarkdownView.swift`、`SelectableMarkdownView+Coordinator.swift`、`ChatWallpaper.swift`、`scripts/nagram_optics_menu_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+
+### `mod-global-theme-20261206` · 2026-12-08 · 全站卡片与菜单面板统一 `20pt` 圆角（设置页 `20pt / 56pt`）+ 全局 `UIAlertController(.alert)` 液态玻璃与壁纸/主题随色适配
+- **改动目的**：按真机体验反馈收齐所有非圆形卡片、弹出菜单、底部操作表与居中确认弹窗的圆角、行高与玻璃随色体验：
+  1. **设置页分组卡片统一为 `20pt` 连续圆角 / `56pt` 行高（`NagramGroupedListStyle.swift`）**：
+     - 将 `NagramGroupedListMetrics.cornerRadius` 由 `26.0pt` 调整为 `20.0pt`，`minRowHeight` 由 `52.0pt` 调整为 `56.0pt`，与聊天页思考/工具/提问卡片、工具展示栏及输入弹窗视觉曲率 100% 统一。
+  2. **弹出菜单与操作表统一对齐 `20pt` 圆角 + 壁纸随色（`LiquidGlassPopoverMenu.swift`）**：
+     - 将 `NagramContextMenuOverlayView`（`+` 菜单与顶栏下拉菜单）圆角由 `22pt` 收齐至 `20pt`；
+     - 将 `NagramGlassActionSheetHostView` 圆角同步对齐至 `20pt` 并接入 `isChatWallpaperVisibleInWindow` 壁纸随色。
+  3. **全局 `UIAlertController(.alert)` 液态玻璃与壁纸/主题随色适配（`LiquidGlassPopoverMenu.swift`）**：
+     - 扩展 `NagramGlassActionSheetInterceptor` 同步接管无输入框的 `.alert` 居中确认弹窗（覆盖聊天页「停止此任务？」及全站确认面板，含输入框的 alert 安全保留原生）；
+     - 新增 `NagramGlassAlertHostView`：`20pt` `.continuous` 实时 `NagramGlassUIView` 玻璃卡片（聊天页开启壁纸时自动和谐随色、非壁纸/设置页跟随 `AppTheme`）+ `44pt` 全圆角语义胶囊按钮（取消为中性半透明主色文字、危险操作为 `dangerColor` 柔和着色胶囊、默认操作为 `controlTintColor` 胶囊，彻底告别原生灰底与系统蓝），配弹性入场/收起动效。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `83` 项接线合约并同步更新 `20pt / 56pt` Swift 单元测试用例；推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建（`baseline_sha=58e76b4`）。
+
+### `mod-global-theme-20261206` · 2026-12-08 · 根治设置首页「设置/完成」消失、1:1 复刻 Nagram-iOS `TouchEffect` 按压液态膨胀与高光、对齐单层固定羽化与实时按压交接
+- **改动目的**：针对实机录屏（`RPReplay_Final1796661698.mp4`）反馈的三项核心问题一次性 1:1 补齐至 `NextAlone/Nagram-iOS` 同源标准：
+  1. **根治进入/返回设置首页时「设置」标题与「完成」胶囊消失（`NagramSettingsChrome.swift`）**：
+     - 根因：`NagramSettingsTrailingBarModifier` 用 `AnyView(content)` 包裹了根页视图导致 iOS 16 `NavigationStack` 吞掉根页 `.navigationTitle("Settings")` 与 `_UINavigationBarContentView.alpha` 归零，进而触发 `layoutPersistentBackButton` 将 `trailingHost.alpha` 置 `0`；
+     - 修复：改用 `@ViewBuilder` 彻底移除 `AnyView(content)`，并在 `layoutPersistentBackButton` 中不再依据 `contentAlpha <= 0.05` 隐藏 `trailingHost`，恢复根页「设置」标题与「完成」胶囊首帧与返回后 100% 稳定可见。
+  2. **1:1 复刻 `NextAlone/Nagram-iOS/TouchEffect.swift` 全站胶囊按压膨胀、方向橡皮拉伸与径向光晕（`NagramOptics.swift`、`LiquidGlassSurface.swift`、`ContentView+FAB.swift`、`ChatToolbarHost.swift`、`NagramSettingsChrome.swift`）**：
+     - 定位原 `.nagramTouchEffect` 失效根因：旧版把 `UIGestureRecognizer` 挂在 `.background(...allowsHitTesting(false))` 的禁用 `PlatformViewHost` 上，触摸完全不触发且只缩放空包装视图，同时 `pressedScale` 被锁死在微弱的 `1.05–1.08`；
+     - 完整重写为 `NagramTouchPhysics`（逐行复刻 `TouchEffect.swift`：`liftOn` `1.36/568/39.7`、`liftOff` `2.0/460/21.8`、`pressedSizeIncrease = 20.0pt` → `44pt` 圆胶囊自然胀至 `~1.45×`、`72pt` 药丸 `~1.28×`、方向橡皮拉伸 `maxOffset = 24pt`）+ `NagramGlassUIView.updateRadialTouchHighlight`（8-stop 三次贝塞尔 300pt 径向白光随手指移动、`0.12s/0.22s` 淡入淡出）+ 挂载于最近可交互祖先视图且按 bounds 精准命中的非阻塞 `NagramHitScopedTouchRecognizer`；同时为 UIKit `<` 返回钮与聊天 `...` 钮接入同款 `TouchEffect`。
+  3. **打磨 1:1 Nagram-iOS 顶层浮层转场连贯度（`NagramSettingsChrome.swift`、`NagramOptics.swift`）**：
+     - 将顶部羽化层收束为 `nav.view` 下位于 `UINavigationBar` 之下的**单层固定 `edgeEffectView`**（消除双页滑移中缝），静息态右侧胶囊宿主直接挂在 `nav.view` 之上与浮层同坐标系（彻底杜绝真宿主横移与浮层打架），并增加退栈孤儿宿主清理；
+     - 为浮层补齐 **`pressRelease` 实时按压缩放无缝交接**（`Spring(dampingRatio: 0.375, response: 0.4)`）、**推入首帧后抵达按钮实时中途接管 `updateSide(isTop:side:)`**、`NagramSettingsGlassHold.isSettledLingering` 防转场中误打断，以及前景内容高斯模糊 `normalizeEdges: false`（消除矩形亮边）。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 82 项契约与括号静态检查全通过；推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建（`baseline_sha=58e76b4`）。
+
+### `mod-global-theme-20261206` · 2026-12-07 · 完整复刻 NextAlone/Nagram-iOS 顶层浮层胶囊转场（解析弹簧 + 槽位配对原地变形 + 关键帧形变 + 滞留移交）
+- **改动目的**：基于 `NextAlone/Nagram-iOS` 最新 `main` 分支源码（`NavigationTransitionSpring.swift`、`NavigationBarGlassAnimation.swift`、`NavigationBarPlatterTransitionView.swift`、`NavigationBarGlassHold.swift`、`NavigationBarTransitionLayer.swift`、`GlassBackgroundComponent.swift`），在方案 A（每页脱离 SwiftUI `.toolbar` 的独立胶囊宿主）基础上升级为真正的顶层浮层胶囊转场，适配 iOS 16–25：
+  1. **解析解弹簧、脉冲/甩动曲线与 Render-Server 关键帧形变（`NagramOptics.swift`）**：
+     - 1:1 移植 `NagramNavigationSpring`（精确阻尼谐振解析解与 SwiftUI `Spring(duration:bounce:)` 映射）、`NagramNavigationGlassSettings`（`Spring(0.416, bounce: 0.25)`、`blurRadius = 10`、`matchScale = 0.2`、`ScalePulse` `1.2×` 峰值 + `0.113s / 0.142s` 双轴回落、`TranslationKick` `Δ / 6.0`、`matchedMinDelay = 0.083s`、`tintCrossFade response = 0.3`）、`NagramSpringCurve`（支持 `retargeted(at:)` 与 `rebased(by:)`）、`NagramGlassPulseCurve`、`NagramKickCurve` 及 120Hz `NagramKeyframeTiming`；
+     - 为 `NagramGlassUIView` 新增 `animateShape(sizes:cornerRadii:timing:)` 与 `clearShapeAnimations()`，同步为 `clipContainer`、`CABackdropLayer`、`fillLayer`、`innerRimLayer`、`outerHairlineLayer` 及 `shadowPath` 挂载 `CAKeyframeAnimation` 关键帧，形变全程运行于 Render Server 零撕裂；
+     - 新增 `@Environment(\.nagramSuppressGlassSurface)`，支持转场浮层以零快照、纯矢量方式复刻单个胶囊内部文字/图标切片，首帧无模糊、无 `afterScreenUpdates: true` 风险。
+  2. **顶层独立浮层配对变形与滞留移交状态机（`NagramSettingsChrome.swift`）**：
+     - `NagramSettingsTrailingHostView` 支持按外侧优先提取单个胶囊槽位（`extractCapsuleSlots`）与纯内容矢量切片（`NagramPlatterContentSliceView`），并与 `NagramSettingsBackCapsuleButton` 共同支持 `isHeldByTransition`（视觉隐藏但保持 `hitTest` 热区武装，用户触摸瞬间零丢点击打断交还）；
+     - 新增 `NagramSettingsPlatterTransitionView` 挂载于 `UINavigationController.view` 顶层，实现按 `.leading` / `.trailing(0)` / `.trailing(1)` 角色配对的三种 Nagram 过渡策略：**同槽位原地变形 + `ScalePulse` + `0.2×` 虚化交叉换字 + 着色淡变**、**右侧多出胶囊带 `0.083s` 延迟与 `Δ/6` 甩动缩入/长出相邻胶囊**、**无伙伴胶囊 `1.2×`（单轴上限 `+16pt`）+ `blur 10` 原地消融/显形**；
+     - 右滑返回交互期间保持当前页胶囊悬停待命，经 `coordinator.notifyWhenInteractionChanges` 在松手瞬间调用 `endInteraction(towardTop:)` 一次性切换；页面滑完后由 `NagramSettingsGlassHold` 滞留压住目标页真胶囊至回弹自然落稳（含触摸打断、布局变动打断与 `1.6s` 安全上限兜底）。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `82` 项接线合约；全部本地回归通过后推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建。
+
+### `mod-global-theme-20261206` · 2026-12-07 · 方案 A：设置页对齐 Nagram 页面自持有右上角胶囊（0ms 随页滑入滑出）+ 液态玻璃开关全窗口快照柔化过渡
+- **改动目的**：根治 iOS 16 `NavigationStack` 异步 `.toolbar` 桥接导致的设置页右上角胶囊进出二级页延迟，并解决液态玻璃开关切换在去滑落后偏生硬的问题：
+  1. **方案 A：设置页每页自持有顶栏羽化与右上角胶囊宿主（`NagramSettingsChrome.swift` + 14 个设置页）**：
+     - 定位本质原因：iOS 16 SwiftUI `NavigationStack` 的 `ToolbarBridge` 在 push/pop 转场结束（`didShowViewController`）后才异步回填/重建 `UINavigationItem.rightBarButtonItems`，而 Nagram（Telegram-iOS）每个控制器自己持有顶栏，按钮随页面第 0 帧直接滑入滑出。
+     - 架构落地：在 `NagramSettingsChrome.swift` 中将顶栏羽化层下沉为每页独立 `perVCEdgeEffects`，新增 `NagramSettingsTrailingHostView` 与 `.nagramSettingsTrailingBar { ... }`（iOS 16–25 液态玻璃开启时将右侧胶囊直接挂载在页面自身的 `vc.view` 顶部、位于每页羽化层之上并与 `<` 严格水平镜像对齐；iOS 26+ 或关闭液态玻璃时自动退回原生 `.toolbar`）；新增受管 `UINavigationBar.hitTest` 局部穿透（仅穿透至可见右侧胶囊区域，完全不影响 `<`、搜索栏及原生控件），并在 `prepareBeforePush` 同步预热挂载、搜索激活时同步淡隐避让 `×` 按钮。
+     - 全量接入 `SettingsSheet`、`SkillsManagementView`、`EnvironmentVariablesView`、`ProviderInstancesView`、`ProviderInstanceDetailView`、`ModelGroupsView`、`ModelGroupDetailView`、`HelperSettingsView`、`MemoryManagementView`、`MCPIntegrationsView`、`MountedFoldersSettingsView`、`OffloadPermissionSettingsView`、`LogManagementView`、`MountDetailView`、`BackupHistoryDetailView`、`CloudSyncSettingsView`。
+  2. **液态玻璃开关全窗口快照柔化过渡（`AppearanceSettingsView.swift`）**：
+     - 借鉴 Telegram/Nagram 主题切换机制，新增 `performLiquidGlassCrossDissolve`：开关翻转瞬间抓取 `window.snapshotView(afterScreenUpdates: false)` 覆盖顶层，在快照背后瞬时完成行高（`52pt ↔ 44pt`）、圆角（`26pt ↔ 10pt`）、边距与导航栏切换（彻底杜绝底部页面滑落），随后 `0.26s` 柔和淡出快照，呈现丝滑无跳变的原地渐融效果。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `81` 项接线合约；全部本地回归通过后推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建。
+
+### `mod-global-theme-20261206` · 2026-12-07 · 统一聊天页胶囊/卡片 20pt 圆角、消除设置页右上角胶囊转场延迟、根治切回默认主题圆角跳变与关闭液态玻璃底部滑落
+- **改动目的**：针对实测截图与三段对比录屏反馈的 4 项精细打磨一次性落地：
+  1. **聊天页五类胶囊/卡片统一 `20pt` `.continuous` 连续圆角**：
+     - 将工具调用胶囊（`AssistantBlockView.swift` `ToolCapsuleView`）、深度思考条（`ThinkingBlockView`）、提问卡片四态（`UserAskCardView.swift`）、子代理卡片（`HelperBlockView.swift`）及用户消息气泡与长按预览（`ChatMessageViews.swift` + `LiquidGlassSurface.swift` `.bubble`）全部对齐底部悬浮工具条与输入弹窗的 `LiquidGlassPopupMetrics.cornerRadius`（`20pt` 连续超椭圆圆角）。
+  2. **设置页进出二级页右上角胶囊与左上角 `<` 同步显形、零延迟（`NagramSettingsChrome.swift`）**：
+     - 推入前在 `prepareBeforePush` 中对目标 `UIHostingController` 同步预热布局，确保 SwiftUI `.toolbar { ToolbarItem(.topBarTrailing) }` 在第 0 帧即写入 `rightBarButtonItems`；
+     - 新增 `snapshotTrailingButtonsBeforeTransition` 与 `accelerateTrailingBarTransition`，在非交互 push/pop 时解除 UIKit `_UINavigationBarTransitionContext` 对右侧按钮 `0%–50%` 的串行等待，旧按钮 `0.11s` 利落淡出、新按钮与 `<` 同步在 `t = 0` 执行 `0.20s` 弹性微缩放（`0.88 → 1.0`）入场（左滑手势仍保持 1:1 跟手）。
+  3. **根治从自定义主题切回「默认主题」时的分组卡片 `26pt → 10pt → 26pt` 圆角跳变（`NagramGroupedListStyle.swift`）**：
+     - `AppThemeGroupedSurfaceStyler` 切回默认主题时直接按备份颜色平滑过渡底色，不再在 `0.20s` 动画期间无条件触发 `listCell.setNeedsUpdateConfiguration()`；仅对极少数原色为 `nil` 的单元格通过 `restoreNeedsConfigUpdate` 在 `CATransaction.setDisableActions(true)` + `UIView.performWithoutAnimation` 中原子重建并立即重锁 `26pt` 圆角。
+  4. **消除关闭「液态玻璃效果」时页面底部滑落一层内容的错位（`NagramGroupedListStyle.swift` + `AppearanceSettingsView.swift`）**：
+     - 移除 `NagramGroupedListEnvironmentModifier`（App 根节点）与开关绑定上的全局 `0.26s` 布局/安全区隐式动画，移除 `refreshAllActiveCollectionViews` 内的 `UIView.animate` + `window.layoutIfNeeded()`，将液态玻璃开关过渡严格收敛为原地圆角 `CABasicAnimation` + 导航栏 `transitionCrossDissolve`。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `80` 项接线合约；全部本地回归通过后推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建。
+
+### `mod-global-theme-20261206` · 2026-12-07 · 根治输入框四角弧线、底部安全区白条、环境变量搜索闪跳与设置页顶栏胶囊入场延迟
+- **改动目的**：针对真机截图与录屏反馈的 4 项视觉/动效问题集中根治：
+  1. **消除大圆角输入框 4 个角的双重圆弧线（`NagramOptics.swift`）**：
+     - 根因：`NagramGlassUIView` 裁切容器使用 `.continuous` 超椭圆曲线（Dock 38pt 大圆角），但原先 `innerRimLayer`/`outerHairlineLayer` 用 `CAShapeLayer` + `UIBezierPath(roundedRect:cornerRadius:)`（永远为 `.circular` 圆弧），在 38pt 处曲率明显偏离超椭圆并从四角内侧切过。
+     - 修复：将 `innerRimLayer` 与 `outerHairlineLayer` 改为原生 `CALayer`（共用 `cornerCurve = isCapsule ? .circular : .continuous` 与 `borderWidth`/`borderColor`），实现与超椭圆外框 0px 偏差贴合，并在 `didMoveToWindow()` 预排版消除首帧延迟。
+  2. **消除聊天页输入框下方 34pt 横向白条（`AIChatView.swift`）**：
+     - 根因：`.background { ChatWallpaperBackdropView() }` 位于 `.ignoresSafeArea(.container, edges: .bottom)` 外层，SwiftUI 闭包背景默认遵守安全区导致全屏壁纸在底边 34pt 处被截断，露出纯白底层叠加 75% 底部羽化层。
+     - 修复：在 `ChatWallpaperBackdropView()` 上附加 `.ignoresSafeArea()`，使壁纸无接缝延伸至物理屏幕最底边。
+  3. **消除「环境变量」进入瞬间的搜索胶囊/隐私模式闪跳（`EnvironmentVariablesView.swift`）**：
+     - 根因：`.searchable` 缺省 `placement: .automatic` 在 iOS 16 `.inline` 标题页推入第 0 帧先展开搜索栏、推入结束又自动收起。
+     - 修复：与其他全部可搜索页面（技能/MCP/模型选择器）对齐，显式指定 `placement: .navigationBarDrawer(displayMode: .always)`，从首帧稳定常驻零跳动。
+  4. **优化设置页顶栏左右胶囊进入子页的响应速度与顺滑度（`NagramSettingsChrome.swift` + `NagramOptics.swift`）**：
+     - 非交互点击 push/pop 时，`<` 返回胶囊采用前置弹簧显形（`0.20s`、`0.86 → 1.0` 缩放 + `0 → 1` 渐现，收起 `0.16s`），不再拖满 0.35s 推入尾声才看清（左滑返回手势仍保持 1:1 跟随 `transitionCoordinator` 且支持取消回弹）；
+     - `syncBarIfManaged` 同步触发 `syncNavBarGlassCapsulesIfEnabled` 并在 `NagramGlassUIView` 首次入窗立即排版，微调浅色外细边至 `0.06` 提升入场可读性。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `79` 项接线合约；全部本地回归通过后推送 `mod-global-theme-20261206` 触发 `build-ios.yml` 增量构建。
+
+### `mod-global-theme-20261206` · 2026-12-07 · 输入栏/语音面板内置按钮随壁纸配色、液态玻璃切换顺滑过渡、根治 iOS 16 ChatGPT 主题标签卡住与切换卡顿
+- **改动目的**：针对真机录屏与实测反馈的 4 项细节问题一次性集中修复：
+  1. **输入栏与语音输入面板内置圆钮同步壁纸色系**：
+     - `ChatWallpaper.swift` 新增 `harmonizedControlSurfaceColor`、`harmonizedControlBorderColor`、`harmonizedMicFocalColor`、`harmonizedSendDisabledColor` 及 `ChatWallpaperControlColors` 辅助层；
+     - `AIChatView+ComposerControls.swift`、`MicButton.swift`、`ChatSendButton.swift`、`InlineVoiceInputView.swift` 与 `AIChatView.swift` 接入壁纸控制色：`+`、`/`、`⌨`、`∨`、`🌐` 在开启壁纸时呈柔和同色半透明融底，核心大 `🎙` 保持柔和浅亮同色焦点，发送禁用态 `↑` 收拢为同色系低透明，关闭壁纸 100% 保持原貌。
+  2. **液态玻璃效果开关平滑过渡（消除一帧硬跳）**：
+     - `NagramGroupedListStyle.swift` 为液态玻璃开关切换路径增加 `0.28s` 圆角 `CABasicAnimation(keyPath: "cornerRadius")` + `UIView.animate` 布局过渡，并在 `NagramGroupedListEnvironmentModifier` 附带 `0.26s` 行高/组距缓动；
+     - `NagramSettingsChrome.swift` 切换开关时改为同步主线程响应并对导航栏外观、`edgeEffectView` 羽化层与 `<` 返回胶囊执行 `0.24s` 柔和交叉淡入淡出。
+  3. **根治 iOS 16 切换到 ChatGPT 主题时 Picker 标签仍卡在「默认主题」的故障**：
+     - 录屏实证切换至 `ChatGPT` 后底部开关已即时变翡翠绿且菜单勾选已移至 `✓ ChatGPT`，但按钮标签仍滞留在「默认主题」；根因是 iOS 16 SwiftUI `Picker(.menu)` 混写静态 `Text("Default Theme")` 与 `ForEach(ChatTheme.custom)` 触发 `UIPopUpButton` 标题不同步，且 `chatThemeBinding` 未同步写回 `@AppStorage`。
+     - 修复：将 `Picker("Chat Theme")` 改为与其他 5 个菜单选择器一致的 7 个纯静态 `Text(...).tag(...)` 选项，并在 `chatThemeBinding.set` 中同步写入 `chatThemeId = newId` + `ChatThemeStore.select(newId)`。
+  4. **消除主题切换名称跳动与多帧卡顿**：
+     - `ChatColors.swift` 改造 `ChatThemeStore.select(_:)` 先更新 `cachedId` 再写 `UserDefaults` 并同步在主线程发出单次 `.chatThemeChanged`；`NagramSettingsChrome` 移除冗余异步 `Task` 跳转并按 `themeRevision` 去重；`AppThemeGroupedSurfaceStyler` 增加 `0.20s` 平滑底色过渡、跳过无关 cell 的 `setNeedsUpdateConfiguration()` 并同步可见 `UISwitch.onTintColor`；`Picker("Chat Theme")` 挂载 `.transaction { $0.animation = nil }` 防止文字宽度跳动；`LiquidGlassPopoverMenu` 缩短收起至 `0.13s` 并在系统菜单回调中强持有 `sender` 防偶发丢点击。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 扩展至 `78` 项接线合约；全部本地源码回归通过，推送 `mod-global-theme-20261206` 并触发 `build-ios.yml` 增量构建。
+
+### `mod-global-theme-20261206` · 2026-12-07 · 升级会话页三层同色系壁纸随色并根治浅色壁纸胶囊过曝发白
+- **改动目的**：真机复测发现浅色壁纸（如 `Aurora`）下用户气泡已正确呈现紫蓝随色，但顶部胶囊、输入框、底部工具条、提问卡与工具/思考胶囊仍接近纯白（实测 RGB `(249,249,249)`–`(255,255,255)`，色差 `0–8`）：
+  1. **根因定位**：
+     - `NagramGlassUIView.rebuildFilters()` 叠了 Nagram 的 `colorMatrix` 滤镜（三行系数和为 `1.50×` 亮度增益），把浅色柔和壁纸的实时底层直接截断过曝成 `#FFFFFF` 纯白；叠加 `70%` 纯白稀释后的底色导致顶部胶囊与输入框完全失色。
+     - `LiquidGlassChatCardSurface` 用 `66%` 纯白稀释低饱和壁纸均值并叠加 `.ultraThinMaterial` 与白色高光，导致工具/思考/提问卡同样接近白底。
+  2. **三层同色系和谐色板（`ChatWallpaper.swift` + `NagramOptics.swift` + `LiquidGlassSurface.swift`）**：
+     - 启用聊天壁纸时，`NagramGlassUIView` 跳过 `1.50×` 过曝色彩矩阵、改用自然柔和 `gaussianBlur(r=6.0)`，避免漂白底层壁纸（无壁纸/首页/设置页完全保留原矩阵）。
+     - `ChatWallpaperStore` 导出与壁纸同色相的三层和谐色阶（全支持日/夜模式与自定义相册壁纸，保持 >10:1 高对比度）：
+       - **Tier 1 悬浮玻璃 Chrome**（顶部胶囊 / 输入框 / 悬浮工具条 / 弹出菜单 / 回底圆钮，`harmonizedChromeSurfaceColor`）：日间 `S 15–22% · B 96% @ 0.80` / 夜间 `S 32–48% · B 16–23% @ 0.82`，搭配同色内外描边。
+       - **Tier 2 内嵌卡片/胶囊**（工具调用 / 深度思考 / UserAsk / 子代理卡，`harmonizedCardSurfaceColor`）：日间 `S 18–26% · B 94% @ 0.82` / 夜间 `S 36–50% · B 21–28% @ 0.82`，并大幅削减多余白色高光。
+       - **Tier 3 用户消息气泡**（`harmonizedBubbleColor`）：日间 `S 22–30% · B 91% @ 0.90` / 夜间 `S 40–54% · B 26–35% @ 0.92`，层次清晰统一。
+- **验证与 CI**：
+  - 更新 `nagram_optics_menu_regression.py` 接线合约与 `GroupedListCornerTests.swift` 淡紫 `Aurora` 真实像素断言（断言聊天气泡/胶囊蓝红通道色差 `> 20` 不再过曝发白，非聊天玻璃保持中性）。
+
+### `mod-global-theme-20261206` · 2026-12-07 · 聊天页全元素壁纸随色（方案 1）与设置页分组间横向分割条根治
+- **改动目的**：针对真机实测的两项视觉反馈进行定向优化与根治：
+  1. **聊天页全元素跟随壁纸色调（方案 1，仅限会话页作用域，零外泄至首页/设置）**：
+     - `ChatWallpaperStore`（`ChatWallpaper.swift`）新增缓存化壁纸代表主色提取 `representativeTintColor(isDark:)`（8 套预设壁纸取 4 色均值，自定义相册壁纸 `16×16` CPU 快速均值采样并按日/夜 HSB 安全域归一化，联动暗化百分比）与 Telegram 风格气泡色 `harmonizedBubbleColor(isDark:)`；`NagramWallpaperHostUIView` 维护弱引用注册表并提供 `isVisibleWallpaperActive(in:)` 精确判定当前窗口是否处于无弹窗遮挡的会话壁纸场景。
+     - `NagramOptics.swift` 扩展 `NagramOpticsThemeBridge`（`activeWallpaperTintColor` / `activeWallpaperBubbleColor` / `isChatWallpaperVisibleInWindow`）、新增 `@Environment(\.chatWallpaperTintEnabled)`，并让 `NagramGlassUIView` 在 `usesWallpaperTint == true` 时混入壁纸主色（日间 30% @ 0.66、夜间 46% @ 0.76 + 28% 同色内高光）且实时监听壁纸变更通知。
+     - `AIChatView.swift`、`ChatToolbarHost.swift`、`LiquidGlassSurface.swift`、`LiquidGlassPopoverMenu.swift` 与 `ChatMessageViews.swift` 全链路接线：顶部胶囊（返回 / 标题 / 更多）、用户消息气泡、工具调用胶囊、深度思考胶囊、子代理/提问卡、底部悬浮工具条、输入框、输入弹窗及聊天页弹出菜单全部随壁纸柔和着染（同时削减 `LiquidGlassChatCardSurface` 多余白雾高光），关闭壁纸时 100% 保持原貌；首页与设置页玻璃完全不受聊天壁纸染色干扰。
+  2. **根治 iOS 16 设置页分组间隙中的全宽淡色横向分割条**：
+     - 定位根因：`NagramGroupedListStyle.swift` 原先在 iOS 16 上将 `UICollectionViewCompositionalLayout.configuration.interSectionSpacing` 设为 `4.0pt`（`iOS16InterSectionSpacingDelta`），将 UIKit 每组自带的 `_UICollectionViewListLayoutSectionBackgroundColorDecorationView` 扯开了一条 `4pt` 宽缝，导致浅色下露出 `(239,238,243)` vs `(242,241,246)` 淡灰横条、深色自定义主题下露出 `#171717` vs `#000000` 横条。
+     - 修复：将 `iOS16InterSectionSpacingDelta` 归零保持无缝贴合；并在 `AppThemeGroupedSurfaceStyler.styleCollectionViewThemeIfNeeded(_:)` 同步着色与还原所有 `SectionBackground` 装饰视图，消除全部组间割裂线并使自定义主题底色完整覆盖整个分组画布。
+  3. **恢复「外观」二级设置页左侧边缘右滑返回手势（`AppearanceSettingsView.swift` + `NagramSettingsChrome.swift`）**：
+     - 定位根因：`AppearanceSettingsView` 底部挂载了历史遗留的 `InteractivePopGestureDisabler()`，进入页面时直接将 `nav.interactivePopGestureRecognizer?.isEnabled = false`，导致整个外观页无法像其他二级设置页一样从左边缘右滑返回。
+     - 修复：移除整页禁用器 `InteractivePopGestureDisabler`，并在 `NagramSettingsPopGestureDelegate.gestureRecognizerShouldBegin` 中增加 `hit is UISlider` 局部让权，既保留滑块拖动顺畅又完整恢复原生左边缘右滑返回。
+- **验证与 CI**：
+  - `nagram_optics_menu_regression.py` 新增壁纸随色接线与无组间横条合约校验；`GroupedListCornerTests.swift` 新增真模拟器组间边距像素一致性、SectionBackground 主题染色及 `NagramGlassUIView` 聊天/首页作用域隔离像素断言。
+
+### `mod-global-theme-20261206` · 2026-12-07 · 合入最新 `310f537` 并修复分组页 Header/Footer 误染卡片底色重叠问题（Phase 1 + Phase 2）
+- **改动目的**：基于最新 `mod-nagram-clean-20261205`（`310f537` / `1de2887`），落地全应用 Apple HIG 语义主题底座 + Nagram 标杆主题预设 + 全局分组/设置页/弹窗换肤，并根治真机反馈的设置项 Header/Footer 卡片重叠问题：
+  1. **根治 iOS 16 分组列表 Section Header / Footer 误染卡片底色与误圆角重叠**：
+     - 定位根因：iOS 16 SwiftUI `List(.insetGrouped)` 的 Section Header / Footer 底层同样是 `UICollectionViewListCell` 辅助视图（`representedElementCategory == .supplementaryView`，`indexPath(for:) == nil`）；原先 `nagramGrouped_apply(_:)` 未拦截 `.supplementaryView` 且 `AppThemeGroupedSurfaceStyler` 把 `originalColor == nil` 误判为不透明并强行涂上 `groupedCardBackground`，导致 Header/Footer 变成与数据卡片贴在一起的 `#252525` 圆角胶囊。
+     - 修复：新增 `isDataRowListCell` + `isThemeableGroupedDataCell` 三重过滤（排除 `Header`/`Footer` 类名、要求 `collectionView.indexPath(for: cell) != nil` 且 `nagramGrouped_apply` 严格门控 `representedElementCategory == .cell`、并校验 `backgroundConfiguration.resolvedBackgroundColor` 非透明）；修正 `BackgroundColorBackup` 区分 `nil` 与显式 `.clear`（`.scrollContentBackground(.hidden)`），并在 `GroupedListCornerTests.swift` 新增真实模拟器验证断言确保 Header/Footer 永不染色、数据卡正常换肤且切回 Default Theme 即时还原。
+  2. **零依赖全局主题底座（`NagramOptics.swift` + `ChatWallpaper.swift`）**：
+     - 新增不可变预构造快照 `AppTheme`、`@Environment(\.appTheme)` 与 `@MainActor AppThemeStore.shared`（同步全窗口 `UIWindow.tintColor`），扩展 `NagramOpticsThemeBridge` 并保持 `Support/` 零 `ChatColors` / `ChatThemeStore` 依赖。
+  3. **修复既有 3 套主题全局分层与安全强调色 + 新增 3 套 Nagram 标杆主题（`ChatColors.swift` + `Localizable.xcstrings`）**：
+     - 保持 `chatgpt` / `claude` / `deepseek` 原有聊天区 RGB 不变，补齐 Apple HIG 双层 `groupedPageBg` / `groupedCardBg` 与安全 `controlTint`（ChatGPT 走品牌绿 `#10A37F`/`#19C37D` 避免深色白底白球 Toggle，DeepSeek 深色提亮至 `#6E8AFF`）；
+     - 新增 **Telegram Day（晴空蓝）**、**Night Tinted（午夜蓝）**、**Night Pure Black（纯黑暗夜）** 3 套 Nagram-iOS 标杆预设。
+  4. **全 App 根注入 + 设置页/分组列表/弹窗集中接管（`MinisApp.swift`、`NagramGroupedListStyle.swift`、`NagramSettingsChrome.swift`、`LiquidGlassSurface.swift`、`NativeAccordionList.swift`、`AppearanceSettingsView.swift`、`BackupAndRestoreView.swift`、`LogManagementView.swift`）**。
+- **验证与 CI**：
+  - 全部本地源码回归与新增 `GroupedListCornerTests` 模拟器主题/Header 隔离校验通过；推送 `mod-global-theme-20261206` 并触发 `build-ios.yml`（`macos-latest`、`scope=incremental`、`baseline_sha=310f537...`）。
+
+### `1de2887` · 2026-12-07 · 根治技能页进入时延、搜索栏顶距提升至 14pt、强制生效 44pt 圆形玻璃 `×` 取消按钮并统一会话内搜索栏
+- **改动目的**：针对真机复测反馈（设置点击技能页面时延、技能/环境变量等全部 `.searchable` 页面搜索框与顶部胶囊间距仍仅 `6pt`、搜索激活态右侧「取消」仍为蓝色文字，以及全项目其余搜索入口排查）：
+  1. **彻底消除技能页面进入时延（`SkillsManagementView` & `SessionSkillsView`）**：
+     - 定位根因：`.onAppear { store.reload() }` 在主线程同步执行 SQLite 查询 + 逐条读取全部 78 个 `SKILL.md`（约 648 KB）+ 78 次 YAML 解析 + 循环内 78 次 `@Published skills.append` 广播 + 80 次目录 stat，直接阻塞 push 动画首帧（而环境变量页直接读内存故无时延）。
+     - 修复：`Skill` 遵守 `Equatable`，`SkillStore.parse(skillMD:)` 标记为 `nonisolated`，`loadSkills()` 改为先组装局部数组后一次性赋值；新增 `SkillStore.reloadAsync()` 将全部磁盘读取、YAML 解析与目录扫描移入 `Task.detached(priority: .userInitiated)` 后台线程，仅在内容变化时单次更新 `@Published skills` 且保留扫描期间的开关/计数改动；`SkillsManagementView` 与 `SessionSkillsView` 全部改用 `.task { await store.reloadAsync() }`。
+  2. **修复全部 9 个 `.searchable` 页面顶部胶囊间距被压至 `6pt` 的根因（`6pt → 14pt`）**：
+     - 定位根因：UIKit `_UINavigationBarSearchContainer` 实测固定 `barHeight = 52pt`，原 `maxYInBar = barHeight - targetHeight - 2.0 = 6.0pt` 将 `desiredYInBar` 硬截断为 `6pt`（真机实测 `18px`）。
+     - 修复：将 `searchBarTopCapsuleGap` 提升至 `14.0pt`；在完全展开态（`barHeight >= 48pt` 或搜索激活）对 `searchBar`、`container` 与中间搜索容器关闭 `clipsToBounds` 并放开底部 6pt 溢出限幅与 `point(inside:with:)` 命中区，折叠态（`< 48pt`）自动恢复裁切防止收缩溢出。
+  3. **根治搜索激活态右侧蓝字「取消」未被替换为 `44×44pt` 圆形液态玻璃 `×` 胶囊的 4 处根因**：
+     - 新增 `UISearchBar.setShowsCancelButton(_:animated:)`、`showsCancelButton` setter、`_UISearchBarSearchContainerView.layoutSubviews` 及 `UISearchTextField.layoutSubviews` 联动钩子，移除 `showsCancelButton == true` 时误拦截动画初帧（`alpha == 0`）的 `alpha > 0.01` 门槛，并增加防重入锁 `isStylingSearchBar`。
+     - 扩展 `findCancelButton` 兼容 `UIButton.Configuration` / `titleLabel` / `attributedTitle` 与相邻搜索容器；完整隐藏 `setTitleColor(.clear)`、`tintColor = .clear`、`configuration.baseForegroundColor` / `attributedTitle.uiKit.foregroundColor`、`titleLabel.isHidden` 与全部子 `UILabel`，并在 `NagramSearchCancelGlassOverlay` 内同步主题前景色与持续抑制文字回显；修正跨容器 `button.frame` 坐标换算与关闭玻璃时的完整复原。
+  4. **全项目其余搜索入口排查与统一（共 11 处搜索入口）**：
+     - 全部 9 处 `.searchable` 页面均通过上述全局 `NagramGroupedListStyle` 统一直通修复；首页底部搜索栏（`ContentView+FAB.swift`）已是 `56pt` 胶囊玻璃 + 图标关闭，无此问题。
+     - 会话内搜索栏（`ChatSearchBar.swift`）原为 `10pt` 方角输入框 + 蓝色 `"Done"` 文字 + `4pt` 顶距，已在 iOS 16–25 液态玻璃下同步升级为全胶囊外/内框、`8pt` 顶部呼吸边距与 `32×32pt` 圆形 `×` 图标关闭按钮（保留 `chatSearchDone` 无障碍标识，iOS 26+ 及关闭玻璃不变）。
+- **涉及文件（7 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+  - `src/ios/Agent/Session/SkillStore.swift`
+  - `src/ios/Views/Skills/SkillsManagementView.swift`
+  - `src/ios/Views/Chat/SessionSkillsView.swift`
+  - `src/ios/Views/Chat/AIChatView/Overlays/ChatSearchBar.swift`
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`
+  - `scripts/nagram_optics_menu_regression.py`
+- **验证与 CI**：
+  - 全部 6 个修改 Swift 文件 `swiftc -parse -swift-version 5` / `6` 全过，`nagram_optics_menu_regression.py`（`checks=71` 接线 / `1163` 逻辑）及 `glass_home_popup_chrome` / `browser_reader_chrome` / `sidebar_recent` / `bundle_identity_check` 全绿；`GroupedListCornerTests.swift` 新增 `52pt` 抽屉下 `>= 12pt` 顶距与 `44×44pt` `NagramSearchCancelGlassOverlay` 替换及蓝字隐藏的真实 UIKit 模拟器断言。
+  - 前序 CI `#47659709193`（`dd3138b`）已 `completed/success`；本次推送 `mod-nagram-clean-20261205` 并触发增量构建 `build-ios.yml`（`scope=incremental`、`baseline_sha=dd3138b`、`runner=macos-latest`）。
+
+### `3458649` · 2026-12-06 · 修复 CI 构建 #47655585356 的 `NagramSettingsChromeBridge` 方法名编译错误
+- **改动目的**：修复 `692ab86` 触发的 `build-ios.yml` Run `#47655585356`（Step #16 `MOD UIKit regression tests`）编译报错：`NagramSettingsChromeBridge.syncSearchState(on:)` 误调用了不存在的 `NagramSettingsNavRegistry.navigationBarDidLayout(_:)`，更正为实际存在的 `NagramSettingsNavRegistry.syncBarIfManaged(_:)`。
+- **涉及文件（1 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
+- **验证与 CI**：
+  - `swiftc -parse -swift-version 5` / `6` 通过，`nagram_optics_menu_regression.py` 全绿（`71` 项接线合约 / `1163` 项逻辑断言），复核其余 12 个业务页面 Swift 改动无跨类型/签名错误。
+  - 推送 `mod-nagram-clean-20261205` 并重新触发 `build-ios.yml`（`scope=incremental`、`baseline_sha=b7b26e0`、`runner=macos-latest`）。
+
+### `692ab86` · 2026-12-06 · 全面对齐 Nagram 液态玻璃：44pt 搜索栏/圆形×取消/防重叠闪烁、全局 Picker/Menu 与 ActionSheet 玻璃化、全胶囊分段控件及输入框同款半透明主题会话卡片
+- **改动目的**：针对真机汇总的 13 项视觉与交互反馈（含 MCP 集成页 `+` 菜单截图），严格对照 `NextAlone/Nagram-iOS` 源码参数（`SearchBarNode.swift`、`NavigationBarSearchContentNode.swift`、`SearchBarPlaceholderNode.swift`、`ActionSheetControllerNode.swift`）统一落地，所有改动严格限定 iOS 16–25 液态玻璃开启态，iOS 26+ 保持 no-op，关闭液态玻璃即时还原：
+  1. **全局 `.searchable` 搜索栏按 Nagram `SearchBarNode(.glass)` 重构（覆盖全部 9 个搜索页）**：
+     - 胶囊高度对齐 Nagram `44pt`（`22pt` 圆角、`60pt` 展开抽屉高），与顶部 `44pt` 导航胶囊及右侧 `44×44pt` 圆形 `×` 关闭胶囊严格等高，为顶部留出清晰 `10pt` 呼吸边距；
+     - 放大镜图标右移 `+6pt`（距左弧边 ~`14–16pt`）、文字右移 `+4pt`、清除按钮对称内收 `-4pt`；
+     - 折叠态防闪烁（`EnvironmentVariablesView` 等 5 个默认折叠搜索页）：隐藏/折叠态不再强行撑高或触发首次 `invalidateIntrinsicContentSize()`，并按 Nagram `SearchBarPlaceholderNode` 规则在高度 `< 36pt` 时平滑淡出；
+     - 收紧搜索态顶部羽化遮罩（移除 `0.98` 近纯黑覆盖与过长 `36pt` 延伸，改为 `24pt` 自然羽化 + `10pt` 延伸），彻底消除展开搜索时压暗裁切首张卡片（「隐私模式」）上半截的问题；
+     - 通过 `NagramSettingsChromeBridge` 与 `isSearchActive` 在搜索激活时即时隐藏常驻 `<` 返回胶囊，彻底消除 `<` 压在搜索框左端上的重叠；
+     - 搜索激活态右侧蓝字「取消」升级为 Nagram 同款 `44×44pt` 圆形液态玻璃 `×` 胶囊（`NagramSearchCancelGlassOverlay`，`16pt` 右边距、与搜索胶囊间隔 `8pt`），关闭玻璃即时复原。
+  2. **全局 `⌃⌄` `Picker` 下拉选项面板（~37 处）与原生 `Menu`（含 MCP 集成 `+`、技能排序/`+` 等）液态玻璃化**：
+     - 在 `LiquidGlassPopoverMenu.swift` 为 `LiquidGlassMenuItem` 补充 `uiImage` 图标支持，新增全局 `NagramSystemMenuInterceptor`（拦截 `UIControl` / `UIButton` 主交互 `UIMenu` 并通过公开 `UIMenuLeaf.performWithSender(_:target:)` 执行原操作，跳过 `UIDatePicker` / 自定义预览 / 延迟菜单安全回退）；
+     - `MCPIntegrationsView.swift` 与 `SkillsManagementView.swift` 顶栏菜单额外直接接入 `LiquidGlassAnchorMenuButton` 实现双保险。
+  3. **全局 `.confirmationDialog` / `UIAlertController(.actionSheet)` 底部弹出面板液态玻璃化（全部 23 处）**：
+     - 新增 `NagramGlassActionSheetInterceptor` + `NagramGlassActionSheetHostView`（安全捕获 `UIAlertAction` 回调 + `class_addMethod` 子类安全 swizzle + 零 1 帧原生灰框闪现），复刻 Nagram 分离式底部动作卡（`26pt` 连续玻璃卡片、`54pt` 行高、独立底部 `Cancel` 玻璃胶囊、弹簧入场动画），完整保留 `UIAlertController` 生命周期、`isPresented` 绑定同步与 `AlwaysOnController` 识别。
+  4. **用量页与推理规则页 `DisclosureGroup` 蓝色 `>` 改自适应白色**：
+     - `UsageStatsView.swift` 与 `ThinkingRulesSection.swift` 统一添加 `.tint(.primary)`。
+  5. **全项目 5 处分段切换器统一升级为共享 `LiquidGlassSegmentedControl` 全胶囊玻璃控件**：
+     - 在 `LiquidGlassSurface.swift` 新增共享 `LiquidGlassSegmentedControl`（`.pageHeader` `52pt/26pt` + `.inline` `40pt/20pt`、`matchedGeometryEffect` 同心滑块）；
+     - 全面接入 `BackupAndRestoreView.swift`、`LogManagementView.swift`（升级 `52pt/26pt` + 顶部 `12pt` / 左右 `16pt` 边距）、`ModelGroupDetailView.swift`（推理强度）、`HelperSettingsView.swift`（子代理推理强度）与 `SkillsManagementView.swift`（导入方式）。
+  6. **会话页主题元素统一升级为输入框同款半透明主题玻璃**：
+     - 在 `NagramOpticsThemeBridge` 与 `ChatWallpaper.swift` 补齐 `customThemeInputBorderColor` 桥接，在 `LiquidGlassSurface.swift` 新增无外阴影裁切的 `LiquidGlassChatCardSurface`（`.ultraThinMaterial` + 主题表面半透明层 + 主题边框色 + 内高光，实时监听 `chatThemeId`）；
+     - 统一接入深度思考（`AssistantBlockView.ThinkingBlockView`）、工具调用胶囊（`AssistantBlockView.ToolBlockView`）、提问卡片全部 4 种状态（`UserAskCardView`）及子代理卡片（`HelperBlockView`）。
+- **涉及文件（19 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramOptics.swift`
+  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`
+  - `src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift`
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
+  - `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift`
+  - `src/ios/Views/Chat/AssistantBlockView.swift`
+  - `src/ios/Views/Chat/UserAskCardView.swift`
+  - `src/ios/Views/Chat/HelperBlockView.swift`
+  - `src/ios/Views/Chat/UsageStatsView.swift`
+  - `src/ios/Views/Providers/ThinkingRulesSection.swift`
+  - `src/ios/Views/Providers/ModelGroupDetailView.swift`
+  - `src/ios/Views/Settings/BackupAndRestoreView.swift`
+  - `src/ios/Views/Settings/LogManagementView.swift`
+  - `src/ios/Views/Settings/HelperSettingsView.swift`
+  - `src/ios/Views/Skills/SkillsManagementView.swift`
+  - `src/ios/Views/MCP/MCPIntegrationsView.swift`
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`
+  - `scripts/nagram_optics_menu_regression.py`
+- **验证与 CI**：
+  - 全部 18 个修改 Swift 文件 `swiftc -parse -swift-version 5` / `6` 通过；`NagramOptics` / `LiquidGlassSurface` / `LiquidGlassPopoverMenu` 零 `ChatColors` / `ChatThemeStore` 依赖泄露。
+  - 本地回归全绿：`nagram_optics_menu_regression.py`（`checks=71` 接线 / `1163` 逻辑）、`glass_home_popup_chrome_regression.py`（`checks=7`）、`browser_reader_chrome_regression.py`（`checks=436`）、`browser_tab_ui_regression.py`（`checks=24`）、`sidebar_recent_regression.py`、`bundle_identity_check.py`、`launch_session_regression.py`。
+  - 推送 `mod-nagram-clean-20261205` 并触发 `build-ios.yml`（`scope=incremental`、`baseline_sha=b7b26e0`、`runner=macos-latest`）。
+
+### `b3ba3ae` · 2026-12-06 · 修复 CI 构建 #47630274712 的 `intrinsicContentSize` selector 编译错误与 `@MainActor` 隔离警告
+- **改动目的**：修复 `5d3aef5` 触发的 `build-ios.yml` Run `#47630274712`（Step #16 `MOD UIKit regression tests`）在 Xcode macOS Swift 编译器下的 1 处编译报错与 6 处主线程隔离警告：
+  1. **补齐属性 getter selector 语法**：`NagramGroupedListStyle.swift` 中 `UISearchBar.nagramGrouped_searchBarIntrinsicContentSize` 是 `@objc var` 计算属性，将 `swizzleInstanceMethod` 的 `swizzled:` 参数由 `#selector(UISearchBar.nagramGrouped_searchBarIntrinsicContentSize)` 修正为 `#selector(getter: UISearchBar.nagramGrouped_searchBarIntrinsicContentSize)`。
+  2. **消除 `SearchTextFieldBackup` 的 6 处 `@MainActor` 警告**：为嵌套类 `SearchTextFieldBackup` 标注 `@MainActor`，使其 `init(textField:)` 访问 `UISearchTextField.backgroundColor` 与 `layer` 属性完全满足 Swift 严格并发隔离要求。
+- **涉及文件（1 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+- **验证与 CI**：
+  - `swiftc -parse -swift-version 5` / `6` 通过。
+  - `python3 scripts/nagram_optics_menu_regression.py` 全绿（`NAGRAM_WIRING_CONTRACTS_OK checks=68`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`），全量核对 `Support/` 下所有 `#selector(...)` 声明无遗漏。
+  - 推送 `mod-nagram-clean-20261205` 并重新触发 `build-ios.yml`。
+
+### `5d3aef5` · 2026-12-06 · 导航栏常驻零闪烁返回胶囊、52pt/26pt 胶囊搜索栏及备份与恢复 52pt 切换器
+- **改动目的**：针对 `f0f3bec` 真机录屏与截图反馈，修复 3 项导航与分组控件视觉细节（严格限定 iOS 16–25 液态玻璃开启态，iOS 26+ 保持 no-op，关闭玻璃即时还原）：
+  1. **二级 / 三级页面切换左侧 `<` 返回胶囊零闪烁（对齐 Nagram）**：在 `NagramSettingsChrome` 中将原先每页 `leftBarButtonItems` 各自创建的 `NagramSettingsBackCapsuleButton` 改为 `UINavigationBar` 上**唯一常驻**的 `persistentBackButton`（`44×44pt`，居中对齐 `_UINavigationBarContentView`，支持 RTL 及搜索激活时跟随顶栏内容行隐藏），并在入栈 VC 的 `leftBarButtonItems` 放置透明 `44×1pt` 占位视图 `NagramSettingsBackSpacerView` 以保留左侧 44pt 标题边距。新增 `popViewController` / `popToViewController` / `popToRootViewController` 与 `UINavigationBar.layoutSubviews` 钩子：在 `depth ≥ 2 ↔ depth ≥ 2`（如 `AI 服务商` ↔ `RNCPA`）切换时保持常驻胶囊全程 `alpha = 1` 静止不动、彻底消除 ~12 帧淡出重建闪烁；仅在 `depth 1 ↔ depth 2` 边界随 `transitionCoordinator` 平滑淡入/淡出并支持侧滑返回中途取消复原。
+  2. **全局 `.searchable` 搜索栏升级至 `52pt` 高度（`26pt` 全胶囊圆角）+ `10pt` 顶部胶囊间距**：在 `NagramGroupedListStyle` 中为 `UISearchBar` 提供深浅色动态 `52pt` 高可拉伸胶囊 `searchFieldBackgroundImage`（圆角 `26pt`，浅色 `white @ 0.96` + `0.5pt` `black @ 0.08` 描边，深色 `white 0.16 @ 0.96` + `0.5pt` `white @ 0.14` 亮边），并 swizzle `UISearchBar.sizeThatFits(_:)` 与 `intrinsicContentSize` 将导航栏内搜索栏自然高度扩展至 `70pt`（`10pt` 顶距 + `52pt` 胶囊 + `8pt` 底距），由导航栏自然推开下方列表且保留滚动折叠；同时按 `_UINavigationBarContentView` 顶行实时换算与 `44pt` 顶部胶囊底边的 `10pt` 间距、同步垂直居中 Cancel 按钮，并修复带 `.searchable` Sheet（如「浏览器设置」）的 `38pt` 同心圆顶部安全区改用顶行高度计算；`NagramSettingsChrome.layoutBackdrop()` 同步扩展遮罩覆盖至 `52pt` 搜索栏底边。
+  3. **「备份与恢复」分段切换按钮升级为 `52pt` 高度 / `26pt` 大圆角胶囊**：在 `BackupAndRestoreView` 中为 iOS 16–25 液态玻璃模式实现 `glassTabSwitcher`（外槽高 `52pt`、连续圆角 `26pt`、内边距 `4pt`、选中滑块高 `44pt` 同心圆角 `22pt`、`matchedGeometryEffect` 弹簧过渡、左右 `16pt` 边距对齐下方卡片），保持 `ZStack` 双 Tab 状态保活不变，关闭玻璃或 iOS 26+ 自动回退原生 `.segmented`。
+- **涉及文件（5 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+  - `src/ios/Views/Settings/BackupAndRestoreView.swift`
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`
+  - `scripts/nagram_optics_menu_regression.py`
+- **验证与 CI**：
+  - `swiftc -parse -swift-version 5` / `6` 全部 4 个 Swift 文件通过。
+  - 本地 7 套回归全绿：`nagram_optics_menu_regression.py`（`checks=68` 接线 / `1163` 逻辑）、`glass_home_popup_chrome_regression.py`（`checks=7`）、`browser_reader_chrome_regression.py`（`checks=436`）、`browser_tab_ui_regression.py`（`checks=24`）、`sidebar_recent_regression.py`、`bundle_identity_check.py`、`launch_session_regression.py`。
+  - `GroupedListCornerTests.swift` 更新为断言唯一常驻 `<` 胶囊实例跨三级页面不变（`===`）、`52pt/26pt` 搜索栏与 `70pt` 展开高度及关闭玻璃即时复原。
+  - 推送 `mod-nagram-clean-20261205` 并触发 `build-ios.yml`。
+
+### `f95f064` · 2026-12-06 · 全局搜索栏胶囊圆角与遮罩防重叠、终端深色导航胶囊及二级页零闪现返回拦截
+- **改动目的**：针对 `0fb73c9` 真机测试反馈，一次性修复 4 项 UI 与交互细节（严格限定 iOS 16–25 液态玻璃开启态，iOS 26+ 保持 no-op，关闭玻璃即时还原）：
+  1. **全局 `.searchable` 胶囊圆角与导航栏下移间距**：在 `NagramGroupedListStyler` 中新增 `UISearchBar` 与 `UISearchTextField` 的 `layoutSubviews` 运行时样式化，覆盖技能、环境变量、浏览器设置、模型选择、会话移动等全部 9 个 `.searchable` 页面。统一将 `UISearchTextField` 及其内部 `_UISearchBarSearchFieldBackgroundView` 设为完整圆形胶囊（`height * 0.5`，`.circular`），应用高可读液态玻璃胶囊底色（浅色 `white @ 0.94` + `0.5pt` `black @ 0.08` 细边；深色 `white 0.14 @ 0.94` + `0.5pt` `white @ 0.14` 细边），并在导航栏内的搜索栏上应用 `+5pt` 垂直偏移（`searchFieldBackgroundPositionAdjustment`）以拉开与顶部 `44pt` 圆形按钮的距离；同时为 `SkillsManagementView` 补齐 `.navigationBarTitleDisplayMode(.inline)`。
+  2. **带搜索栏设置页顶部遮罩防滚动重叠**：`NagramEdgeEffectUIView` 新增可选 `solidTopAlphaOverride`；`NagramSettingsChrome.layoutBackdrop()` 检测到导航栏内存在可见 `UISearchBar` 时，动态切换顶部遮罩为 `solidTopAlphaOverride = 0.98`、`featherHeight = 32`、高度 `barBottom + 28`，使技能/环境变量等列表滑动时在搜索栏正下方平滑羽化消失，不再透出与“搜索技能”重叠；无搜索栏页面维持原 Nagram 方案 A 参数（`featherHeight = 80`、`alpha = 0.85`）。
+  3. **终端（Minis Shell）导航栏强制深色玻璃胶囊**：为 `ISHTerminalView` 及其全部 3 处 `.fullScreenCover` 容器（`ContentView`、`AIChatView`、`ToolLiveSheet`）显式固定 `.preferredColorScheme(.dark)` 与 `.toolbarColorScheme(.dark, for: .navigationBar)`，顶部 `xmark` / `paintbrush` 使用深色胶囊 + 白色图标；同时 `NagramGlassSwiftUIBackdrop` 同步 SwiftUI `colorScheme` 至 `NagramGlassUIView.overrideUserInterfaceStyle`，防止浅色模式下终端顶栏胶囊变白、标题变黑不可见。
+  4. **彻底消除二级/三级页闪现蓝色 `< 设置` / `< AI 服务商`**：在 `NagramSettingsChrome` 中构建三层同步防护——① 对已注册的二级+ `UINavigationItem` 同步 swizzle `setHidesBackButton(_:animated:)`、`hidesBackButton` setter、`leftItemsSupplementBackButton` setter、`setLeftBarButtonItems(_:animated:)` 与 `leftBarButtonItems` setter，0 帧阻断 SwiftUI 刷新重置；② 在 `pushViewController` / `setViewControllers` 调用 UIKit 原方法前预注入 `<` 玻璃胶囊与 `hidesBackButton = true`；③ 在 `transparentAppearance` 上将原生 `backIndicatorImage` 设为 1×1 透明图并透明化 `backButtonAppearance` 文本色，关闭液态玻璃时立即恢复原生返回键与外观。
+- **涉及文件（10 个文件）**：
+  - `src/ios/Views/ContentView/Support/NagramOptics.swift`
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+  - `src/ios/Views/Skills/SkillsManagementView.swift`
+  - `src/ios/Views/Rootfs/ISHTerminalView.swift`
+  - `src/ios/Views/ContentView/ContentView.swift`
+  - `src/ios/Views/Chat/AIChatView/AIChatView.swift`
+  - `src/ios/Views/Chat/ToolLiveSheet.swift`
+  - `scripts/nagram_optics_menu_regression.py`
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`
+- **验证与 CI**：
+  - `swiftc -parse -swift-version 5` / `6` 全部 9 个 Swift 文件通过。
+  - 本地回归全绿：`nagram_optics_menu_regression.py`（`checks=66` / `1163`）、`glass_home_popup_chrome_regression.py`（`checks=7`）、`browser_reader_chrome_regression.py`（`checks=436`）、`browser_tab_ui_regression.py`（`checks=24`）、`sidebar_recent_regression.py`、`bundle_identity_check.py`、`launch_session_regression.py`。
+  - `GroupedListCornerTests.swift` 新增同步零延时返回键拦截与 `UISearchBar` 胶囊圆角/偏移/关闭复原 UIKit 模拟器断言。
+  - 推送 `mod-nagram-clean-20261205` 并触发 `build-ios.yml`。
+
+### `ed6b77b` · 2026-12-06 · 修复 CI 编译错误：`nagramTouchEffect` 参数顺序 & KVO 回调 MainActor 读取
+- **改动目的**：修复 `build-ios.yml` Run `#47603044857` 在第 16 步 `MOD UIKit regression tests` 报出的 2 处 Swift 编译器参数顺序错误，并顺带消除 `BrowserUseManager` 新增 KVO 闭包内的跨隔离区 `WKWebView` 属性读取隐患：
+  1. `LiquidGlassSurface.swift`（L505 / L541）：`NagramOptics.swift` 中定义为 `nagramTouchEffect(pressedScale:sizeIncrease:enabled:)`，将 `.nagramTouchEffect(enabled: isEnabled, pressedScale: ...)` 更正为 `.nagramTouchEffect(pressedScale: ..., enabled: isEnabled)`。
+  2. `BrowserUseManager.swift`（L154 / L167）：在 `observe(\.isLoading)` 与 `observe(\.estimatedProgress)` 的 `@Sendable` KVO 回调中改为仅捕获 `change.newValue`，并将 `self.webView.estimatedProgress` / `self.webView.isLoading` 的读取移入 `Task { @MainActor [weak self] in ... }` 内执行，与既有 `canGoBack` / `canGoForward` 写法保持一致。
+- **涉及文件（2 个文件）**：
+  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`
+  - `src/ios/Agent/BrowserUse/BrowserUseManager.swift`
+- **验证与 CI**：
+  - `swiftc -parse -swift-version 5` / `6` 通过。
+  - 本地回归通过：`nagram_optics_menu_regression.py`（`checks=63` / `1163`）、`glass_home_popup_chrome_regression.py`（`checks=7`）、`browser_reader_chrome_regression.py`（`checks=436`）、`browser_tab_ui_regression.py`（`checks=24`）。
+  - 推送 `mod-nagram-clean-20261205` 并重新触发 `build-ios.yml`。
+
+### `ad8e835` · 2026-12-06 · 38pt 弹窗同心布局、浅色导航栏阴影去裁切、双返回键 KVO 防护、全量顶栏玻璃化与浏览器加载进度条
+- **改动目的**：集中修复真机巡检中发现的 7 类界面与交互一致性问题：
+  1. **38pt 弹窗卡片与 44pt 导航胶囊同心对齐**：补齐弹窗顶部同心下移，避免左上/右上 `44pt` 胶囊顶贴或穿出 `38pt` 弹窗圆角。
+  2. **修复浅色模式下导航栏「灰色横带」与阴影裁切**：清除 `UINavigationBar` 中间容器对玻璃胶囊阴影的裁剪，并在设置页与模态弹窗导航栏默认抑制浅色模式外阴影（深色模式保留层次感、关闭玻璃时完整还原）。
+  3. **根治双返回按钮（`< 设置` + 圆形 `[<]`）**：在 `NagramSettingsChrome` 中为 `navigationItem.hidesBackButton` 与 `leftItemsSupplementBackButton` 增加 KVO 监听，防止 SwiftUI `.searchable` / `.toolbar` 刷新时重置原生返回键。
+  4. **修复 `FileBrowserView` 底部半透明留白**：为文件浏览器及目录选择器隐藏列表默认背景并补齐延伸至底部安全区的 `systemBackground`。
+  5. **分组标题内联 `EditButton()` 迁至右上角玻璃胶囊**：将「模型分组」「Agent Loop 模型」「子代理设置」的蓝色内联「编辑」移入顶栏右上角 `LiquidGlassNavBarPillChrome()` 胶囊并与 `+` 并列。
+  6. **全量顶栏工具栏液态玻璃化 & 设置首页精简**：完成 Settings / Providers / MCP / Skills / Chat / Rootfs / Sync / ConfigConfirm / WebApp / BrowserUse 共 40+ 视图顶栏按钮的 `LiquidGlassNavBarIconChrome` / `LiquidGlassNavBarPillChrome` 统一适配（补齐禁用态 `0.38` 透明度与可选 `foregroundTint`），并移除设置首页 7 个顶层分组的外部 Header/Footer 文本以保持清爽分组卡片间距。
+  7. **浏览器 Nagram 风格加载进度条**：在悬浮地址栏底部内嵌 `2pt` 强调色进度条（`12pt` 水平内缩、`1pt` 圆角、弹簧推进、完成后 `0.3s` 淡出）。
+- **涉及文件（54 个文件）**：
+  - **基础光学与导航栏/弹窗基础设施**：
+    - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`：新增 `LiquidGlassSheetMetrics.concentricTopInset`（`38 - 22 = 16pt`，在 `56pt` 导航栏上追加 `10pt` 安全区增量）；为 `LiquidGlassNavBarIconChrome` / `LiquidGlassNavBarPillChrome` 增加禁用态 `0.38` 透明度、`foregroundTint` 及浅色阴影抑制默认策略（`.noneInLightMode`）。
+    - `src/ios/Views/ContentView/Support/NagramOptics.swift`：`NagramGlassUIView` 新增 `unclipNavigationBarAncestorsIfNeeded()` 解除导航栏子容器裁剪、`suppressesShadowInLightMode` 及 `UINavigationBar.nagramSuppressesLightModeGlassShadow` 关联标记。
+    - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`：新增 `hidesBackButton` / `leftItemsSupplementBackButton` KVO 防护以彻底消除双返回键；开启浅色模式导航栏玻璃外阴影抑制并在停用玻璃时完整还原。
+    - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`：`styleSheetPresentationIfNeeded` 自动计算并应用 `38pt` 同心 `additionalSafeAreaInsets.top`、同步 `nagramSuppressesLightModeGlassShadow`，关闭玻璃时恢复原值。
+  - **页面修复与设置首页精简**：
+    - `src/ios/Views/Rootfs/FileBrowserView.swift`：`FileBrowserView` 与 `DirectoryPickerView` 增加 `.scrollContentBackground(.hidden)` + `.background(Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom))`。
+    - `src/ios/Views/Settings/SettingsSheet.swift`：移除 7 个顶层分组的外部 section header/footer。
+    - `src/ios/Views/Providers/ModelGroupsView.swift`、`AgentLoopModelsView.swift`、`src/ios/Views/Settings/HelperSettingsView.swift`：移除分组头内联 `EditButton()`，迁至右上角 `LiquidGlassNavBarPillChrome()` 胶囊。
+  - **全量顶栏工具栏液态玻璃适配（40+ 视图）**：覆盖 `src/ios/Views/Settings/*`、`src/ios/Views/Providers/*`、`src/ios/Views/MCP/*`、`src/ios/Views/Skills/SkillsManagementView.swift`、`src/ios/Views/Chat/*`、`src/ios/Views/ContentView/*`、`src/ios/Views/Rootfs/ISHTerminalView.swift`、`src/ios/Views/Sync/SyncMigrationDetailView.swift`、`src/ios/Shared/Config/Confirm/ConfigConfirmSheet.swift`、`src/ios/WebApp/WebAppAddToHomeSheet.swift`、`src/ios/Agent/MessageList/CollectionViewMessageListV3/Sheets/RetryLogSheet.swift`、`src/ios/Agent/BrowserUse/BrowserHistory.swift` & `BrowserManagementView.swift`。
+  - **浏览器加载进度条**：
+    - `src/ios/Agent/BrowserUse/BrowserUseManager.swift`：通过 KVO 监听 `WKWebView.estimatedProgress` / `isLoading`，发布 `@Published var pageLoadProgress: Double = 0.0`（遵守 `browser_reader_chrome_regression` 解耦约束，不向 `BrowserSheetView` 暴露 `estimatedProgress` 字面量）。
+    - `src/ios/Agent/BrowserUse/BrowserSheetView.swift`：在悬浮地址胶囊底部嵌入 `BrowserReaderLoadingProgressBar`。
+  - **回归测试**：
+    - `scripts/nagram_optics_menu_regression.py`：新增 7 项源码接线契约（总计 63 项）。
+    - `scripts/accordion-tests/GroupedListCornerTests.swift`：新增双返回键 KVO 防护与 `nagramSuppressesLightModeGlassShadow` 断言。
+- **验证与 CI**：
+  - 全部 53 个变更 `.swift` 文件通过 `swiftc -parse -swift-version 5` 与 `-swift-version 6`（`SWIFTC_PARSE_ALL_OK`）。
+  - 本地 7 项回归全绿：`nagram_optics_menu_regression.py`（`checks=63` 接线 / `checks=1163` 逻辑）、`browser_reader_chrome_regression.py`（`checks=436`）、`browser_tab_ui_regression.py`（`checks=24`）、`glass_home_popup_chrome_regression.py`（`checks=7`）、`sidebar_recent_regression.py`（`48` 源码 / `42` 逻辑）、`bundle_identity_check.py`（`targets=4`）、`launch_session_regression.py`（`55` 断言）。
+  - 推送 `mod-nagram-clean-20261205` 并触发 `build-ios.yml` 构建。
+
+### `4093061` · 2026-12-06 · 全面治理会话页面不同主题下的配色同步与硬编码系统/RGB 配色
+- **改动目的**：解决在「设置 → 外观 → 聊天主题（`chatThemeId`：Default / ChatGPT / Claude / DeepSeek）」切换主题后，会话页光学边缘羽化、液态玻璃控件、弹出菜单、输入栏、工具胶囊、消息页脚、交互卡片、子 Agent/工具详情弹窗、媒体与导出渲染仍残留硬编码系统色或旧主题缓存的问题，同时保持 Default Theme 像素级兼容、`NagramOptics` 零业务依赖与既有主题矩阵/暗色卡片/ShowUI 回归全绿。
+- **涉及文件（33 个文件）**：
+  - **主题 Token 与光学桥接基础层**：
+    - `src/ios/Views/Chat/AIChatView/Support/ChatColors.swift`：补充并缓存 `primaryTextUIColor`/`secondaryTextUIColor`/`tertiaryTextUIColor`/`placeholderTextUIColor`/`dividerUIColor`/`sheetBgUIColor`/`inputBgUIColor`/`userBubbleUIColor`/`toolBgUIColor`/`toolBorderUIColor` 及 `toolPillBg`/`toolCardBg`/`toolCardHeaderBg`/`toolCardSubtleBg`/`toolCardBorder`/`divider`/`uiSuccess`。
+    - `src/ios/Views/ContentView/Support/NagramOptics.swift` & `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift`：扩展零依赖 `NagramOpticsThemeBridge`（新增 `primaryTextColor`/`secondaryTextColor`/`tertiaryTextColor`/`dangerColor`/`tintColor`/`borderColor`/`customThemeBubbleSurfaceColor`/`themeDidChangeNotification`/`themeStorageKey`），在 `NagramOpticsBridgeInstaller` 注入全部语义色；`NagramGlassUIView` 改用 `.chatThemeChanged` 消除 `UserDefaults.didChangeNotification` 竞态并优化主题色融合（34% 面板混合与柔化内描边）；`NagramEdgeEffectUIView` 与 `NagramChatEdgeEffect` 同步监听主题切换，彻底修复顶底边缘羽化滞留旧主题色问题。
+    - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`、`LiquidGlassPopoverMenu.swift`、`NagramSettingsChrome.swift`：全部顶栏 44pt 胶囊/圆钮、`44pt` `<` 返回胶囊、次级 CTA、48pt 悬浮圆钮、弹窗降级背景与弹出菜单文字/副标题/分组标题/危险项/高亮条/分隔线均接入 `NagramOpticsThemeBridge`；`LiquidGlassProminentPillButtonStyle` 新增 `foreground` 参数以适配 `ChatColors.onTint`。
+  - **P0 会话主屏高频控件**：`ChatToolbarHost.swift`（改用原生 `primaryTextUIColor` 并监听 `.chatThemeChanged`）、`AIChatView+NavigationTitle.swift`（思考强度小徽章）、`ComposerSurface.swift`、`ChatInputBar.swift`（`UITextView` 正文/光标/占位文字实时随主题刷新 + 6 处附件描边与占位瓦片）、`AIChatView+InputPopups.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputBar.swift`、`AIChatView+Banners.swift`、`SessionLockGateOverlay.swift`。
+  - **P1 消息流卡片、页脚与媒体/语音**：`AssistantBlockView.swift`（修复 L466 工具胶囊写死 `systemGray6`、`ThinkingLevelSheetView` 列表行配色）、`BridgedAssistantFooterV3.swift`（错误/重试/恢复横幅改用 `ChatColors.danger`/`warning`/`secondaryText`）、`ChatMessageViews.swift`、`UserAskCardView.swift`（卡片底色/描边/胶囊 + 主按钮前景默认改用 `ChatColors.onTint` 修复 ChatGPT 暗色对比度发白问题）、`HelperBlockView.swift`（`AgentDetailCard` 容器与文字接入 `ChatColors.toolCard*`）、`MinisToast.swift`、`AudioPreview.swift`、`SpeechPlayerControl.swift`、`InlineVoiceInputView.swift`、`MinisMediaViews.swift`。
+  - **P2 工具/子 Agent 详情、分享导出与权限弹窗**：`ToolLiveSheet.swift`（卡片顶栏/主体/次级容器/边框与文字统一接入 `ChatColors.toolCard*`/`primaryText`/`secondaryText`/`tertiaryText`/`divider` 与 `ToolStatusBarSurface` 降级底色同步，保留终端深色输出块）、`SubAgentRunDetail.swift`、`ChatShareSelectionView.swift`（分享 CTA 传 `ChatColors.onTint`）、`ChatExportRenderer.swift`（导出长图/PDF 页面底色与页脚随主题渲染）、`ChatTurnScreenshot.swift`、`OffloadPermissionDialog.swift`、`MoveToSessionSheet.swift`。
+  - **防回流契约**：`scripts/nagram_optics_menu_regression.py` 新增 8 项主题配色与零依赖防回流契约（总计 56 项）。
+- **验证与 CI**：32 个修改 Swift 文件 `swiftc -parse -swift-version 5` & `6` 全过；7 项本地回归脚本全绿（`NAGRAM_WIRING_CONTRACTS_OK checks=56`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`、`GLASS_CHROME_POLICIES_OK checks=7`、`BROWSER_READER_LOGIC_OK checks=436`、`BROWSER_TAB_UI_LOGIC_OK checks=24`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`）。
+
+### `1768331` · 2026-12-06 · 修复 `ContentView+SelectionToolbar.swift` `selectionToolbar` 缺少 `@ViewBuilder` 的编译错误
+- **改动目的**：修复 `0c790fa` 在 `var selectionToolbar: some View` 引入局部常量 `usesNagramFloatingCircles` 后因未标注 `@ViewBuilder` 触发的 Xcode 隐式返回类型推导编译失败（Run `#47582216774` 全部 UIKit/模拟器回归已过，仅此处 1 行编译报错）。
+- **涉及文件**：`src/ios/Views/ContentView/ContentView+SelectionToolbar.swift`（补充 `@ViewBuilder`）。
+- **验证与 CI**：Swift 5/6 parse + `nagram_optics_menu_regression.py`（48 项合约 + 1163 项逻辑）全过；CI Run `#47586153892`（`@ c12f593`）已成功通过（`conclusion=success`）。
+
+### `0c790fa` · 2026-12-06 · 对齐 Nagram 44pt 顶栏/返回胶囊、38pt 弹窗顶角、50pt 底部主 CTA、48pt 独立悬浮圆钮及会话 `...` 二级菜单
+- **改动目的（1:1 对齐 Nagram-iOS 源码与实机截图基线）**：
+  1. 将设置页面与所有弹窗内推进子页面的蓝色 `< 设置` / `< AI 服务商` / `< 会话中的技能` 等文字返回键统一替换为 Nagram `44×44pt` 圆形 `<` 液态玻璃胶囊，同时保留边缘右滑返回并支持开关即时还原。
+  2. 按 Nagram `NavigationBarRowLayout.swift` 规范处理多按钮顶栏：左侧仅保留 `<`，其余动作（如「编辑」）移至右侧为独立 `44pt` 胶囊（`[编辑] [+]`），全应用顶栏圆钮与文字胶囊统一从 `34pt` 对齐至 Nagram `44pt`。
+  3. 按 Nagram `SheetComponent.swift` 规范将全应用弹窗（`.sheet`）顶部连续圆角统一为 `38pt`（同心对齐 `16pt` 内缩的 `44pt` 顶角圆钮），底部主确认 CTA 升级为 `50pt` 全宽 `Capsule()`，底部多选/导出动作条升级为无底板 `48×48pt` 独立悬浮圆形玻璃按钮。
+  4. 同步升级会话右上角 `...` 菜单打开的全部二级/三级弹窗界面（分享会话选择与预览、浏览对话文件及预览/目录选择、压缩消息、会话中的记忆详情、会话中的技能/MCP 详情、模型分组弹窗等）。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`：新增 `NagramSettingsBackCapsuleButton`（`44×44pt` `NagramGlassUIView` + `chevron.left` + `NagramTouchAnimator`）、`NagramSettingsPopGestureDelegate`、弱引用注册表 `NagramSettingsNavRegistry`（安全 swizzle `pushViewController`/`setViewControllers`/`viewWillLayoutSubviews` 自动替换全部 `index >= 1` 返回按钮），并新增 `installsTopFeather: Bool`（弹窗内 `false` 仅接管返回胶囊与透明顶栏、不遮挡弹窗磨砂底）与模态边界截断查找。
+  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`：新增 `LiquidGlassSheetMetrics`（`cornerRadius = 38`、`ctaHeight = 50`、`actionCircleDiameter = 48`）；`LiquidGlassNavBarIconChrome` / `LiquidGlassNavBarPillChrome` 默认尺寸对齐 `44pt`；`LiquidGlassSheetChrome` 接入 `.presentationCornerRadius(38)`、`LegacySheetGlassBackdropHelper` 38pt 兜底及 `NagramSettingsChrome(installsTopFeather: false)`；新增 `LiquidGlassProminentPillButtonStyle`、`LiquidGlassSecondaryPillButtonStyle`、`LiquidGlassFloatingActionCircle`。
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`：新增全局 `UISheetPresentationController` 安全 swizzle，为全应用 iOS 16–25 液态玻璃弹窗统一施加 `38pt` 顶角（豁免自定义 `>= 16pt` 圆角，关闭玻璃即时还原，iOS 26+ no-op）。
+  - `src/ios/Views/Providers/ProviderInstancesView.swift` & `UnifiedModelPicker.swift`：移除 `.topBarLeading` `EditButton()`，改为右侧独立 `44pt`「编辑」胶囊 + `+` 圆形胶囊；补齐新建分组弹窗 `LiquidGlassSheetChrome()`。
+  - `src/ios/Views/ContentView/Sheets/DeleteConfirmSheet.swift`、`ContentView+SelectionToolbar.swift`、`ExportPreviewSheet.swift`：删除确认升级 `50pt` 主/次胶囊 CTA；首页多选与导出预览底部动作栏升级为独立悬浮 `48×48pt` 圆形玻璃按钮（无 `.bar` 矩形底板）。
+  - `src/ios/Views/Chat/AIChatView/AIChatView.swift`、`ChatShareSelectionView.swift`、`CompactSummarySheet.swift`、`SessionMemoryView.swift`、`src/ios/Views/Rootfs/FileBrowserView.swift`：全面同步会话 `...` 二级/三级弹窗的 `LiquidGlassSheetChrome()`（`38pt` 圆角 + `44pt` `<` 返回胶囊）、`44pt` 顶栏胶囊/圆钮、`50pt`「分享 (N)」/「撤销压缩」底部 CTA 及分享预览底部悬浮 `26pt` 玻璃控制条。
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`、`scripts/minismod_accordion_regression.py`、`scripts/nagram_optics_menu_regression.py`：新增 `settingsBackCapsuleTest()` 模拟器回归（校验 `44×44pt` `<` 胶囊、点击返回、右滑手势与关闭玻璃还原）及 8 项新增源码接线契约（总计 48 项）。
+- **验证与 CI**：Swift 5/6 parse（14 个修改文件）+ 全套 6 项本地回归全部通过（`NAGRAM_WIRING_CONTRACTS_OK checks=48`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`、`BROWSER_READER_LOGIC_OK checks=436`、`GLASS_CHROME_POLICIES_OK checks=7`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`）；推送并触发 `build-ios.yml` 构建。
+
+### `41edcf5` · 2026-12-06 · 修复 `NagramGroupedListStyle` 26pt 分组卡片圆角在 `backgroundConfiguration` 模式下未生效的根因并新增模拟器像素回归
+- **根因定位（真机截图像素实测 + iOS 16.5 SDK `UICollectionViewCell.h` 核证）**：
+  - 真机截图实测行高已生效为 `52pt`（`156px @3x`），但分组卡片圆角仍为系统默认 `10pt`（`30px`）。
+  - 原因：SwiftUI `List` / `UICollectionViewListCell` 使用 `UIBackgroundConfiguration`，而 `UICollectionViewCell.h` 明确规定「只要 `backgroundConfiguration != nil`，`cell.backgroundView` 与 `cell.selectedBackgroundView` 必然返回 `nil`」，UIKit 实际把 `_UISystemBackgroundView` 直接挂在 `cell.subviews` 里（位于 `cell.contentView` 后方）。导致原 `styleListCellIfNeeded`（读 `cell.backgroundView`）、`styleSystemBackgroundViewIfNeeded`（校验 `cell.backgroundView === backgroundView`）和 `restoreCellBackgroundsIfNeeded` 全部短路跳过。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`：
+    1. 新增 `resolveCellBackgroundViews(of:)` 直接从 `cell.subviews` 发现 `_UISystemBackgroundView`（排除 `cell.contentView`），同时兼容 `cell.backgroundView` / `selectedBackgroundView`；修复 `styleListCellIfNeeded`、`styleSystemBackgroundViewIfNeeded` 与 `restoreCellBackgroundsIfNeeded`。
+    2. 新增运行时类型编码校验的安全 swizzle `-[_UISystemBackgroundView setConfiguration:]`（仅在参数编码为 `@` 时生效），防止点击高亮/复用/切换深浅色时回闪 `10pt` 圆角。
+    3. `apply(_ layoutAttributes:)` 透传 `layoutAttributes.indexPath` 作为 `hintIndexPath` 兜底；仅当 UIKit 自身在 `cell.layer` 上写入了原生 `8–13pt` 圆角时同步更新 `cell.layer`（避免误裁 `.listRowBackground(Color.clear)` 自定义横幅）；`isInsetGroupedCell` 同步支持检查背景视图内缩几何。
+  - `scripts/accordion-tests/GroupedListCornerTests.swift`（新增）+ `scripts/accordion-tests/AccordionTestApp.swift` + `scripts/minismod_accordion_regression.py`：在 macOS CI 真机模拟器中挂载真实 SwiftUI `.insetGrouped` `List` 与 `NagramGroupedListStyler`，同时断言图层圆角（单行 26pt 全胶囊 / 多行首行上两角 / 中间行 0pt / 末行下两角）、实际合成像素 `(4pt, 4pt)` 位于 26pt 弧外为纯底色（而在 10pt 弧内为卡片色），以及关闭玻璃开关后即时还原 10pt。
+  - `scripts/nagram_optics_menu_regression.py`：新增 `resolveCellBackgroundViews`、`SystemBackgroundView`、`nagramGrouped_systemBgSetConfiguration` 合约并禁止 `cell.backgroundView === backgroundView` 回归。
+- **验证与 CI**：Swift 5/6 parse + 全套 6 项本地回归全部通过（`NAGRAM_WIRING_CONTRACTS_OK checks=40`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163` 等）；推送并触发 CI（含新增模拟器真机像素校验）。
+
+### `3d0feae` · 2026-12-05 · 修复 `NagramSettingsChrome` 子级 `UINavigationController` 解析并合并推送构建
+- **改动目的**：
+  1. 修复 `NagramSettingsChrome` 挂在 `SettingsSheet` `NavigationStack` 外侧时，`findNavigationController()` 仅沿 responder chain 向上查找可能返回 `nil`、导致顶部透明羽化导航栏在真机上未挂上的隐患；同时继续保持 probe 位于 `NavigationStack` 外侧，确保 push 二级/三级设置页面时不会因根视图离屏（`window == nil`）误拆羽化层。
+  2. 防止 SwiftUI push 二级页面时覆盖 `UINavigationBarAppearance`（新增 `compactScrollEdgeAppearance` 同步与 O(1) 引用校验），并监听 `navigationBar.isHidden` / `alpha` 同步显隐羽化层。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`：`findNavigationController()` 改为向上查找 + 宿主 VC 子树 BFS（`findDescendantNavigationController`）双保险；新增 `layoutSubviews()` 补挂载与最多 3 次短延迟发现重试；新增 `ensureTransparentAppearance`（含 `compactScrollEdgeAppearance`）与 `bar.isHidden` / `bar.alpha` KVO 同步；`observations`/`settingsObserver` 标记 `nonisolated(unsafe)` 对齐 Swift 6 并发规则。
+  - `scripts/nagram_optics_menu_regression.py`：补充 `findDescendantNavigationController` 与 `compactScrollEdgeAppearance` 合约断言（40 项合约 + 1163 项逻辑全过）。
+- **验证与 CI**：Swift 5/6 parse + 6 项本地回归全部通过；连同 `2f1dfc2` 与 `bc1e4ec` fast-forward 合入 `mod-nagram-clean-20261205` 并推送触发 CI 构建。
+
+### `bc1e4ec` · 2026-12-05 · 设置页面改标准满屏、全栈透明羽化顶栏与 29×29pt 系统/Nagram 级设置图标
+- **改动目的**：
+  1. 解决设置页面以 `.sheet` 弹出时顶部明显露出底层缩小首页会话列表的问题，改为标准满屏（`.fullScreenCover`）呈现。
+  2. 解决设置主页及二级设置菜单图标（旧 `21×21pt` 小圆圈及前 3 项裸 SF Symbol）偏小且风格不统一的问题，统一升级为对齐 iOS 系统设置（`29×29pt`）与 Nagram（`30×30pt`）的 `29×29pt` 连续圆角渐变徽章。
+  3. 与 `2f1dfc2`（`NagramGroupedListStyle.swift` 的 `26pt` 分组圆角 / `52pt` 行高 / `16pt` 边距 / `24pt` 分组间距）协同，为设置主页及全部二级/三级设置菜单补充顶部透明羽化导航栏（`NagramEdgeEffectUIView`）。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`（新增）：定义 `NagramSettingsIconMetrics`（`29pt` 徽章 / `7.5pt` 连续圆角 / `15pt` 符号）、`NagramSettingsIconBadge`、`NagramSettingsAssetIconBadge`，以及挂载于 `SettingsSheet` 根 `NavigationStack` 的 `NagramSettingsChrome`（透明顶栏 + 方案 A `NagramEdgeEffectUIView`，无重复 cell swizzle）。
+  - `src/ios/Agent/BrowserUse/BrowserSheetView.swift`、`src/ios/Views/ContentView/ContentView.swift`：`browserAwareSheet` 新增可选 `isFullScreen` 路由（复用单一 `.fullScreenCover` 避免 SwiftUI 同级多 fullScreenCover 冲突，并保留 `route(raised:)` 兼容浏览器回归），将 `.settings` 路由为标准满屏。
+  - `src/ios/Views/Settings/SettingsSheet.swift`：替换 `.modifier(LiquidGlassSheetChrome())` 为 `.modifier(NagramSettingsChrome())`，并将全部 21 个设置入口图标统一升级为 `NagramSettingsIconBadge`。
+  - `src/ios/Views/Settings/BackupCategoryIcon.swift`、`SharedFoldersSettingsView.swift`、`StorageManagementView.swift`、`MountDetailView.swift`、`BackupSettingsView.swift`、`CloudSyncSettingsView.swift`、`EnvironmentVariablesView.swift`、`HelperSettingsView.swift`：统一升级二级设置菜单中的旧 `21×21pt` 图标为 `29×29pt` `NagramSettingsIconBadge` / `NagramSettingsAssetIconBadge`。
+  - `scripts/nagram_optics_menu_regression.py`：新增设置满屏路由、单一 `fullScreenCover`、无重复 cell swizzle 及 29pt 一级/二级图标合约断言（总计 40 项合约）。
+- **验证与 CI**：Swift 5/6 parse（全部 13 个相关 Swift 文件）+ 全套本地回归通过（`NAGRAM_WIRING_CONTRACTS_OK checks=40`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`、`BROWSER_READER_LOGIC_OK checks=436`、`GLASS_CHROME_POLICIES_OK checks=7`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`、`AppearanceSecondarySettingsTests` ALL PASSED）；保留在本地分支 `mod-nagram-grouped-list-26pt-20261205` 待用户确认后推送构建。
+
+### `2f1dfc2` · 2026-12-05 · 玻璃效果主题下全局圆角分组页面对齐 Nagram 26pt 参数
+- **改动目的**：
+  1. 在 `fa166d6` 基础上，为 iOS 16–25 液态玻璃主题下的全 App 系统圆角分组页面（设置主页、全部设置子页、Providers/ModelGroups/Skills/MCP/Memory/Storage/Backup/Alarms 等 `List` / `Form` `.insetGrouped` 页面）统一对齐 Nagram-iOS 实测与源码参数。
+  2. 严格保留所有已经自定义过的圆角（首页手风琴卡片、消息气泡、输入框、弹出菜单、顶栏胶囊、行内图标/缩略图等）以及所有 `.listStyle(.plain)` 列表原貌不变。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`（新增）：定义 `NagramGroupedListMetrics`（`26pt` `.continuous` 圆角、`52pt` 最小行高、`16pt` 紧凑左右边距、`24pt` 分组间距）、根环境修饰器 `NagramGroupedListEnvironmentModifier`（先 `AnyView` 擦除防 WMO 膨胀），以及 `NagramGroupedListStyler`（安全 swizzle `UICollectionViewListCell`、`UICollectionView` 与 `_UISystemBackgroundView`，按实时 `indexPath` 精确区分单行胶囊/首行/中间行直角/末行，禁用隐式动画，并监听 `LiquidGlassLegacySettings.didChangeNotification` 实现开关切换即时还原）。
+  - `src/ios/MinisApp.swift`：启动调用 `NagramGroupedListStyler.installIfNeeded()`，根视图挂载 `.modifier(NagramGroupedListEnvironmentModifier())`。
+  - `src/ios/Views/Rootfs/FileBrowserView.swift`、`src/ios/Agent/BrowserUse/BrowserSheetView.swift`、`src/ios/Views/ContentView/ContentView+SessionList.swift`：全项目 5 处非 Debug `.listStyle(.plain)` 显式保留 `.environment(\.defaultMinListRowHeight, 44)`，与分组圆角页面隔离。
+  - `scripts/nagram_optics_menu_regression.py`：新增 5 项接线合约与 64 项 `NagramGroupedListMetrics` 可执行 Swift 逻辑断言（覆盖单行/多行/矮行/高行/还原 10pt/横竖屏 insetGrouped 识别/自定义圆角豁免）。
+- **验证与 CI**：Swift 5/6 parse 与全套本地回归通过（`NAGRAM_WIRING_CONTRACTS_OK checks=36`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1163`、`BROWSER_READER_LOGIC_OK checks=436`、`BROWSER_TAB_UI_LOGIC_OK checks=24`、`GLASS_CHROME_POLICIES_OK checks=7`、`launch_session_regression`、`BUNDLE_ID_SOURCE_PASS`）；按用户要求仅保留在本地分支 `mod-nagram-grouped-list-26pt-20261205`，未推送、未触发 CI。
+
+### `267f5f0` · 2026-12-05 · 首页列表延伸至透明顶栏背后（对齐会话页方案 A）+ 吸顶分组标签去背景
+- **改动目的**：
+  1. 解决首页会话列表在导航栏底边被截断、顶部看不到列表内容透出（与会话页/Nagram 首页不一致）的问题。
+  2. 按真机视觉方案将首页「置顶 / 最近 / 分组 / 本周」等吸顶标签背景彻底去掉（纯透明），同时保持原有吸顶固定行为。
+- **涉及文件**：
+  - `src/ios/Views/ContentView/Sidebar/FloatingSidebarSurface.swift`：开启液态玻璃时（iOS 26+ 或 iOS 16–25 `liquidGlassLegacyEnabled`）将滚动列表由 `.ignoresSafeArea(.container, edges: .bottom)` 扩展为 `[.top, .bottom]`，使列表行真实滚入顶部导航栏与 `NagramEdgeEffectUIView` 羽化层后方。
+  - `src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`：新增 `resolvedTopInset()`、`viewSafeAreaInsetsDidChange()` 与 `lastKnownNavBarBottom` 缓存，精准对齐 `collection.contentInset.top` 与折叠悬浮迷你条 `AccordionMiniBarView` 的顶距，避免早帧首行被压和 push/swipe-back 过渡期跳动。
+  - `src/ios/Views/ContentView/ContentView+NativeAccordion.swift`：`StickySectionLabelBackdrop` 在液态玻璃且未开启「降低透明度」时改为 `Color.clear` 无背景（关闭液态玻璃或开启降低透明度时回退主题页底色）；保留 `AccordionCollectionLayout` 吸顶逻辑。
+  - `scripts/nagram_optics_menu_regression.py`、`scripts/accordion-tests/SidebarChromeTests.swift`：补充首页顶栏延展、顶距防跳动、无背景吸顶标签源码合约，以及模拟器 UIKit 顶栏穿透与内边距几何断言。
+- **验证与 CI**：Swift 5/6 parse + 6 项本地回归全部通过（`NAGRAM_WIRING_CONTRACTS_OK checks=31`、`NAGRAM_OPTICS_MENU_LOGIC_OK checks=1099`、`BROWSER_READER_LOGIC_OK checks=436`、`GLASS_CHROME_POLICIES_OK checks=7`、`SIDEBAR_RECENT_OK`、`BUNDLE_ID_SOURCE_PASS`、`launch_session_regression`）；CI Run `#47527632704` 构建成功。
+
+### `91313b0` · 2026-12-05 · 顶栏方案 A 光学对齐、浏览器展开态吸顶净空、首页置顶栏去灰条
+- **改动目的**：
+  1. 将聊天页与边缘过渡顶栏完全对齐 Nagram 视觉比例（方案 A）。
+  2. 修复内置浏览器下拉再上滑展开 `X / github.com / ...` 后，网页吸顶栏（如 GitHub `Not planned`）仍轻微压到展开胶囊底边的问题。
+  3. 修复首页会话列表 `置顶 ∨` 出现一条突兀灰色模糊条的问题，并使首页顶部导航区域与聊天页顶栏光学统一。
+- **涉及文件**：
+  - `src/ios/Views/Chat/AIChatView/Toolbar/NavBarModifiers.swift`：`veilHeight` 改为 `topSafeArea + 84`（`chatCapsuleHeight + 40`）。
+  - `src/ios/Views/ContentView/Support/NagramOptics.swift`：`maxBlurRadius = 1.0`、`blurHeight = height - 24.0`、顶栏透明度改为壁纸 `0.75` / 纯色 `0.85`。
+  - `src/ios/Agent/BrowserUse/BrowserWebView.swift`、`BrowserSheetView.swift`：`stickyTopClearance` 升至 `68pt`（原生 Sheet `60pt`），拆分 `foldedVeilHeight`（`49pt` / `48pt`）。
+  - `src/ios/Views/ContentView/ContentView+NativeAccordion.swift`、`SidebarNavigationChrome.swift`：`StickySectionLabelBackdrop` 移除 `.ultraThinMaterial` 改用主题背景渐隐；首页 `topChromeFade` 高度设为 `band + 24`。
+  - `scripts/browser_reader_chrome_regression.py`、`scripts/nagram_optics_menu_regression.py`：补充展开态吸顶、方案 A 参数及置顶栏去灰条断言。
+- **验证与 CI**：Swift 5/6 parse + 5 项本地回归全部通过；CI Run `#47515328028` 构建成功；**2026-12-05 真机实测验收通过（暂未发现问题）**。
+
+### `cae0b91` · 2026-12-05 · 行内子菜单、`+` 菜单实时追踪、长菜单键盘上方滚动、浏览器初步吸顶留白
+- **改动目的**：
+  1. 弹出子菜单改为行内展开（无翻页跳变），左侧留白槽统一放置 `>` / `v` / `✓`，菜单标题与上下行左对齐。
+  2. 聊天输入栏 `+` 附件菜单左侧对齐工具调用条、底边对齐工具预览小窗，通过 `CADisplayLink` 在键盘弹出/收起期间平滑跟随。
+  3. 新增全局 `NagramKeyboardTracker`，使顶栏 `...` 等长菜单在键盘上方自动限高并可顺畅滚动到末尾选项。
+  4. 为内置浏览器引入静态 `topViewportOffset` + `clipsToBounds = false` 机制，使折叠态网页吸顶栏不再撞击域名胶囊。
+- **涉及文件**：`LiquidGlassPopoverMenu.swift`、`AIChatView.swift`、`AIChatView+InputBar.swift`、`AIChatView+ComposerControls.swift`、`ChatToolbarHost.swift`、`BrowserSheetView.swift`、`BrowserWebView.swift`、`nagram_optics_menu_regression.py`、`browser_reader_chrome_regression.py`。
+- **验证与 CI**：本地回归通过；CI Run `#47502397119` 编译通过。
+
+### `f178f8f` · 2026-12-05 · 修复 `NagramMenuPageView` Swift 初始化顺序编译错误
+- **改动目的**：在 `super.init` 前完成 `NagramMenuPageView.naturalSize` 初始化，修复 iOS Release 构建报错。
+- **涉及文件**：`src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift`。
+
+### `76a1188` · 2026-12-05 · Nagram-iOS 光学体系、边缘羽化、纯 UIKit 菜单与壁纸系统大重构
+- **改动目的**：从 Nagram-iOS 完整移植高保真液态玻璃光学与交互体验：
+  1. 新增 `NagramOptics.swift`（`CABackdropLayer` + 饱和度 `colorMatrix` + `variableBlur` 90-stop LUT + `NagramEdgeEffectUIView` + 非阻塞按压弹性动效）。
+  2. 新增 `ChatWallpaper.swift` 与 8 套 `TGPattern*.imageset` 壁纸及外观设置入口，实现聊天顶底边缘壁纸无缝克隆。
+  3. 重写 `LiquidGlassPopoverMenu.swift` 为纯 UIKit `UIWindow` 承载层，彻底解决弹出菜单导致键盘收起问题。
+  4. 新增 `NagramSendFlightAnimator.swift` 发送飞行动画，并修复 `SelfSizingCell.prepareForReuse` 复用残留。
+  5. 聊天外链统一走主 `BrowserSheetView`，`BrowserUseManager` 通过 KVO 监听 `WKWebView.canGoBack` / `canGoForward`；首页搜索 FAB 与新建对话 FAB 同步渲染并同步自定义主题背景。
+- **涉及文件**：共 56 个文件（核心新增见 1.1 节；同步新增 `scripts/nagram_optics_menu_regression.py`）。
+
+---
+
+### 历史阶段里程碑摘要（2026-11-12 ~ 2026-12-02）
+
+| 日期范围 | 代表提交 | 核心改造内容 |
+| --- | --- | --- |
+| 2026-12-01 ~ 12-02 | `99fcfbd` ~ `8b92f65` | 内置浏览器抬升面板与 iPhone 物理屏幕圆角同心对齐、消除 4pt 顶裁、滚动缩入顶角、半透明底栏与聊天气泡/侧边栏顶部渐隐、冷启动直达会话（`62aaa2e`）。 |
+| 2026-11-28 ~ 12-01 | `55f4fe4` ~ `c67e68f` | iOS 16–25 全站液态玻璃（Liquid Glass）体系落地：44pt 悬浮聊天顶栏与阅读进度条、Dock 12pt 同心圆角输入栏、键盘零抖动 UIKit safe-area 同步、长按悬浮预览卡、浏览器悬浮阅读模式（`4e8c7d2`、`e32b0fd`、`799975f`）。 |
+| 2026-11-27 ~ 11-28 | `f9e9ae2` ~ `76a751a` | 首页侧边栏新增「最近」分组（未读角标、全部已读、1 小时半透明冷却）、支持「置顶」手风琴折叠与 0.25s 统一展开动效、复刻官方 2×2 文件夹图标卡片。 |
+| 2026-11-26 | `6a7635b` / `252237e` | 地图 GPU `Canvas` 零拷贝渲染、无锁包解码、Markdown 表格与图片缓存优化（详见 [HANDOFF-20261126-CHAT-SCROLL-PERF.md](./HANDOFF-20261126-CHAT-SCROLL-PERF.md)）。 |
+| 2026-11-19 ~ 11-24 | `6e1cb88` ~ `3b1b58d` | 工具折叠切换事务、流式恢复防重入、`user_ask` 卡片边框与单次无动画切换、`show_ui` 地图高光标签优化、CI `macos-latest` 与 Bark 通知。 |
+| 2026-11-12 | `a0dc132` ~ `83db623` | `show_ui` 原生交互卡片与工具过程总折叠基线（详见 [CHANGELOG-20261112.md](./CHANGELOG-20261112.md)）。 |

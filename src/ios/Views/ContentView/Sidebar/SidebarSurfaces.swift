@@ -137,6 +137,7 @@ private let folderEdgeHighlight = Color(UIColor { traits in
 /// over a separately-drawn shape.
 struct SearchBarSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @Environment(\.appTheme) private var appTheme
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
@@ -149,7 +150,7 @@ struct SearchBarSurface: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .composer))
         } else {
             content
-                .background(Color(UIColor.secondarySystemBackground))
+                .background(appTheme.secondaryBg)
                 .clipShape(Capsule())
                 .shadow(color: .black.opacity(0.1), radius: 6, x: 0, y: 2)
         }
@@ -188,11 +189,11 @@ struct FABGlassMorphID: ViewModifier {
 private struct FolderSurface: ViewModifier {
     enum Kind { case lone, top, middle, bottom }
     let kind: Kind
+    @Environment(\.appTheme) private var appTheme
     private var edgeColor: Color {
-        // Match official Minis: collapsed and expanded cards use the same
-        // adaptive edge highlight (white 0.30 dark / black 0.08 light) across
-        // all iOS versions.
-        folderEdgeHighlight
+        // Match official Minis in Default Theme (white 0.30 dark / black 0.08 light);
+        // follow theme cardEdge in custom themes.
+        appTheme.isDefault ? folderEdgeHighlight : appTheme.cardEdge
     }
     private var edgeWidth: CGFloat {
         0.75
@@ -241,7 +242,9 @@ private struct FolderSurface: ViewModifier {
         .background {
             // Keep the content on one structural path. Only the paint varies.
             ZStack {
-                if #available(iOS 26.0, *) {
+                if !appTheme.isDefault {
+                    shape.fill(appTheme.secondaryBg)
+                } else if #available(iOS 26.0, *) {
                     if kind == .lone {
                         shape.fill(Self.sampledGlassColor)
                     } else {
@@ -261,7 +264,7 @@ private struct FolderSurface: ViewModifier {
         .overlay(alignment: .bottom) {
             if kind == .top {
                 Rectangle()
-                    .fill(Color(UIColor.separator).opacity(0.6))
+                    .fill((appTheme.isDefault ? Color(UIColor.separator) : appTheme.separator).opacity(0.6))
                     .frame(height: 0.5)
                     .padding(.horizontal, 16)
                     .allowsHitTesting(false)
@@ -277,6 +280,7 @@ struct FolderCardBackground: ViewModifier {
     /// welded segment outside the context-menu source instead (see
     /// folderSectionHeader), so the segment is never hidden with the source.
     var paintsSurface = true
+    @Environment(\.appTheme) private var appTheme
 
     private var dropShape: UnevenRoundedRectangle {
         isExpanded
@@ -301,8 +305,8 @@ struct FolderCardBackground: ViewModifier {
             .overlay {
                 if isDropTarget {
                     ZStack {
-                        dropShape.fill(Color.accentColor.opacity(0.15))
-                        dropShape.stroke(Color.accentColor, lineWidth: 1.5)
+                        dropShape.fill(appTheme.controlTint.opacity(0.15))
+                        dropShape.stroke(appTheme.controlTint, lineWidth: 1.5)
                     }
                 }
             }
@@ -329,9 +333,13 @@ struct FolderMemberRowBackground: View {
 /// behind it is masked to the area OUTSIDE this body (FolderWeldStrip).
 struct FolderCardFill: View {
     static let edgeInset: CGFloat = 0.5
+    @Environment(\.appTheme) private var appTheme
     var body: some View {
         Group {
-            if #available(iOS 26.0, *) {
+            if !appTheme.isDefault {
+                RoundedRectangle(cornerRadius: 16 - Self.edgeInset, style: .continuous)
+                    .fill(appTheme.secondaryBg)
+            } else if #available(iOS 26.0, *) {
                 // Solid, like a collapsed card: the platter snapshot has a
                 // clear backdrop, where a material would lift washed out.
                 RoundedRectangle(cornerRadius: 16 - Self.edgeInset, style: .continuous)
@@ -401,16 +409,38 @@ final class StablePinnedTitle: ObservableObject {
     private let chevron = UIImageView(image: UIImage(systemName: "chevron.down"))
     private var chevronAngle: CGFloat = 0
     private var queued = false
+    private var themeObserver: NSObjectProtocol?
 
     init() {
         surface.isUserInteractionEnabled = false
-        surface.backgroundColor = .systemBackground
-        label.textColor = .secondaryLabel
         label.font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .subheadline).pointSize, weight: .semibold)
         label.accessibilityTraits = .header
-        chevron.tintColor = .tertiaryLabel
         chevron.contentMode = .scaleAspectFit
         surface.addSubview(label); surface.addSubview(chevron)
+        applyThemeColors()
+        themeObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyThemeColors() }
+        }
+    }
+
+    deinit {
+        if let themeObserver {
+            NotificationCenter.default.removeObserver(themeObserver)
+        }
+    }
+
+    func applyThemeColors() {
+        surface.backgroundColor = NagramOpticsThemeBridge.fallbackPageBackground()
+        label.textColor = NagramOpticsThemeBridge.secondaryTextColor()
+        chevron.tintColor = NagramOpticsThemeBridge.tertiaryTextColor()
+    }
+
+    func setSurfaceBackgroundColor(_ color: UIColor) {
+        surface.backgroundColor = color
     }
 
     func configure(ids: [String], enabled: Bool) {
@@ -627,19 +657,20 @@ struct PinnedSectionHeaderRow: View {
     /// cards follow — no fold chevron in results).
     var folds: Bool = true
     @ObservedObject private var state = PinnedSectionState.shared
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         HStack(spacing: 4) {
             // Bucket labels are English keys; localize at display only.
             Text(LocalizedStringKey(label))
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color(UIColor.secondaryLabel))
+                .foregroundStyle(appTheme.textSecondary)
             if folds {
                 // Same chevron language as the folder cards: down while the
                 // chats are on screen, pointing right once they are folded.
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(UIColor.tertiaryLabel))
+                    .foregroundStyle(appTheme.textTertiary)
                     .rotationEffect(.degrees(state.isCollapsed ? -90 : 0))
             }
         }
@@ -683,6 +714,7 @@ struct PinnedBucketRows<Rows: View>: View {
 /// caller hides it.
 struct RecentUnreadBadge: View {
     let count: Int
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         // `verbatim`: this is a number, not a translatable sentence.
@@ -695,7 +727,7 @@ struct RecentUnreadBadge: View {
             // way so a 32pt label slot never grows.
             .padding(.horizontal, 5)
             .frame(minWidth: 18, minHeight: 18)
-            .background(Capsule().fill(Color.red))
+            .background(Capsule().fill(appTheme.isDefault ? Color.red : appTheme.danger))
             // Non-localized on purpose: the visible text is the number, and
             // the header is announced with it.
             .accessibilityLabel(Text(verbatim: "\(count) unread"))
@@ -726,6 +758,7 @@ struct RecentSectionHeaderRow: View {
     /// fixture) renders the header without the button.
     var markAllRead: (() -> Void)? = nil
     @ObservedObject private var state = RecentSectionState.shared
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         HStack(spacing: 4) {
@@ -738,14 +771,14 @@ struct RecentSectionHeaderRow: View {
                 // Bucket labels are English keys; localize at display only.
                 Text(LocalizedStringKey(label))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color(UIColor.secondaryLabel))
+                    .foregroundStyle(appTheme.textSecondary)
                 if unreadCount > 0 {
                     RecentUnreadBadge(count: unreadCount)
                 }
                 if folds {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color(UIColor.tertiaryLabel))
+                        .foregroundStyle(appTheme.textTertiary)
                         .rotationEffect(.degrees(state.isCollapsed ? -90 : 0))
                 }
             }
@@ -757,7 +790,7 @@ struct RecentSectionHeaderRow: View {
                 Button(action: markAllRead) {
                     Text("Mark All as Read")
                         .font(.system(size: 15, weight: .regular))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(appTheme.controlTint)
                         .lineLimit(1)
                         // NO vertical padding on purpose: the row's height must
                         // stay the title's own (~20pt), or "最近" would be a

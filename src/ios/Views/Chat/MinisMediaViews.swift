@@ -453,7 +453,7 @@ struct AsyncImageTile: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5)
+                            .strokeBorder(ChatColors.primaryText.opacity(0.15), lineWidth: 0.5)
                     )
                     .shadow(color: .black.opacity(0.08), radius: 2, x: 0, y: 1)
             } else {
@@ -511,7 +511,7 @@ struct AsyncVideoTile: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay(
                             RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5)
+                                .strokeBorder(ChatColors.primaryText.opacity(0.15), lineWidth: 0.5)
                         )
                         .shadow(color: .black.opacity(0.08), radius: 2, x: 0, y: 1)
                 } else {
@@ -561,10 +561,10 @@ private func attachmentPlaceholderTile(icon: String, size: CGFloat) -> some View
     VStack(spacing: 4) {
         Image(systemName: icon)
             .font(.system(size: 22))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(ChatColors.tertiaryText)
     }
     .frame(width: size, height: size)
-    .background(Color(.systemGray6))
+    .background(ChatColors.toolPillBg)
     .clipShape(RoundedRectangle(cornerRadius: 8))
 }
 
@@ -695,7 +695,7 @@ private struct MinisImageView: View {
                         .frame(maxWidth: 400, maxHeight: maxH, alignment: .leading)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
+                            .stroke(ChatColors.toolBorder, lineWidth: 0.5))
                         .shadow(color: .black.opacity(0.15), radius: 4, x: 0, y: 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .onTapGesture { showFullscreen = true }
@@ -722,7 +722,7 @@ private struct MinisImageView: View {
                 .frame(maxWidth: 400, maxHeight: maxH, alignment: .leading)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
+                    .stroke(ChatColors.toolBorder, lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.15), radius: 4, x: 0, y: 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onTapGesture { showFullscreen = true }
@@ -912,21 +912,23 @@ struct MinisTextPreviewView: View {
     @State private var showFullPath = false
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
-                ChatColors.secondaryBg.ignoresSafeArea()
+                ChatColors.background.ignoresSafeArea()
                 if isLoading {
                     ProgressView()
                 } else {
                     MinisTextView(text: text)
+                        .ignoresSafeArea(.container, edges: [.top, .bottom])
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(ChatColors.secondaryText)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
                 ToolbarItem(placement: .principal) {
@@ -944,7 +946,9 @@ struct MinisTextPreviewView: View {
                             Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
             }
@@ -952,6 +956,7 @@ struct MinisTextPreviewView: View {
                 MinisShareSheet(url: fileURL)
             }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         // Re-read when the file's mtime/size changes, not just on first
         // appearance, so an in-place rewrite shows current bytes.
         // [T-ios-file-preview-stale-cache]
@@ -979,14 +984,70 @@ struct MinisTextPreviewView: View {
 
 // MARK: - UITextView wrapper (TextKit 2 lazy layout)
 
+private final class MinisPreviewTextView: UITextView {
+    private var hasAlignedInitialOffset = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        syncOverlayInsetsIfNeeded()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        syncOverlayInsetsIfNeeded()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        syncOverlayInsetsIfNeeded()
+    }
+
+    private func findEnclosingNavigationController() -> UINavigationController? {
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let nav = current as? UINavigationController { return nav }
+            if let vc = current as? UIViewController, let nav = vc.navigationController { return nav }
+            responder = current.next
+        }
+        return nil
+    }
+
+    private func syncOverlayInsetsIfNeeded() {
+        guard let window else { return }
+        var neededTop: CGFloat = 0
+        if let nav = findEnclosingNavigationController(),
+           !nav.isNavigationBarHidden,
+           nav.navigationBar.frame.maxY > 1 {
+            let barBottomInSelf = convert(CGPoint(x: 0, y: nav.navigationBar.frame.maxY), from: nav.view).y
+            neededTop = max(0, barBottomInSelf - safeAreaInsets.top)
+        }
+        let neededBottom = max(0, window.safeAreaInsets.bottom - safeAreaInsets.bottom)
+        let wasAtTop = !hasAlignedInitialOffset || contentOffset.y <= -adjustedContentInset.top + 1.0
+        if abs(contentInset.top - neededTop) > 0.5 || abs(contentInset.bottom - neededBottom) > 0.5 {
+            contentInset.top = neededTop
+            contentInset.bottom = neededBottom
+            verticalScrollIndicatorInsets.top = neededTop
+            verticalScrollIndicatorInsets.bottom = neededBottom
+        }
+        if wasAtTop, bounds.height > 1 {
+            let targetOffsetY = -adjustedContentInset.top
+            if abs(contentOffset.y - targetOffsetY) > 0.5 {
+                contentOffset = CGPoint(x: contentOffset.x, y: targetOffsetY)
+            }
+            hasAlignedInitialOffset = true
+        }
+    }
+}
+
 private struct MinisTextView: UIViewRepresentable {
     let text: String
 
     func makeUIView(context: Context) -> UITextView {
-        let textView = UITextView(usingTextLayoutManager: true)
+        let textView = MinisPreviewTextView(usingTextLayoutManager: true)
         textView.isEditable = false
         textView.isSelectable = true
         textView.backgroundColor = .clear
+        textView.contentInsetAdjustmentBehavior = .automatic
         textView.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .regular)
         textView.textColor = .label
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
@@ -1029,7 +1090,7 @@ struct MinisMarkdownPreviewView: View {
     @State private var showFullPath = false
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 ChatColors.background.ignoresSafeArea()
                 if isLoading {
@@ -1048,8 +1109,9 @@ struct MinisMarkdownPreviewView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(ChatColors.secondaryText)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
                 ToolbarItem(placement: .principal) {
@@ -1074,7 +1136,9 @@ struct MinisMarkdownPreviewView: View {
                         }
                         .disabled(markdownContent.isEmpty)
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
             }
@@ -1082,6 +1146,7 @@ struct MinisMarkdownPreviewView: View {
                 MinisShareSheet(url: fileURL)
             }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         .modifier(WideSheetSizingModifier())
         // Re-read on in-place rewrite (mtime/size change), not just first
         // appearance. [T-ios-file-preview-stale-cache]
@@ -1108,7 +1173,6 @@ struct MinisHTMLPreviewView: View {
     let fileURL: URL
     var onExpand: ((WebViewHolder) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @StateObject private var holder: WebViewHolder
     @State private var showShareSheet = false
     @State private var showAddToHomeSheet = false
@@ -1123,7 +1187,7 @@ struct MinisHTMLPreviewView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ReusableWebView(webView: holder.webView)
                 .onAppear { holder.startIfNeeded() }
                 .ignoresSafeArea()
@@ -1131,8 +1195,9 @@ struct MinisHTMLPreviewView: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(ChatColors.secondaryText)
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
                     }
                     ToolbarItem(placement: .principal) {
@@ -1174,7 +1239,7 @@ struct MinisHTMLPreviewView: View {
         // iPad/Mac, matching MinisMarkdownPreviewView. iPhone unaffected.
         .modifier(WideSheetSizingModifier())
         .presentationDragIndicator(.hidden)
-        .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
     }
 }
 

@@ -59,14 +59,22 @@ struct ModelQuickTestSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         model.runAll()
                     } label: {
-                        Label("Run again", systemImage: "arrow.clockwise")
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
+                    .accessibilityLabel("Run again")
                     .disabled(model.isRunning)
                 }
             }
@@ -385,7 +393,7 @@ private struct TestCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(UIColor.secondarySystemGroupedBackground))
+        .background(Color(NagramOpticsThemeBridge.groupedCardBackground()))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         // Auto-play the speech result the moment it arrives, so a voice Quick Test
         // speaks on its own (no manual Play tap) — matching the "tap Quick Test →

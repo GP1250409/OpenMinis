@@ -22,6 +22,8 @@ struct BackupAndRestoreView: View {
     /// Which half to show. Defaults to `.backup` so the existing path through
     /// the app is unchanged; the restore deep-link passes `.restore`.
     @State private var tab: Tab
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
+    @Environment(\.appTheme) private var appTheme
 
     /// A package to open immediately in the restore tab — set when the user
     /// opened a `.minisbak` from Files / AirDrop.
@@ -32,16 +34,28 @@ struct BackupAndRestoreView: View {
         self.initialPackageURL = initialPackageURL
     }
 
+    private var usesGlassPillSwitcher: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassLegacyEnabled
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $tab) {
-                Text("Backup").tag(Tab.backup)
-                Text("Restore").tag(Tab.restore)
+            if usesGlassPillSwitcher {
+                glassTabSwitcher
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6)
+            } else {
+                Picker("", selection: $tab) {
+                    Text("Backup").tag(Tab.backup)
+                    Text("Restore").tag(Tab.restore)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
 
             // Both children are Forms that own their own scrolling, so they sit
             // directly under the picker rather than inside another container.
@@ -72,8 +86,20 @@ struct BackupAndRestoreView: View {
                     .accessibilityHidden(tab != .restore)
             }
         }
+        .background(appTheme.groupedPageBg)
         .navigationTitle("Backup & Restore")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var glassTabSwitcher: some View {
+        LiquidGlassSegmentedControl(
+            selection: $tab,
+            segments: [
+                .init(option: .backup, title: "Backup"),
+                .init(option: .restore, title: "Restore"),
+            ],
+            size: .pageHeader
+        )
     }
 }
 

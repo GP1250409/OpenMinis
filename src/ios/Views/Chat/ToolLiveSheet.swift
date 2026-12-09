@@ -1086,7 +1086,7 @@ struct ToolLiveSheet: View {
         }
         .presentationDragIndicator(.hidden)
         // Tapping a URL in shell output (underlined via attributedShellLine)
-        // routes through `activeSheet` so it shares one `.sheet(item:)`
+        // routes through `activeSheet` so it shares one item-driven route
         // modifier with the browser takeover below.
         .environment(\.openURL, OpenURLAction { url in
             if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
@@ -1098,10 +1098,13 @@ struct ToolLiveSheet: View {
         // Unified secondary-sheet presentation. SwiftUI only reliably presents
         // one `.sheet` per view, and ToolLiveSheet is itself hosted inside a
         // sheet — so we collapse the browser takeover and the URL preview
-        // into a single `.sheet(item:)` driven by `activeSheet`. The two
+        // into one item-driven route via `activeSheet`. The two
         // cases are mutually exclusive by construction (takeover = button tap,
         // link preview = URL tap).
-        .sheet(item: $activeSheet, onDismiss: {
+        .browserAwareSheet(item: $activeSheet, isBrowser: {
+            if case .takeoverBrowser = $0 { return true }
+            return false
+        }, onDismiss: {
             // [T-agent-transcript-halfsheet] `onTakeoverDone` resumes a paused
             // browser-takeover continuation in the agent loop. It must not fire
             // when the agent transcript closes — nothing was taken over, and
@@ -1359,6 +1362,7 @@ struct ToolLiveSheet: View {
                     initCommand: terminalPrefillCommand
                 )
             }
+            .preferredColorScheme(.dark)
         }
     }
 
@@ -1588,7 +1592,7 @@ struct ToolLiveSheet: View {
                     .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
+                        .stroke(ChatColors.divider.opacity(0.5), lineWidth: 0.5))
                     .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                     .contextMenu {
                         Button { UIPasteboard.general.image = image } label: {
@@ -1605,15 +1609,15 @@ struct ToolLiveSheet: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "globe")
                                     .font(.system(size: 12))
-                                    .foregroundStyle(Color(UIColor.secondaryLabel))
+                                    .foregroundStyle(ChatColors.secondaryText)
                                 Text("Result")
                                     .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(Color(UIColor.label))
+                                    .foregroundStyle(ChatColors.primaryText)
                                     .lineLimit(1)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.92, alpha: 1) }))
+                            .background(ChatColors.toolCardHeaderBg)
 
                             Divider()
 
@@ -1625,7 +1629,7 @@ struct ToolLiveSheet: View {
                                 LazyRevealChunks(chunks: Self.chunkedLines(text), resetKey: block.id) { t in
                                     Text(t)
                                         .font(.system(size: 13, design: .monospaced))
-                                        .foregroundStyle(Color(UIColor.label))
+                                        .foregroundStyle(ChatColors.primaryText)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.horizontal, 14)
                                 }
@@ -1633,9 +1637,9 @@ struct ToolLiveSheet: View {
                             .textSelection(.enabled)
                             .padding(.vertical, 14)
                         }
-                        .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.10, alpha: 1) : UIColor(white: 0.94, alpha: 1) }))
+                        .background(ChatColors.toolCardBg)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                         .padding(.horizontal, 12)
                     }
             }
@@ -1686,15 +1690,15 @@ struct ToolLiveSheet: View {
                         HStack(spacing: 6) {
                             Image(systemName: "globe")
                                 .font(.system(size: 12))
-                                .foregroundStyle(Color(UIColor.secondaryLabel))
+                                .foregroundStyle(ChatColors.secondaryText)
                             Text("Result")
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Color(UIColor.label))
+                                .foregroundStyle(ChatColors.primaryText)
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.92, alpha: 1) }))
+                        .background(ChatColors.toolCardHeaderBg)
 
                         Divider()
 
@@ -1704,7 +1708,7 @@ struct ToolLiveSheet: View {
                             LazyRevealChunks(chunks: Self.chunkedLines(text), resetKey: block.id) { t in
                                 Text(t)
                                     .font(.system(size: 13, design: .monospaced))
-                                    .foregroundStyle(Color(UIColor.label))
+                                    .foregroundStyle(ChatColors.primaryText)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 14)
                             }
@@ -1712,9 +1716,9 @@ struct ToolLiveSheet: View {
                         .textSelection(.enabled)
                         .padding(.vertical, 14)
                     }
-                    .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.10, alpha: 1) : UIColor(white: 0.94, alpha: 1) }))
+                    .background(ChatColors.toolCardBg)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                 }
             }
@@ -1761,7 +1765,7 @@ struct ToolLiveSheet: View {
                         .frame(maxWidth: .infinity, minHeight: cardMinHeight, alignment: .topLeading)
                         .background(Color.black)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                         .padding(.horizontal, 12)
                         .padding(.top, 12)
                         .padding(.bottom, 16)
@@ -1811,14 +1815,14 @@ struct ToolLiveSheet: View {
         HStack(spacing: 6) {
             Image(systemName: "doc.text")
                 .font(.system(size: 12))
-                .foregroundStyle(Color(UIColor.secondaryLabel))
+                .foregroundStyle(ChatColors.secondaryText)
             Text(fileName)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(UIColor.label))
+                .foregroundStyle(ChatColors.primaryText)
                 .lineLimit(1)
             Text("(\(Self.formatCharCount(charCount)))")
                 .font(.system(size: 11))
-                .foregroundStyle(Color(UIColor.tertiaryLabel))
+                .foregroundStyle(ChatColors.tertiaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
@@ -1895,16 +1899,16 @@ struct ToolLiveSheet: View {
                                     .foregroundStyle(ChatColors.warning)
                                 Text(fileName)
                                     .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(Color(UIColor.label))
+                                    .foregroundStyle(ChatColors.primaryText)
                                     .lineLimit(1)
                                 Text("(\(sizeLabel))")
                                     .font(.system(size: 11))
-                                    .foregroundStyle(isStreaming ? ChatColors.warning.opacity(0.8) : Color(UIColor.tertiaryLabel))
+                                    .foregroundStyle(isStreaming ? ChatColors.warning.opacity(0.8) : ChatColors.tertiaryText)
                                     .lineLimit(1)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.92, alpha: 1) }))
+                            .background(ChatColors.toolCardHeaderBg)
 
                             Divider()
 
@@ -1961,7 +1965,7 @@ struct ToolLiveSheet: View {
                                     switch block.toolStatus {
                                     case .failed:    return (AppLocalized("Failed to edit"), ChatColors.danger)
                                     case .cancelled: return (AppLocalized("Cancelled"),     ChatColors.warning)
-                                    default:         return (AppLocalized("Edited"),        Color(UIColor.label))
+                                    default:         return (AppLocalized("Edited"),        ChatColors.primaryText)
                                     }
                                 }()
                                 let isFailure: Bool = {
@@ -1976,7 +1980,7 @@ struct ToolLiveSheet: View {
                                             .foregroundStyle(labelColor)
                                         Text(filePath)
                                             .font(.system(size: 12, design: .monospaced))
-                                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                                            .foregroundStyle(ChatColors.secondaryText)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
                                         Spacer()
@@ -1989,14 +1993,14 @@ struct ToolLiveSheet: View {
                                         // lines to keep the card height bounded.
                                         Text(Self.trimmedErrorMessage(errText))
                                             .font(.system(size: 12, design: .monospaced))
-                                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                                            .foregroundStyle(ChatColors.secondaryText)
                                             .lineLimit(6)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                             .textSelection(.enabled)
                                     } else if let detail = resultDetail {
                                         Text(detail)
                                             .font(.system(size: 12))
-                                            .foregroundStyle(Color(UIColor.tertiaryLabel))
+                                            .foregroundStyle(ChatColors.tertiaryText)
                                     }
                                 }
                                 .padding(.horizontal, 14)
@@ -2004,9 +2008,9 @@ struct ToolLiveSheet: View {
                             }
                         }
                             .frame(maxWidth: .infinity, minHeight: cardMinHeight, maxHeight: .infinity, alignment: .topLeading)
-                            .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.10, alpha: 1) : UIColor(white: 0.94, alpha: 1) }))
+                            .background(ChatColors.toolCardBg)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                             .padding(.horizontal, 12)
                             .padding(.top, 12)
                         }
@@ -2099,11 +2103,11 @@ struct ToolLiveSheet: View {
                 Spacer()
                 Text(Self.formatBytes(script.utf8.count))
                     .font(.system(size: 11))
-                    .foregroundStyle(Color(UIColor.tertiaryLabel))
+                    .foregroundStyle(ChatColors.tertiaryText)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.92, alpha: 1) }))
+            .background(ChatColors.toolCardHeaderBg)
 
             Divider()
 
@@ -2113,7 +2117,7 @@ struct ToolLiveSheet: View {
                 LazyRevealChunks(chunks: Self.chunkedLines(script), resetKey: block.id) { t in
                     Text(t)
                         .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(Color(UIColor.label))
+                        .foregroundStyle(ChatColors.primaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12)
                 }
@@ -2121,9 +2125,9 @@ struct ToolLiveSheet: View {
             .textSelection(.enabled)
             .padding(.vertical, 12)
         }
-        .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.10, alpha: 1) : UIColor(white: 0.94, alpha: 1) }))
+        .background(ChatColors.toolCardBg)
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
         .padding(.horizontal, 12)
     }
 
@@ -2152,7 +2156,7 @@ struct ToolLiveSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.92, alpha: 1) }))
+                    .background(ChatColors.toolCardHeaderBg)
 
                     Divider()
 
@@ -2181,9 +2185,9 @@ struct ToolLiveSheet: View {
                     .textSelection(.enabled)
                     .padding(.vertical, 14)
                 }
-                .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.10, alpha: 1) : UIColor(white: 0.94, alpha: 1) }))
+                .background(ChatColors.toolCardBg)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
             }
@@ -2216,10 +2220,10 @@ struct ToolLiveSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: failed ? "exclamationmark.triangle.fill" : "photo")
                             .font(.system(size: 12))
-                            .foregroundStyle(failed ? ChatColors.danger : Color(UIColor.secondaryLabel))
+                            .foregroundStyle(failed ? ChatColors.danger : ChatColors.secondaryText)
                         Text(fileName)
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color(UIColor.label))
+                            .foregroundStyle(ChatColors.primaryText)
                             .lineLimit(1)
                         if failed {
                             Text("Failed")
@@ -2229,21 +2233,21 @@ struct ToolLiveSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.92, alpha: 1) }))
+                    .background(ChatColors.toolCardHeaderBg)
 
                     Divider()
 
                     Text(body)
                         .font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(failed ? ChatColors.danger : Color(UIColor.label))
+                        .foregroundStyle(failed ? ChatColors.danger : ChatColors.primaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 14)
                         .textSelection(.enabled)
                 }
-                .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.10, alpha: 1) : UIColor(white: 0.94, alpha: 1) }))
+                .background(ChatColors.toolCardBg)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
 
@@ -2251,19 +2255,19 @@ struct ToolLiveSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: "info.circle")
                             .font(.system(size: 12))
-                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                            .foregroundStyle(ChatColors.secondaryText)
                         Text(path)
                             .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Color(UIColor.label))
+                            .foregroundStyle(ChatColors.primaryText)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor(white: 0.95, alpha: 1) }))
+                    .background(ChatColors.toolCardSubtleBg)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
                 }
@@ -2297,18 +2301,18 @@ struct ToolLiveSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: isRead ? "doc.text" : "doc.text.fill")
                             .font(.system(size: 12))
-                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                            .foregroundStyle(ChatColors.secondaryText)
                         Text(fileName)
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color(UIColor.label))
+                            .foregroundStyle(ChatColors.primaryText)
                             .lineLimit(1)
                         Text("(\(sizeLabel))")
                             .font(.system(size: 11))
-                            .foregroundStyle(isStreaming ? ChatColors.warning.opacity(0.8) : Color(UIColor.tertiaryLabel))
+                            .foregroundStyle(isStreaming ? ChatColors.warning.opacity(0.8) : ChatColors.tertiaryText)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.13, alpha: 1) : UIColor(white: 0.92, alpha: 1) }))
+                    .background(ChatColors.toolCardHeaderBg)
 
                     Divider()
 
@@ -2320,7 +2324,7 @@ struct ToolLiveSheet: View {
                             ForEach(chunks, id: \.id) { chunk in
                                 Text(chunk.text)
                                     .font(.system(size: 13, design: .monospaced))
-                                    .foregroundStyle(Color(UIColor.label))
+                                    .foregroundStyle(ChatColors.primaryText)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 14)
                             }
@@ -2328,7 +2332,7 @@ struct ToolLiveSheet: View {
                             LazyRevealChunks(chunks: chunks, resetKey: block.id) { text in
                                 Text(text)
                                     .font(.system(size: 13, design: .monospaced))
-                                    .foregroundStyle(Color(UIColor.label))
+                                    .foregroundStyle(ChatColors.primaryText)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 14)
                             }
@@ -2337,9 +2341,9 @@ struct ToolLiveSheet: View {
                     .textSelection(.enabled)
                     .padding(.vertical, 14)
                 }
-                .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.10, alpha: 1) : UIColor(white: 0.94, alpha: 1) }))
+                .background(ChatColors.toolCardBg)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
 
@@ -2354,22 +2358,22 @@ struct ToolLiveSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: "info.circle")
                             .font(.system(size: 12))
-                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                            .foregroundStyle(ChatColors.secondaryText)
                         Text(fullPath)
                             .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Color(UIColor.label))
+                            .foregroundStyle(ChatColors.primaryText)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer(minLength: 4)
                         Text(sizeLabel)
                             .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Color(UIColor.tertiaryLabel))
+                            .foregroundStyle(ChatColors.tertiaryText)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor(white: 0.95, alpha: 1) }))
+                    .background(ChatColors.toolCardSubtleBg)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
                 }
@@ -2555,7 +2559,7 @@ struct ToolLiveSheet: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.25, alpha: 1) : UIColor(white: 0.82, alpha: 1) }), lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                     .padding(.top, 12)
                     .padding(.bottom, 16)
@@ -2667,7 +2671,7 @@ struct ToolLiveSheet: View {
                             .frame(maxWidth: .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                             .overlay(RoundedRectangle(cornerRadius: 10)
-                                .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
+                                .stroke(ChatColors.divider.opacity(0.5), lineWidth: 0.5))
                             .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                             .contextMenu {
                                 Button { UIPasteboard.general.image = img } label: {
@@ -3044,7 +3048,7 @@ private struct ToolPreviewThumbnail: View {
         // glow read as an alert rather than an accent.
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color(UIColor.separator).opacity(0.4), lineWidth: 0.5)
+                .stroke(ChatColors.divider.opacity(0.4), lineWidth: 0.5)
         )
         .overlay(alignment: .bottom) {
             if isLive && isShell {
@@ -3325,8 +3329,8 @@ private struct ToolPreviewThumbnail: View {
 /// The hairline stroke and the hand-rolled shadow are both dropped on the glass
 /// path: the material renders its own edge and shadow, and stacking the old ones
 /// on top reads as a dark halo plus a doubled border (same finding as the FAB and
-/// composer conversions). Sub-26 keeps the original fill + stroke + shadow
-/// byte-for-byte.
+/// composer conversions). Sub-26 keeps its original material policy, with the
+/// outline shared by the input popups that overlay the bar.
 ///
 /// The bar's content (status icon, title, pager) is *inside* the modified view,
 /// not `.overlay`-ed on it — `.glassEffect` composites the material above the
@@ -3335,25 +3339,33 @@ private struct ToolPreviewThumbnail: View {
 /// is what avoids it here.
 private struct ToolStatusBarSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(ChatThemeStore.key) private var chatThemeId: String = ""
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
     }
 
     func body(content: Content) -> some View {
+        let _ = chatThemeId
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: shape)
         } else if liquidGlassEnabled {
             content
                 .clipShape(shape)
-                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 10))
+                .modifier(LiquidGlassSurface(shape: shape, style: .popup,
+                                           shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
         } else {
             content
-                .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor.systemBackground }))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .background(Color(UIColor { traits in
+                    if let themed = ChatThemeStore.current {
+                        return themed.inputBg.uiColor.resolvedColor(with: traits)
+                    }
+                    return traits.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor.systemBackground
+                }))
+                .clipShape(shape)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color(UIColor.separator).opacity(0.3), lineWidth: 0.5)
+                    shape
+                        .stroke(ChatColors.divider.opacity(0.3), lineWidth: 0.5)
                 )
                 .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.08, alpha: 0.75) : UIColor(white: 0, alpha: 0.12) }), radius: 8, x: 0, y: 4)
         }

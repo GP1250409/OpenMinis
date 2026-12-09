@@ -80,7 +80,12 @@ struct QuotaDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if quota.isRefreshing(instanceId) {
@@ -90,6 +95,8 @@ struct QuotaDetailSheet: View {
                             Task { await refresh() }
                         } label: {
                             Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 15, weight: .medium))
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
                         .accessibilityLabel(Text("Refresh quota"))
                     }

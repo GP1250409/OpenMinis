@@ -60,16 +60,20 @@ struct EnvironmentVariablesView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .searchable(text: $searchText, prompt: "Filter by name")
+        .searchable(
+            text: $searchText,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Filter by name"
+        )
         .navigationTitle("Environment Variables")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showingAddSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                }
+        .nagramSettingsTrailingBar {
+            Button {
+                showingAddSheet = true
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
             }
         }
         .sheet(isPresented: $showingAddSheet, onDismiss: formDismissed) {
@@ -356,11 +360,7 @@ private struct EnvVarFormSheet: View {
                             Label {
                                 Text("Delete Variable")
                             } icon: {
-                                Image(systemName: "trash.fill")
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 21, height: 21)
-                                    .background(.red, in: Circle())
+                                NagramSettingsIconBadge(systemName: "trash.fill", color: .red)
                             }
                         }
                     }
@@ -370,13 +370,21 @@ private struct EnvVarFormSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(mode == .add ? "Add" : "Save") {
+                    Button {
                         onSave(key, value, note.trimmingCharacters(in: .whitespacesAndNewlines),
                                initialEnabled == nil ? nil : enabled)
                         dismiss()
+                    } label: {
+                        Text(mode == .add ? "Add" : "Save")
+                            .modifier(LiquidGlassNavBarPillChrome())
                     }
                     .disabled(!isValid)
                 }

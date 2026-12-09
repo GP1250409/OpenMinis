@@ -36,6 +36,10 @@ extension ContentView {
     /// in-flight + one queued run. The ChatStore cache makes a clean run cheap.
     @MainActor
     func refreshSessionList() {
+        // The first full scan belongs to the initial sidebar, not to an
+        // incidental foreground notification while cold launch is routing or
+        // the incoming chat still needs the serialized ChatStore actor.
+        guard launchSidebarGate == .open else { return }
         // [T-scroll-sync-defer] Publishing a new `sessions` re-diffs the whole
         // home list (50-90 ms with ~2000 rows) even while a chat sits on top of
         // it; never start one under a fling. Every trigger funnels through here.
@@ -70,14 +74,33 @@ extension ContentView {
 
         sessionRefreshInFlight = true
         Task(priority: .utility) { @MainActor in
-            // [T-p1-delegate-task] Hidden child sessions never reach the
-            // sidebar; they are entered from their parent's helper block.
-            sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
-            // [T-ios-moveto-seed] Keep the picker's seed current: this refresh
-            // runs on every list-affecting change, so the snapshot tracks the
-            // sidebar rather than going stale after the first load.
-            ViewModelCache.noteSessionsLoaded(sessions)
-            folders = await ChatStore.shared.listFolders()
+            let initial = !didInitialLoad
+            let start = ProcessInfo.processInfo.systemUptime
+            // Hidden child sessions are entered from their parent's helper block.
+            let loadedSessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
+            let loadedFolders = await ChatStore.shared.listFolders()
+            if initial {
+                // A user can begin scrolling after we start the first fetch.
+                // Stay off the first interaction; apply both lists together.
+                while ChatScrollActivity.isMoving {
+                    try? await Task.sleep(nanoseconds: UInt64(ChatScrollActivity.quietInterval * 1_000_000_000))
+                }
+            }
+            sessions = loadedSessions
+            folders = loadedFolders
+            ViewModelCache.noteSessionsLoaded(loadedSessions)
+            if initial {
+                // For a split launch, reveal the selected row inside its folder
+                // before the sidebar's first visible frame, just as before.
+                if isWideLayout, let sid = selectedSessionId,
+                   let fid = loadedSessions.first(where: { $0.id == sid })?.folderId,
+                   collapsedFolderIds.contains(fid) {
+                    toggleFolderCollapsed(fid)
+                }
+                didInitialLoad = true
+                let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+                AppLogger(category: "LaunchRoute").info("[LaunchRoute] sidebar ready in \(Int(elapsed))ms")
+            }
             sessionRefreshInFlight = false
             lastRefreshFinishedAt = Date()
             if sessionRefreshPending {
@@ -85,6 +108,10 @@ extension ContentView {
                 // Goes back through the scheduler, so a trailing run also
                 // waits out the cooldown instead of starting immediately.
                 refreshSessionList()
+            }
+            if initial {
+                fetchAlarmsIfNeeded()
+                await refreshRemoteDeviceSessions()
             }
         }
     }

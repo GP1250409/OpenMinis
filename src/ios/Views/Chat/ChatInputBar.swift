@@ -256,7 +256,7 @@ private struct VideoLoadingChip: View {
         .frame(width: 64, height: 64)
         .background(ChatColors.secondaryBg)
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolBorder, lineWidth: 0.5))
     }
 }
 
@@ -307,7 +307,7 @@ private struct AttachmentChip: View {
             .frame(width: 64, height: 64)
             .background(ChatColors.secondaryBg)
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolBorder, lineWidth: 0.5))
     }
 
     /// [T-ios-photo-pick-placeholder] Error chip for a photo that failed to load.
@@ -351,7 +351,7 @@ private struct AttachmentChip: View {
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 64, height: 64)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4), lineWidth: 0.5))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolBorder, lineWidth: 0.5))
                         .shadow(color: .black.opacity(0.08), radius: 2, x: 0, y: 1)
 
                     if isVideo {
@@ -460,7 +460,7 @@ private struct AttachmentChip: View {
             .frame(width: 64, height: 64)
             .background(ChatColors.secondaryBg)
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolBorder, lineWidth: 0.5))
 
             Button {
                 onRemove()
@@ -532,7 +532,7 @@ struct PastedTextChipRow: View {
                         .frame(width: 64, height: 64)
                         .background(ChatColors.secondaryBg)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4), lineWidth: 0.5))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolBorder, lineWidth: 0.5))
                         .contentShape(RoundedRectangle(cornerRadius: 8))
                         // The ✕ Button keeps priority for its own hit area; the
                         // rest of the card opens the read-only preview.
@@ -578,7 +578,12 @@ struct PastedTextChipRow: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(AppLocalized("Done")) { previewEntry = nil }
+                        Button {
+                            previewEntry = nil
+                        } label: {
+                            Text(AppLocalized("Done"))
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
                     }
                 }
             }
@@ -616,7 +621,12 @@ struct AttachmentPreviewSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { onDone() }
+                        Button {
+                            onDone()
+                        } label: {
+                            Text("Done")
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
                     }
                 }
         }
@@ -893,7 +903,7 @@ struct UserAttachmentList: View {
             .frame(width: tileSize, height: tileSize)
             .background(ChatColors.secondaryBg)
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolBorder, lineWidth: 0.5))
         }
         .buttonStyle(.plain)
     }
@@ -1009,14 +1019,14 @@ struct QueuedAttachmentPreview: View {
         VStack(spacing: 4) {
             Image(systemName: icon)
                 .font(.title3)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ChatColors.secondaryText)
             Text(fileName)
                 .font(.system(size: 8))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ChatColors.tertiaryText)
                 .lineLimit(1)
         }
         .frame(width: tileSize, height: tileSize)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color(.systemGray5)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(ChatColors.fieldBg(.systemGray5)))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .opacity(0.7)
     }
@@ -1691,6 +1701,7 @@ struct PastableTextView: UIViewRepresentable {
     /// scroll internally while the extra space rendered as dead padding. The
     /// growth cap has to move with the frame.
     var maxHeightOverride: CGFloat?
+    @AppStorage(ChatThemeStore.key) private var chatThemeId: String = ""
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -1700,6 +1711,8 @@ struct PastableTextView: UIViewRepresentable {
         let tv = PastableUITextView()
         tv.delegate = context.coordinator
         tv.font = UIFont.systemFont(ofSize: FontSettings.shared.scaledChatInput(16.5))
+        tv.textColor = ChatColors.primaryTextUIColor
+        tv.tintColor = ChatColors.tintUIColor
         tv.backgroundColor = .clear
         if let maxHeightOverride { tv.maxHeight = maxHeightOverride }
         tv.isScrollEnabled = false
@@ -1769,7 +1782,7 @@ struct PastableTextView: UIViewRepresentable {
         let placeholderLabel = UILabel()
         placeholderLabel.text = placeholder
         placeholderLabel.font = UIFont.systemFont(ofSize: FontSettings.shared.scaledChatInput(16.5))
-        placeholderLabel.textColor = .placeholderText
+        placeholderLabel.textColor = ChatColors.placeholderTextUIColor
         placeholderLabel.tag = 999
         placeholderLabel.numberOfLines = 0
         placeholderLabel.lineBreakMode = .byWordWrapping
@@ -1843,6 +1856,12 @@ struct PastableTextView: UIViewRepresentable {
         // the placeholder. The @Binding writes kept working, which is why
         // the freeze went unnoticed. Standard UIViewRepresentable practice.
         context.coordinator.parent = self
+        let _ = chatThemeId
+        tv.textColor = ChatColors.primaryTextUIColor
+        tv.tintColor = ChatColors.tintUIColor
+        if let placeholderLabel = tv.viewWithTag(999) as? UILabel {
+            placeholderLabel.textColor = ChatColors.placeholderTextUIColor
+        }
         // [T-ipad-composer-resize] Track the growth cap as the user drags. The
         // invalidate is required: `maxHeight` feeds `intrinsicContentSize` and
         // `isScrollEnabled`, neither of which UIKit re-derives on its own, so
@@ -2571,7 +2590,7 @@ struct PastableTextView: UIViewRepresentable {
         private static func attributedHint(_ page: ContextUsageHint.Page, font: UIFont) -> NSAttributedString {
             let attributed = NSMutableAttributedString(
                 string: page.text,
-                attributes: [.font: font, .foregroundColor: UIColor.placeholderText])
+                attributes: [.font: font, .foregroundColor: ChatColors.placeholderTextUIColor])
             let emphasis = UIFont.systemFont(ofSize: font.pointSize, weight: .medium)
             let ns = page.text as NSString
             if let tone = page.tier.highlightColor {

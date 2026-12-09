@@ -289,9 +289,19 @@ struct AddProviderView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 if selectedType != nil {
-                    Button("Back") { goBack() }
+                    Button {
+                        goBack()
+                    } label: {
+                        Text("Back")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 } else {
-                    Button("Cancel") { requestExit() }
+                    Button {
+                        requestExit()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
             // [T-add-provider-unsaved-exit-confirm] Explicit close affordance
@@ -306,6 +316,8 @@ struct AddProviderView: View {
                         requestExit()
                     } label: {
                         Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                     .accessibilityLabel(Text("Cancel"))
                 }

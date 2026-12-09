@@ -59,25 +59,25 @@ struct MemoryManagementView: View {
         }
         .navigationTitle("Memory")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .nagramSettingsTrailingBar {
             // The iOS 17 check lives in `showsForceSync`, not here: an
             // `if #available` inside a ToolbarContentBuilder needs
             // buildLimitedAvailability, which the Xcode 27.1 SDK marks iOS
             // 17.5+, so it no longer compiles for the 16.0 target.
             if showsForceSync {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            if #available(iOS 17.0, *) {
-                                Task { await forceSyncMemory() }
-                            }
-                        } label: {
-                            Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                Menu {
+                    Button {
+                        if #available(iOS 17.0, *) {
+                            Task { await forceSyncMemory() }
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Label(AppLocalized("Force iCloud Sync"),
+                              systemImage: "arrow.triangle.2.circlepath.icloud")
                     }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
                 }
             }
         }
@@ -94,12 +94,12 @@ struct MemoryManagementView: View {
             }
         }
         .animation(.spring(response: 0.3), value: forceSyncToast)
-        .onAppear { loadFiles() }
+        .task { await loadFilesAsync() }
         // Refresh when an inbound iCloud merge / memory_write tool / another
-        // view writes a memory file. Cheap operation (directory list +
-        // per-file mtime/size attrs), safe to run on every notification.
+        // view writes a memory file. Runs off the main thread so directory
+        // scans and file reads never block UI transitions.
         .onReceive(NotificationCenter.default.publisher(for: .memoryFilesDidChange)) { _ in
-            loadFiles()
+            Task { await loadFilesAsync() }
         }
     }
 
@@ -120,38 +120,67 @@ struct MemoryManagementView: View {
         }
     }
 
-    private func loadFiles() {
-        let fm = FileManager.default
+    @MainActor
+    private func loadFilesAsync() async {
         let memDir = AIChatViewModel.minisMemoryPersistentDir
+        let items = await Task.detached(priority: .userInitiated) {
+            Self.scanMemoryFiles(in: memDir)
+        }.value
+        memoryFiles = items
+    }
+
+    private nonisolated static func scanMemoryFiles(in memDir: URL) -> [MemoryFileItem] {
+        let fm = FileManager.default
         try? fm.createDirectory(at: memDir, withIntermediateDirectories: true)
+
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd HH:mm"
 
         // GLOBAL.md always first
         let globalURL = memDir.appendingPathComponent("GLOBAL.md")
         var items: [MemoryFileItem] = []
 
-        let globalModDate = (try? fm.attributesOfItem(atPath: globalURL.path)[.modificationDate] as? Date) ?? Date()
+        let globalAttrs = try? fm.attributesOfItem(atPath: globalURL.path)
+        let globalModDate = (globalAttrs?[.modificationDate] as? Date) ?? Date()
         let globalContent = (try? String(contentsOf: globalURL, encoding: .utf8)) ?? ""
         let globalPreview = firstMemoryLine(from: globalContent)
-        let globalSize = (try? fm.attributesOfItem(atPath: globalURL.path)[.size] as? Int) ?? 0
-        items.append(MemoryFileItem(name: "GLOBAL.md", isGlobal: true, modifiedDate: formatDate(globalModDate), fileSize: formatFileSize(globalSize), preview: globalPreview))
+        let globalSize = (globalAttrs?[.size] as? Int) ?? 0
+        items.append(MemoryFileItem(
+            name: "GLOBAL.md",
+            isGlobal: true,
+            modifiedDate: fmt.string(from: globalModDate),
+            fileSize: formatFileSize(globalSize),
+            preview: globalPreview
+        ))
 
         // Daily logs sorted by name descending
-        if let files = try? fm.contentsOfDirectory(at: memDir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) {
+        if let files = try? fm.contentsOfDirectory(
+            at: memDir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) {
             let dailyFiles = files
                 .filter { $0.pathExtension == "md" && $0.lastPathComponent != "GLOBAL.md" }
                 .sorted { $0.lastPathComponent > $1.lastPathComponent }
 
             for url in dailyFiles {
                 let name = url.lastPathComponent
-                let modDate = (try? fm.attributesOfItem(atPath: url.path)[.modificationDate] as? Date) ?? Date()
-                let size = (try? fm.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+                let attrs = try? fm.attributesOfItem(atPath: url.path)
+                let modDate = (attrs?[.modificationDate] as? Date) ?? Date()
+                let size = (attrs?[.size] as? Int) ?? 0
                 let content = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
                 let preview = firstMemoryLine(from: content)
-                items.append(MemoryFileItem(name: name, isGlobal: false, modifiedDate: formatDate(modDate), fileSize: formatFileSize(size), preview: preview))
+                items.append(MemoryFileItem(
+                    name: name,
+                    isGlobal: false,
+                    modifiedDate: fmt.string(from: modDate),
+                    fileSize: formatFileSize(size),
+                    preview: preview
+                ))
             }
         }
 
-        memoryFiles = items
+        return items
     }
 
     private func deleteFiles(at offsets: IndexSet) {
@@ -167,31 +196,25 @@ struct MemoryManagementView: View {
         memoryFiles.remove(atOffsets: deletable)
     }
 
-    private func firstMemoryLine(from content: String) -> String {
+    private nonisolated static func firstMemoryLine(from content: String) -> String {
         let line = content
             .components(separatedBy: "\n")
             .first { !$0.hasPrefix("<!--") && !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         return String((line ?? "").prefix(100))
     }
 
-    private func formatFileSize(_ bytes: Int) -> String {
+    private nonisolated static func formatFileSize(_ bytes: Int) -> String {
         if bytes < 1024 { return "\(bytes) B" }
         let kb = Double(bytes) / 1024.0
         if kb < 1024 { return String(format: "%.1f KB", kb) }
         let mb = kb / 1024.0
         return String(format: "%.1f MB", mb)
     }
-
-    private func formatDate(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "yyyy-MM-dd HH:mm"
-        return fmt.string(from: date)
-    }
 }
 
 // MARK: - Data Model
 
-private struct MemoryFileItem: Identifiable {
+private struct MemoryFileItem: Identifiable, Sendable {
     let name: String
     let isGlobal: Bool
     let modifiedDate: String
@@ -258,7 +281,7 @@ private struct MemoryFileEditView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(fileName)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .nagramSettingsTrailingBar {
             // [T-global-memory-save-always-visible] Save is ALWAYS visible
             // once the editor is open. Previously it was gated on `hasChanges`,
             // which only flips via `onChange(of: content)`. On macOS a paste
@@ -267,20 +290,15 @@ private struct MemoryFileEditView: View {
             // user had to press Return to reveal it. Keeping it always present
             // sidesteps every input-source quirk. `save()` is a harmless
             // no-op rewrite when nothing changed.
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Save") { save() }
+            Button {
+                save()
+            } label: {
+                Text("Save")
+                    .modifier(LiquidGlassNavBarPillChrome())
             }
         }
-        .onAppear {
-            let fm = FileManager.default
-            let exists = fm.fileExists(atPath: fileURL.path)
-            let attrs = try? fm.attributesOfItem(atPath: fileURL.path)
-            let sz = (attrs?[.size] as? Int) ?? -1
-            let raw = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
-            AppLogger(category: "MemoryEdit").info("[MemoryEdit] onAppear file=\(fileName) isGlobal=\(isGlobal) exists=\(exists) bytes=\(sz) contentChars=\(raw.count) path=\(fileURL.path)")
-            suppressNextChange = true
-            content = raw
-            hasChanges = false
+        .task {
+            await loadContentAsync(isInitial: true)
         }
         // Inbound sync / tool writes may update this file while the user is
         // viewing it. Re-read from disk so the editor doesn't stay stuck on
@@ -291,11 +309,34 @@ private struct MemoryFileEditView: View {
         // already false at that point so re-reading is a harmless no-op.
         .onReceive(NotificationCenter.default.publisher(for: .memoryFilesDidChange)) { _ in
             guard !hasChanges else { return }
-            let fresh = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
-            if fresh != content {
-                suppressNextChange = true
-                content = fresh
-            }
+            Task { await loadContentAsync(isInitial: false) }
+        }
+    }
+
+    @MainActor
+    private func loadContentAsync(isInitial: Bool) async {
+        let url = fileURL
+        let name = fileName
+        let globalFlag = isGlobal
+        let result = await Task.detached(priority: .userInitiated) { () -> (exists: Bool, size: Int, raw: String) in
+            let fm = FileManager.default
+            let exists = fm.fileExists(atPath: url.path)
+            let attrs = try? fm.attributesOfItem(atPath: url.path)
+            let sz = (attrs?[.size] as? Int) ?? -1
+            let raw = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            return (exists, sz, raw)
+        }.value
+
+        if isInitial {
+            AppLogger(category: "MemoryEdit").info("[MemoryEdit] onAppear file=\(name) isGlobal=\(globalFlag) exists=\(result.exists) bytes=\(result.size) contentChars=\(result.raw.count) path=\(url.path)")
+            guard !hasChanges else { return }
+            suppressNextChange = true
+            content = result.raw
+            hasChanges = false
+        } else {
+            guard !hasChanges, result.raw != content else { return }
+            suppressNextChange = true
+            content = result.raw
         }
     }
 

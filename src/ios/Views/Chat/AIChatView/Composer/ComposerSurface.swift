@@ -70,14 +70,15 @@ struct FloatingCircleButtonSurface: ViewModifier {
             content
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
                 .contentShape(Circle())
+                .nagramTouchEffect(pressedScale: 1.09)
         } else {
             content
                 .background {
-                    Color(.systemBackground)
+                    ChatColors.background
                         .opacity(colorScheme == .dark ? 0.8 : legacyLightOpacity)
                         .clipShape(Circle())
                 }
-                .overlay(Circle().stroke(Color.gray.opacity(legacyStrokeOpacity), lineWidth: 0.5))
+                .overlay(Circle().stroke(ChatColors.inputBorder.opacity(legacyStrokeOpacity), lineWidth: 0.5))
                 .shadow(color: .black.opacity(legacyShadowOpacity), radius: legacyShadowRadius, y: 2)
         }
     }
@@ -106,11 +107,115 @@ struct FloatingCircleButtonSurface: ViewModifier {
 /// fill and BOTH shadows byte-for-byte, including the dark-mode-only top shadow
 /// that lifts the bar off the message list.
 enum ComposerGeometry {
-    static let buttonDiameter: CGFloat = 34
-    // [MOD composer-inset] 12 -> 8: button row sits closer to the frame;
-    // corner radius follows (17 + 8 = 25) so the curves stay concentric.
-    static let edgeInset: CGFloat = 8
-    static let cornerRadius: CGFloat = buttonDiameter / 2 + edgeInset
+    /// Horizontal margin from screen edge to the composer card (matches iOS Dock: 12pt).
+    static let horizontalInset: CGFloat = 12
+    /// Bottom margin from the physical screen edge when docked on a rounded-corner
+    /// iPhone (keyboard hidden): 12pt = exact iOS Dock symmetry (L = R = B = 12pt).
+    static let dockBottomInset: CGFloat = 12
+    /// Standard bottom margin above the keyboard or on flat-edge / iPad layouts.
+    static let standardBottomInset: CGFloat = 8
+    /// Outer top padding above the composer card.
+    static let topOuterInset: CGFloat = 8
+
+    /// Hardware display corner radius of the active iPhone screen (0 on flat-edge / iPad).
+    static var deviceDisplayCornerRadius: CGFloat {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return 0 }
+        let screen = UIScreen.main
+        if screen.responds(to: Selector(("_displayCornerRadius"))),
+           let r = screen.value(forKey: "_displayCornerRadius") as? CGFloat,
+           r > 0 {
+            return r
+        }
+        let bounds = screen.bounds
+        let shortSide = min(bounds.width, bounds.height)
+        let longSide = max(bounds.width, bounds.height)
+        switch (Int(shortSide.rounded()), Int(longSide.rounded())) {
+        case (375, 812): return 41.5   // iPhone X/XS/11 Pro (39) / 12-13 mini (44)
+        case (414, 896): return 41.5   // iPhone XR/11/XS Max/11 Pro Max
+        case (390, 844): return 47.33  // iPhone 12/13/14/16e
+        case (428, 926): return 53.33  // iPhone 12-13 Pro Max/14 Plus
+        case (393, 852), (430, 932): return 55.0 // iPhone 14 Pro/15/16
+        case (402, 874), (440, 956): return 62.0 // iPhone 16 Pro/Pro Max
+        default: return 0
+        }
+    }
+
+    /// True on rounded-corner Face ID iPhones where Dock-concentric placement applies.
+    static var usesDockConcentricGeometry: Bool {
+        deviceDisplayCornerRadius >= 30
+    }
+
+    /// Current active window's hardware bottom safe area inset (e.g. 34pt portrait /
+    /// 21pt landscape on Face ID iPhones; 0 on flat-edge devices).
+    static var currentWindowBottomSafeArea: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow)
+            ?? scenes.flatMap(\.windows).first
+        return keyWindow?.safeAreaInsets.bottom ?? 0
+    }
+
+    /// Outer composer corner radius.
+    /// On rounded-corner iPhones: concentric with the hardware display corner at
+    /// 12pt Dock margins (`R_screen - 12`, capped at 38pt so a 1-line composer
+    /// stays well below a semicircle while matching the iOS Dock curve).
+    /// On flat-edge iPhones & iPads: keeps the original 25pt (17 + 8).
+    static var cornerRadius: CGFloat {
+        guard usesDockConcentricGeometry else { return 25 }
+        return min(max(deviceDisplayCornerRadius - horizontalInset, 27), 38)
+    }
+
+    /// Diameter of the 4 bottom circular buttons (+, /, Mic, Send).
+    /// Scales smoothly from 34pt (flat-edge/iPad) to 36–42pt on rounded iPhones
+    /// so the concentric edge inset stays balanced (9–17pt, matching iOS Dock).
+    static var buttonDiameter: CGFloat {
+        guard usesDockConcentricGeometry else { return 34 }
+        let ideal = (cornerRadius - 14) * 2
+        return min(max((ideal / 2).rounded() * 2, 36), 42)
+    }
+
+    /// Uniform horizontal & bottom inset of `inputBottomRow` inside the composer.
+    /// Exact concentric invariant: `buttonDiameter / 2 + edgeInset == cornerRadius`.
+    static var edgeInset: CGFloat {
+        cornerRadius - buttonDiameter / 2
+    }
+
+    /// Spacing between adjacent controls in `inputBottomRow`.
+    static var bottomRowSpacing: CGFloat {
+        usesDockConcentricGeometry ? 10 : 12
+    }
+
+    /// Primary icon point size inside the bottom circular buttons (`+`, `/`, `mic`).
+    static var buttonIconFontSize: CGFloat {
+        buttonDiameter >= 40 ? 19 : 18
+    }
+
+    /// Diameter of the 2 top circular buttons in `InlineVoiceInputView`
+    /// (expand/collapse at top-left, globe/sparkles at top-right).
+    static var voiceTopButtonDiameter: CGFloat {
+        guard usesDockConcentricGeometry else { return 30 }
+        return max(32, buttonDiameter - 4)
+    }
+
+    /// Top inset of the 2 top voice circles. On rounded iPhones, equals
+    /// `cornerRadius - voiceTopButtonDiameter / 2` so the top corners are strictly
+    /// concentric with the composer outer curve AND share the exact center x-axis
+    /// with the bottom `+` and `Send` buttons.
+    static var voiceTopButtonTopInset: CGFloat {
+        guard usesDockConcentricGeometry else { return 10 }
+        return cornerRadius - voiceTopButtonDiameter / 2
+    }
+
+    /// Leading / trailing inset of the 2 top voice circles.
+    static var voiceTopButtonHorizontalInset: CGFloat {
+        guard usesDockConcentricGeometry else { return 12 }
+        return cornerRadius - voiceTopButtonDiameter / 2
+    }
+
+    /// Horizontal padding for the text editor inside the composer so text stays
+    /// cleanly inside the larger Dock top corners.
+    static var textFieldHorizontalPadding: CGFloat {
+        max(16, edgeInset + 2)
+    }
 }
 
 struct ComposerSurface: ViewModifier {
@@ -125,10 +230,14 @@ struct ComposerSurface: ViewModifier {
             content
                 .glassEffect(.regular, in: shape)
                 .clipShape(shape)
-        } else if liquidGlassEnabled, ChatThemeStore.current == nil {
+        } else if liquidGlassEnabled {
             content
                 .clipShape(shape)
-                .modifier(LiquidGlassSurface(shape: shape, style: .composer))
+                .modifier(LiquidGlassSurface(
+                    shape: shape,
+                    style: .composer,
+                    shadowCornerRadius: ComposerGeometry.cornerRadius
+                ))
         } else {
             content
                 .background(shape.fill(ChatColors.inputBg))

@@ -68,11 +68,9 @@ extension AIChatView {
                 }
             }
         }
-        // Single spring drives both popups' show/hide transitions. Short
-        // snappy curve (~0.22s) — instant on `/` / `@` keypress with a
-        // touch of overshoot to read as iOS 26-native.
-        .animation(.spring(response: 0.18, dampingFraction: 0.82), value: vm.showSlashMenu)
-        .animation(.spring(response: 0.18, dampingFraction: 0.82), value: vm.showMentionMenu)
+        // Nagram `CommandChatInputContextPanelNode` spring curve (~0.26s, ζ ≈ 0.86).
+        .animation(.spring(response: 0.26, dampingFraction: 0.86), value: vm.showSlashMenu)
+        .animation(.spring(response: 0.26, dampingFraction: 0.86), value: vm.showMentionMenu)
     }
 
     /// [T-ipad-inputbar-height-zero] Bounds of the window hosting the chat, in
@@ -112,18 +110,13 @@ extension AIChatView {
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) -> some View {
+        // Do NOT wrap live `CABackdropLayer` (`NagramGlassUIView`) in `.compositingGroup()`:
+        // offscreen group rasterization isolates `CABackdropLayer` from sampling
+        // the chat messages and wallpaper underneath.
         content()
-            // .compositingGroup() flattens the popup card (chrome + ScrollView
-            // + rows) into a single rendering layer BEFORE the transition
-            // applies. Without this, SwiftUI animates each child view
-            // independently — the text rows often appear instantly at their
-            // final position while the chrome background slides up behind
-            // them ("text shows first, card catches up"). Forcing a single
-            // compositing pass makes the whole card move/fade as one unit.
-            .compositingGroup()
             .transition(.asymmetric(
-                insertion: .move(edge: .bottom).combined(with: .opacity),
-                removal: .opacity
+                insertion: .offset(y: 26).combined(with: .scale(scale: 0.96, anchor: .bottom)).combined(with: .opacity),
+                removal: .offset(y: 18).combined(with: .scale(scale: 0.97, anchor: .bottom)).combined(with: .opacity)
             ))
     }
 
@@ -333,7 +326,8 @@ extension AIChatView {
             } else if liquidGlassEnabled {
                 content
                     .clipShape(shape)
-                    .modifier(LiquidGlassSurface(shape: shape, style: .popup))
+                    .modifier(LiquidGlassSurface(shape: shape, style: .popup,
+                                               shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
             } else {
                 content
                     .background(.regularMaterial, in: shape)
@@ -393,7 +387,7 @@ extension AIChatView {
                         Capsule().fill(
                             isSelected
                             ? ChatColors.onTint.opacity(0.2)
-                            : Color.primary.opacity(0.07)
+                            : ChatColors.primaryText.opacity(0.07)
                         )
                     )
             }
@@ -458,7 +452,7 @@ extension AIChatView {
 
         private var fill: Color {
             if isSelected { return ChatColors.tint }
-            if isPressed { return Color.primary.opacity(0.08) }
+            if isPressed { return ChatColors.primaryText.opacity(0.08) }
             return Color.clear
         }
     }
@@ -466,8 +460,9 @@ extension AIChatView {
     /// Inset between the popup card edge and the row highlight pills, on all
     /// four sides (the top/bottom share is reserved in slashPickerFixedHeight).
     fileprivate static let popupRowInset: CGFloat = 6
-    /// Corner radius of the `/` and `@` popup card.
-    fileprivate static let popupCornerRadius: CGFloat = 20
+    /// Shared with the tool-status strip so the covered lower outline does
+    /// not peek out with a different corner when `/` or `@` is open.
+    fileprivate static let popupCornerRadius = LiquidGlassPopupMetrics.cornerRadius
 
     /// Single row in the slash command menu.
     private struct SlashCommandRow: View {
@@ -599,7 +594,7 @@ extension AIChatView {
             .padding(2)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? ChatColors.onTint.opacity(0.18) : Color.primary.opacity(0.07))
+                    .fill(isSelected ? ChatColors.onTint.opacity(0.18) : ChatColors.primaryText.opacity(0.07))
             )
         }
     }

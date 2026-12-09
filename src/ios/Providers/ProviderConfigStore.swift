@@ -1678,6 +1678,18 @@ final class ProviderConfigStore: ObservableObject {
             config.modelEntries.filter { $0.providerInstanceId == instanceId && !$0.isHidden })
     }
 
+    /// Single O(M) pass counting non-hidden model entries per provider instance
+    /// without invoking `sortedByReleaseRank` / `ModelReleaseIndex` — used by
+    /// `ProviderInstancesView` rows so pushing Settings > Providers stays O(M).
+    func visibleEntryCountsByInstance() -> [String: Int] {
+        var counts: [String: Int] = [:]
+        counts.reserveCapacity(config.instances.count)
+        for entry in config.modelEntries where !entry.isHidden {
+            counts[entry.providerInstanceId, default: 0] += 1
+        }
+        return counts
+    }
+
     /// [T-model-release-ranking] Release-rank sort that ranks each entry ONCE
     /// (decorate-sort-undecorate), which is what every list-shaped caller should
     /// use instead of `sorted(by: releaseRankOrder)`.

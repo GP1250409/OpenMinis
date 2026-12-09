@@ -56,7 +56,7 @@ enum SkillImportSource: Codable, Equatable {
 }
 // END SkillImportSource
 
-struct Skill: Identifiable {
+struct Skill: Identifiable, Equatable {
     let id: String
     var name: String
     var description: String
@@ -432,14 +432,14 @@ Do not create extraneous files: README.md, INSTALLATION_GUIDE.md, CHANGELOG.md, 
 
     nonisolated static let defaultSkillName = "Untitled Skill"
 
-    struct ParsedSkillMD {
+    struct ParsedSkillMD: Sendable {
         var name: String = SkillStore.defaultSkillName
         var description: String = ""
         var version: String = "1.0.0"
         var body: String = ""
     }
 
-    static func parse(skillMD rawContent: String) -> ParsedSkillMD {
+    nonisolated static func parse(skillMD rawContent: String) -> ParsedSkillMD {
         var result = ParsedSkillMD()
         // Normalize line endings before splitting. A SKILL.md written on
         // Windows uses CRLF (classic Mac editors bare CR); splitting on "\n"
@@ -1426,6 +1426,210 @@ Do not create extraneous files: README.md, INSTALLATION_GUIDE.md, CHANGELOG.md, 
         loadSkills()
     }
 
+    private struct SkillDBSnapshot: Sendable {
+        let id: String
+        let name: String
+        let description: String
+        let version: String
+        let importSourceStr: String
+        let isEnabled: Bool
+        let installedAt: Date
+        let updatedAt: Date
+        let useCount: Double
+    }
+
+    private struct AsyncSkillScanOutcome: Sendable {
+        struct Entry: Sendable {
+            let id: String
+            let name: String
+            let description: String
+            let version: String
+            let importSourceStr: String
+            let isEnabled: Bool
+            let installedAt: Date
+            let updatedAt: Date
+            let body: String
+            let useCount: Double
+            let needsMetaUpdate: Bool
+        }
+        let entries: [Entry]
+        let deleteIds: [String]
+        let circuitBreakerLogs: [String]
+        let orphanIds: [String]
+    }
+
+    /// Non-blocking variant of `reload()` for UI screens (`SkillsManagementView`,
+    /// `SessionSkillsView`). Runs all per-skill `SKILL.md` file reads, YAML
+    /// frontmatter parsing, and directory enumeration off the main thread so
+    /// navigation push transitions never stall.
+    func reloadAsync() async {
+        var rows: [SkillDBSnapshot] = []
+        let sql = "SELECT id, name, description, version, import_source, is_enabled, installed_at, updated_at, use_count FROM skills"
+        var stmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+            defer { sqlite3_finalize(stmt) }
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                rows.append(SkillDBSnapshot(
+                    id: String(cString: sqlite3_column_text(stmt, 0)),
+                    name: String(cString: sqlite3_column_text(stmt, 1)),
+                    description: String(cString: sqlite3_column_text(stmt, 2)),
+                    version: String(cString: sqlite3_column_text(stmt, 3)),
+                    importSourceStr: String(cString: sqlite3_column_text(stmt, 4)),
+                    isEnabled: sqlite3_column_int(stmt, 5) != 0,
+                    installedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6)),
+                    updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 7)),
+                    useCount: sqlite3_column_double(stmt, 8)
+                ))
+            }
+        }
+
+        let skillsDirURL = self.skillsDir
+        let rootfsDirURL = self.rootfsSkillsDir
+        let snapshotIds = Set(rows.map(\.id))
+
+        let outcome = await Task.detached(priority: .userInitiated) { () -> AsyncSkillScanOutcome in
+            let fm = FileManager.default
+            var entries: [AsyncSkillScanOutcome.Entry] = []
+            entries.reserveCapacity(rows.count)
+            var deleteIds: [String] = []
+            var circuitBreakerLogs: [String] = []
+            var cachedBreaker: (storageReady: Bool, totalCustom: Int, missingCustom: Int, tripped: Bool)?
+
+            for row in rows {
+                let skillFile = skillsDirURL.appendingPathComponent(row.id).appendingPathComponent("SKILL.md")
+                var resolvedName = row.name
+                var resolvedDesc = row.description
+                var body = ""
+                var needsMetaUpdate = false
+
+                if let content = try? String(contentsOf: skillFile, encoding: .utf8) {
+                    let parsed = SkillStore.parse(skillMD: content)
+                    body = parsed.body
+                    let nameStale = (row.name == SkillStore.defaultSkillName && parsed.name != SkillStore.defaultSkillName)
+                    let descStale = (row.description == "|" || row.description == ">" || row.description.isEmpty)
+                        && !parsed.description.isEmpty
+                    if nameStale { resolvedName = parsed.name }
+                    if descStale { resolvedDesc = parsed.description }
+                    needsMetaUpdate = nameStale || descStale
+                } else {
+                    let rootfsFile = rootfsDirURL.appendingPathComponent(row.id).appendingPathComponent("SKILL.md")
+                    if let rootfsContent = try? String(contentsOf: rootfsFile, encoding: .utf8) {
+                        let parsed = SkillStore.parse(skillMD: rootfsContent)
+                        body = parsed.body
+                    } else {
+                        let breaker: (storageReady: Bool, totalCustom: Int, missingCustom: Int, tripped: Bool)
+                        if let existing = cachedBreaker {
+                            breaker = existing
+                        } else {
+                            var isDir: ObjCBool = false
+                            let storageReady = fm.fileExists(atPath: skillsDirURL.path, isDirectory: &isDir) && isDir.boolValue
+                            var totalCustom = 0
+                            var missingCustom = 0
+                            for r in rows where r.importSourceStr != "bundled" {
+                                totalCustom += 1
+                                let f1 = skillsDirURL.appendingPathComponent(r.id).appendingPathComponent("SKILL.md")
+                                let f2 = rootfsDirURL.appendingPathComponent(r.id).appendingPathComponent("SKILL.md")
+                                if !fm.fileExists(atPath: f1.path) && !fm.fileExists(atPath: f2.path) {
+                                    missingCustom += 1
+                                }
+                            }
+                            let tripped = storageReady && totalCustom >= 3 && missingCustom >= 3
+                                && (Double(missingCustom) / Double(totalCustom) >= 0.40)
+                            let computed = (storageReady, totalCustom, missingCustom, tripped)
+                            cachedBreaker = computed
+                            breaker = computed
+                        }
+                        if !breaker.storageReady || breaker.tripped {
+                            circuitBreakerLogs.append(
+                                "Circuit breaker tripped or storage unready (\(breaker.missingCustom)/\(breaker.totalCustom) missing). Aborting dbDeleteSkill for \(row.id) to prevent mass data wipe."
+                            )
+                        } else {
+                            deleteIds.append(row.id)
+                            continue
+                        }
+                    }
+                }
+
+                entries.append(AsyncSkillScanOutcome.Entry(
+                    id: row.id,
+                    name: resolvedName,
+                    description: resolvedDesc,
+                    version: row.version,
+                    importSourceStr: row.importSourceStr,
+                    isEnabled: row.isEnabled,
+                    installedAt: row.installedAt,
+                    updatedAt: row.updatedAt,
+                    body: body,
+                    useCount: row.useCount,
+                    needsMetaUpdate: needsMetaUpdate
+                ))
+            }
+
+            var orphanIds: [String] = []
+            if let dirEntries = try? fm.contentsOfDirectory(at: skillsDirURL, includingPropertiesForKeys: [.isDirectoryKey]) {
+                for entry in dirEntries {
+                    guard (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { continue }
+                    let id = entry.lastPathComponent
+                    if !snapshotIds.contains(id) {
+                        orphanIds.append(id)
+                    }
+                }
+            }
+
+            return AsyncSkillScanOutcome(
+                entries: entries,
+                deleteIds: deleteIds,
+                circuitBreakerLogs: circuitBreakerLogs,
+                orphanIds: orphanIds
+            )
+        }.value
+
+        guard !Task.isCancelled else { return }
+
+        for logMsg in outcome.circuitBreakerLogs {
+            AppLogger(category: "SkillStore").error("\(logMsg)")
+        }
+        for id in outcome.deleteIds {
+            dbDeleteSkill(id: id)
+        }
+
+        // Preserve any in-memory toggle/useCount edits made while the disk scan was running.
+        let liveById = Dictionary(uniqueKeysWithValues: skills.map { ($0.id, $0) })
+        let liveIds = Set(liveById.keys)
+        var loaded: [Skill] = []
+        loaded.reserveCapacity(outcome.entries.count)
+        for e in outcome.entries {
+            if e.needsMetaUpdate {
+                dbUpdateSkillMeta(id: e.id, name: e.name, description: e.description, version: e.version, updatedAt: e.updatedAt)
+            }
+            let live = liveById[e.id]
+            loaded.append(Skill(
+                id: e.id,
+                name: e.name,
+                description: e.description,
+                version: e.version,
+                importSource: SkillImportSource.fromDB(e.importSourceStr),
+                isEnabled: live?.isEnabled ?? e.isEnabled,
+                installedAt: e.installedAt,
+                updatedAt: e.updatedAt,
+                body: e.body,
+                useCount: live?.useCount ?? e.useCount
+            ))
+        }
+        // Keep any brand-new skill imported into memory while the scan was in flight.
+        for liveSkill in skills where !snapshotIds.contains(liveSkill.id) && liveIds.contains(liveSkill.id) {
+            if !loaded.contains(where: { $0.id == liveSkill.id }) {
+                loaded.append(liveSkill)
+            }
+        }
+        if skills != loaded {
+            skills = loaded
+        }
+        for orphanId in outcome.orphanIds {
+            reconcileOrphanSkill(id: orphanId)
+        }
+    }
+
     /// Rescan disk vs the previous in-memory snapshot, then markDirty
     /// for every skill whose on-disk state diverged (new SKILL.md
     /// appeared, contents changed, or the directory disappeared
@@ -1527,7 +1731,7 @@ Do not create extraneous files: README.md, INSTALLATION_GUIDE.md, CHANGELOG.md, 
     }
 
     private func loadSkills() {
-        skills.removeAll()
+        var loaded: [Skill] = []
 
         // 1. Load skills already registered in the DB
         var knownIds = Set<String>()
@@ -1641,9 +1845,13 @@ Do not create extraneous files: README.md, INSTALLATION_GUIDE.md, CHANGELOG.md, 
                     body: body,
                     useCount: useCount
                 )
-                skills.append(skill)
+                loaded.append(skill)
                 knownIds.insert(id)
             }
+        }
+
+        if skills != loaded {
+            skills = loaded
         }
 
         // 2. Discover skills on disk that are not in the DB (e.g. created by agent in a session)

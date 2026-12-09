@@ -84,7 +84,7 @@ extension AIChatView {
                         .tint(ChatColors.caution)
                     Text("Waiting for other tasks to complete...")
                         .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ChatColors.secondaryText)
                 }
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
@@ -177,8 +177,13 @@ extension AIChatView {
                 ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal)
             }
             .frame(maxWidth: maxContentWidth)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .background(
+                LiquidGlassAnchorProbeView(probe: composerAnchorProbe)
+                    .allowsHitTesting(false)
+            )
+            .padding(.horizontal, ComposerGeometry.horizontalInset)
+            .padding(.top, ComposerGeometry.topOuterInset)
+            .padding(.bottom, ComposerGeometry.usesDockConcentricGeometry ? ComposerGeometry.dockBottomInset : ComposerGeometry.standardBottomInset)
             // [T-ios-geometry-observer-crash] onGeometryChange replaces the
             // GeometryReader scaffold (async-renderer SIGTRAP — see the
             // floating-bar site). Fires with the initial value too, so the
@@ -275,6 +280,7 @@ extension AIChatView {
                             inputBarHeight = settled
                             AppLogger(category: "InputBarLayout").info("inputBarHeight SEED-CORRECTED \(newH)→\(settled) — seed had caught an animation frame")
                         }
+                        inputBarHeightDebounce = nil
                     }
                     return
                 }
@@ -287,6 +293,12 @@ extension AIChatView {
                 // post-animation value.
                 guard onscreen else {
                     AppLogger(category: "InputBarLayout").info("inputBarHeight discarded=\(newH) offscreen x=\(Int(frame.minX))…\(Int(frame.maxX)) win=\(Int(hostWindow.minX))…\(Int(hostWindow.maxX))")
+                    return
+                }
+                // Position-only move (e.g. keyboard pushing the composer up/down):
+                // height matches the committed value and no resize debounce is
+                // pending, so skip arming a 380ms commit cycle.
+                if abs(newH - inputBarHeight) <= 0.5, inputBarHeightDebounce == nil {
                     return
                 }
                 inputBarHeightDebounce?.cancel()
@@ -334,6 +346,7 @@ extension AIChatView {
                         inputBarHeight = settled
                         AppLogger(category: "InputBarLayout").info("inputBarHeight CORRECTED \(committed)→\(settled) — commit had caught an animation-tail frame")
                     }
+                    inputBarHeightDebounce = nil
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -496,20 +509,34 @@ extension AIChatView {
                     }
             )
         }
-        .background(
-            // Fade from transparent (top) to solid background (bottom half)
-            // so scrolling content doesn't bleed through below the input bar,
-            // while keeping the gap between tool status bar and input bar clear.
-            LinearGradient(
-                stops: [
-                    .init(color: ChatColors.background.opacity(0), location: 0),
-                    .init(color: ChatColors.background, location: 0.8),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
+        .background {
+            // Nagram `ChatControllerNode` bottom edge transition (`edge: .bottom`,
+            // `size: 60.0`, `blur: false`): extends 20pt above `inputBar` and
+            // covers the bottom safe-area band, cloning the active wallpaper in
+            // window coordinates (or fading into `ChatColors.background`).
+            let extraTop: CGFloat = 20
+            let extraBottom: CGFloat = 44
+            GeometryReader { geo in
+                let totalH = max(1, geo.size.height + extraTop + extraBottom)
+                NagramChatEdgeEffect(edge: .bottom, featherHeight: 60, blur: false)
+                    .frame(width: geo.size.width, height: totalH)
+                    .offset(y: -extraTop)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
+}
+
+/// Reference box for `inputBar` geometry telemetry and debounce tasks so
+/// position-only `frame.origin.y` changes during keyboard movement never
+/// invalidate `AIChatView.body`.
+final class InputBarGeometryBookkeeping {
+    var latestFrameH: CGFloat = 0
+    var tick: Int = 0
+    var lastAt: CFAbsoluteTime?
+    var debounceTask: Task<Void, Never>?
+    var healthProbe: Task<Void, Never>?
 }
 
 private struct MoveToPillSurface: ViewModifier {
@@ -522,6 +549,7 @@ private struct MoveToPillSurface: ViewModifier {
             content
                 .clipShape(Capsule())
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
+                .nagramTouchEffect()
         } else {
             content
                 .background(.ultraThinMaterial)

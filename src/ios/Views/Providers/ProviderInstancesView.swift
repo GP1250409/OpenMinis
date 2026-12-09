@@ -5,11 +5,13 @@ import UniformTypeIdentifiers
 /// Replaces the old ProvidersView for the new multi-instance model.
 struct ProviderInstancesView: View {
     @ObservedObject private var store = ProviderConfigStore.shared
+    @ObservedObject private var credentialCache = ProviderRowCredentialCache.shared
     @State private var showAddProvider = false
     @State private var showImportFile = false
     @State private var importMessage: String?
     @State private var showImportResult = false
     @State private var forceSyncToast: String?
+    @State private var editMode: EditMode = .inactive
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     /// [T-provider-group-swipe-actions] Swipe-to-edit target. Value-driven so
@@ -20,8 +22,12 @@ struct ProviderInstancesView: View {
     /// alert — a provider carries API keys and every model entry under it, so
     /// it must never be a one-swipe irreversible act.
     @State private var pendingDeleteInstance: ProviderInstance?
+    @State private var shadowVoiceRows: [ProviderConfigStore.ShadowVoiceProvider] = []
+    @State private var foldedShadowDuplicates: Bool = false
 
     var body: some View {
+        let instancesByType = Dictionary(grouping: store.instances, by: \.providerType)
+        let entryCounts = store.visibleEntryCountsByInstance()
         List {
             // [T-mimo-shadow-voice] EVERY instance appears under its providerType
             // section now (no voice-only exclusion) — a mixed vendor like MiMo
@@ -29,14 +35,16 @@ struct ProviderInstancesView: View {
             // visibility"). Pure-voice vendors (ElevenLabs etc.) still appear here
             // too; they just have no usable text models, which is expected.
             ForEach(ProviderType.allCases, id: \.self) { type in
-                let instancesOfType = store.instances.filter { $0.providerType == type }
-                if !instancesOfType.isEmpty {
+                if let instancesOfType = instancesByType[type], !instancesOfType.isEmpty {
                     Section(type.displayName) {
                         ForEach(instancesOfType) { instance in
                             NavigationLink {
                                 ProviderInstanceDetailView(instanceId: instance.id)
                             } label: {
-                                InstanceRow(instance: instance)
+                                InstanceRow(
+                                    instance: instance,
+                                    modelCount: entryCounts[instance.id] ?? 0
+                                )
                             }
                             // [T-provider-group-swipe-actions] Swipe actions and
                             // `.onMove` coexist without extra work: UIKit routes a
@@ -60,7 +68,7 @@ struct ProviderInstancesView: View {
                                 } label: {
                                     Label("Edit", systemImage: "pencil")
                                 }
-                                .tint(.blue)
+                                .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
                             }
                         }
                         .onMove { source, destination in
@@ -74,10 +82,9 @@ struct ProviderInstancesView: View {
             // instances on the same host show one row (shares that instance's
             // credential/endpoint). Tapping opens the shadow detail (voice models
             // + a "disable this voice row" toggle).
-            let shadows = store.shadowVoiceProviders()
-            if !shadows.isEmpty {
+            if !shadowVoiceRows.isEmpty {
                 Section("Voice Services") {
-                    if store.hasFoldedShadowDuplicates() {
+                    if foldedShadowDuplicates {
                         // Non-destructive hint: same MiMo service configured twice.
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "info.circle")
@@ -88,7 +95,7 @@ struct ProviderInstancesView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    ForEach(shadows) { shadow in
+                    ForEach(shadowVoiceRows) { shadow in
                         NavigationLink {
                             ShadowVoiceProviderDetailView(instanceId: shadow.instanceId)
                         } label: {
@@ -116,87 +123,99 @@ struct ProviderInstancesView: View {
                 }
             }
         }
+        .environment(\.editMode, $editMode)
+        .onChange(of: store.instances.isEmpty) { isEmpty in
+            if isEmpty && editMode.isEditing {
+                editMode = .inactive
+            }
+        }
         .navigationTitle("Providers")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .nagramSettingsTrailingBar {
+            // Follow Nagram / iOS 26 navigation bar rule: keep ONLY the `<` back
+            // capsule on the leading edge and place Edit as an independent glass
+            // text pill beside the trailing `+` circle.
             if !store.instances.isEmpty {
-                ToolbarItem(placement: .topBarLeading) {
-                    EditButton()
+                Button {
+                    withAnimation {
+                        editMode = editMode.isEditing ? .inactive : .active
+                    }
+                } label: {
+                    Text(editMode.isEditing ? "Done" : "Edit")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                if #available(iOS 26.0, *) {
-                    Menu {
-                        Button {
-                            showAddProvider = true
-                        } label: {
-                            Label(AppLocalized("Add Provider"), systemImage: "plus")
-                        }
-                        Button {
-                            showImportFile = true
-                        } label: {
-                            Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
-                        }
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            Divider()
-                            Button {
-                                Task { await forceSyncProviders() }
-                            } label: {
-                                Label(AppLocalized("Force iCloud Sync"),
-                                      systemImage: "arrow.triangle.2.circlepath.icloud")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                } else if liquidGlassEnabled {
+            if #available(iOS 26.0, *) {
+                Menu {
                     Button {
-                        var primary: [LiquidGlassMenuItem] = [
-                            LiquidGlassMenuItem(title: AppLocalized("Add Provider"), systemImage: "plus") {
-                                showAddProvider = true
-                            },
-                            LiquidGlassMenuItem(title: AppLocalized("Import Provider"), systemImage: "square.and.arrow.down") {
-                                showImportFile = true
-                            },
-                        ]
-                        var sections = [LiquidGlassMenuSection(items: primary)]
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            sections.append(LiquidGlassMenuSection(items: [
-                                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
-                                    Task { await forceSyncProviders() }
-                                }
-                            ]))
-                        }
-                        LiquidGlassPopoverMenu.present(sections: sections)
+                        showAddProvider = true
                     } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                        Label(AppLocalized("Add Provider"), systemImage: "plus")
                     }
-                } else {
-                    Menu {
+                    Button {
+                        showImportFile = true
+                    } label: {
+                        Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
+                    }
+                    if #available(iOS 17.0, *), iCloudSyncEnabled {
+                        Divider()
                         Button {
+                            Task { await forceSyncProviders() }
+                        } label: {
+                            Label(AppLocalized("Force iCloud Sync"),
+                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+            } else if liquidGlassEnabled {
+                Button {
+                    let primary: [LiquidGlassMenuItem] = [
+                        LiquidGlassMenuItem(title: AppLocalized("Add Provider"), systemImage: "plus") {
                             showAddProvider = true
-                        } label: {
-                            Label(AppLocalized("Add Provider"), systemImage: "plus")
-                        }
-                        Button {
+                        },
+                        LiquidGlassMenuItem(title: AppLocalized("Import Provider"), systemImage: "square.and.arrow.down") {
                             showImportFile = true
-                        } label: {
-                            Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
-                        }
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            Divider()
-                            Button {
+                        },
+                    ]
+                    var sections = [LiquidGlassMenuSection(items: primary)]
+                    if #available(iOS 17.0, *), iCloudSyncEnabled {
+                        sections.append(LiquidGlassMenuSection(items: [
+                            LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
                                 Task { await forceSyncProviders() }
-                            } label: {
-                                Label(AppLocalized("Force iCloud Sync"),
-                                      systemImage: "arrow.triangle.2.circlepath.icloud")
                             }
-                        }
-                    } label: {
-                        Image(systemName: "plus")
+                        ]))
                     }
+                    LiquidGlassPopoverMenu.present(sections: sections)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
+                }
+            } else {
+                Menu {
+                    Button {
+                        showAddProvider = true
+                    } label: {
+                        Label(AppLocalized("Add Provider"), systemImage: "plus")
+                    }
+                    Button {
+                        showImportFile = true
+                    } label: {
+                        Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
+                    }
+                    if #available(iOS 17.0, *), iCloudSyncEnabled {
+                        Divider()
+                        Button {
+                            Task { await forceSyncProviders() }
+                        } label: {
+                            Label(AppLocalized("Force iCloud Sync"),
+                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "plus")
                 }
             }
         }
@@ -284,6 +303,15 @@ struct ProviderInstancesView: View {
             }
         }
         .animation(.spring(response: 0.3), value: forceSyncToast)
+        .task(id: "\(store.authRevision)-\(store.instances.count)-\(store.modelEntries.count)-\(credentialCache.invalidationGeneration)") {
+            ProviderRowCredentialCache.shared.prewarmAsync(
+                instances: store.instances,
+                revision: store.authRevision
+            )
+            let computedShadows = store.shadowVoiceProviders()
+            shadowVoiceRows = computedShadows
+            foldedShadowDuplicates = computedShadows.isEmpty ? false : store.hasFoldedShadowDuplicates()
+        }
     }
 
     @available(iOS 17.0, *)
@@ -359,10 +387,10 @@ struct ProviderInstancesView: View {
 /// write/delete) makes invalidation exact: the UI still updates immediately after
 /// the user adds or removes a key. The TTL is only a backstop for credential
 /// changes that happen outside the app (Keychain iCloud sync).
-final class ProviderRowCredentialCache: @unchecked Sendable {
+final class ProviderRowCredentialCache: ObservableObject, @unchecked Sendable {
     static let shared = ProviderRowCredentialCache()
 
-    struct Display {
+    struct Display: Equatable, Sendable {
         let isConfigured: Bool
         let summary: String
         /// [T-oauth-keep-credentials] OAuth credential kept but its refresh was
@@ -370,11 +398,28 @@ final class ProviderRowCredentialCache: @unchecked Sendable {
         var needsReauth = false
     }
 
-    /// Backstop only — `authRevision` is the primary invalidation signal.
-    private static let ttl: TimeInterval = 15
+    struct ProbeDescriptor: Sendable {
+        let id: String
+        let credentialType: ProviderCredential
+        let providerType: ProviderType
+        let allowsEmptyAPIKey: Bool
+    }
+
+    /// Bumped on `@MainActor` when async Keychain probes populate the cache so
+    /// visible `InstanceRow`s refresh without ever blocking `body` on IPC.
+    @MainActor @Published private(set) var cacheRevision: UInt = 0
+    /// Bumped only by `invalidateAll()` (foreground / Keychain iCloud view-change)
+    /// so an already-open `ProviderInstancesView` re-triggers async prewarm
+    /// without looping when `cacheRevision` increments after probe completion.
+    @MainActor @Published private(set) var invalidationGeneration: UInt = 0
+
+    /// Generous backstop TTL (5 min); primary invalidation is exact via
+    /// `authRevision` + `invalidateAll()` on foreground / Keychain view-change.
+    private static let ttl: TimeInterval = 300
 
     private let lock = NSLock()
     private var entries: [String: (value: Display, revision: UInt, at: Date)] = [:]
+    private var inFlightIds: Set<String> = []
 
     private init() {}
 
@@ -385,96 +430,150 @@ final class ProviderRowCredentialCache: @unchecked Sendable {
     func invalidateAll() {
         lock.lock()
         entries.removeAll()
+        inFlightIds.removeAll()
         lock.unlock()
+        Task { @MainActor [weak self] in
+            self?.invalidationGeneration &+= 1
+            self?.cacheRevision &+= 1
+        }
     }
 
-    func value(for instanceId: String, revision: UInt, probe: () -> Display) -> Display {
+    /// Non-blocking O(1) lookup for SwiftUI `body` — never blocks the main
+    /// thread on `SecItemCopyMatching`.
+    func cachedValue(for instanceId: String, revision: UInt) -> Display? {
         let now = Date()
         lock.lock()
+        defer { lock.unlock() }
         if let e = entries[instanceId], e.revision == revision,
            now.timeIntervalSince(e.at) < Self.ttl {
-            lock.unlock()
             return e.value
         }
-        lock.unlock()
+        return nil
+    }
 
-        // Probe runs OUTSIDE the lock — it does Keychain XPC and must not
-        // serialize concurrent probes for different instances.
-        let fresh = probe()
-
+    /// Prewarms any missing or stale provider rows off the main thread so
+    /// pushing `ProviderInstancesView` pays zero main-thread Keychain XPC.
+    @MainActor
+    func prewarmAsync(instances: [ProviderInstance], revision: UInt) {
+        let now = Date()
+        var pending: [ProbeDescriptor] = []
         lock.lock()
-        entries[instanceId] = (fresh, revision, now)
+        for inst in instances {
+            if let e = entries[inst.id], e.revision == revision,
+               now.timeIntervalSince(e.at) < Self.ttl {
+                continue
+            }
+            if inFlightIds.contains(inst.id) { continue }
+            inFlightIds.insert(inst.id)
+            pending.append(ProbeDescriptor(
+                id: inst.id,
+                credentialType: inst.credentialType,
+                providerType: inst.providerType,
+                allowsEmptyAPIKey: inst.allowsEmptyAPIKey
+            ))
+        }
         lock.unlock()
-        return fresh
+        guard !pending.isEmpty else { return }
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self else { return }
+            var results: [(String, Display)] = []
+            results.reserveCapacity(pending.count)
+            for desc in pending {
+                let display = await Self.probeDescriptor(desc)
+                results.append((desc.id, display))
+            }
+            let stampedAt = Date()
+            self.lock.lock()
+            for (id, display) in results {
+                self.entries[id] = (display, revision, stampedAt)
+                self.inFlightIds.remove(id)
+            }
+            self.lock.unlock()
+            await MainActor.run {
+                self.cacheRevision &+= 1
+            }
+        }
+    }
+
+    private static func probeDescriptor(_ desc: ProbeDescriptor) async -> Display {
+        switch desc.credentialType {
+        case .apiKey:
+            let key = ProviderKeychainHelper.loadAPIKey(instanceId: desc.id)
+            if key == nil, desc.allowsEmptyAPIKey {
+                let summary = await MainActor.run { AppLocalized("No key required") }
+                return Display(isConfigured: true, summary: summary, needsReauth: false)
+            }
+            let summary: String
+            if let key {
+                summary = maskKey(key)
+            } else {
+                summary = await MainActor.run { AppLocalized("No API key") }
+            }
+            return Display(isConfigured: key != nil, summary: summary, needsReauth: false)
+        case .oauth:
+            let hasManualToken = ProviderKeychainHelper.loadOAuthString(instanceId: desc.id, account: "manual-oauth-token") != nil
+            let authed: Bool
+            if hasManualToken {
+                authed = true
+            } else {
+                authed = await MainActor.run {
+                    Self.probeOAuthAuthenticated(instanceId: desc.id, providerType: desc.providerType)
+                }
+            }
+            let needsReauth = authed && ProviderKeychainHelper.oauthNeedsReauth(instanceId: desc.id)
+            let configured = authed && !needsReauth
+            let summary = await MainActor.run {
+                needsReauth ? AppLocalized("Sign-in expired")
+                    : authed ? AppLocalized("Authenticated")
+                    : AppLocalized("Not authenticated")
+            }
+            return Display(isConfigured: configured, summary: summary, needsReauth: needsReauth)
+        }
+    }
+
+    @MainActor
+    private static func probeOAuthAuthenticated(instanceId: String, providerType: ProviderType) -> Bool {
+        switch providerType {
+        case .anthropic: return ClaudeOAuthManager.shared.isAuthenticated(instanceId: instanceId)
+        case .gemini: return GeminiOAuthManager.shared.isAuthenticated(instanceId: instanceId)
+        case .openAI: return CodexOAuthManager.shared.isAuthenticated(instanceId: instanceId)
+        case .antigravity: return AntigravityOAuthManager.shared.isAuthenticated(instanceId: instanceId)
+        case .openRouter: return OpenRouterOAuthManager.shared.isAuthenticated(instanceId: instanceId)
+        case .openAIResponses: return false // API key only
+        case .xAI: return XAIOAuthManager.shared.isAuthenticated(instanceId: instanceId)
+        case .kimiCode: return KimiOAuthManager.shared.isAuthenticated(instanceId: instanceId)
+        case .githubCopilot: return CopilotOAuthManager.shared.isAuthenticated(instanceId: instanceId)
+        case .unsupported: return false // synced from newer build
+        }
+    }
+
+    private static func maskKey(_ key: String) -> String {
+        guard key.count > 8 else { return "****" }
+        return String(key.prefix(6)) + "..." + String(key.suffix(4))
     }
 }
 
 private struct InstanceRow: View {
     let instance: ProviderInstance
+    let modelCount: Int
     @ObservedObject private var store = ProviderConfigStore.shared
+    @ObservedObject private var credentialCache = ProviderRowCredentialCache.shared
 
-    /// Both display properties come from one cached probe, so a body pass costs
-    /// zero Keychain round-trips once warm.
+    /// Pure in-memory read — zero Keychain IPC on the main thread during push.
+    /// Prewarmed asynchronously when Settings opens and on `ProviderInstancesView`
+    /// `.task`; falls back to a neutral placeholder until the async probe lands.
     private var credentialDisplay: ProviderRowCredentialCache.Display {
-        ProviderRowCredentialCache.shared.value(for: instance.id, revision: store.authRevision) {
-            let configured: Bool
-            let summary: String
-            var needsReauth = false
-            switch instance.credentialType {
-            case .apiKey:
-                // Single Keychain read serves BOTH the dot and the masked subtitle;
-                // previously these were two independent reads of the same item.
-                let key = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id)
-                // [T-empty-key-compat-endpoints] A keyless third-party
-                // compatible endpoint is configured-by-definition; say so
-                // instead of the alarming "No API key".
-                if key == nil, instance.allowsEmptyAPIKey {
-                    configured = true
-                    summary = AppLocalized("No key required")
-                } else {
-                    configured = key != nil
-                    summary = key.map(Self.maskKey) ?? AppLocalized("No API key")
-                }
-            case .oauth:
-                let authed = Self.probeOAuthAuthenticated(instance)
-                needsReauth = authed && ProviderKeychainHelper.oauthNeedsReauth(instanceId: instance.id)
-                configured = authed && !needsReauth
-                summary = needsReauth ? AppLocalized("Sign-in expired")
-                    : authed ? AppLocalized("Authenticated")
-                    : AppLocalized("Not authenticated")
-            }
-            return .init(isConfigured: configured, summary: summary, needsReauth: needsReauth)
+        _ = credentialCache.cacheRevision
+        if let cached = credentialCache.cachedValue(for: instance.id, revision: store.authRevision) {
+            return cached
         }
+        return .init(isConfigured: false, summary: "…", needsReauth: false)
     }
 
     private var isConfigured: Bool { credentialDisplay.isConfigured }
 
     private var credentialSummary: String { credentialDisplay.summary }
-
-    /// The uncached OAuth probe. `static` so the cache closure can call it without
-    /// capturing `self` (the row is a short-lived struct; the cache outlives it).
-    private static func probeOAuthAuthenticated(_ instance: ProviderInstance) -> Bool {
-        // Manual OAuth token is always considered authenticated
-        if ProviderKeychainHelper.loadOAuthString(instanceId: instance.id, account: "manual-oauth-token") != nil {
-            return true
-        }
-        switch instance.providerType {
-        case .anthropic: return ClaudeOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .gemini: return GeminiOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .openAI: return CodexOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .antigravity: return AntigravityOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .openRouter: return OpenRouterOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .openAIResponses: return false // API key only
-        case .xAI: return XAIOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .kimiCode: return KimiOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .githubCopilot: return CopilotOAuthManager.shared.isAuthenticated(instanceId: instance.id)
-        case .unsupported: return false // synced from newer build
-        }
-    }
-
-    private var modelCount: Int {
-        store.visibleEntries(for: instance.id).count
-    }
 
     var body: some View {
         let _ = store.authRevision  // subscribe to OAuth state changes
@@ -519,13 +618,6 @@ private struct InstanceRow: View {
             }
         }
         .padding(.vertical, 2)
-    }
-
-    /// `static` (was an instance method) so the credential-cache probe closure can
-    /// call it without capturing `self`. Pure function — no behaviour change.
-    private static func maskKey(_ key: String) -> String {
-        guard key.count > 8 else { return "****" }
-        return String(key.prefix(6)) + "..." + String(key.suffix(4))
     }
 }
 

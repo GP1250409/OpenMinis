@@ -274,7 +274,12 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTheme) private var appTheme
+    @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var layoutDirection
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @StateObject private var barHoldState = NagramChatLegacyBarHoldState()
 
     private var isActive: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -285,14 +290,15 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
         if isActive {
             ZStack(alignment: .center) {
                 HStack(spacing: 0) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
-                            .modifier(LiquidGlassNavBarIconChrome(diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight))
-                    }
-                    .accessibilityLabel(AppLocalized("Back"))
+                    NagramChatBackCapsuleButton(
+                        diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight,
+                        accessibilityLabel: AppLocalized("Back"),
+                        onTap: { dismiss() }
+                    )
+                    .frame(
+                        width: LiquidGlassNavBarMetrics.chatCapsuleHeight,
+                        height: LiquidGlassNavBarMetrics.chatCapsuleHeight
+                    )
 
                     Spacer(minLength: 8)
 
@@ -305,12 +311,132 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                         )
                     }
                 }
+                .opacity(barHoldState.isHeld ? 0.0 : 1.0)
                 title()
+                    .opacity(barHoldState.isCenterHeld ? 0.0 : 1.0)
             }
             .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.vertical, 2)
+            .background(
+                NagramChatLegacyBarProbe(
+                    holdState: barHoldState,
+                    titleContentOnly: AnyView(
+                        title()
+                            .environment(\.nagramSuppressGlassSurface, true)
+                            .environment(\.colorScheme, colorScheme)
+                            .environment(\.appTheme, appTheme)
+                            .environment(\.locale, locale)
+                            .environment(\.layoutDirection, layoutDirection)
+                            .allowsHitTesting(false)
+                    )
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            )
         }
+    }
+}
+
+/// Pure UIKit chat back capsule button matching `NagramSettingsBackCapsuleButton`
+/// and `ChatTrailingMenuButton.HitPaddedButton`: real `UIButton` +
+/// `NagramGlassUIView` (`usesWallpaperTint = true`) + `NagramHighlightGestureRecognizer`
+/// driving 120fps CoreAnimation `CASpringAnimation(keyPath: "sublayerTransform")`
+/// with `+20pt` liquid swell, rubber stretch, radial highlight, and live press
+/// state handoff to `NagramMainNavPlatterCoordinator`.
+private struct NagramChatBackCapsuleButton: UIViewRepresentable {
+    let diameter: CGFloat
+    let accessibilityLabel: String
+    let onTap: () -> Void
+
+    final class BackButton: UIButton {
+        private let glassView = NagramGlassUIView()
+        private let chevronView = UIImageView()
+        private var highlightRecognizer: NagramHighlightGestureRecognizer?
+        private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+        var diameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
+        var onTap: (() -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            clipsToBounds = false
+
+            glassView.cornerMode = .capsule
+            glassView.showsShadow = true
+            glassView.suppressesShadowInLightMode = false
+            glassView.usesWallpaperTint = true
+            glassView.isUserInteractionEnabled = false
+            addSubview(glassView)
+
+            let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+            chevronView.image = UIImage(systemName: "chevron.left", withConfiguration: cfg)
+            chevronView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+            chevronView.contentMode = .center
+            chevronView.isUserInteractionEnabled = false
+            addSubview(chevronView)
+
+            let rec = NagramHighlightGestureRecognizer(target: nil, action: nil)
+            rec.touchEffectView = self
+            rec.glassView = glassView
+            rec.sizeIncrease = NagramTouchPhysics.defaultSizeIncrease
+            addGestureRecognizer(rec)
+            highlightRecognizer = rec
+
+            addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+
+            themeObserver = NotificationCenter.default.addObserver(
+                forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.chevronView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+                    self?.glassView.applyColors()
+                }
+            }
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        deinit {
+            if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        }
+
+        override var intrinsicContentSize: CGSize {
+            CGSize(width: diameter, height: diameter)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            glassView.frame = bounds
+            // Optical -0.5pt shift centers `<` inside the circular glass silhouette.
+            chevronView.frame = CGRect(x: -0.5, y: 0, width: bounds.width, height: bounds.height)
+        }
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            let pad = max(0, (44.0 - min(bounds.width, bounds.height)) * 0.5)
+            return bounds.insetBy(dx: -pad, dy: -pad).contains(point)
+        }
+
+        @objc private func handleTap() {
+            onTap?()
+        }
+    }
+
+    func makeUIView(context: Context) -> BackButton {
+        let btn = BackButton(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
+        btn.diameter = diameter
+        btn.accessibilityLabel = accessibilityLabel
+        btn.onTap = onTap
+        return btn
+    }
+
+    func updateUIView(_ uiView: BackButton, context: Context) {
+        uiView.diameter = diameter
+        uiView.accessibilityLabel = accessibilityLabel
+        uiView.onTap = onTap
     }
 }
 
@@ -687,21 +813,44 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         static let minimumTouchSize: CGFloat = 44
         static let glassDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
         private var glassDisc: LiquidGlassUIKitDiscView?
-        private var glassObserver: NSObjectProtocol?
+        private nonisolated(unsafe) var glassObserver: NSObjectProtocol?
+        private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
         var onLegacyGlassTap: (() -> Void)?
 
         deinit {
             if let glassObserver {
                 NotificationCenter.default.removeObserver(glassObserver)
             }
+            if let themeObserver {
+                NotificationCenter.default.removeObserver(themeObserver)
+            }
+        }
+
+        func setupThemeObserverIfNeeded() {
+            guard themeObserver == nil else { return }
+            themeObserver = NotificationCenter.default.addObserver(
+                forName: .chatThemeChanged,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.tintColor = ChatColors.primaryTextUIColor
+                }
+            }
         }
 
         func setupLegacyGlassIfNeeded() {
             if #available(iOS 26.0, *) { return }
             guard glassDisc == nil else { return }
+            clipsToBounds = false
             let disc = LiquidGlassUIKitDiscView(frame: CGRect(x: 0, y: 0, width: Self.glassDiameter, height: Self.glassDiameter))
+            disc.usesWallpaperTint = true
             insertSubview(disc, at: 0)
             glassDisc = disc
+            let touchRec = NagramHighlightGestureRecognizer(target: nil, action: nil)
+            touchRec.touchEffectView = self
+            touchRec.glassView = disc.backingGlassView
+            addGestureRecognizer(touchRec)
             addTarget(self, action: #selector(handleLegacyGlassTap), for: .touchUpInside)
             updateGlassVisibility()
             glassObserver = NotificationCenter.default.addObserver(
@@ -760,16 +909,17 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         let button = HitPaddedButton(type: .system)
         let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
         button.setImage(UIImage(systemName: "ellipsis", withConfiguration: cfg), for: .normal)
-        button.tintColor = UIColor(ChatColors.primaryText)
+        button.tintColor = ChatColors.primaryTextUIColor
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = AppLocalized("More options")
         button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)
         let coordinator = context.coordinator
-        button.onLegacyGlassTap = {
+        button.onLegacyGlassTap = { [weak button] in
             let sections = Self.buildLiquidGlassSections(coordinator: coordinator)
-            LiquidGlassPopoverMenu.present(sections: sections)
+            LiquidGlassPopoverMenu.present(sections: sections, sourceWindow: button?.window)
         }
         button.setupLegacyGlassIfNeeded()
+        button.setupThemeObserverIfNeeded()
         context.coordinator.lastKey = key
         return button
     }
@@ -787,6 +937,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         // always see the latest values (excluded from the rebuild decision,
         // exactly like ChatTrailingMenu's ==).
         context.coordinator.parent = self
+        button.tintColor = ChatColors.primaryTextUIColor
         guard context.coordinator.lastKey != key else { return }
         context.coordinator.lastKey = key
         button.menu = Self.buildMenu(key: key, coordinator: context.coordinator)
@@ -1118,6 +1269,7 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
         let item: UIBarButtonItem
         weak var navItem: UINavigationItem?
         var observation: NSKeyValueObservation?
+        private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
         var reinstalls = 0
 
         init(menu: ChatTrailingMenuButton) {
@@ -1126,10 +1278,23 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
             item = UIBarButtonItem(image: UIImage(systemName: "ellipsis", withConfiguration: cfg), menu: nil)
             // Same colour as ChatTrailingMenuButton. A bar item otherwise takes
             // the app tint; iOS 26's glass hides that, iOS 16-18 would show it.
-            item.tintColor = UIColor(ChatColors.primaryText)
+            item.tintColor = ChatColors.primaryTextUIColor
             item.accessibilityLabel = AppLocalized("More options")
             item.menu = ChatTrailingMenuButton.buildMenu(key: menu.key, coordinator: inner)
             inner.lastKey = menu.key
+            themeObserver = NotificationCenter.default.addObserver(
+                forName: .chatThemeChanged,
+                object: nil,
+                queue: .main
+            ) { [weak item] _ in
+                MainActor.assumeIsolated {
+                    item?.tintColor = ChatColors.primaryTextUIColor
+                }
+            }
+        }
+
+        deinit {
+            if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
         }
 
         /// The controller whose navigationItem the bar shows for this page:
@@ -1208,6 +1373,7 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
         let coordinator = context.coordinator
         // Closures capture view state: refresh every pass (as ChatTrailingMenuButton).
         coordinator.inner.parent = menu
+        coordinator.item.tintColor = ChatColors.primaryTextUIColor
         if coordinator.inner.lastKey != menu.key {
             coordinator.inner.lastKey = menu.key
             coordinator.item.menu = ChatTrailingMenuButton.buildMenu(key: menu.key, coordinator: coordinator.inner)

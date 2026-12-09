@@ -56,6 +56,27 @@ struct InlineVoiceInputView: View {
     /// tap of the AI-correction button (T-voice-correction-collection-consent).
     @State private var showCollectionConsentPrompt = false
     @ObservedObject private var voiceSelection = VoiceSelectionStore.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(ChatWallpaperStore.selectionDefaultsKey) private var wallpaperId: String = "none"
+    @AppStorage(ChatWallpaperStore.dimDefaultsKey) private var wallpaperDimPercent: Int = 0
+
+    private var voiceIconBg: Color {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        return ChatWallpaperControlColors.iconBg(isDark: colorScheme == .dark)
+    }
+
+    private var voiceIconBorder: Color {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        return ChatWallpaperControlColors.iconBorder(isDark: colorScheme == .dark)
+    }
+
+    private var voiceMicFocalFill: Color {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        return ChatWallpaperControlColors.micFocalFill(isDark: colorScheme == .dark)
+    }
     /// Measured intrinsic height of the transcript text, so the panel can grow
     /// with content and then scroll once it hits the 60%-screen cap.
     @State private var transcriptContentHeight: CGFloat = 0
@@ -296,24 +317,25 @@ struct InlineVoiceInputView: View {
                 }
         )
         // Compact↔expand toggle (top-left) + globe (top-right). Pinned to the top
-        // corners in BOTH modes. Leading/trailing insets = 12 to line up with the
-        // bottom toolbar's `+` and send buttons (inputBottomRow padding 12).
+        // corners in BOTH modes, sized & inset from ComposerGeometry so the top
+        // circles stay concentric with the composer's Dock outer corners and
+        // share the exact horizontal center axis with the bottom `+` and send buttons.
         .overlay(alignment: .topLeading) {
             expandCollapseButton
-                .padding(.top, 10)
-                .padding(.leading, 12)
+                .padding(.top, ComposerGeometry.voiceTopButtonTopInset)
+                .padding(.leading, ComposerGeometry.voiceTopButtonHorizontalInset)
         }
         .overlay(alignment: .topTrailing) {
             // [voice-correction, experimental] In DEBUG, this corner doubles as the
             // correction-suggestion affordance (design §15.3.2): once the transcript has
             // landed, switching the RECOGNITION language is meaningless (the audio is
             // already transcribed), so the slot is free — and reusing it costs zero new
-            // screen space and no layout reflow, since the sparkles button has exactly the
-            // globe's 30×30 pill geometry.
+            // screen space and no layout reflow, since the sparkles button matches the
+            // globe's circular pill geometry.
             //
             voiceCorrectionOrLanguageMenu
-                .padding(.top, 10)
-                .padding(.trailing, 12)
+                .padding(.top, ComposerGeometry.voiceTopButtonTopInset)
+                .padding(.trailing, ComposerGeometry.voiceTopButtonHorizontalInset)
         }
         // Vertical drag controls the panel:
         //  • while editing → drag down dismisses the keyboard / exits editing;
@@ -617,7 +639,7 @@ struct InlineVoiceInputView: View {
             if !viewModel.transcript.isEmpty {
                 Text("… \(viewModel.transcript.count) chars …", comment: "Compact voice buffered char count")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
                     .lineLimit(1)
             }
             micButtonWithSwitch
@@ -640,7 +662,7 @@ struct InlineVoiceInputView: View {
             HStack(spacing: 8) {
                 statusLineText
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
                     .lineLimit(1)
                 if viewModel.isEditingTranscript {
                     Button {
@@ -648,10 +670,10 @@ struct InlineVoiceInputView: View {
                     } label: {
                         Text("Exit", comment: "Exit transcript editing")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ChatColors.secondaryText)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                            .background(Capsule().fill(ChatColors.secondaryText.opacity(0.15)))
                     }
                     .buttonStyle(.plain)
                 }
@@ -705,7 +727,7 @@ struct InlineVoiceInputView: View {
                         .foregroundStyle(ChatColors.warning)
                     Text(error)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ChatColors.secondaryText)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                 }
@@ -756,15 +778,16 @@ struct InlineVoiceInputView: View {
 
     /// Compact↔expand toggle. Mirrors the globe's pill styling.
     private var expandCollapseButton: some View {
-        Button {
+        let d = ComposerGeometry.voiceTopButtonDiameter
+        return Button {
             withAnimation(.easeInOut(duration: 0.28)) { expanded.toggle() }
         } label: {
             Image(systemName: expanded ? "chevron.down" : "chevron.up")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: d >= 36 ? 15 : 14, weight: .semibold))
                 .foregroundStyle(ChatColors.secondaryText)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(ChatColors.inputIconBg))
-                .overlay(Circle().strokeBorder(ChatColors.inputIconBorder, lineWidth: 0.5))
+                .frame(width: d, height: d)
+                .background(Circle().fill(voiceIconBg))
+                .overlay(Circle().strokeBorder(voiceIconBorder, lineWidth: 0.5))
         }
         .accessibilityLabel(expanded
             ? Text("Collapse voice panel", comment: "Voice panel collapse")
@@ -896,10 +919,15 @@ struct InlineVoiceInputView: View {
         }
         // Extra horizontal inset so wrapped text never reaches under the
         // top-left/top-right circular overlay buttons (expand toggle + language
-        // menu, 30pt each at x=[12,42]). The panel has 16pt outer horizontal
-        // padding; 32pt more → text starts at 48pt, clearing the 42pt button
-        // edge by 6pt on each side.
-        .padding(.horizontal, 32)
+        // menu). The panel has 16pt outer horizontal padding; clear each top
+        // circle's inner edge by at least 6pt on each side.
+        .padding(
+            .horizontal,
+            max(
+                32,
+                ComposerGeometry.voiceTopButtonHorizontalInset + ComposerGeometry.voiceTopButtonDiameter + 6 - 16
+            )
+        )
     }
 
     // MARK: - Controls
@@ -913,20 +941,20 @@ struct InlineVoiceInputView: View {
                 if let g = activeGroupName {
                     Text(g)
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Text("·").font(.caption2).foregroundStyle(.quaternary)
+                        .foregroundStyle(ChatColors.secondaryText)
+                    Text("·").font(.caption2).foregroundStyle(ChatColors.tertiaryText)
                 }
                 Text(activeModelLabel)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ChatColors.tertiaryText)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.secondary.opacity(0.1)))
+            .background(Capsule().fill(ChatColors.secondaryText.opacity(0.1)))
         }
     }
 
@@ -947,12 +975,13 @@ struct InlineVoiceInputView: View {
         } label: {
             // Globe-only, like the keyboard's language switch key. Matches the
             // other controls: black fill, white icon, subtle border.
+            let d = ComposerGeometry.voiceTopButtonDiameter
             Image(systemName: "globe")
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: d >= 36 ? 17 : 16, weight: .medium))
                 .foregroundStyle(ChatColors.secondaryText)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(ChatColors.inputIconBg))
-                .overlay(Circle().strokeBorder(ChatColors.inputIconBorder, lineWidth: 0.5))
+                .frame(width: d, height: d)
+                .background(Circle().fill(voiceIconBg))
+                .overlay(Circle().strokeBorder(voiceIconBorder, lineWidth: 0.5))
         }
         .accessibilityLabel(Text("Recognition language: \(VoiceLanguages.option(for: viewModel.language).label)", comment: "Inline voice language switch"))
     }
@@ -971,7 +1000,8 @@ struct InlineVoiceInputView: View {
         if viewModel.isEditingTranscript {
             // Editing: the user's attention is on the keyboard. Show nothing here rather
             // than a button competing for it.
-            Color.clear.frame(width: 30, height: 30)
+            let d = ComposerGeometry.voiceTopButtonDiameter
+            Color.clear.frame(width: d, height: d)
         } else if !viewModel.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // A transcript exists → offer manual AI correction. Switching the RECOGNITION
             // language is meaningless once the audio is already transcribed, so this slot is
@@ -999,19 +1029,20 @@ struct InlineVoiceInputView: View {
                 runManualCorrection()
             }
         } label: {
-            // Same 30×30 pill as the globe so swapping the glyph never reflows the layout.
+            // Same circular pill as the globe so swapping the glyph never reflows the layout.
+            let d = ComposerGeometry.voiceTopButtonDiameter
             ZStack {
                 if isCorrecting {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.system(size: d >= 36 ? 17 : 16, weight: .medium))
                         .foregroundStyle(ChatColors.secondaryText)
                 }
             }
-            .frame(width: 30, height: 30)
-            .background(Circle().fill(ChatColors.inputIconBg))
-            .overlay(Circle().strokeBorder(ChatColors.inputIconBorder, lineWidth: 0.5))
+            .frame(width: d, height: d)
+            .background(Circle().fill(voiceIconBg))
+            .overlay(Circle().strokeBorder(voiceIconBorder, lineWidth: 0.5))
         }
         .disabled(isCorrecting)
         .accessibilityLabel(Text("Correct transcript with AI", comment: "Voice manual-correction button"))
@@ -1146,8 +1177,8 @@ struct InlineVoiceInputView: View {
             .foregroundStyle(ChatColors.secondaryText)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(Capsule().fill(ChatColors.inputIconBg))
-            .overlay(Capsule().strokeBorder(ChatColors.inputIconBorder, lineWidth: 0.5))
+            .background(Capsule().fill(voiceIconBg))
+            .overlay(Capsule().strokeBorder(voiceIconBorder, lineWidth: 0.5))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -1164,9 +1195,10 @@ struct InlineVoiceInputView: View {
         } label: {
             ZStack {
                 Circle()
-                    .fill(Color.white)
+                    .fill(voiceMicFocalFill)
                     .frame(width: micDiameter, height: micDiameter)
-                    .shadow(color: .black.opacity(0.18), radius: expanded ? 7 : 5, y: expanded ? 3 : 2)
+                    .overlay(Circle().strokeBorder(voiceIconBorder, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.14), radius: expanded ? 7 : 5, y: expanded ? 3 : 2)
 
                 if viewModel.isTranscribing {
                     TimelineView(.animation) { context in
@@ -1381,16 +1413,22 @@ private struct VoiceDeleteButton: View {
 
     @StateObject private var state = DeleteButtonState()
     @State private var pressing = false
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(ChatWallpaperStore.selectionDefaultsKey) private var wallpaperId: String = "none"
+    @AppStorage(ChatWallpaperStore.dimDefaultsKey) private var wallpaperDimPercent: Int = 0
     /// Diameter of the delete button.
     private static let diameter: CGFloat = 47
 
     var body: some View {
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        let isDark = (colorScheme == .dark)
         Image(systemName: "delete.left.fill")
             .font(.system(size: 21, weight: .medium))
             .foregroundStyle(ChatColors.secondaryText)
             .frame(width: Self.diameter, height: Self.diameter)
-            .background(Circle().fill(ChatColors.inputIconBg))
-            .overlay(Circle().strokeBorder(ChatColors.inputIconBorder, lineWidth: 0.5))
+            .background(Circle().fill(ChatWallpaperControlColors.iconBg(isDark: isDark)))
+            .overlay(Circle().strokeBorder(ChatWallpaperControlColors.iconBorder(isDark: isDark), lineWidth: 0.5))
             .scaleEffect(pressing ? 0.9 : 1.0)
             .overlay(
                 DeletePressOverlay(

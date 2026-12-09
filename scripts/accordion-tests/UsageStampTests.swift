@@ -9,6 +9,7 @@ struct TokenUsage {
     var outputTokens = 0
     var cacheReadTokens = 0
     var cacheCreationTokens = 0
+    var responseDurationSeconds: Double? = nil
 }
 enum ChatColors {
     static var tertiaryText: Color { Color(UIColor.tertiaryLabel) }

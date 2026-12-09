@@ -129,9 +129,20 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     /// rows appended right after a send can take the space a shrinking composer
     /// releases (see `ComposerShrinkAbsorption`). nil = no composer.
     var composerLiveHeight: ComposerLiveHeight? = nil
+    /// True when the chat host extends into the bottom container safe area
+    /// (Dock-positioned composer): `inputBarHeight` already measures from the
+    /// physical bottom edge, so UIKit's `safeAreaInsets.bottom` is cancelled
+    /// synchronously to keep `adjustedContentInset.bottom` invariant during
+    /// keyboard presentation/dismissal.
+    var ignoresBottomSafeArea: Bool = false
+    /// True only on `AIChatView`, matching `NavBarStyleModifier.usesCustomLegacyGlassBar`
+    /// so `SheetOverlayView` never resurfaces the hidden system `UINavigationBar`
+    /// over `ChatLegacyGlassNavBar` after sheet dismissal.
+    var usesCustomLegacyGlassBar: Bool = false
 
     func makeUIViewController(context: Context) -> MessageListViewController {
         let vc = MessageListViewController()
+        context.coordinator.usesCustomLegacyGlassBar = usesCustomLegacyGlassBar
         context.coordinator.attach(to: vc, vm: vm)
         // Drops are handled exclusively by the SwiftUI `.onDrop` on the chat
         // root view. Previously a UIDropInteraction here intercepted drops on
@@ -179,6 +190,16 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         coord.onForceSync = onForceSync
         coord.onShareMessages = onShareMessages
         coord.maxContentWidth = maxContentWidth
+        coord.ignoresBottomSafeArea = ignoresBottomSafeArea
+        if coord.usesCustomLegacyGlassBar != usesCustomLegacyGlassBar {
+            coord.usesCustomLegacyGlassBar = usesCustomLegacyGlassBar
+            coord.sheetOverlayHost?.rootView = SheetOverlayView(
+                toolPresenter: coord.sheetPresenter,
+                compactPresenter: coord.compactSummaryPresenter,
+                usesCustomLegacyGlassBar: usesCustomLegacyGlassBar
+            )
+        }
+        vc.onSafeAreaInsetsChanged = { [weak coord] in coord?.handleSafeAreaInsetsChanged() }
 
         // Bottom inset base = input bar + tool bar overlay height + breathing room.
         // applySubViewportCompensation is the only writer of cv.contentInset.bottom;
@@ -218,7 +239,8 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             // Apply the base immediately so contentInset.bottom reflects the
             // new base before applySubViewportCompensation runs (which may
             // further inflate it). Compensation will overwrite if needed.
-            cv.contentInset.bottom = bottomPad
+            cv.contentInset.bottom = coord.effectiveBottomInsetBase(cv, rawBase: bottomPad)
+            coord.lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
             // [T-inputbar-shrink-content-bump] Re-pin on BOTH directions, not just
             // growth.
             //
@@ -295,9 +317,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             let wasNearBottom = coord.scrollMode == .autoScrolling && coord.isNearBottom()
             coord.lastInputFocused = inputFocused
             if wasNearBottom {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak coord] in
-                    coord?.scrollToBottomNow(animated: true)
-                }
+                coord.armKeyboardBottomFollow()
             }
         }
     }

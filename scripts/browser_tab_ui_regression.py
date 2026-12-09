@@ -192,7 +192,7 @@ if not rev:
     assert 'isAgentBusy' not in sheet and 'private var readerBusy: Bool { pool.isAgentBrowsing }' in sheet
     assert '@Published private(set) var activeBrowserActionCount = 0' in pool
     assert 'activeBrowserActionCount += 1\n        defer { activeBrowserActionCount -= 1 }' in execute
-    assert '.sheet(isPresented: $showBrowserSheet, onDismiss: {\n            vm.resumeFromBrowserTakeover()' in chat
+    assert '.browserReaderSheet(isPresented: $showBrowserSheet, onDismiss: {\n            vm.resumeFromBrowserTakeover()' in chat
     assert 'BrowserSheetView(pool: pool, onTakeover: onBrowserTakeover)' in tool
     assert 'readerTabError = created.text' in ui_new and 'guard created.success' in ui_new
     assert '.disabled(takeoverRequested)' in sheet and 'readerTakeoverRequested = false' in sheet

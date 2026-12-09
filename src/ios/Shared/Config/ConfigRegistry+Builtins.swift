@@ -1370,6 +1370,17 @@ extension ConfigRegistry {
             defaultValue: false,
             notification: .messageListNeedsResnapshot
         ))
+        r.register(AppStorageNotifyingIntField(
+            path: "chat.liveVisibleToolCount",
+            displayName: "Tools Shown While Replying",
+            description: "Number of newest tool calls kept expanded while the reply is still being written (0 = fold all, 1-3 = keep newest calls visible below the live summary row). Applies when chat.foldToolsWhileReplying is on.",
+            userDefaultsKey: "chat.liveVisibleToolCount",
+            defaultValue: 0,
+            notification: .messageListNeedsResnapshot,
+            min: 0,
+            max: 3,
+            zeroLabel: "Fold all"
+        ))
         // [T-stop-mode-longpress] Settings → Appearance → Confirm Before
         // Stopping; same key the stop button's long-press menu writes.
         r.register(AppStorageBoolField(

@@ -353,7 +353,9 @@ struct WebPreviewMoreMenu: View {
                 Label(AppLocalized("Copy Link"), systemImage: "doc.on.doc")
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .medium))
+                .modifier(LiquidGlassNavBarIconChrome())
         }
     }
 }
@@ -700,7 +702,6 @@ struct MinisSafariView: View {
     let isLocalFile: Bool
     let onCollapse: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("appearanceMode") private var appearanceMode: Int = 0
 
     @State private var showShareSheet: Bool = false
 
@@ -746,7 +747,6 @@ struct MinisSafariView: View {
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
-        .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .sheet(isPresented: $showShareSheet) {
             MinisShareSheet(url: shareURL)
         }
@@ -802,7 +802,6 @@ struct MinisLinkPreviewView: View {
     let browserPool: BrowserTabPool?
     var onExpand: ((WebViewHolder) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @StateObject private var holder: WebViewHolder
     @State private var showShareSheet = false
     @State private var desktopMode: Bool = false
@@ -844,8 +843,6 @@ struct MinisLinkPreviewView: View {
                 .ignoresSafeArea(.keyboard)
                 .navigationTitle(holder.pageTitle.isEmpty ? (url.host ?? url.absoluteString) : holder.pageTitle)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: {
@@ -873,13 +870,13 @@ struct MinisLinkPreviewView: View {
         // iPad/Mac form sheets).
         .modifier(WideSheetSizingModifier())
         .presentationDragIndicator(.hidden)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         // [T-webview-preview-swipe-dismiss] Interactive-dismiss arbitration is
         // now done at the gesture layer by WebViewDismissArbiterGate (above),
         // which vetoes the sheet dismiss pan synchronously when the touch is on
         // page content — fast flicks included. No `.interactiveDismissDisabled`
         // binding here: that SwiftUI round-trip was too slow to catch a flick,
         // and leaving dismiss enabled preserves nav-bar pull-down + xmark.
-        .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .sheet(isPresented: $showShareSheet) {
             MinisShareSheet(url: url)
         }

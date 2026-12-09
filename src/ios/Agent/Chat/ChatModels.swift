@@ -102,7 +102,7 @@ final class ChatMessage: Identifiable, ObservableObject {
     /// agentHistory entry lands. send() appends the entry only after several
     /// awaits, so a Stop + Edit can reach this bubble before it has one.
     var awaitingHistoryEntry = false
-    let timestamp = Date()
+    let timestamp: Date
     /// [T-usage-capsule-time] When this turn FINISHED, for the clock on the
     /// usage capsule.
     ///
@@ -123,11 +123,12 @@ final class ChatMessage: Identifiable, ObservableObject {
     /// change happens to repaint it.
     @Published var completedAt: Date?
 
-    init(role: ChatMessageRole, content: String, blocks: [AssistantBlock] = [], isQueued: Bool = false) {
+    init(role: ChatMessageRole, content: String, blocks: [AssistantBlock] = [], isQueued: Bool = false, timestamp: Date = Date()) {
         self.role = role
         self.content = content
         self.blocks = blocks
         self.isQueued = isQueued
+        self.timestamp = timestamp
     }
 
     /// [T-bridge-message-ui-leak] True when this UI message is the internal
@@ -443,6 +444,9 @@ struct TokenUsage {
     /// ContextSizeMeter.estimatorVersion behind `estimatedRequestTokens`; 0 on
     /// rows that predate it (see StoredTokenUsage.estimatorVersion).
     var estimatorVersion: Int = 0
+    /// [MOD] End-to-end active response wall-clock duration in seconds for this
+    /// assistant turn (thinking + tool calls + streaming). nil on older rows.
+    var responseDurationSeconds: Double? = nil
 
     mutating func add(_ u: LLMUsage) {
         // Use max() instead of += to handle providers that emit cumulative usage

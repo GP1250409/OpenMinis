@@ -116,9 +116,9 @@ need('static func retainsOuterSurface' in core_text,
 need('MUCardPlane.isChartOnly(comp)' not in view_text and 'flat ? Color.clear' not in view_text,
      'legacy chart classifier cannot make the outer Card transparent')
 map_view_text = (view.parent / 'MinisUIMapView.swift').read_text()
-need('.modifier(MUCardSurface(fill: topLevel ? ChatColors.secondaryBg : Color.primary.opacity(0.04),' in view_text
-     and 'nativeFill: topLevel ? ChatColors.secondaryBgUIColor : UIColor.label.withAlphaComponent(0.04)' in view_text,
-     'Card preserves theme fill and nested 4% alpha through explicit native tokens')
+need('.modifier(MUCardSurface(fill: topLevel ? ChatColors.showUICardSurface : Color.primary.opacity(0.04),' in view_text
+     and 'nativeFill: topLevel ? ChatColors.showUICardSurfaceUIColor : UIColor.label.withAlphaComponent(0.04)' in view_text,
+     'Card preserves theme/wallpaper-tinted fill and nested 4% alpha through explicit native tokens')
 need('MUSurface.rgb($0, over: parent, scheme: scheme)' in map_view_text
      and '.environment(\\.muSurface, surface)' in map_view_text
      and '.fill(surface.color)' in map_view_text,

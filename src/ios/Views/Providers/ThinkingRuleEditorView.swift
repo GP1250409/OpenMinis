@@ -138,11 +138,21 @@ struct ThinkingRuleEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(!isValid)
+                    Button {
+                        save()
+                    } label: {
+                        Text("Save")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                    .disabled(!isValid)
                 }
             }
             .onAppear(perform: seedFromExisting)

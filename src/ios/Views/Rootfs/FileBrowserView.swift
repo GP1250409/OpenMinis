@@ -31,6 +31,7 @@ enum FileSortKey: String, CaseIterable, Identifiable {
 
 struct FileBrowserView: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @StateObject private var viewModel: FileBrowserViewModel
     @AppStorage("fileBrowser.sortKey") private var sortKeyRaw: String = FileSortKey.name.rawValue
     @AppStorage("fileBrowser.sortAscending") private var sortAscending: Bool = true
@@ -141,6 +142,9 @@ struct FileBrowserView: View {
                         }
                     }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .background(Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom))
+                    .environment(\.defaultMinListRowHeight, 44)
                     .onAppear { locateHighlightTarget(proxy: proxy) }
                     .onChange(of: viewModel.items.map(\.name)) { _ in
                         locateHighlightTarget(proxy: proxy)
@@ -148,6 +152,7 @@ struct FileBrowserView: View {
                 }
             }
         }
+        .background(Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom))
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
         // [T-ios-copy-abs-path-copied-toast] Self-dismissing "Copied" capsule.
@@ -166,8 +171,11 @@ struct FileBrowserView: View {
         .animation(.spring(response: 0.3), value: copiedToast)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
-                Button("Close") {
+                Button {
                     dismiss()
+                } label: {
+                    Text(AppLocalized("Close"))
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             }
             // T-hidden-files a3e7f1d0: trailing toolbar collapsed to a
@@ -243,6 +251,7 @@ struct FileBrowserView: View {
                     viewModel.loadItems()
                 }
             }
+            .modifier(LiquidGlassSheetChrome())
         }
         .alert("Done", isPresented: $showSuccess) {
             Button("OK", role: .cancel) {}
@@ -346,7 +355,17 @@ struct FileBrowserView: View {
                 )
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            let usesLegacyGlass: Bool = {
+                if #available(iOS 26.0, *) { return false }
+                return liquidGlassEnabled
+            }()
+            if usesLegacyGlass {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .semibold))
+                    .modifier(LiquidGlassNavBarIconChrome())
+            } else {
+                Image(systemName: "ellipsis.circle")
+            }
         }
     }
 }
@@ -422,10 +441,16 @@ private struct FilePreviewSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { dismiss() }
+                        Button {
+                            dismiss()
+                        } label: {
+                            Text("Done")
+                                .modifier(LiquidGlassNavBarPillChrome())
+                        }
                     }
                 }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
     }
 
     @ViewBuilder
@@ -436,6 +461,7 @@ private struct FilePreviewSheet: View {
             MarkdownFilePreview(url: resolved, item: item)
         case .html:
             HTMLFilePreview(url: resolved)
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
         case .text:
             TextFilePreview(url: resolved, item: item)
         case .quickLook:
@@ -512,6 +538,8 @@ private struct MarkdownFilePreview: View {
                         Image(systemName: renderMode == .rendered
                               ? "chevron.left.forwardslash.chevron.right"
                               : "doc.richtext")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                     .accessibilityLabel(renderMode == .rendered
                                         ? Text("Show Source")
@@ -1657,17 +1685,29 @@ private struct DirectoryPickerView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .background(Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom))
+                .environment(\.defaultMinListRowHeight, 44)
             }
         }
+        .background(Color(UIColor.systemBackground).ignoresSafeArea(edges: .bottom))
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Cancel")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Select") {
+                Button {
                     onSelect(currentDir)
+                } label: {
+                    Text("Select")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
             }
         }

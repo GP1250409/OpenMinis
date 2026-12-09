@@ -262,11 +262,7 @@ struct BackupSettingsView: View {
                         Label {
                             Text("Restore from Backup…")
                         } icon: {
-                            Image(systemName: "arrow.down.doc")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
+                            NagramSettingsIconBadge(systemName: "arrow.down.doc.fill", color: .indigo)
                         }
                     }
                 } footer: {
@@ -512,8 +508,11 @@ struct BackupSettingsView: View {
             loadSelectedCategories()
             destinationIds = BackupDestinations.selectedIds
             remotes = RcloneRemoteStore.remotes
+        }
+        .task {
             // rclone's config is in-memory only, so it must be rebuilt each
-            // time this screen appears (and after a relaunch).
+            // time this screen appears (and after a relaunch). Deferred into
+            // `.task` so Keychain preparation never blocks the push frame.
             RcloneRemoteStore.syncToRclone()
         }
         // Destination rows push their details through these hidden links
@@ -803,7 +802,7 @@ struct BackupSettingsView: View {
                             } label: {
                                 Label("Resume", systemImage: "play.circle")
                             }
-                            .tint(.blue)
+                            .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
                         }
                     }
                 }

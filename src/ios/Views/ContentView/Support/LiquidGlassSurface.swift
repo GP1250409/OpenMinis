@@ -92,56 +92,120 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     /// Optional explicit corner radius for `CALayer.shadowPath`. When `nil`,
     /// `LiquidGlassHardwareShadow` derives a default from `style`.
     var shadowCornerRadius: CGFloat? = nil
+    /// Only opts a particular surface out of the outer shadow. Material,
+    /// highlights and the rim remain unchanged.
+    var showsShadow = true
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+
+    private var usesNagramOptics: Bool {
+        style != .bubble && !reduceTransparency && NagramBackdropRuntime.supportsGlassBackdrop
+    }
+
+    private var nagramCornerMode: NagramGlassUIView.CornerMode {
+        if let explicit = shadowCornerRadius {
+            return .fixed(explicit)
+        }
+        switch style {
+        case .floatingButton, .navBarButton, .pill:
+            return .capsule
+        case .composer:
+            return .fixed(25)
+        case .popup, .menu:
+            return .fixed(20)
+        case .bubble:
+            return .fixed(LiquidGlassPopupMetrics.cornerRadius)
+        }
+    }
 
     func body(content: Content) -> some View {
         content
             .background {
-                ZStack {
-                    if style != .bubble {
-                        LiquidGlassHardwareShadow(
-                            style: style,
-                            colorScheme: colorScheme,
-                            cornerRadiusOverride: shadowCornerRadius
-                        )
+                if usesNagramOptics {
+                    NagramGlassSwiftUIBackdrop(
+                        cornerMode: nagramCornerMode,
+                        tint: tint.map { UIColor($0) },
+                        showsShadow: showsShadow,
+                        usesWallpaperTint: chatWallpaperTintEnabled
+                    )
+                } else {
+                    ZStack {
+                        if style != .bubble && showsShadow {
+                            LiquidGlassHardwareShadow(
+                                style: style,
+                                colorScheme: colorScheme,
+                                cornerRadiusOverride: shadowCornerRadius
+                            )
+                        }
+                        if style == .bubble {
+                            // Zero-blur glass-styled fill for scrolling message cells:
+                            // avoids per-cell CABackdropLayer readbacks on iOS 16–18
+                            // while preserving the luminous glass aesthetic and rim.
+                            shape.fill(bubbleStaticFillColor)
+                        } else if reduceTransparency {
+                            shape.fill(opaqueFallbackColor)
+                        } else {
+                            shape.fill(style.material)
+                            if let wallpaperFallbackTint {
+                                shape.fill(wallpaperFallbackTint)
+                            }
+                        }
+                        if let tint {
+                            shape.fill(tint)
+                        }
+                        shape.fill(innerSpecularWash)
                     }
-                    if style == .bubble {
-                        // Zero-blur glass-styled fill for scrolling message cells:
-                        // avoids per-cell CABackdropLayer readbacks on iOS 16–18
-                        // while preserving the luminous glass aesthetic and rim.
-                        shape.fill(bubbleStaticFillColor)
-                    } else if reduceTransparency {
-                        shape.fill(opaqueFallbackColor)
-                    } else {
-                        shape.fill(style.material)
-                    }
-                    if let tint {
-                        shape.fill(tint)
-                    }
-                    shape.fill(innerSpecularWash)
                 }
             }
             .overlay {
-                ZStack {
-                    shape.strokeBorder(specularRimGradient, lineWidth: style.rimWidth)
-                    if colorScheme == .light {
-                        shape.strokeBorder(Color.black.opacity(lightOuterHairlineOpacity), lineWidth: 0.5)
+                if !usesNagramOptics {
+                    ZStack {
+                        shape.strokeBorder(specularRimGradient, lineWidth: 0.8)
+                        if colorScheme == .light {
+                            shape.strokeBorder(Color.black.opacity(lightOuterHairlineOpacity), lineWidth: 0.5)
+                        }
                     }
+                    .allowsHitTesting(false)
                 }
-                .allowsHitTesting(false)
             }
     }
 
     private var bubbleStaticFillColor: Color {
-        colorScheme == .dark
+        _ = chatThemeId
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        let isDark = (colorScheme == .dark)
+        if let wallpaperBubble = NagramOpticsThemeBridge.activeWallpaperBubbleColor(isDark) {
+            return Color(wallpaperBubble)
+        }
+        if let themed = NagramOpticsThemeBridge.customThemeBubbleSurfaceColor(isDark) {
+            return Color(themed).opacity(0.92)
+        }
+        return isDark
             ? Color(UIColor(red: 44/255.0, green: 44/255.0, blue: 46/255.0, alpha: 0.92))
             : Color(UIColor(red: 242/255.0, green: 242/255.0, blue: 247/255.0, alpha: 0.92))
     }
 
+    private var wallpaperFallbackTint: Color? {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        guard chatWallpaperTintEnabled else { return nil }
+        let isDark = (colorScheme == .dark)
+        guard let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(isDark) else { return nil }
+        return Color(tint).opacity(isDark ? 0.62 : 0.56)
+    }
+
     private var opaqueFallbackColor: Color {
-        colorScheme == .dark
+        _ = chatThemeId
+        if let themed = NagramOpticsThemeBridge.customThemeSurfaceColor(colorScheme == .dark) {
+            return Color(themed)
+        }
+        return colorScheme == .dark
             ? Color(UIColor.secondarySystemBackground)
             : Color(UIColor.systemBackground)
     }
@@ -302,6 +366,81 @@ private struct LiquidGlassHardwareShadow: UIViewRepresentable {
     }
 }
 
+// MARK: - Legacy raised browser bottom bar
+
+/// Translucent Telegram-inspired floating glass capsule for the legacy browser
+/// bottom bar: uniform `.ultraThinMaterial` live blur + restrained specular wash
+/// + bright Fresnel rim and soft hardware shadow (no opaque `.thinMaterial` or
+/// dark bottom border seam).
+struct LiquidGlassReaderBarSurface: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private let capsule = Capsule(style: .circular)
+
+    var body: some View {
+        if !reduceTransparency && NagramBackdropRuntime.supportsGlassBackdrop {
+            NagramGlassSwiftUIBackdrop(cornerMode: .capsule, showsShadow: true)
+        } else {
+            ZStack {
+                LiquidGlassHardwareShadow(style: .floatingButton, colorScheme: colorScheme)
+                capsule.fill(.ultraThinMaterial)
+                capsule.fill(luminanceWash)
+                capsule.strokeBorder(fresnelRim, lineWidth: 0.8)
+            }
+        }
+    }
+
+    private var luminanceWash: LinearGradient {
+        if colorScheme == .dark {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.15), location: 0.0),
+                    .init(color: .white.opacity(0.03), location: 0.48),
+                    .init(color: .white.opacity(0.09), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.46), location: 0.0),
+                    .init(color: .white.opacity(0.26), location: 0.48),
+                    .init(color: .white.opacity(0.36), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    private var fresnelRim: LinearGradient {
+        if colorScheme == .dark {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.46), location: 0.0),
+                    .init(color: .white.opacity(0.09), location: 0.45),
+                    .init(color: .white.opacity(0.06), location: 0.62),
+                    .init(color: .white.opacity(0.28), location: 1.0)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        } else {
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.95), location: 0.0),
+                    .init(color: .white.opacity(0.24), location: 0.45),
+                    .init(color: .white.opacity(0.75), location: 1.0)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+    }
+}
+
 // MARK: - Top Navigation Bar Glass Chrome (iOS < 26)
 
 enum LiquidGlassNavBarMetrics {
@@ -312,45 +451,295 @@ enum LiquidGlassNavBarMetrics {
     static let chatCapsuleHeight = toolbarCapsuleDiameter
 }
 
+/// Shared outline for input popups and the tool strip they cover. Keep
+/// the material, clipping, edge and shadow radii in sync across both.
+enum LiquidGlassPopupMetrics {
+    static let cornerRadius: CGFloat = 20
+}
+
+/// Shared geometry for Nagram-aligned modal sheets & floating action controls
+/// on iOS 16–25 Liquid Glass:
+/// - `cornerRadius = 38pt`: matches Nagram `SheetComponent.swift` (`topCornerRadius = 38.0`),
+///   strictly concentric with `44pt` top-corner circular buttons (`16pt inset + 22pt radius`).
+/// - `ctaHeight = 50pt`: full-width primary pill button at the bottom of sheets.
+/// - `actionCircleDiameter = 48pt`: independent floating circular action buttons
+///   (multi-select / export toolbars) with no rectangular backing bar.
+enum LiquidGlassSheetMetrics {
+    static let cornerRadius: CGFloat = 38.0
+    static let ctaHeight: CGFloat = 50.0
+    static let actionCircleDiameter: CGFloat = 48.0
+
+    /// Concentric top safe-area inset added to a modal sheet's root hosting
+    /// controller so `44pt` top-corner navigation bar capsules sit at exact
+    /// `cornerRadius - capsuleDiameter / 2 = 16pt` from the sheet's top edge
+    /// (center `(38, 38)`, concentric with the `38pt` sheet corner).
+    /// - Modal sheet nav bar height `56pt` -> button sits `6pt` below bar top -> adds `10pt`.
+    /// - Compact/standard nav bar height `44pt` -> button sits `0pt` below bar top -> adds `16pt`.
+    static func concentricTopInset(forNavBarHeight navBarHeight: CGFloat) -> CGFloat {
+        let capsuleDiameter = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+        let targetButtonTop = cornerRadius - capsuleDiameter * 0.5
+        let effectiveBarHeight = navBarHeight > 1.0 ? navBarHeight : 56.0
+        let buttonTopInBar = max(0.0, (effectiveBarHeight - capsuleDiameter) * 0.5)
+        return max(0.0, min(targetButtonTop, targetButtonTop - buttonTopInBar))
+    }
+}
+
+/// Local opt-out for the home icons; every other navigation surface retains
+/// its original shadow, and the home icons retain their dark-mode depth.
+enum LiquidGlassNavBarShadowPolicy {
+    case standard
+    case noneInLightMode
+
+    func showsShadow(in colorScheme: ColorScheme) -> Bool {
+        switch self {
+        case .standard: return true
+        case .noneInLightMode: return colorScheme != .light
+        }
+    }
+}
+
 /// Wraps a top navigation bar icon button in a Liquid Glass circle on
 /// iOS < 26 when `liquidGlassLegacyEnabled` is ON. No-op on iOS 26+ or when OFF.
+/// Defaults to `44pt` (`LiquidGlassNavBarMetrics.toolbarCapsuleDiameter`) so every
+/// nav bar circular capsule matches Nagram-iOS and the home/chat/browser bars 1:1.
 struct LiquidGlassNavBarIconChrome: ViewModifier {
-    var diameter: CGFloat = 34
+    var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+    var shadowPolicy: LiquidGlassNavBarShadowPolicy = .standard
+    var foregroundTint: Color? = nil
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
     func body(content: Content) -> some View {
+        let _ = chatThemeId
         let erased = AnyView(content)
         if #available(iOS 26.0, *) {
             erased
         } else if glassEnabled {
             erased
-                .foregroundStyle(Color(UIColor.label))
+                .foregroundStyle(foregroundTint ?? Color(NagramOpticsThemeBridge.primaryTextColor()))
+                .opacity(isEnabled ? 1.0 : 0.38)
                 .frame(width: diameter, height: diameter)
-                .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton))
+                .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
+                                           showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
                 .contentShape(Circle())
+                .nagramTouchEffect(enabled: isEnabled)
         } else {
             erased
         }
     }
 }
 
-/// Wraps a top navigation bar text button (e.g. Cancel, Select All) in a Liquid
-/// Glass capsule on iOS < 26 when `liquidGlassLegacyEnabled` is ON.
+/// Pure UIKit navigation-bar circular Liquid Glass icon button matching
+/// `NagramSettingsBackCapsuleButton` and `NagramChatBackCapsuleButton`.
+/// Used inside SwiftUI `ToolbarItem`s (e.g. Home `⚙️`, `>_`, `alarm`) on
+/// iOS 16–25 when Liquid Glass is active so SwiftUI hosts it as a live
+/// interactive `customView` rather than collapsing a SwiftUI `Button` into
+/// a non-interactive `_UIButtonBarButton` label — guaranteeing 120fps
+/// CoreAnimation `NagramHighlightGestureRecognizer` press-swell, rubber
+/// stretch, radial sheen, and live press-state handoff to `PlatterTransition`.
+struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
+    enum Icon {
+        case symbol(name: String, pointSize: CGFloat, weight: UIImage.SymbolWeight)
+        case templateImage(UIImage)
+    }
+
+    let icon: Icon
+    var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+    var suppressesShadowInLightMode: Bool = true
+    var usesWallpaperTint: Bool = false
+    var accessibilityId: String? = nil
+    var accessibilityText: String? = nil
+    let onTap: (UIView) -> Void
+
+    final class CapsuleButton: UIButton {
+        private let glassView = NagramGlassUIView()
+        private let iconView = UIImageView()
+        private var highlightRecognizer: NagramHighlightGestureRecognizer?
+        private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+        var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+        var onTap: ((UIView) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            clipsToBounds = false
+            layer.masksToBounds = false
+
+            glassView.cornerMode = .capsule
+            glassView.showsShadow = true
+            glassView.suppressesShadowInLightMode = true
+            glassView.usesWallpaperTint = false
+            glassView.isUserInteractionEnabled = false
+            addSubview(glassView)
+
+            iconView.contentMode = .center
+            iconView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+            iconView.isUserInteractionEnabled = false
+            addSubview(iconView)
+
+            let rec = NagramHighlightGestureRecognizer(target: nil, action: nil)
+            rec.touchEffectView = self
+            rec.glassView = glassView
+            rec.sizeIncrease = NagramTouchPhysics.defaultSizeIncrease
+            addGestureRecognizer(rec)
+            highlightRecognizer = rec
+
+            addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+
+            themeObserver = NotificationCenter.default.addObserver(
+                forName: NagramOpticsThemeBridge.themeDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyThemeColors()
+                }
+            }
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        deinit {
+            if let themeObserver {
+                NotificationCenter.default.removeObserver(themeObserver)
+            }
+        }
+
+        func configure(
+            icon: Icon,
+            diameter: CGFloat,
+            suppressesShadowInLightMode: Bool,
+            usesWallpaperTint: Bool,
+            accessibilityId: String?,
+            accessibilityText: String?,
+            onTap: @escaping (UIView) -> Void
+        ) {
+            if abs(self.diameter - diameter) > 0.25 {
+                self.diameter = diameter
+                invalidateIntrinsicContentSize()
+            }
+            glassView.suppressesShadowInLightMode = suppressesShadowInLightMode
+            glassView.usesWallpaperTint = usesWallpaperTint
+            switch icon {
+            case .symbol(let name, let pointSize, let weight):
+                let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+                iconView.image = UIImage(systemName: name, withConfiguration: cfg)
+            case .templateImage(let image):
+                iconView.image = image.withRenderingMode(.alwaysTemplate)
+            }
+            self.accessibilityIdentifier = accessibilityId
+            self.accessibilityLabel = accessibilityText
+            self.onTap = onTap
+            applyThemeColors()
+            setNeedsLayout()
+        }
+
+        private func applyThemeColors() {
+            iconView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+            glassView.applyColors()
+        }
+
+        private func unclipNavBarAncestors() {
+            var cur: UIView? = self
+            var depth = 0
+            while let v = cur, depth < 14 {
+                if v.clipsToBounds { v.clipsToBounds = false }
+                if v.layer.masksToBounds { v.layer.masksToBounds = false }
+                if v is UINavigationBar { break }
+                cur = v.superview
+                depth += 1
+            }
+        }
+
+        override var intrinsicContentSize: CGSize {
+            CGSize(width: diameter, height: diameter)
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                unclipNavBarAncestors()
+                applyThemeColors()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            unclipNavBarAncestors()
+            glassView.frame = bounds
+            iconView.frame = bounds
+        }
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            let pad = max(0, (44.0 - min(bounds.width, bounds.height)) * 0.5)
+            return bounds.insetBy(dx: -pad, dy: -pad).contains(point)
+        }
+
+        @objc private func handleTap() {
+            onTap?(self)
+        }
+    }
+
+    func makeUIView(context: Context) -> CapsuleButton {
+        let button = CapsuleButton(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
+        button.configure(
+            icon: icon,
+            diameter: diameter,
+            suppressesShadowInLightMode: suppressesShadowInLightMode,
+            usesWallpaperTint: usesWallpaperTint,
+            accessibilityId: accessibilityId,
+            accessibilityText: accessibilityText,
+            onTap: onTap
+        )
+        return button
+    }
+
+    func updateUIView(_ uiView: CapsuleButton, context: Context) {
+        uiView.configure(
+            icon: icon,
+            diameter: diameter,
+            suppressesShadowInLightMode: suppressesShadowInLightMode,
+            usesWallpaperTint: usesWallpaperTint,
+            accessibilityId: accessibilityId,
+            accessibilityText: accessibilityText,
+            onTap: onTap
+        )
+    }
+}
+
+/// Wraps a top navigation bar text button (e.g. Cancel, Done, Edit, Select All)
+/// in a `44pt`-tall Liquid Glass capsule on iOS < 26 when `liquidGlassLegacyEnabled`
+/// is ON, matching Nagram-iOS `GlassBarButtonComponent` height 1:1.
 struct LiquidGlassNavBarPillChrome: ViewModifier {
+    var shadowPolicy: LiquidGlassNavBarShadowPolicy = .noneInLightMode
+    var foregroundTint: Color? = nil
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
     func body(content: Content) -> some View {
+        let _ = chatThemeId
         let erased = AnyView(content)
         if #available(iOS 26.0, *) {
             erased
         } else if glassEnabled {
             erased
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Color(UIColor.label))
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(foregroundTint ?? Color(NagramOpticsThemeBridge.primaryTextColor()))
+                .opacity(isEnabled ? 1.0 : 0.38)
+                .padding(.horizontal, 14)
+                .frame(height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter)
+                .modifier(LiquidGlassSurface(
+                    shape: Capsule(),
+                    style: .navBarButton,
+                    showsShadow: shadowPolicy.showsShadow(in: colorScheme)
+                ))
                 .contentShape(Capsule())
+                .nagramTouchEffect(enabled: isEnabled)
         } else {
             erased
         }
@@ -405,7 +794,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
         } else if glassEnabled {
             MaxWidthHuggingLayout(maxWidth: maxWidth) {
                 erased
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                     .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight, alignment: .center)
             }
             .background {
@@ -416,6 +805,7 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
                     .accessibilityHidden(true)
             }
             .modifier(LiquidGlassSurface(shape: Capsule(), style: .navBarButton))
+            .nagramTouchEffect()
         } else {
             erased
                 .padding(.top, ProcessInfo.processInfo.isiOSAppOnMac ? 0 : legacyTopPadding)
@@ -430,42 +820,24 @@ struct LiquidGlassNavTitleCapsule: ViewModifier {
 /// Modeled on Telegram's `GlassBackgroundView`: `UIVisualEffectView` + inner
 /// specular gradient + masked Fresnel rim `CAGradientLayer` + outer drop shadow.
 final class LiquidGlassUIKitDiscView: UIView {
-    private let blurView: UIVisualEffectView
-    private let washLayer = CAGradientLayer()
-    private let rimLayer = CAGradientLayer()
-    private let rimMaskLayer = CAShapeLayer()
-    private let outerHairlineLayer = CAShapeLayer()
+    private let glassView = NagramGlassUIView()
+
+    var backingGlassView: NagramGlassUIView { glassView }
+
+    var usesWallpaperTint: Bool {
+        get { glassView.usesWallpaperTint }
+        set { glassView.usesWallpaperTint = newValue }
+    }
 
     override init(frame: CGRect) {
-        let blur = UIBlurEffect(style: .systemUltraThinMaterial)
-        blurView = UIVisualEffectView(effect: blur)
         super.init(frame: frame)
         isUserInteractionEnabled = false
         backgroundColor = .clear
         clipsToBounds = false
 
-        blurView.isUserInteractionEnabled = false
-        blurView.clipsToBounds = true
-        addSubview(blurView)
-
-        washLayer.startPoint = CGPoint(x: 0.5, y: 0)
-        washLayer.endPoint = CGPoint(x: 0.5, y: 1)
-        washLayer.locations = [0.0, 0.48, 1.0]
-        blurView.contentView.layer.addSublayer(washLayer)
-
-        rimLayer.startPoint = CGPoint(x: 0, y: 0)
-        rimLayer.endPoint = CGPoint(x: 1, y: 1)
-        rimMaskLayer.fillColor = UIColor.clear.cgColor
-        rimMaskLayer.strokeColor = UIColor.white.cgColor
-        rimMaskLayer.lineWidth = 1.0
-        rimLayer.mask = rimMaskLayer
-        blurView.contentView.layer.addSublayer(rimLayer)
-
-        outerHairlineLayer.fillColor = UIColor.clear.cgColor
-        outerHairlineLayer.lineWidth = 0.5
-        blurView.contentView.layer.addSublayer(outerHairlineLayer)
-
-        applyAppearance()
+        glassView.cornerMode = .capsule
+        glassView.showsShadow = true
+        addSubview(glassView)
     }
 
     @available(*, unavailable)
@@ -473,76 +845,7 @@ final class LiquidGlassUIKitDiscView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let radius = min(bounds.width, bounds.height) / 2
-        blurView.frame = bounds
-        blurView.layer.cornerRadius = radius
-
-        washLayer.frame = blurView.bounds
-        rimLayer.frame = blurView.bounds
-
-        let insetRect = blurView.bounds.insetBy(dx: 0.5, dy: 0.5)
-        let circlePath = UIBezierPath(ovalIn: insetRect).cgPath
-        rimMaskLayer.frame = blurView.bounds
-        rimMaskLayer.path = circlePath
-
-        outerHairlineLayer.frame = blurView.bounds
-        outerHairlineLayer.path = circlePath
-
-        layer.shadowPath = UIBezierPath(ovalIn: bounds).cgPath
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
-            applyAppearance()
-        }
-    }
-
-    private func applyAppearance() {
-        let isDark = traitCollection.userInterfaceStyle == .dark
-        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
-        blurView.isHidden = false
-        blurView.effect = reduceTransparency ? nil : UIBlurEffect(style: .systemUltraThinMaterial)
-        blurView.backgroundColor = reduceTransparency
-            ? (isDark ? .secondarySystemBackground : .systemBackground)
-            : .clear
-
-        if isDark {
-            washLayer.colors = [
-                UIColor(white: 1, alpha: 0.15).cgColor,
-                UIColor(white: 1, alpha: 0.03).cgColor,
-                UIColor(white: 1, alpha: 0.09).cgColor
-            ]
-            rimLayer.locations = [0.0, 0.45, 0.62, 1.0]
-            rimLayer.colors = [
-                UIColor(white: 1, alpha: 0.44).cgColor,
-                UIColor(white: 1, alpha: 0.09).cgColor,
-                UIColor(white: 1, alpha: 0.06).cgColor,
-                UIColor(white: 1, alpha: 0.26).cgColor
-            ]
-            outerHairlineLayer.strokeColor = UIColor.clear.cgColor
-            layer.shadowColor = UIColor.black.cgColor
-            layer.shadowOpacity = 0.36
-            layer.shadowRadius = 6
-            layer.shadowOffset = CGSize(width: 0, height: 2)
-        } else {
-            washLayer.colors = [
-                UIColor(white: 1, alpha: 0.58).cgColor,
-                UIColor(white: 1, alpha: 0.22).cgColor,
-                UIColor(white: 1, alpha: 0.34).cgColor
-            ]
-            rimLayer.locations = [0.0, 0.45, 1.0]
-            rimLayer.colors = [
-                UIColor(white: 1, alpha: 0.94).cgColor,
-                UIColor(white: 1, alpha: 0.18).cgColor,
-                UIColor(white: 1, alpha: 0.70).cgColor
-            ]
-            outerHairlineLayer.strokeColor = UIColor(white: 0, alpha: 0.075).cgColor
-            layer.shadowColor = UIColor.black.cgColor
-            layer.shadowOpacity = 0.10
-            layer.shadowRadius = 6
-            layer.shadowOffset = CGSize(width: 0, height: 2)
-        }
+        glassView.frame = bounds
     }
 }
 
@@ -556,30 +859,97 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         weak var navController: UINavigationController?
+        weak var owningVC: UIViewController?
         weak var previousDelegate: UIGestureRecognizerDelegate?
+        private var barHiddenObservation: NSKeyValueObservation?
+        private var barHiddenRehideScheduled = false
+
+        private static func pushedController(for vc: UIViewController, in nav: UINavigationController) -> UIViewController {
+            var cursor: UIViewController? = vc
+            while let current = cursor {
+                if nav.viewControllers.contains(where: { $0 === current }) {
+                    return current
+                }
+                cursor = current.parent
+            }
+            return vc
+        }
 
         func attach(to view: UIView) {
             var responder: UIResponder? = view.next
             while let r = responder {
                 if let vc = r as? UIViewController, let nav = vc.navigationController {
-                    guard navController !== nav else { return }
-                    navController = nav
-                    if let pop = nav.interactivePopGestureRecognizer {
-                        previousDelegate = pop.delegate
-                        pop.delegate = self
-                        pop.isEnabled = true
+                    let pushed = Self.pushedController(for: vc, in: nav)
+                    owningVC = pushed
+                    if navController !== nav {
+                        detachObservations()
+                        navController = nav
+                        if let pop = nav.interactivePopGestureRecognizer {
+                            previousDelegate = pop.delegate
+                            pop.delegate = self
+                            pop.isEnabled = true
+                        }
+                        // Defense-in-depth: if any child hosting controller or
+                        // sheet dismissal resurfaces the hidden UINavigationBar
+                        // while this custom-glass chat page is resting at the
+                        // top of the stack, re-hide it so the transparent bar
+                        // can never swallow `<` / `...` touches.
+                        barHiddenObservation = nav.navigationBar.observe(\.isHidden, options: [.new]) { [weak self] _, _ in
+                            DispatchQueue.main.async {
+                                MainActor.assumeIsolated {
+                                    self?.enforceHiddenNavBarIfRestingTop()
+                                }
+                            }
+                        }
                     }
+                    enforceHiddenNavBarIfRestingTop()
                     return
                 }
                 responder = r.next
             }
         }
 
+        private func enforceHiddenNavBarIfRestingTop() {
+            guard !barHiddenRehideScheduled,
+                  let nav = navController,
+                  let owner = owningVC,
+                  nav.transitionCoordinator == nil,
+                  nav.topViewController === owner,
+                  owner.presentedViewController == nil,
+                  nav.presentedViewController == nil,
+                  (!nav.isNavigationBarHidden || !nav.navigationBar.isHidden) else {
+                return
+            }
+            barHiddenRehideScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.barHiddenRehideScheduled = false
+                guard let nav = self.navController,
+                      let owner = self.owningVC,
+                      nav.transitionCoordinator == nil,
+                      nav.topViewController === owner,
+                      owner.presentedViewController == nil,
+                      nav.presentedViewController == nil,
+                      (!nav.isNavigationBarHidden || !nav.navigationBar.isHidden) else {
+                    return
+                }
+                nav.setNavigationBarHidden(true, animated: false)
+            }
+        }
+
+        private func detachObservations() {
+            barHiddenObservation?.invalidate()
+            barHiddenObservation = nil
+            barHiddenRehideScheduled = false
+        }
+
         func detach() {
+            detachObservations()
             if let pop = navController?.interactivePopGestureRecognizer, pop.delegate === self {
                 pop.delegate = previousDelegate
             }
             navController = nil
+            owningVC = nil
             previousDelegate = nil
         }
 
@@ -654,7 +1024,11 @@ struct LiquidGlassSheetListBackground: ViewModifier {
 /// on iOS 16.4+ and a UIKit visual-effect fallback on iOS 16.0–16.3. No-op on
 /// iOS 26+ or when Liquid Glass is OFF.
 struct LiquidGlassSheetChrome: ViewModifier {
+    var installsTopFeather: Bool = false
+    var usesPageBackgroundFeather: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -663,23 +1037,45 @@ struct LiquidGlassSheetChrome: ViewModifier {
         // availability/toggle branching so Release WMO (`-O`) never multiplies
         // huge view hierarchies (e.g. `SettingsSheet`, `UnifiedModelPicker`)
         // across 5 conditional branches and stalls `swift-frontend`.
-        let erased = AnyView(content)
+        let theme = themeStore.current
+        let erased = AnyView(
+            content
+                .environment(\.appTheme, theme)
+                .tint(theme.isDefault ? nil : theme.controlTint)
+        )
         if #available(iOS 26.0, *) {
             erased
         } else if glassEnabled {
             if #available(iOS 17.0, *) {
                 erased
+                    .modifier(NagramSettingsChrome(
+                        installsTopFeather: installsTopFeather,
+                        enablesTrailingHost: false,
+                        usesPageBackgroundFeather: usesPageBackgroundFeather
+                    ))
                     .presentationBackground { sheetGlassBackdrop }
+                    .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
             } else if #available(iOS 16.4, *) {
                 // On iOS 16.4–16.7, a `NavigationStack` inside a `.sheet` paints
                 // an opaque `systemBackground` on its inner hosting controller,
                 // hiding `.presentationBackground`. Clear the inner navigation
                 // stack host backgrounds so the frosted glass shines through.
                 erased
+                    .modifier(NagramSettingsChrome(
+                        installsTopFeather: installsTopFeather,
+                        enablesTrailingHost: false,
+                        usesPageBackgroundFeather: usesPageBackgroundFeather
+                    ))
                     .presentationBackground { sheetGlassBackdrop }
+                    .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
                     .background(LegacySheetGlassBackdropHelper(installsBlurView: false))
             } else {
                 erased
+                    .modifier(NagramSettingsChrome(
+                        installsTopFeather: installsTopFeather,
+                        enablesTrailingHost: false,
+                        usesPageBackgroundFeather: usesPageBackgroundFeather
+                    ))
                     .background(LegacySheetGlassBackdropHelper(installsBlurView: true, reduceTransparency: reduceTransparency))
             }
         } else {
@@ -689,11 +1085,17 @@ struct LiquidGlassSheetChrome: ViewModifier {
 
     @ViewBuilder
     private var sheetGlassBackdrop: some View {
+        let _ = chatThemeId
+        let theme = themeStore.current
         ZStack {
             if reduceTransparency {
-                Color(UIColor.systemBackground)
+                Color(NagramOpticsThemeBridge.groupedPageBackground())
             } else {
                 Rectangle().fill(.ultraThinMaterial)
+                if !theme.isDefault {
+                    theme.groupedPageBg
+                        .opacity(colorScheme == .dark ? 0.56 : 0.62)
+                }
                 LinearGradient(
                     stops: [
                         .init(color: .white.opacity(colorScheme == .dark ? 0.08 : 0.32), location: 0.0),
@@ -723,6 +1125,9 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         }
 
         private weak var backdropRoot: UIView?
+        private weak var styledSheetPresentation: UISheetPresentationController?
+        private var savedSheetCornerRadius: CGFloat?
+        private var hasSavedSheetCornerRadius = false
         private var backdrop: UIVisualEffectView?
         private var savedBackgrounds: [ObjectIdentifier: SavedBackground] = [:]
         private var refreshPending = false
@@ -773,6 +1178,16 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
                 restoreBackdrop()
                 backdropRoot = root
             }
+            if let sheet = controller.sheetPresentationController {
+                if styledSheetPresentation !== sheet {
+                    styledSheetPresentation = sheet
+                    savedSheetCornerRadius = sheet.preferredCornerRadius
+                    hasSavedSheetCornerRadius = true
+                }
+                if sheet.preferredCornerRadius != LiquidGlassSheetMetrics.cornerRadius {
+                    sheet.preferredCornerRadius = LiquidGlassSheetMetrics.cornerRadius
+                }
+            }
             clearBackgrounds(in: controller, within: root)
             guard installsBlurView else {
                 backdrop?.removeFromSuperview()
@@ -791,9 +1206,11 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
             }
             if reduceTransparency {
                 backing.effect = nil
-                backing.backgroundColor = .systemBackground
+                backing.backgroundColor = NagramOpticsThemeBridge.groupedPageBackground()
             } else {
-                backing.backgroundColor = .clear
+                backing.backgroundColor = NagramOpticsThemeBridge.isCustomThemeActive()
+                    ? NagramOpticsThemeBridge.groupedPageBackground().withAlphaComponent(0.55)
+                    : .clear
                 if backing.effect == nil {
                     backing.effect = UIBlurEffect(style: .systemUltraThinMaterial)
                 }
@@ -815,6 +1232,12 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         private func restoreBackdrop() {
             backdrop?.removeFromSuperview()
             backdrop = nil
+            if hasSavedSheetCornerRadius, let sheet = styledSheetPresentation {
+                sheet.preferredCornerRadius = savedSheetCornerRadius
+            }
+            styledSheetPresentation = nil
+            savedSheetCornerRadius = nil
+            hasSavedSheetCornerRadius = false
             for snapshot in savedBackgrounds.values {
                 guard let view = snapshot.view, view.backgroundColor == .clear else { continue }
                 view.backgroundColor = snapshot.color
@@ -883,6 +1306,7 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
                     shadowCornerRadius: shadowCornerRadius
                 ))
                 .contentShape(shape)
+                .nagramTouchEffect(enabled: interactiveOnModernOS)
         } else {
             erased
                 .background(fallbackMaterial, in: shape)
@@ -890,3 +1314,357 @@ struct LiquidGlassFloatingSurface<S: InsettableShape>: ViewModifier {
         }
     }
 }
+
+// MARK: - Nagram Sheet CTA Pills (50pt) & Floating Action Circles (48pt)
+
+/// Full-width Nagram-style primary pill CTA button (`50pt` height, full `Capsule()`)
+/// matching Nagram's bottom prominent sheet action button ("Copy Link" / "Delete").
+struct LiquidGlassProminentPillButtonStyle: ButtonStyle {
+    var tint: Color = .accentColor
+    var foreground: Color = .white
+    @Environment(\.isEnabled) private var isEnabled
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+
+    private var usesNagramLift: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return glassEnabled && isEnabled
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(foreground)
+            .frame(maxWidth: .infinity)
+            .frame(height: LiquidGlassSheetMetrics.ctaHeight)
+            .background {
+                Capsule()
+                    .fill(tint.gradient)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8)
+                    }
+                    .shadow(color: tint.opacity(0.28), radius: 12, y: 4)
+            }
+            .contentShape(Capsule())
+            .nagramTouchEffect(sizeIncrease: 14, enabled: usesNagramLift)
+            .scaleEffect(!usesNagramLift && configuration.isPressed ? 0.97 : 1.0)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1.0) : 0.45)
+            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+/// Full-width Nagram-style secondary glass pill button (`50pt` height, full `Capsule()`)
+/// paired beneath a prominent sheet CTA button.
+struct LiquidGlassSecondaryPillButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+
+    private var usesNagramLift: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return glassEnabled && isEnabled
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let _ = chatThemeId
+        configuration.label
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(Color(NagramOpticsThemeBridge.primaryTextColor()))
+            .frame(maxWidth: .infinity)
+            .frame(height: LiquidGlassSheetMetrics.ctaHeight)
+            .modifier(LiquidGlassFloatingSurface(
+                shape: Capsule(),
+                style: .navBarButton,
+                fallbackMaterial: .regularMaterial,
+                interactiveOnModernOS: true
+            ))
+            .contentShape(Capsule())
+            .scaleEffect(!usesNagramLift && configuration.isPressed ? 0.97 : 1.0)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.86 : 1.0) : 0.45)
+            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+/// Independent floating circular Liquid Glass action button (`48×48pt`),
+/// matching Nagram's bottom selection & share action bar circles floating
+/// directly over page content with no rectangular backing panel.
+struct LiquidGlassFloatingActionCircle: View {
+    let systemName: String
+    var foregroundColor: Color? = nil
+    var isDisabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+
+    var body: some View {
+        let _ = chatThemeId
+        let resolvedForeground = foregroundColor ?? Color(NagramOpticsThemeBridge.primaryTextColor())
+        Image(systemName: systemName)
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(isDisabled ? Color(NagramOpticsThemeBridge.tertiaryTextColor()) : resolvedForeground)
+            .frame(
+                width: LiquidGlassSheetMetrics.actionCircleDiameter,
+                height: LiquidGlassSheetMetrics.actionCircleDiameter
+            )
+            .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
+            .contentShape(Circle())
+            .nagramTouchEffect(enabled: !isDisabled)
+            .opacity(isDisabled ? 0.5 : 1.0)
+    }
+}
+
+// MARK: - Nagram Capsule Segmented Control (Shared across Settings & Forms)
+
+/// Shared Nagram-style capsule segmented control for iOS 16–25 Liquid Glass:
+/// - `.pageHeader`: `52pt` height / `26pt` continuous outer radius, `4pt` track padding,
+///   `44pt` / `22pt` concentric sliding thumb (used by Backup & Restore and Logs).
+/// - `.inline`: `40pt` height / `20pt` continuous outer radius, `3pt` track padding,
+///   `34pt` / `17pt` concentric sliding thumb (used by Reasoning Intensity & Import Method).
+struct LiquidGlassSegmentedControl<Option: Hashable>: View {
+    enum Size {
+        case pageHeader
+        case inline
+
+        var trackHeight: CGFloat {
+            switch self {
+            case .pageHeader: return 52
+            case .inline: return 40
+            }
+        }
+
+        var trackPadding: CGFloat {
+            switch self {
+            case .pageHeader: return 4
+            case .inline: return 3
+            }
+        }
+
+        var fontSize: CGFloat {
+            switch self {
+            case .pageHeader: return 15
+            case .inline: return 13.5
+            }
+        }
+    }
+
+    struct Segment: Identifiable {
+        let option: Option
+        let title: LocalizedStringKey
+        var id: Option { option }
+    }
+
+    @Binding var selection: Option
+    let segments: [Segment]
+    var size: Size = .pageHeader
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTheme) private var appTheme
+    @Namespace private var thumbNamespace
+
+    var body: some View {
+        let outerRadius = size.trackHeight * 0.5
+        let trackShape = RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
+        let trackFill: Color = !appTheme.isDefault
+            ? appTheme.controlFill.opacity(colorScheme == .dark ? 0.85 : 0.90)
+            : (colorScheme == .dark
+                ? Color.white.opacity(0.10)
+                : Color(uiColor: .secondarySystemFill).opacity(0.75))
+        let trackStroke: Color = !appTheme.isDefault
+            ? appTheme.separator.opacity(0.55)
+            : (colorScheme == .dark
+                ? Color.white.opacity(0.10)
+                : Color.black.opacity(0.06))
+
+        HStack(spacing: size.trackPadding) {
+            ForEach(segments) { seg in
+                segmentButton(seg, innerRadius: max(8, outerRadius - size.trackPadding))
+            }
+        }
+        .padding(size.trackPadding)
+        .frame(height: size.trackHeight)
+        .background(trackFill, in: trackShape)
+        .overlay(trackShape.strokeBorder(trackStroke, lineWidth: 0.5))
+    }
+
+    private func segmentButton(_ segment: Segment, innerRadius: CGFloat) -> some View {
+        let isSelected = (selection == segment.option)
+        let thumbShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
+        let thumbFill: Color = !appTheme.isDefault
+            ? appTheme.groupedCardBg
+            : (colorScheme == .dark
+                ? Color.white.opacity(0.19)
+                : Color(uiColor: .secondarySystemGroupedBackground))
+        let thumbStroke: Color = !appTheme.isDefault
+            ? appTheme.separator.opacity(0.45)
+            : (colorScheme == .dark
+                ? Color.white.opacity(0.16)
+                : Color.black.opacity(0.05))
+        let thumbShadow: Color = colorScheme == .dark
+            ? Color.black.opacity(0.28)
+            : Color.black.opacity(0.08)
+
+        return Button {
+            guard selection != segment.option else { return }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                selection = segment.option
+            }
+        } label: {
+            Text(segment.title)
+                .font(.system(size: size.fontSize, weight: isSelected ? .semibold : .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .foregroundStyle(isSelected ? appTheme.textPrimary : appTheme.textSecondary)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    if isSelected {
+                        thumbShape
+                            .fill(thumbFill)
+                            .overlay(thumbShape.strokeBorder(thumbStroke, lineWidth: 0.5))
+                            .shadow(color: thumbShadow, radius: 6, x: 0, y: 2)
+                            .matchedGeometryEffect(id: "liquidGlassSegmentedThumb", in: thumbNamespace)
+                    }
+                }
+                .contentShape(thumbShape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+}
+
+// MARK: - Composer-Matched Translucent Chat Card Surface (Scrolling Message Cells)
+
+/// Gives inline chat elements (Deep Thinking, UserAsk cards, Tool Call pills,
+/// Sub-agent cards) the same translucent frosted Liquid Glass look as the chat
+/// composer on iOS 16–25, with both fill and border synchronized in real time
+/// to the active ChatTheme (`Default / ChatGPT / Claude / DeepSeek`) and dark /
+/// light appearance — without outer shadows that would clip inside scrolling
+/// `UICollectionView` cells. Falls back cleanly when Liquid Glass is disabled
+/// or on iOS 26+.
+struct LiquidGlassChatCardSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let fallbackFill: Color
+    let fallbackBorder: Color
+    var fallbackBorderWidth: CGFloat = 0.5
+    var accentBorder: Color? = nil
+
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var usesGlassCard: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled && !reduceTransparency
+    }
+
+    private var activeWallpaperCardTint: UIColor? {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        let isDark = (colorScheme == .dark)
+        return NagramOpticsThemeBridge.activeWallpaperCardColor(isDark)
+            ?? NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+    }
+
+    func body(content: Content) -> some View {
+        let _ = chatThemeId
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        if usesGlassCard {
+            let hasWallpaper = (activeWallpaperCardTint != nil)
+            content
+                .background {
+                    ZStack {
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(themedTranslucentFill)
+                        shape.fill(innerSpecularWash(hasWallpaper: hasWallpaper))
+                    }
+                }
+                .clipShape(shape)
+                .overlay {
+                    ZStack {
+                        shape.strokeBorder(themedBorderStroke, lineWidth: accentBorder != nil ? 0.9 : 0.75)
+                        if colorScheme == .light {
+                            shape.strokeBorder(
+                                Color.white.opacity(hasWallpaper ? 0.24 : 0.45),
+                                lineWidth: 0.5
+                            )
+                            .padding(0.5)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
+        } else {
+            content
+                .background(fallbackFill)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(fallbackBorder, lineWidth: fallbackBorderWidth))
+        }
+    }
+
+    private var themedTranslucentFill: Color {
+        let isDark = (colorScheme == .dark)
+        if let wallpaperCard = activeWallpaperCardTint {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+            if wallpaperCard.getRed(&r, green: &g, blue: &b, alpha: &a) {
+                let targetAlpha = (a >= 0.99) ? 0.82 : a
+                return Color(UIColor(red: r, green: g, blue: b, alpha: targetAlpha))
+            }
+            return Color(wallpaperCard).opacity(0.82)
+        }
+        if let themeSurface = NagramOpticsThemeBridge.customThemeSurfaceColor(isDark) {
+            return Color(themeSurface).opacity(isDark ? 0.74 : 0.72)
+        }
+        return isDark
+            ? Color(UIColor(white: 0.13, alpha: 0.74))
+            : Color(UIColor(white: 1.0, alpha: 0.72))
+    }
+
+    private var themedBorderStroke: Color {
+        let isDark = (colorScheme == .dark)
+        if let accentBorder {
+            return accentBorder.opacity(isDark ? 0.52 : 0.44)
+        }
+        if let wallpaperCard = activeWallpaperCardTint {
+            let edgeAnchor: UIColor = isDark ? .white : .black
+            let tintedEdge = NagramGlassUIView.blend(edgeAnchor, with: wallpaperCard, fraction: 0.60)
+            return Color(tintedEdge).opacity(isDark ? 0.28 : 0.26)
+        }
+        if let themeBorder = NagramOpticsThemeBridge.customThemeInputBorderColor(isDark) {
+            return Color(themeBorder).opacity(isDark ? 0.85 : 0.92)
+        }
+        return isDark
+            ? Color.white.opacity(0.16)
+            : Color.black.opacity(0.09)
+    }
+
+    private func innerSpecularWash(hasWallpaper: Bool) -> LinearGradient {
+        if colorScheme == .dark {
+            let top: Double = hasWallpaper ? 0.06 : 0.10
+            let mid: Double = hasWallpaper ? 0.00 : 0.02
+            let bottom: Double = hasWallpaper ? 0.03 : 0.05
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(top), location: 0.0),
+                    .init(color: .white.opacity(mid), location: 0.48),
+                    .init(color: .white.opacity(bottom), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            let top: Double = hasWallpaper ? 0.10 : 0.42
+            let mid: Double = hasWallpaper ? 0.00 : 0.12
+            let bottom: Double = hasWallpaper ? 0.04 : 0.22
+            return LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(top), location: 0.0),
+                    .init(color: .white.opacity(mid), location: 0.50),
+                    .init(color: .white.opacity(bottom), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+}
+

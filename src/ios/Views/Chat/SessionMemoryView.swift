@@ -281,8 +281,11 @@ private struct MemoryContentView: View {
             if fileURL != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     if isEditing {
-                        Button("Save") {
+                        Button {
                             save()
+                        } label: {
+                            Text("Save")
+                                .modifier(LiquidGlassNavBarPillChrome())
                         }
                     } else {
                         Button {
@@ -290,6 +293,8 @@ private struct MemoryContentView: View {
                             isEditing = true
                         } label: {
                             Image(systemName: "pencil")
+                                .font(.system(size: 15, weight: .medium))
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
                     }
                 }
@@ -380,7 +385,12 @@ private struct MemoryWriteDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if isEditing {
-                    Button("Save") { saveEdit() }
+                    Button {
+                        saveEdit()
+                    } label: {
+                        Text("Save")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 } else {
                     if item.writtenContent != nil {
                         Button {
@@ -388,12 +398,16 @@ private struct MemoryWriteDetailView: View {
                             isEditing = true
                         } label: {
                             Image(systemName: "pencil")
+                                .font(.system(size: 15, weight: .medium))
+                                .modifier(LiquidGlassNavBarIconChrome())
                         }
                     }
                     Button {
                         showRevokeAlert = true
                     } label: {
                         Image(systemName: "arrow.uturn.backward")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                     .disabled(item.writtenContent == nil)
                 }

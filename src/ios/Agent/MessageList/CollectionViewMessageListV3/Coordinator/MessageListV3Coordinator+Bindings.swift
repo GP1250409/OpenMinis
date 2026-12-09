@@ -424,6 +424,23 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 .store(in: &subscriptions)
 
+            // 7a-wp. Chat wallpaper changes — ShowUI cards, code blocks, and inline-code
+            // pills harmonize with the active wallpaper representative color. Guard on
+            // `wallpaperColorRevision` so non-relevant changes while wallpaper is OFF
+            // never trigger unnecessary full-list reconfigurations.
+            lastWallpaperColorRevision = ChatColors.wallpaperColorRevision()
+            NotificationCenter.default.publisher(for: NagramOpticsThemeBridge.wallpaperDidChangeNotification)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    let rev = ChatColors.wallpaperColorRevision()
+                    guard rev != self.lastWallpaperColorRevision else { return }
+                    self.lastWallpaperColorRevision = rev
+                    self.vm?.invalidateAttributedStringCaches()
+                    self.reconfigureAllCells()
+                }
+                .store(in: &subscriptions)
+
             // 7b. Memory pressure — drop the measured-height LRU.
             // [T-ios-listsessions-perf] This cache now outlives session change,
             // so it needs an explicit pressure release. Dropping it is always
@@ -699,7 +716,16 @@ extension CollectionViewMessageListV3.Coordinator {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] note in
                     guard let self, let vm = self.vm else { return }
-                    self.invalidateFooterHeightCaches()
+                    let targetMsgId = note.userInfo?["messageId"] as? UUID
+                    self.invalidateFooterHeightCaches(messageId: targetMsgId)
+                    // When a user message toggles its tap-to-reveal timestamp
+                    // capsule, the `.wholeMessage` item identifier is unchanged,
+                    // so explicitly reconfigure that single item with a top
+                    // anchor so UIKit re-measures its height without viewport jump.
+                    if let targetMsgId,
+                       self.reconfigureUserTimestampCell(messageId: targetMsgId) {
+                        return
+                    }
                     // This notification has THREE senders: the two usage-toggle
                     // posts below and AppearanceSettingsView's font/appearance
                     // re-snapshot. Only the toggle is a pure row insert/delete

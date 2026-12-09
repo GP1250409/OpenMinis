@@ -9,6 +9,7 @@
 //  Map of the ContentView files: ContentView/ContentView.swift.
 //
 
+import PhotosUI
 import SwiftUI
 
 // MARK: - Appearance Settings
@@ -131,7 +132,11 @@ private struct SteppedSlider: View {
     private let thumbSize: CGFloat = 22
     private let tickSize: CGFloat = 6
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTheme) private var appTheme
     @State private var dragValue: Int?
+    @State private var isDragging = false
 
     private var displayValue: Int { dragValue ?? value }
 
@@ -144,43 +149,65 @@ private struct SteppedSlider: View {
             ZStack(alignment: .leading) {
                 // Track background
                 Capsule()
-                    .fill(Color(.systemFill))
+                    .fill(appTheme.isDefault ? Color(.systemFill) : appTheme.controlFill)
                     .frame(height: trackHeight)
                     .position(x: totalW / 2, y: midY)
 
                 // Filled portion
                 let fillW = maxStep > 0 ? totalW * CGFloat(displayValue) / maxStep : 0
-                Capsule()
-                    .fill(Color.accentColor)
-                    .frame(width: fillW, height: trackHeight)
-                    .position(x: fillW / 2, y: midY)
+                if appTheme.isDefault {
+                    Capsule()
+                        .fill(Color.accentColor)
+                        .frame(width: fillW, height: trackHeight)
+                        .position(x: fillW / 2, y: midY)
+                } else {
+                    Capsule()
+                        .fill(appTheme.controlTint)
+                        .frame(width: fillW, height: trackHeight)
+                        .position(x: fillW / 2, y: midY)
+                }
 
                 // Tick marks
                 ForEach(0..<steps, id: \.self) { i in
                     let x = maxStep > 0 ? totalW * CGFloat(i) / maxStep : 0
                     Circle()
-                        .fill(i <= displayValue ? Color.accentColor : Color(.systemFill))
+                        .fill(i <= displayValue
+                              ? (appTheme.isDefault ? Color.accentColor : appTheme.controlTint)
+                              : (appTheme.isDefault ? Color(.systemFill) : appTheme.controlFill))
                         .frame(width: tickSize, height: tickSize)
                         .position(x: x, y: midY)
                 }
 
-                // Thumb
+                // Nagram Liquid Lens thumb (lifts smoothly into a translucent loupe while dragging)
                 let thumbX = maxStep > 0 ? totalW * CGFloat(displayValue) / maxStep : 0
-                Circle()
-                    .fill(.white)
-                    .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-                    .frame(width: thumbSize, height: thumbSize)
+                Capsule()
+                    .fill(isDragging
+                          ? (colorScheme == .dark ? Color.white.opacity(0.32) : Color.white.opacity(0.86))
+                          : Color.white)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(isDragging ? 0.85 : 0.45), lineWidth: isDragging ? 1.1 : 0.5)
+                    }
+                    .shadow(color: .black.opacity(isDragging ? 0.22 : 0.15), radius: isDragging ? 5 : 2, y: isDragging ? 2.5 : 1)
+                    .frame(width: isDragging && !reduceMotion ? thumbSize + 6 : thumbSize, height: thumbSize)
+                    .scaleEffect(isDragging && !reduceMotion ? 1.18 : 1.0)
                     .position(x: thumbX, y: midY)
+                    .animation(.spring(response: 0.26, dampingFraction: 0.68), value: isDragging)
             }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
+                        if !isDragging { isDragging = true }
                         let step = stepFromX(drag.location.x, width: totalW)
-                        if step != dragValue { dragValue = step }
+                        if step != dragValue {
+                            dragValue = step
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
                     }
                     .onEnded { drag in
                         let step = stepFromX(drag.location.x, width: totalW)
+                        isDragging = false
                         dragValue = nil
                         onChanged(step)
                     }
@@ -227,22 +254,23 @@ struct AppearanceMenuSettingsSections: View {
         } footer: {
             Text("Override the system appearance for this app.")
         }
-        .onChange(of: appearanceMode) { _ in
-            guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
-            windowScene.windows.forEach { window in
-                window.overrideUserInterfaceStyle = appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : .unspecified
-            }
+        .onChange(of: appearanceMode) { newMode in
+            AppAppearanceSync.apply(mode: newMode)
         }
 
         Section {
             Picker("Chat Theme", selection: chatThemeBinding) {
                 Text("Default Theme").tag("")
-                ForEach(ChatTheme.custom) { t in
-                    Text(LocalizedStringKey(t.name)).tag(t.id)
-                }
+                Text("ChatGPT").tag(ChatTheme.chatgpt.id)
+                Text("Claude").tag(ChatTheme.claude.id)
+                Text("DeepSeek").tag(ChatTheme.deepseek.id)
+                Text("Telegram Day").tag(ChatTheme.nagramDay.id)
+                Text("Night Tinted").tag(ChatTheme.nagramNightTinted.id)
+                Text("Night Pure Black").tag(ChatTheme.nagramNightPureBlack.id)
             }
             .pickerStyle(.menu)
             .tint(Color(uiColor: .secondaryLabel))
+            .transaction { $0.animation = nil }
         } header: {
             Text("Chat Theme")
         } footer: {
@@ -306,8 +334,9 @@ struct AppearanceMenuSettingsSections: View {
         }
     }
 
-    /// Keeps Menu selection synchronized with `ChatThemeStore.select` so cache
-    /// and `.chatThemeChanged` observers update immediately.
+    /// Keeps Menu selection synchronized with `ChatThemeStore.select` so cache,
+    /// `@AppStorage`, and `.chatThemeChanged` observers update atomically in a
+    /// single main-thread transaction.
     private var chatThemeBinding: Binding<String> {
         Binding(
             get: {
@@ -318,6 +347,7 @@ struct AppearanceMenuSettingsSections: View {
             },
             set: { newId in
                 guard chatThemeId != newId else { return }
+                chatThemeId = newId
                 ChatThemeStore.select(newId)
             }
         )
@@ -363,6 +393,8 @@ struct AppearanceSettingsView: View {
     /// `ToolFoldPlanner.liveSettingsKey`. Independent: it folds the run that is
     /// still growing, whether or not a finished reply folds anything.
     @AppStorage("chat.foldToolsWhileReplying") private var foldToolsWhileReplying: Bool = false
+    /// Number of newest tool calls kept visible while replying (`0` = fold all, `1...3` = keep tail calls).
+    @AppStorage("chat.liveVisibleToolCount") private var liveVisibleToolCount: Int = 0
     /// [T-sidebar-recent-section] "显示最近分区" + "最近分区条数" (3 / 5 / 10).
     /// Literal keys on purpose: they must match `RecentSectionSettings` in the
     /// sidebar, and this file has to compile standalone in the settings
@@ -373,7 +405,59 @@ struct AppearanceSettingsView: View {
     /// [MOD ios16-liquid-glass] Literal key matching `LiquidGlassLegacySettings.defaultsKey`
     /// so this file stays standalone-compilable in the settings harness.
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassLegacyEnabled: Bool = true
+    /// [MOD nagram-top-search] Literal key matching `SidebarTopSearchMetrics.defaultsKey`
+    /// (default OFF) so this file stays standalone-compilable in the settings harness.
+    @AppStorage("sidebarTopSearchBarEnabled") private var sidebarTopSearchBarEnabled: Bool = false
     @ObservedObject private var fontSettings = FontSettings.shared
+    @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
+    @State private var pickedWallpaperItem: PhotosPickerItem?
+
+    /// Nagram-style window snapshot cross-dissolve for Liquid Glass mode toggling:
+    /// captures the pre-toggle frame, applies row-height / margin / corner /
+    /// navigation-bar changes instantaneously behind the snapshot (preventing
+    /// any bottom-of-screen section slide), then dissolves smoothly over 0.26s.
+    private static func performLiquidGlassCrossDissolve(_ apply: () -> Void) {
+        guard !UIAccessibility.isReduceMotionEnabled,
+              let scene = UIApplication.shared.connectedScenes
+                  .compactMap({ $0 as? UIWindowScene })
+                  .first(where: { $0.activationState == .foregroundActive })
+                  ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let window = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first,
+              let snapshot = window.snapshotView(afterScreenUpdates: false) else {
+            apply()
+            return
+        }
+        snapshot.frame = window.bounds
+        snapshot.isUserInteractionEnabled = false
+        window.addSubview(snapshot)
+        apply()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+            UIView.animate(
+                withDuration: 0.26,
+                delay: 0.0,
+                options: [.curveEaseInOut, .allowUserInteraction]
+            ) {
+                snapshot.alpha = 0.0
+            } completion: { _ in
+                snapshot.removeFromSuperview()
+            }
+        }
+    }
+
+    private var isZhLocale: Bool {
+        if !appLanguage.isEmpty { return appLanguage.hasPrefix("zh") }
+        return Locale.preferredLanguages.first?.hasPrefix("zh") == true
+    }
+
+    private static func liveVisibleToolCountLabel(_ count: Int) -> String {
+        switch count {
+        case 0: return AppLocalized("Fold All (0)")
+        case 1: return AppLocalized("1 tool")
+        case 2: return AppLocalized("2 tools")
+        case 3: return AppLocalized("3 tools")
+        default: return AppLocalized("Fold All (0)")
+        }
+    }
 
     enum LanguageSummaryDisplay: Equatable {
         case localizedKey(String)
@@ -421,7 +505,15 @@ struct AppearanceSettingsView: View {
                 Section {
                     Toggle(
                         Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "液态玻璃效果" : "Liquid Glass",
-                        isOn: $liquidGlassLegacyEnabled
+                        isOn: Binding(
+                            get: { liquidGlassLegacyEnabled },
+                            set: { newValue in
+                                guard liquidGlassLegacyEnabled != newValue else { return }
+                                Self.performLiquidGlassCrossDissolve {
+                                    liquidGlassLegacyEnabled = newValue
+                                }
+                            }
+                        )
                     )
                     .onChange(of: liquidGlassLegacyEnabled) { _ in
                         NotificationCenter.default.post(
@@ -438,6 +530,162 @@ struct AppearanceSettingsView: View {
                             : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–18. Turn off to restore the original opaque style."
                     )
                 }
+            }
+
+            Section {
+                Toggle(
+                    isZhLocale ? "首页顶部搜索栏" : "Home Top Search Bar",
+                    isOn: $sidebarTopSearchBarEnabled
+                )
+            } header: {
+                Text(isZhLocale ? "首页搜索" : "Home Search")
+            } footer: {
+                Text(
+                    isZhLocale
+                        ? "默认隐藏在首页导航栏下方，下拉列表渐进展开、上滑自动折叠；开启后隐藏底部悬浮搜索按钮。"
+                        : "Hidden by default below the home navigation bar; pull down to reveal and scroll up to collapse. Hides the floating bottom search button when enabled."
+                )
+            }
+
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 10) {
+                        Button {
+                            wallpaperStore.clearWallpaper()
+                        } label: {
+                            VStack(spacing: 5) {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(ChatColors.background)
+                                    .frame(width: 60, height: 82)
+                                    .overlay {
+                                        Image(systemName: "circle.slash")
+                                            .font(.system(size: 18, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(
+                                                wallpaperStore.selectedId == "none" ? Color.accentColor : Color.primary.opacity(0.14),
+                                                lineWidth: wallpaperStore.selectedId == "none" ? 2.2 : 0.8
+                                            )
+                                    }
+                                Text(isZhLocale ? "默认" : "None")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+
+                        PhotosPicker(selection: $pickedWallpaperItem, matching: .images) {
+                            VStack(spacing: 5) {
+                                ZStack {
+                                    if let custom = wallpaperStore.customImage {
+                                        Image(uiImage: custom)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 60, height: 82)
+                                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(Color(.tertiarySystemFill))
+                                            .frame(width: 60, height: 82)
+                                    }
+                                    Image(systemName: "photo.badge.plus")
+                                        .font(.system(size: 17, weight: .semibold))
+                                        .foregroundStyle(wallpaperStore.customImage != nil ? .white : .primary)
+                                        .padding(6)
+                                        .background(.ultraThinMaterial, in: Circle())
+                                }
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(
+                                            wallpaperStore.selectedId == "custom" ? Color.accentColor : Color.primary.opacity(0.14),
+                                            lineWidth: wallpaperStore.selectedId == "custom" ? 2.2 : 0.8
+                                        )
+                                }
+                                Text(isZhLocale ? "相册" : "Photo")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .onChange(of: pickedWallpaperItem) { item in
+                            guard let item else { return }
+                            Task {
+                                if let data = try? await item.loadTransferable(type: Data.self),
+                                   let uiImg = UIImage(data: data) {
+                                    await MainActor.run {
+                                        wallpaperStore.saveCustomWallpaper(uiImg)
+                                    }
+                                }
+                            }
+                        }
+
+                        ForEach(TelegramWallpaperPreset.presets) { preset in
+                            Button {
+                                wallpaperStore.selectedId = preset.id
+                            } label: {
+                                VStack(spacing: 5) {
+                                    TelegramWallpaperPreviewTile(preset: preset)
+                                        .frame(width: 60, height: 82)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(
+                                                    wallpaperStore.selectedId == preset.id ? Color.accentColor : Color.primary.opacity(0.14),
+                                                    lineWidth: wallpaperStore.selectedId == preset.id ? 2.2 : 0.8
+                                                )
+                                        }
+                                    Text(preset.title)
+                                        .font(.caption2)
+                                        .lineLimit(1)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                if wallpaperStore.hasActiveWallpaper {
+                    Toggle(isZhLocale ? "壁纸柔和虚化" : "Wallpaper Blur", isOn: $wallpaperStore.blurEnabled)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(isZhLocale ? "壁纸压暗程度" : "Wallpaper Dimming")
+                            Spacer()
+                            Text("\(wallpaperStore.dimOpacityPercent)%")
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { Double(wallpaperStore.dimOpacityPercent) },
+                                set: { wallpaperStore.dimOpacityPercent = Int($0.rounded()) }
+                            ),
+                            in: 0...60,
+                            step: 5
+                        )
+                    }
+                    .padding(.vertical, 2)
+
+                    if wallpaperStore.customImage != nil {
+                        Button(role: .destructive) {
+                            wallpaperStore.removeCustomPhoto()
+                        } label: {
+                            Text(isZhLocale ? "移除自定义壁纸" : "Remove Custom Wallpaper")
+                        }
+                    }
+                }
+            } header: {
+                Text(isZhLocale ? "聊天壁纸" : "Chat Wallpaper")
+            } footer: {
+                Text(
+                    isZhLocale
+                        ? "内置 Nagram / Telegram 渐变暗纹壁纸（自动适配深浅色模式）并支持相册照片，上下边缘与胶囊实时折射同源对齐。"
+                        : "Built-in Nagram / Telegram gradient & pattern wallpapers adapt automatically to Light and Dark Mode, with seamless coordinate-synced edge feathering."
+                )
             }
             Section {
                 Picker("Launch Session", selection: $launchScreen) {
@@ -580,12 +828,24 @@ struct AppearanceSettingsView: View {
                         // token.
                         NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)
                     }
+                if foldToolsWhileReplying {
+                    Picker(AppLocalized("Tools Shown While Replying"), selection: $liveVisibleToolCount) {
+                        ForEach([0, 1, 2, 3], id: \.self) { count in
+                            Text(Self.liveVisibleToolCountLabel(count)).tag(count)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of: liveVisibleToolCount) { _ in
+                        NotificationCenter.default.post(name: .messageListNeedsResnapshot, object: nil)
+                    }
+                }
             } header: {
                 Text("Tool Calls")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Fold Consecutive Tool Calls: once a reply has ended, the tool calls before it fold into one summary line. Tap the line to see each call.")
                     Text("Fold Tools While Replying: also fold the tool calls and thinking of a reply that is still being written. With this one on and the first one off, a run folds while the model works and opens again when its reply ends. A line you open or close by hand stays that way until the chat is reloaded.")
+                    Text("Tools Shown While Replying: keep the newest 1–3 tool calls expanded below the folded summary while the model is still working, or choose Fold All (0).")
                 }
             }
 
@@ -640,7 +900,6 @@ struct AppearanceSettingsView: View {
         }
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
-        .background(InteractivePopGestureDisabler())
     }
 
     @ViewBuilder
@@ -664,42 +923,11 @@ struct AppearanceSettingsView: View {
     }
 }
 
-/// Disables the navigation controller's interactive pop gesture on the hosting page
-/// to prevent conflict with horizontal Slider drag.
-private struct InteractivePopGestureDisabler: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView {
-        let view = GestureDisablerView()
-        return view
-    }
-    func updateUIView(_ uiView: UIView, context: Context) {}
-
-    private class GestureDisablerView: UIView {
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            setPopGesture(enabled: false)
-        }
-        override func willMove(toWindow newWindow: UIWindow?) {
-            super.willMove(toWindow: newWindow)
-            if newWindow == nil { setPopGesture(enabled: true) }
-        }
-        private func setPopGesture(enabled: Bool) {
-            // Walk the responder chain to find the UINavigationController
-            var responder: UIResponder? = self
-            while let r = responder {
-                if let nav = r as? UINavigationController {
-                    nav.interactivePopGestureRecognizer?.isEnabled = enabled
-                    return
-                }
-                responder = r.next
-            }
-        }
-    }
-}
-
 // MARK: - App Icon Secondary Settings
 
 struct AppIconSettingsView: View {
     @AppStorage("appIconMode") private var appIconMode: Int = 0
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         List {
@@ -733,15 +961,15 @@ struct AppIconSettingsView: View {
                                     // Wrap in LocalizedStringKey so the catalog lookup kicks
                                     // in — Text(String) would render them verbatim.
                                     Text(LocalizedStringKey(option.title))
-                                        .foregroundStyle(Color(uiColor: .label))
+                                        .foregroundStyle(appTheme.textPrimary)
                                     Text(LocalizedStringKey(option.subtitle))
                                         .font(.caption)
-                                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                                        .foregroundStyle(appTheme.textSecondary)
                                 }
                                 Spacer()
                                 if appIconMode == option.id {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.blue)
+                                        .foregroundStyle(appTheme.controlTint)
                                         .font(.title3)
                                 }
                             }
@@ -762,6 +990,7 @@ struct AppIconSettingsView: View {
 
 struct LanguageSettingsView: View {
     @AppStorage("appLanguage") private var appLanguage: String = ""
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         List {
@@ -795,15 +1024,15 @@ struct LanguageSettingsView: View {
                             } else {
                                 Image(systemName: "globe")
                                     .font(.title3)
-                                    .foregroundStyle(Color(uiColor: .secondaryLabel))
+                                    .foregroundStyle(appTheme.textSecondary)
                                     .frame(width: 28)
                             }
                             Text(lang.name)
-                                .foregroundStyle(Color(uiColor: .label))
+                                .foregroundStyle(appTheme.textPrimary)
                             Spacer()
                             if appLanguage == lang.id {
                                 Image(systemName: "checkmark")
-                                    .foregroundStyle(.blue)
+                                    .foregroundStyle(appTheme.controlTint)
                                     .fontWeight(.semibold)
                             }
                         }

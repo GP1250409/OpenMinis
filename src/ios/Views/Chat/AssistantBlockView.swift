@@ -463,22 +463,22 @@ struct ToolCapsuleView: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .background(Color(UIColor.systemGray6))
-            .clipShape(Capsule())
+            .modifier(LiquidGlassChatCardSurface(
+                shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
+                fallbackFill: ChatColors.toolPillBg,
+                fallbackBorder: ChatColors.toolBorder,
+                fallbackBorderWidth: 0.5
+            ))
             .overlay(
                 Group {
                     if isActive {
                         ShimmerOverlay()
-                            .clipShape(Capsule())
+                            .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
                             .allowsHitTesting(false)
                     }
                 }
             )
-            .overlay(
-                Capsule()
-                    .stroke(ChatColors.toolBorder, lineWidth: 0.5)
-            )
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
             .onTapGesture {
                 detailBlock = block
             }
@@ -1149,7 +1149,7 @@ struct ThinkingBlockView: View {
                             if isTruncated {
                                 Text("Showing last \(displayContent.count / 1000)K of \(total / 1000)K characters", comment: "Thinking window truncation hint")
                                     .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(ChatColors.secondaryText)
                                     .padding(.horizontal, 12)
                                     .padding(.bottom, 4)
                             }
@@ -1269,12 +1269,12 @@ struct ThinkingBlockView: View {
         // pass. Keep the title at its top, never vertically centre the new
         // shorter content in the old expanded cell during that hand-off.
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(ChatColors.thinkingBg)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(ChatColors.thinkingBorder, lineWidth: 0.5)
-        )
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
+            fallbackFill: ChatColors.thinkingBg,
+            fallbackBorder: ChatColors.thinkingBorder,
+            fallbackBorderWidth: 0.5
+        ))
         .task(id: block.id) {
             // One-shot per-block auto-expand. Runs when this cell first hosts
             // a given thinking block (block.id is stable across content
@@ -1474,7 +1474,11 @@ struct ThinkingLevelSheetView: View {
     }
 
     private var glassRowFill: Color {
-        colorScheme == .dark
+        if let themed = ChatThemeStore.current {
+            return (colorScheme == .dark ? Color(themed.secondaryBg.dark) : Color(themed.inputBg.light))
+                .opacity(colorScheme == .dark ? 0.55 : 0.72)
+        }
+        return colorScheme == .dark
             ? Color.white.opacity(0.08)
             : Color.white.opacity(0.55)
     }
@@ -1509,7 +1513,7 @@ struct ThinkingLevelSheetView: View {
                     .frame(width: 16, height: 16)
                     .opacity(level == .off ? 0.4 : 1.0)
                 Text(level.displayName)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(ChatColors.primaryText)
                 Spacer()
                 if isSelected {
                     Image(systemName: "checkmark")

@@ -38,8 +38,11 @@ struct MicButton: View {
     var isVoiceActive: Bool = false
     /// Press feedback for the custom-gesture button.
     @State private var micPressed = false
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(ChatWallpaperStore.selectionDefaultsKey) private var wallpaperId: String = "none"
+    @AppStorage(ChatWallpaperStore.dimDefaultsKey) private var wallpaperDimPercent: Int = 0
 
-    private static let diameter: CGFloat = 34
+    private static var diameter: CGFloat { ComposerGeometry.buttonDiameter }
 
     var body: some View {
         // NOT a Button: SwiftUI's Button has a generous system touch-slop / touch-
@@ -49,13 +52,19 @@ struct MicButton: View {
         // BOTH the press and release land inside the circle AND movement is tiny.
         // In voice mode: a keyboard glyph = switch back to text input. The keyboard
         // glyph is wider than the mic, so render it ~4pt smaller for parity.
+        let glyphSize: CGFloat = isVoiceActive
+            ? (Self.diameter >= 40 ? 16 : 15)
+            : ComposerGeometry.buttonIconFontSize
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        let isDark = (colorScheme == .dark)
         Image(systemName: isVoiceActive ? "keyboard" : "mic")
-            .font(.system(size: isVoiceActive ? 15 : 18, weight: .medium))
+            .font(.system(size: glyphSize, weight: .medium))
             .foregroundStyle(ChatColors.secondaryText)
             .frame(width: Self.diameter, height: Self.diameter)
-            .background(ChatColors.inputIconBg)
+            .background(ChatWallpaperControlColors.iconBg(isDark: isDark))
             .clipShape(Circle())
-            .overlay(Circle().stroke(ChatColors.inputIconBorder, lineWidth: 0.5))
+            .overlay(Circle().stroke(ChatWallpaperControlColors.iconBorder(isDark: isDark), lineWidth: 0.5))
             .scaleEffect(micPressed ? 0.9 : 1.0)
             .contentShape(Circle())
             .gesture(

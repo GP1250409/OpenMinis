@@ -501,9 +501,12 @@ struct UserAskCardView: View {
             retryAccessory
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Color.gray.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.gray.opacity(0.25), lineWidth: 0.8))
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
+            fallbackFill: ChatColors.toolBg,
+            fallbackBorder: ChatColors.toolBorder,
+            fallbackBorderWidth: 0.8
+        ))
     }
 
     /// [T-user-ask-notsent-retry] Retry on the session's last not-sent run
@@ -535,7 +538,7 @@ struct UserAskCardView: View {
                     .lineLimit(1)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .foregroundStyle(ChatColors.secondaryText)
-                    .background(Capsule().fill(Color.gray.opacity(0.16)))
+                    .background(Capsule().fill(ChatColors.secondaryText.opacity(0.16)))
                     .contentShape(Rectangle().inset(by: -10))
             }
             .buttonStyle(.plain)
@@ -555,9 +558,12 @@ struct UserAskCardView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(ChatColors.tint.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ChatColors.tint.opacity(0.35), lineWidth: 0.8))
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
+            fallbackFill: ChatColors.tint.opacity(0.07),
+            fallbackBorder: ChatColors.tint.opacity(0.35),
+            fallbackBorderWidth: 0.8
+        ))
     }
 }
 
@@ -650,9 +656,13 @@ private struct UserAskPendingCard: View {
             actionBar
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(tint.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.45), lineWidth: 1))
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
+            fallbackFill: tint.opacity(0.07),
+            fallbackBorder: tint.opacity(0.45),
+            fallbackBorderWidth: 1,
+            accentBorder: q.type == .confirm ? tint : nil
+        ))
         .onChange(of: ask.currentIndex) { _ in
             // The new question starts from its own remembered state (collapsed
             // unless the user opened it earlier in this card).
@@ -1025,7 +1035,7 @@ private struct UserAskPendingCard: View {
             UserAskCenter.shared.confirm(requestId: ask.requestId, index: index, choice: .deny, note: answer.note)
             haptic()
         }
-        .buttonStyle(UserAskButtonStyle(kind: .primary, tint: .gray, fontSize: t.button))
+        .buttonStyle(UserAskButtonStyle(kind: .primary, tint: .gray, primaryForeground: .white, fontSize: t.button))
         .accessibilitySortPriority(2)
     }
 
@@ -1066,6 +1076,7 @@ private struct UserAskButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary }
     let kind: Kind
     let tint: Color
+    var primaryForeground: Color = ChatColors.onTint
     /// Stretch to the width the row offers (shared equally with siblings).
     var fill: Bool = false
     /// UserAskTypography.button of the view using the style.
@@ -1079,7 +1090,7 @@ private struct UserAskButtonStyle: ButtonStyle {
             .minimumScaleFactor(0.8)
             .padding(.horizontal, 16)
             .frame(minWidth: 72, maxWidth: fill ? .infinity : nil, minHeight: UserAskTypography.minTapHeight)
-            .foregroundStyle(kind == .primary ? Color.white : tint)
+            .foregroundStyle(kind == .primary ? primaryForeground : tint)
             .background(
                 Capsule(style: .continuous)
                     .fill(kind == .primary ? tint : tint.opacity(0.14))
@@ -1203,9 +1214,13 @@ private struct UserAskResolvedCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(tint.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.35), lineWidth: 0.8))
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
+            fallbackFill: tint.opacity(0.07),
+            fallbackBorder: tint.opacity(0.35),
+            fallbackBorderWidth: 0.8,
+            accentBorder: isConfirm ? tint : nil
+        ))
         .opacity(dismissReason == .supersededByUserMessage ? 0.6 : 1)
         // [T-user-ask-expand-anim] While the height animates, the cell and
         // the card are briefly different heights; pin the card to the top of
@@ -1385,7 +1400,7 @@ private struct UserAskInputSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(question)
                     .font(.system(size: t.resolvedDetail))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatColors.secondaryText)
                     .lineLimit(3)
                 // [T-user-ask-dictation-below] The text box stays in place in both
                 // modes: the voice panel mirrors its transcript into `text`, so
@@ -1403,7 +1418,7 @@ private struct UserAskInputSheet: View {
                     .padding(.vertical, 10)
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(Color(UIColor.separator), lineWidth: 0.5)
+                            .stroke(ChatColors.divider, lineWidth: 0.5)
                     )
                     .allowsHitTesting(!voiceActive)
                     .overlay {
@@ -1428,7 +1443,7 @@ private struct UserAskInputSheet: View {
                     Spacer()
                     Text("\(text.count)/\(UserAskParser.maxInputLength)")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ChatColors.secondaryText)
                 }
                 if voiceActive {
                     // [T-user-ask-dictation-below] The composer's own voice panel,
@@ -1459,8 +1474,22 @@ private struct UserAskInputSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(AppLocalized("Cancel")) { leaveVoice(); onCancel() } }
-                ToolbarItem(placement: .confirmationAction) { Button(AppLocalized("Done")) { leaveVoice(); onDone(text) } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        leaveVoice(); onCancel()
+                    } label: {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        leaveVoice(); onDone(text)
+                    } label: {
+                        Text(AppLocalized("Done"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                }
             }
         }
         .onAppear {

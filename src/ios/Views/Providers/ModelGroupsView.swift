@@ -13,10 +13,21 @@ struct ModelGroupsView: View {
     /// until the confirmation alert is answered.
     @State private var editingGroupId: String?
     @State private var pendingDeleteGroup: ModelGroup?
+    @State private var editMode: EditMode = .inactive
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
+    private var hasEditableRows: Bool {
+        !store.modelGroups.isEmpty
+            || !store.agentLoopModelEntryIds.isEmpty
+            || !store.agentLoopGroupIds.isEmpty
+    }
+
     var body: some View {
+        let entryById = Dictionary(
+            store.modelEntries.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         List {
             if store.modelGroups.isEmpty {
                 Section {
@@ -43,7 +54,10 @@ struct ModelGroupsView: View {
                         NavigationLink {
                             ModelGroupDetailView(groupId: group.id)
                         } label: {
-                            GroupRow(group: group)
+                            GroupRow(
+                                group: group,
+                                resolvedEntries: group.memberEntryIds.compactMap { entryById[$0] ?? store.entry(for: $0) }
+                            )
                         }
                         // [T-provider-group-swipe-actions] Explicit swipe
                         // actions REPLACE the previous `.onDelete`, which gave
@@ -65,7 +79,7 @@ struct ModelGroupsView: View {
                             } label: {
                                 Label("Edit", systemImage: "pencil")
                             }
-                            .tint(.blue)
+                            .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
                         }
                     }
                     .onMove(perform: moveGroups)
@@ -74,13 +88,7 @@ struct ModelGroupsView: View {
                     // therefore asks for confirmation like the swipe does.
                     .onDelete(perform: deleteGroups)
                 } header: {
-                    HStack {
-                        Text("Groups")
-                        Spacer()
-                        EditButton()
-                            .font(.caption)
-                            .textCase(nil)
-                    }
+                    Text("Groups")
                 }
             }
 
@@ -136,6 +144,12 @@ struct ModelGroupsView: View {
             AgentLoopModelsSection(showAddModels: $showAddAgentModels,
                                    showAddGroups: $showAddAgentGroups)
         }
+        .environment(\.editMode, $editMode)
+        .onChange(of: hasEditableRows) { editable in
+            if !editable && editMode.isEditing {
+                editMode = .inactive
+            }
+        }
         .navigationTitle("Model Groups")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddAgentModels) {
@@ -148,69 +162,77 @@ struct ModelGroupsView: View {
                 AddAgentLoopGroupsSheet()
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if #available(iOS 26.0, *) {
-                    Menu {
-                        Button {
-                            showCreateGroup = true
-                            newGroupName = ""
-                        } label: {
-                            Label(AppLocalized("New Group"), systemImage: "plus")
-                        }
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            Divider()
-                            Button {
-                                Task { await forceSyncGroups() }
-                            } label: {
-                                Label(AppLocalized("Force iCloud Sync"),
-                                      systemImage: "arrow.triangle.2.circlepath.icloud")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "plus")
+        .nagramSettingsTrailingBar {
+            if hasEditableRows {
+                Button {
+                    withAnimation {
+                        editMode = editMode.isEditing ? .inactive : .active
                     }
-                } else if liquidGlassEnabled {
+                } label: {
+                    Text(editMode.isEditing ? "Done" : "Edit")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
+            }
+            if #available(iOS 26.0, *) {
+                Menu {
                     Button {
-                        var sections = [LiquidGlassMenuSection(items: [
-                            LiquidGlassMenuItem(title: AppLocalized("New Group"), systemImage: "plus") {
-                                showCreateGroup = true
-                                newGroupName = ""
-                            }
-                        ])]
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            sections.append(LiquidGlassMenuSection(items: [
-                                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
-                                    Task { await forceSyncGroups() }
-                                }
-                            ]))
-                        }
-                        LiquidGlassPopoverMenu.present(sections: sections)
+                        showCreateGroup = true
+                        newGroupName = ""
                     } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .modifier(LiquidGlassNavBarIconChrome())
+                        Label(AppLocalized("New Group"), systemImage: "plus")
                     }
-                } else {
-                    Menu {
+                    if #available(iOS 17.0, *), iCloudSyncEnabled {
+                        Divider()
                         Button {
+                            Task { await forceSyncGroups() }
+                        } label: {
+                            Label(AppLocalized("Force iCloud Sync"),
+                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+            } else if liquidGlassEnabled {
+                Button {
+                    var sections = [LiquidGlassMenuSection(items: [
+                        LiquidGlassMenuItem(title: AppLocalized("New Group"), systemImage: "plus") {
                             showCreateGroup = true
                             newGroupName = ""
-                        } label: {
-                            Label(AppLocalized("New Group"), systemImage: "plus")
                         }
-                        if #available(iOS 17.0, *), iCloudSyncEnabled {
-                            Divider()
-                            Button {
+                    ])]
+                    if #available(iOS 17.0, *), iCloudSyncEnabled {
+                        sections.append(LiquidGlassMenuSection(items: [
+                            LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
                                 Task { await forceSyncGroups() }
-                            } label: {
-                                Label(AppLocalized("Force iCloud Sync"),
-                                      systemImage: "arrow.triangle.2.circlepath.icloud")
                             }
-                        }
-                    } label: {
-                        Image(systemName: "plus")
+                        ]))
                     }
+                    LiquidGlassPopoverMenu.present(sections: sections)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
+                }
+            } else {
+                Menu {
+                    Button {
+                        showCreateGroup = true
+                        newGroupName = ""
+                    } label: {
+                        Label(AppLocalized("New Group"), systemImage: "plus")
+                    }
+                    if #available(iOS 17.0, *), iCloudSyncEnabled {
+                        Divider()
+                        Button {
+                            Task { await forceSyncGroups() }
+                        } label: {
+                            Label(AppLocalized("Force iCloud Sync"),
+                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "plus")
                 }
             }
         }
@@ -312,6 +334,7 @@ struct ModelGroupsView: View {
 
 private struct GroupRow: View {
     let group: ModelGroup
+    let resolvedEntries: [ModelEntry]
     @ObservedObject private var store = ProviderConfigStore.shared
 
     private var isPrimaryDefault: Bool {
@@ -323,10 +346,9 @@ private struct GroupRow: View {
     }
 
     private var memberSummary: String {
-        let entries = group.memberEntryIds.compactMap { store.entry(for: $0) }
-        if entries.isEmpty { return AppLocalized("No models") }
-        let names = entries.prefix(3).map(\.model.displayName)
-        let suffix = entries.count > 3 ? " +\(entries.count - 3)" : ""
+        if resolvedEntries.isEmpty { return AppLocalized("No models") }
+        let names = resolvedEntries.prefix(3).map(\.model.displayName)
+        let suffix = resolvedEntries.count > 3 ? " +\(resolvedEntries.count - 3)" : ""
         return names.joined(separator: ", ") + suffix
     }
 
@@ -349,7 +371,7 @@ private struct GroupRow: View {
 
     private var topModalities: [ModelModality] {
         var combined: ModelModality = []
-        for entry in group.memberEntryIds.compactMap({ store.entry(for: $0) }) {
+        for entry in resolvedEntries {
             let model = entry.model
             // Same effective-modality resolution as ProviderInstanceDetailView.
             combined.formUnion(model.modalityOverride ?? model.capabilities.supportedModalities)

@@ -54,6 +54,32 @@ extension ChatStore {
         return String(decoding: UnsafeBufferPointer(start: ptr, count: len), as: UTF8.self)
     }
 
+    /// Read only what cold-launch routing needs. Match the full sidebar's
+    /// order and valid top-level rows before LIMIT (the most recent write
+    /// may be from an invisible child session). No preview or cache work.
+    func latestSessionForLaunch() -> (id: String, updatedAt: Date)? {
+        let sql = """
+            SELECT s.id, s.updated_at
+            FROM sessions s
+            WHERE s.parent_session_id IS NULL AND s.id IS NOT NULL AND s.id <> ''
+            ORDER BY s.updated_at DESC LIMIT 1
+            """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            iCloudLogger.warning("[LaunchRoute] candidate query unavailable")
+            return nil
+        }
+        let result = sqlite3_step(stmt)
+        guard result == SQLITE_ROW else {
+            if result != SQLITE_DONE { iCloudLogger.warning("[LaunchRoute] candidate query failed (\(result))") }
+            return nil
+        }
+        let id = Self.colText(stmt, 0)
+        guard !id.isEmpty else { return nil }
+        return (id, Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)))
+    }
+
     /// - Parameter limit: [T-ios-moveto-perf] cap the number of rows returned,
     ///   newest first. `nil` (the default) keeps the full-list behaviour every
     ///   existing caller relies on, byte for byte.
@@ -250,30 +276,30 @@ extension ChatStore {
         let userMask = partFlagHasText                        // 1
         return """
             SELECT s.id, s.title, s.model_id, s.created_at, s.updated_at, s.category,
-                   (SELECT m.parts_json FROM messages m
+                   CASE WHEN s.preview_text IS NULL THEN (SELECT m.parts_json FROM messages m
                      WHERE m.session_id = s.id
                        AND m.role = 'assistant'
                        AND (m.part_flags & \(asstMask)) != 0
-                     ORDER BY m.sort_order DESC LIMIT 1),
-                   (SELECT m.parts_json FROM messages m
+                     ORDER BY m.sort_order DESC LIMIT 1) END,
+                   CASE WHEN s.preview_text IS NULL THEN (SELECT m.parts_json FROM messages m
                      WHERE m.session_id = s.id
                        AND m.role = 'user'
                        AND (m.part_flags & \(userMask)) != 0
-                     ORDER BY m.sort_order DESC LIMIT 1),
+                     ORDER BY m.sort_order DESC LIMIT 1) END,
                    s.source, s.last_synced_at,
                    s.remote_origin_device_id, s.pinned_at,
-                   -- sort_order of the picked assistant/user rows, so the Swift
-                   -- layer can prefer whichever is genuinely newer.
-                   (SELECT m.sort_order FROM messages m
+                   -- Only legacy rows with no stored preview need these probes.
+                   -- The empty string is an already-computed preview too.
+                   CASE WHEN s.preview_text IS NULL THEN (SELECT m.sort_order FROM messages m
                      WHERE m.session_id = s.id
                        AND m.role = 'assistant'
                        AND (m.part_flags & \(asstMask)) != 0
-                     ORDER BY m.sort_order DESC LIMIT 1),
-                   (SELECT m.sort_order FROM messages m
+                     ORDER BY m.sort_order DESC LIMIT 1) END,
+                   CASE WHEN s.preview_text IS NULL THEN (SELECT m.sort_order FROM messages m
                      WHERE m.session_id = s.id
                        AND m.role = 'user'
                        AND (m.part_flags & \(userMask)) != 0
-                     ORDER BY m.sort_order DESC LIMIT 1),
+                     ORDER BY m.sort_order DESC LIMIT 1) END,
                    -- Appended LAST on purpose: the decode below reads columns
                    -- by index, so a new column goes at the end to leave every
                    -- existing index untouched.

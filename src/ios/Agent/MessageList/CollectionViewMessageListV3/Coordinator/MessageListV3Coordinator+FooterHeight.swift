@@ -114,8 +114,14 @@ extension CollectionViewMessageListV3.Coordinator {
                   let ds = dataSource else { return }
             let items = ds.snapshot().itemIdentifiers
             for (i, item) in items.enumerated() {
-                guard case .assistantFooter(let mid) = item else { continue }
-                if let messageId, mid != messageId { continue }
+                switch item {
+                case .assistantFooter(let mid):
+                    if let messageId, mid != messageId { continue }
+                case .wholeMessage(let mid):
+                    guard let messageId, mid == messageId else { continue }
+                default:
+                    continue
+                }
                 let ip = IndexPath(item: i, section: 0)
                 let cellForFooter = cv.cellForItem(at: ip) as? SelfSizingCell
 
@@ -133,6 +139,116 @@ extension CollectionViewMessageListV3.Coordinator {
                 // asymmetry without claiming it explains the reported gap.
                 cellForFooter?.clearCachedHeight()
                 layout.invalidateHeight(at: i)
+            }
+        }
+
+        // MARK: - In-place timestamp / usage toggle re-measure (zero viewport jump)
+
+        /// Re-measures a user message's `.wholeMessage` cell in place when its
+        /// tap-to-reveal timestamp capsule toggles. Parks a token-owned top
+        /// anchor and suppresses visible-cell `contentOffsetAdjustment` during
+        /// the synchronous layout pass so the tapped bubble never jumps up and
+        /// snaps back (in either short or scrollable conversations).
+        func reconfigureUserTimestampCell(messageId: UUID) -> Bool {
+            guard let cv = viewController?.collectionView,
+                  let layout = viewController?.messageListLayout,
+                  let ds = dataSource else { return false }
+            var snap = ds.snapshot()
+            let wholeItem = MessageListItem.wholeMessage(messageId)
+            guard let idx = snap.indexOfItem(wholeItem) else { return false }
+
+            let anchorToken = layout.beginTopAnchor(index: idx)
+            let wasSuppressed = layout.suppressContentOffsetAdjustment
+            layout.suppressContentOffsetAdjustment = true
+            snap.reconfigureItems([wholeItem])
+            UIView.performWithoutAnimation {
+                (cv as? NoAnimationCollectionView)?.isApplyingSnapshot = true
+                ds.apply(snap, animatingDifferences: false)
+                (cv as? NoAnimationCollectionView)?.isApplyingSnapshot = false
+            }
+            cv.setNeedsLayout()
+            cv.layoutIfNeeded()
+            layout.suppressContentOffsetAdjustment = wasSuppressed
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak layout] in
+                layout?.endTopAnchor(token: anchorToken)
+            }
+            return true
+        }
+
+        /// Re-measures an `.assistantFooter` cell that ALREADY existed in the
+        /// snapshot (e.g. the last assistant message) when `usageToggle` flips
+        /// `showUsage`. Because `applySnapshot` short-circuits when the item
+        /// list is unchanged, without this the footer self-sizes lazily on a
+        /// later tick with `topAnchoredIndex == nil`, triggering
+        /// `contentOffsetAdjustment = ±delta` (visible jump & snap-back).
+        func reconfigureInPlaceUsageFooters() {
+            guard let cv = viewController?.collectionView,
+                  let layout = viewController?.messageListLayout,
+                  let ds = dataSource,
+                  let vm else { return }
+            var snap = ds.snapshot()
+            let items = snap.itemIdentifiers
+            let viewportTop = cv.contentOffset.y
+            let viewportBottom = viewportTop + cv.bounds.height
+
+            var toggledIndices: [Int] = []
+            var visibleFooterIndices: [Int] = []
+            for (idx, item) in items.enumerated() {
+                guard case .assistantFooter(let mid) = item else { continue }
+                let ip = IndexPath(item: idx, section: 0)
+                let frame = cv.layoutAttributesForItem(at: ip)?.frame
+                let nearViewport = frame.map { $0.maxY >= viewportTop - 40 && $0.minY <= viewportBottom + 40 } ?? false
+                let msg = vm.messages.first(where: { $0.id == mid })
+                let prominent = isFooterProminent(mid, footerMessage: msg, messages: vm.messages, vm: vm)
+                let wantsVisible = (cellBridges[mid]?.showUsage == true) || prominent
+                if !wantsVisible {
+                    // Counteract the quietSeed (21pt) written by applySnapshot's
+                    // seed loop when hiding an in-place last-assistant footer.
+                    layout.setEstimatedHeight(0, at: idx)
+                }
+                let oldH = frame?.height ?? 0
+                if (wantsVisible && oldH < 8) || (!wantsVisible && oldH >= 8) {
+                    toggledIndices.append(idx)
+                } else if nearViewport {
+                    visibleFooterIndices.append(idx)
+                }
+            }
+
+            let targetIndices = toggledIndices.isEmpty ? visibleFooterIndices : toggledIndices
+            guard let primaryIdx = targetIndices.last else { return }
+
+            let anchorToken = layout.beginTopAnchor(index: primaryIdx)
+            let wasSuppressed = layout.suppressContentOffsetAdjustment
+            layout.suppressContentOffsetAdjustment = true
+            let toReconfigure = targetIndices.map { items[$0] }
+            snap.reconfigureItems(toReconfigure)
+            UIView.performWithoutAnimation {
+                (cv as? NoAnimationCollectionView)?.isApplyingSnapshot = true
+                ds.apply(snap, animatingDifferences: false)
+                (cv as? NoAnimationCollectionView)?.isApplyingSnapshot = false
+            }
+            cv.setNeedsLayout()
+            cv.layoutIfNeeded()
+            layout.suppressContentOffsetAdjustment = wasSuppressed
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak layout] in
+                layout?.endTopAnchor(token: anchorToken)
+            }
+        }
+
+        /// Parks a brief top anchor on a newly-inserted `.assistantFooter` row
+        /// from `usageToggle` so any next-runloop self-sizing delta (difference
+        /// between `quietSeed` and measured hosting height) does not fire
+        /// visible-cell `contentOffsetAdjustment` and jitter the viewport.
+        func anchorInsertedUsageFooterIfNeeded(inserted: [MessageListItem], newItems: [MessageListItem]) {
+            guard let layout = viewController?.messageListLayout else { return }
+            for item in inserted.reversed() {
+                if case .assistantFooter = item, let idx = newItems.firstIndex(of: item) {
+                    let anchorToken = layout.beginTopAnchor(index: idx)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak layout] in
+                        layout?.endTopAnchor(token: anchorToken)
+                    }
+                    return
+                }
             }
         }
 }

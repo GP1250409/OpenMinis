@@ -31,11 +31,7 @@ struct BackupActionIcon: View {
     let tint: Color
 
     var body: some View {
-        Image(systemName: systemName)
-            .font(.system(size: 9))
-            .foregroundStyle(.white)
-            .frame(width: 21, height: 21)
-            .background(tint, in: Circle())
+        NagramSettingsIconBadge(systemName: systemName, color: tint)
     }
 }
 
@@ -43,11 +39,7 @@ struct BackupCategoryIcon: View {
     let category: BackupCategory
 
     var body: some View {
-        Image(systemName: Self.symbol(for: category))
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 28, height: 28)
-            .background(Self.tint(for: category), in: Circle())
+        NagramSettingsIconBadge(systemName: Self.symbol(for: category), color: Self.tint(for: category))
     }
 
     static func symbol(for c: BackupCategory) -> String {

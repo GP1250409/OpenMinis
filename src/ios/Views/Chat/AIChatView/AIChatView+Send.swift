@@ -129,6 +129,7 @@ extension AIChatView {
         }
         speechManager.recognizedText = ""
         lastRecognizedLength = 0
+        NagramSendFlightAnimator.shared.armForNextSend()
         vm.enqueuePrompt()
         // [inline-voice] Enqueue consumed the text — clear the voice transcript
         // too, otherwise it lingers in the panel (the "residual after swipe-send"
@@ -165,6 +166,7 @@ extension AIChatView {
         speechManager.recognizedText = ""
         lastRecognizedLength = 0
         hasInjectedShareContent = false
+        NagramSendFlightAnimator.shared.armForNextSend()
         // Send FIRST while inputText still holds the recognized text. Clearing the
         // voice transcript here (clearAndRearm) mirrors "" into inputText via the
         // onChange binding, so doing it before send() left send() with empty text

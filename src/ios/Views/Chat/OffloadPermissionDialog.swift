@@ -38,10 +38,11 @@ private struct OffloadPermissionDialogContent: View {
 
                         Text("Permission Request")
                             .font(.title3.bold())
+                            .foregroundStyle(ChatColors.primaryText)
 
                         Text("The agent wants to use **\(request.commandName)**")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ChatColors.secondaryText)
                             .multilineTextAlignment(.center)
                     }
                     .padding(.top, 24)
@@ -51,7 +52,7 @@ private struct OffloadPermissionDialogContent: View {
                     if !request.description.isEmpty {
                         Text(request.description)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ChatColors.secondaryText)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 20)
                             .padding(.bottom, 12)
@@ -65,10 +66,11 @@ private struct OffloadPermissionDialogContent: View {
                                 HStack {
                                     Text(arg.key)
                                         .font(.footnote.bold())
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(ChatColors.secondaryText)
                                         .frame(width: 80, alignment: .trailing)
                                     Text(arg.value)
                                         .font(.footnote.monospaced())
+                                        .foregroundStyle(ChatColors.primaryText)
                                         .lineLimit(2)
                                     Spacer()
                                 }
@@ -79,7 +81,7 @@ private struct OffloadPermissionDialogContent: View {
                                 }
                             }
                         }
-                        .background(Color(.secondarySystemGroupedBackground))
+                        .background(ChatColors.secondaryBg)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .padding(.horizontal, 20)
                         .padding(.bottom, 12)
@@ -95,6 +97,7 @@ private struct OffloadPermissionDialogContent: View {
                 } label: {
                     Text("Allow in Session")
                         .font(.headline)
+                        .foregroundStyle(ChatColors.onTint)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                 }
@@ -115,9 +118,9 @@ private struct OffloadPermissionDialogContent: View {
             .padding(.horizontal, 20)
             .padding(.top, 12)
             .padding(.bottom, 30)
-            .background(Color(.systemGroupedBackground))
+            .background(ChatColors.groupedSheetBg)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(ChatColors.groupedSheetBg)
     }
 }
 

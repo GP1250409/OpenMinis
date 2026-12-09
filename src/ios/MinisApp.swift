@@ -92,6 +92,7 @@ struct MinisApp: App {
     @AppStorage("appLanguage") private var appLanguage: String = ""
     @StateObject private var shareCoordinator = ShareCoordinator.shared
     @ObservedObject private var fontSettings = FontSettings.shared
+    @ObservedObject private var themeStore = AppThemeStore.shared
     @ObservedObject private var configConfirmGate = ConfigConfirmationGate.shared
     /// [review S14] Drives the root-level restore sheet for a `.minisbak`
     /// opened from outside the app.
@@ -136,6 +137,10 @@ struct MinisApp: App {
         // this run's ring + 15 s resource sampling, before anything else runs.
         CrashBreadcrumbs.start()
         ResourceSampler.shared.start()
+        NagramOpticsBridgeInstaller.installIfNeeded()
+        NagramGroupedListStyler.installIfNeeded()
+        AppThemeGroupedSurfaceStyler.installIfNeeded()
+        AppAppearanceSync.installIfNeeded()
         // [T-auto-grouping-default-on] Auto-grouping ships ON. `bool(forKey:)`
         // returns false for an unregistered key, so the default has to be
         // registered here rather than expressed at the (multiple) read sites —
@@ -311,9 +316,12 @@ struct MinisApp: App {
                     }
                 }
                 .environmentObject(shareCoordinator)
-                .preferredColorScheme(
-                    appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil
-                )
+                .environment(\.appTheme, themeStore.current)
+                .tint(themeStore.current.isDefault ? nil : themeStore.current.controlTint)
+                .modifier(NagramGroupedListEnvironmentModifier())
+                .onChange(of: appearanceMode) { newMode in
+                    AppAppearanceSync.apply(mode: newMode)
+                }
                 .environment(\.locale, appLanguage.isEmpty ? .current : Locale(identifier: appLanguage))
                 .dynamicTypeSize(fontSettings.appBaseScale.dynamicTypeSize)
                 .onOpenURL { url in
@@ -364,6 +372,8 @@ struct MinisApp: App {
                     }
                 }
                 .onAppear {
+                    AppAppearanceSync.apply(mode: appearanceMode)
+                    themeStore.syncWindowTint()
                     // Populate ConfigRegistry once. Idempotent — every
                     // appearance after the first is a no-op.
                     ConfigRegistry.shared.registerBuiltinsIfNeeded()

@@ -363,7 +363,11 @@ extension AIChatViewModel {
                     for block in continuation.blocks {
                         assistant.blocks.append(block)
                     }
-                    if let usage = continuation.usage {
+                    if var usage = continuation.usage {
+                        if usage.responseDurationSeconds == nil,
+                           let prevDur = assistant.usage?.responseDurationSeconds {
+                            usage.responseDurationSeconds = prevDur
+                        }
                         assistant.usage = usage
                         // [T-usage-capsule-time] Carry the completion clock with
                         // the usage it belongs to. These two are written as a
@@ -1585,7 +1589,8 @@ extension AIChatViewModel {
                 estimatedRequestTokens: $0.estimatedRequestTokens > 0 ? $0.estimatedRequestTokens : nil,
                 estimatedFixedTokens: $0.estimatedFixedTokens > 0 ? $0.estimatedFixedTokens : nil,
                 calibrationModelId: $0.estimatedRequestTokens > 0 ? $0.calibrationModelId : nil,
-                estimatorVersion: $0.estimatedRequestTokens > 0 && $0.estimatorVersion > 0 ? $0.estimatorVersion : nil
+                estimatorVersion: $0.estimatedRequestTokens > 0 && $0.estimatorVersion > 0 ? $0.estimatorVersion : nil,
+                responseDurationSeconds: ($0.responseDurationSeconds ?? 0) >= 0.05 ? $0.responseDurationSeconds : nil
             )
         }
 

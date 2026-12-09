@@ -1,16 +1,18 @@
 //
 //  LiquidGlassPopoverMenu.swift
-//  Minis-mod — Telegram-inspired Liquid Glass Popover Menu & Global NavBar Appearance (iOS 16–18)
+//  Minis-mod — Pure UIKit Nagram Context Menu & Global NavBar Appearance
 //
-//  On iOS 16–18, system `Menu` / `UIMenu` renders inside a private UIKit window
-//  whose blur and border cannot be customized. Following Telegram iOS's backport
-//  pattern, this file provides:
-//    1. `LiquidGlassPopoverMenu` — a floating Liquid Glass dropdown menu with
-//       spring animation, translucent dividers, inline expandable submenus,
-//       haptic feedback, and tap-outside dismissal.
-//    2. `LiquidGlassNavBarAppearanceManager` — configures `UINavigationBar`
-//       globally on iOS 16–18 when Liquid Glass is ON so Settings and all pushed
-//       secondary pages automatically get a borderless translucent glass bar.
+//  Replaces the old SwiftUI modal-hosting popover with a 100% UIKit window
+//  overlay (`NagramContextMenuOverlayView`) modeled on Nagram-iOS's
+//  `ContextActionsContainerNode` & `ContextControllerActionsStackNode`:
+//    1. Mounts directly in `UIWindow` (never presents a modal VC, so composer
+//       focus and software keyboard stay rock-steady when opening `+`).
+//    2. Real `NagramGlassUIView` (`cornerRadius: 22`) with continuous finger
+//       glide row selection (`UISelectionFeedbackGenerator`).
+//    3. In-place glass submenu push/pop stack (with `‹` back header & swipe-right
+//       to pop) so secondary menus (`Keep Awake`, `Fast Mode`) keep 100% glass.
+//    4. Collision-free long-press preview lift: shifts the lifted row snapshot
+//       upward whenever needed so the menu NEVER overlaps the pressed row.
 //
 
 import SwiftUI
@@ -23,6 +25,7 @@ struct LiquidGlassMenuItem: Identifiable {
     let title: String
     var subtitle: String? = nil
     var systemImage: String? = nil
+    var uiImage: UIImage? = nil
     var isDestructive: Bool = false
     var isSelected: Bool = false
     var isDisabled: Bool = false
@@ -36,473 +39,1245 @@ struct LiquidGlassMenuSection: Identifiable {
     let items: [LiquidGlassMenuItem]
 }
 
+// MARK: - Persistent Keyboard Geometry Tracker
+
+/// Tracks software keyboard visibility and top edge reliably across iOS 16–26
+/// (including 3rd-party Chinese/custom keyboards whose host windows are wrapped
+/// inside `UITextEffectsWindow` / `UIRemoteKeyboardWindow` / `UIInputSetHostView`).
+@MainActor
+final class NagramKeyboardTracker {
+    static let shared = NagramKeyboardTracker()
+
+    private var started = false
+    private(set) var currentScreenFrame: CGRect?
+
+    private init() {}
+
+    func start() {
+        guard !started else { return }
+        started = true
+        let nc = NotificationCenter.default
+        let updateNames: [NSNotification.Name] = [
+            UIResponder.keyboardWillShowNotification,
+            UIResponder.keyboardDidShowNotification,
+            UIResponder.keyboardWillChangeFrameNotification,
+            UIResponder.keyboardDidChangeFrameNotification,
+        ]
+        for name in updateNames {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                MainActor.assumeIsolated {
+                    self?.handleFrameNotification(note)
+                }
+            }
+        }
+        let hideNames: [NSNotification.Name] = [
+            UIResponder.keyboardWillHideNotification,
+            UIResponder.keyboardDidHideNotification,
+        ]
+        for name in hideNames {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.currentScreenFrame = nil
+                }
+            }
+        }
+    }
+
+    private func handleFrameNotification(_ note: Notification) {
+        guard let endFrame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+            return
+        }
+        let screenHeight = UIScreen.main.bounds.height
+        if endFrame.height > 40 && endFrame.minY < screenHeight - 20 {
+            currentScreenFrame = endFrame
+        } else {
+            currentScreenFrame = nil
+        }
+    }
+
+    /// Returns the keyboard's top Y in `window` coordinates when visible, or `nil` when hidden.
+    func keyboardTop(in window: UIWindow) -> CGFloat? {
+        if let screenFrame = currentScreenFrame {
+            let winFrame = window.convert(screenFrame, from: nil)
+            if winFrame.height > 40 && winFrame.minY < window.bounds.height - 20 && winFrame.minY > 80 {
+                return winFrame.minY
+            }
+        }
+        return Self.fallbackDetectKeyboardTop(in: window)
+    }
+
+    /// Fallback window-tree inspection if the keyboard was already open before `start()` ran.
+    private static func fallbackDetectKeyboardTop(in targetWindow: UIWindow) -> CGFloat? {
+        let windows = targetWindow.windowScene?.windows ?? []
+        var bestMinY: CGFloat?
+        for win in windows where !win.isHidden && win.alpha > 0.01 {
+            let cls = String(describing: type(of: win))
+            guard cls.contains("Keyboard") || cls.contains("TextEffects") else { continue }
+            scanForKeyboardHost(in: win, targetWindow: targetWindow, bestMinY: &bestMinY, depth: 0)
+        }
+        return bestMinY
+    }
+
+    private static func scanForKeyboardHost(
+        in view: UIView,
+        targetWindow: UIWindow,
+        bestMinY: inout CGFloat?,
+        depth: Int
+    ) {
+        guard depth <= 5, !view.isHidden, view.alpha > 0.01 else { return }
+        let cls = String(describing: type(of: view))
+        if cls.contains("UIInputSetHostView") || cls.contains("Keyboard") {
+            let r = view.convert(view.bounds, to: targetWindow)
+            if r.height > 60 && r.height < targetWindow.bounds.height - 80
+                && r.minY > 80 && r.minY < targetWindow.bounds.height - 20 {
+                bestMinY = min(bestMinY ?? r.minY, r.minY)
+                return
+            }
+        }
+        for sub in view.subviews {
+            scanForKeyboardHost(in: sub, targetWindow: targetWindow, bestMinY: &bestMinY, depth: depth + 1)
+        }
+    }
+}
+
 // MARK: - Presenter
 
 @MainActor
 enum LiquidGlassPopoverMenu {
-    private static weak var activeController: UIViewController?
-    /// Timestamp of the last presentation, used by long-press hosts to ignore
-    /// an accidental tap fired on finger-up right after the menu opens.
+    private static weak var activeOverlay: NagramContextMenuOverlayView?
     private(set) static var lastPresentedAt: CFTimeInterval = 0
 
     static var wasJustPresented: Bool {
         CACurrentMediaTime() - lastPresentedAt < 0.35
     }
 
-    /// Presents a Telegram-style Liquid Glass dropdown menu anchored near the
-    /// top-right (default) or top-leading navigation bar corner, or positioned
-    /// relative to `anchorRect` (in global screen coordinates) for long-press
-    /// context menus (with an optional lifted preview snapshot + shadow border).
     static func present(
         sections: [LiquidGlassMenuSection],
         alignment: Alignment = .topTrailing,
         anchorRect: CGRect? = nil,
+        anchorView: UIView? = nil,
+        verticalAnchorOffset: CGFloat = 0,
+        horizontalAnchor: NagramContextMenuPlacement.HorizontalAnchor = .auto,
+        preferAboveAnchor: Bool = false,
+        sourceWindow: UIWindow? = nil,
         previewSnapshot: UIImage? = nil,
         previewCornerRadius: CGFloat = 16,
         hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .light
     ) {
         guard !sections.isEmpty else { return }
+        NagramKeyboardTracker.shared.start()
         dismiss(animated: false)
 
-        guard let topVC = findTopViewController() else { return }
-        let safeInsets = topVC.view.window?.safeAreaInsets ?? .zero
+        guard let window = sourceWindow ?? anchorView?.window ?? resolveActiveWindow() else { return }
         lastPresentedAt = CACurrentMediaTime()
         let haptic = UIImpactFeedbackGenerator(style: hapticStyle)
         haptic.impactOccurred()
 
-        var dismissClosure: (() -> Void)?
-        let rootView = LiquidGlassPopoverOverlayView(
+        let overlay = NagramContextMenuOverlayView(
+            hostWindow: window,
             sections: sections,
             alignment: alignment,
             anchorRect: anchorRect,
-            safeInsets: safeInsets,
+            anchorView: anchorView,
+            verticalAnchorOffset: verticalAnchorOffset,
+            horizontalAnchor: horizontalAnchor,
+            preferAboveAnchor: preferAboveAnchor,
             previewSnapshot: previewSnapshot,
-            previewCornerRadius: previewCornerRadius,
-            onDismiss: {
-                dismissClosure?()
-            }
+            previewCornerRadius: previewCornerRadius
         )
-        let host = UIHostingController(rootView: rootView)
-        host.view.backgroundColor = .clear
-        host.modalPresentationStyle = .overFullScreen
-        host.modalTransitionStyle = .crossDissolve
-
-        dismissClosure = { [weak host] in
-            guard let host else { return }
-            host.dismiss(animated: false) {
-                if activeController === host {
-                    activeController = nil
-                }
+        overlay.onRemoved = { [weak overlay] in
+            if activeOverlay === overlay {
+                activeOverlay = nil
             }
         }
-
-        activeController = host
-        topVC.present(host, animated: false)
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        window.addSubview(overlay)
+        activeOverlay = overlay
+        overlay.animateIn()
     }
 
     static func dismiss(animated: Bool = false) {
-        guard let vc = activeController else { return }
-        activeController = nil
-        vc.dismiss(animated: animated)
+        guard let overlay = activeOverlay else { return }
+        activeOverlay = nil
+        if animated {
+            overlay.animateOut(completion: nil)
+        } else {
+            overlay.removeFromSuperview()
+        }
     }
 
-    private static func findTopViewController() -> UIViewController? {
+    private static func resolveActiveWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
-        let keyWindow = scenes
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first
-        var top = keyWindow?.rootViewController
-        while let presented = top?.presentedViewController {
-            top = presented
-        }
-        return top
+        return scenes.flatMap(\.windows).first(where: \.isKeyWindow)
+            ?? scenes.flatMap(\.windows).first
     }
 }
 
-// MARK: - Popover Overlay View
+// MARK: - Pure UIKit Context Menu Overlay
 
-private struct LiquidGlassPopoverOverlayView: View {
-    let sections: [LiquidGlassMenuSection]
-    let alignment: Alignment
-    let anchorRect: CGRect?
-    let safeInsets: UIEdgeInsets
-    let previewSnapshot: UIImage?
-    let previewCornerRadius: CGFloat
-    let onDismiss: () -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var isPresented = false
-    @State private var expandedSubmenuID: UUID?
-
-    private var anchorPoint: UnitPoint {
-        alignment == .topLeading ? .topLeading : .topTrailing
+@MainActor
+private final class NagramContextMenuOverlayView: UIView {
+    private final class DisplayLinkProxy: NSObject {
+        weak var target: NagramContextMenuOverlayView?
+        init(target: NagramContextMenuOverlayView) { self.target = target }
+        @objc func tick() {
+            MainActor.assumeIsolated {
+                target?.handleAnchorTrackingTick()
+            }
+        }
     }
 
-    var body: some View {
-        if let anchorRect {
-            // Full-screen coordinate space matching `window.bounds` 1:1 so
-            // `anchorRect` (window coords) aligns pixel-for-pixel with the
-            // underlying card with zero safe-area jump on appear/dismiss.
-            GeometryReader { geo in
-                let maxHeight = max(220, geo.size.height * 0.62)
-                let panelWidth: CGFloat = 252
-                let panelEstHeight = min(maxHeight, estimatedPanelHeight)
-                let openAbove = anchorRect.midY > geo.size.height * 0.52
-                let rawX: CGFloat = anchorRect.midX > geo.size.width * 0.5
-                    ? anchorRect.maxX - panelWidth
-                    : anchorRect.minX
-                let clampedX = min(max(12, rawX), max(12, geo.size.width - panelWidth - 12))
-                let rawY: CGFloat = openAbove
-                    ? anchorRect.minY - 10 - panelEstHeight
-                    : anchorRect.maxY + 10
-                let minY = safeInsets.top + 12
-                let maxY = max(minY, geo.size.height - safeInsets.bottom - 12 - panelEstHeight)
-                let clampedY = min(max(minY, rawY), maxY)
-                let scaleAnchor: UnitPoint = {
-                    let h: CGFloat = anchorRect.midX > geo.size.width * 0.5 ? 0.85 : 0.15
-                    return UnitPoint(x: h, y: openAbove ? 1.0 : 0.0)
-                }()
+    var onRemoved: (() -> Void)?
 
-                ZStack(alignment: .topLeading) {
-                    // Long-press menus with a lifted preview card use a frosted
-                    // backdrop matching native contextMenu; tap-triggered
-                    // anchored dropdowns use a lighter dimmed scrim so the
-                    // underlying composer/toolbar remains legible.
-                    Group {
-                        if previewSnapshot != nil {
-                            ZStack {
-                                Rectangle()
-                                    .fill(.ultraThinMaterial)
-                                Color.black.opacity(colorScheme == .dark ? 0.24 : 0.06)
-                            }
-                        } else {
-                            Color.black.opacity(colorScheme == .dark ? 0.26 : 0.08)
-                        }
-                    }
-                    .opacity(isPresented ? 1.0 : 0.0)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        dismissWithAnimation()
-                    }
+    private let alignment: Alignment
+    private let initialAnchorRect: CGRect?
+    private var currentAnchorRect: CGRect?
+    private weak var liveAnchorView: UIView?
+    private let verticalAnchorOffset: CGFloat
+    private let horizontalAnchor: NagramContextMenuPlacement.HorizontalAnchor
+    private let preferAboveAnchor: Bool
+    private let previewSnapshot: UIImage?
+    private let previewCornerRadius: CGFloat
 
-                    // Lifted preview card locked 1:1 over the original card's
-                    // window rect (no scale jump) with crisp border + elevation.
-                    if let previewSnapshot {
-                        let previewShape = RoundedRectangle(cornerRadius: previewCornerRadius, style: .continuous)
-                        Image(uiImage: previewSnapshot)
-                            .resizable()
-                            .frame(width: anchorRect.width, height: anchorRect.height)
-                            .clipShape(previewShape)
-                            .overlay {
-                                previewShape
-                                    .strokeBorder(
-                                        colorScheme == .dark
-                                            ? Color.white.opacity(0.22)
-                                            : Color.black.opacity(0.12),
-                                        lineWidth: 0.75
-                                    )
-                            }
-                            .shadow(
-                                color: Color.black.opacity(colorScheme == .dark ? 0.40 : 0.12),
-                                radius: 5,
-                                x: 0,
-                                y: 2
-                            )
-                            .shadow(
-                                color: Color.black.opacity(colorScheme == .dark ? 0.52 : 0.22),
-                                radius: 20,
-                                x: 0,
-                                y: 10
-                            )
-                            .opacity(isPresented ? 1.0 : 0.0)
-                            .offset(x: anchorRect.minX, y: anchorRect.minY)
-                            .allowsHitTesting(false)
-                    }
+    private var blurScrimView: UIVisualEffectView?
+    private let dimScrimView = UIView()
+    private var previewContainer: UIView?
+    private var previewImageView: UIImageView?
 
-                    menuPanel(maxHeight: maxHeight, emphasizeShadow: true)
-                        .frame(width: panelWidth)
-                        .scaleEffect(isPresented ? 1.0 : 0.88, anchor: scaleAnchor)
-                        .opacity(isPresented ? 1.0 : 0.0)
-                        .offset(x: clampedX, y: clampedY)
-                }
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-            }
-            .ignoresSafeArea()
-            .onAppear {
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                    isPresented = true
-                }
-            }
+    private let menuShadowHost = UIView()
+    private let glassView = NagramGlassUIView()
+    private let pageClipView = UIView()
+    private var pageView: NagramMenuPageView?
+
+    private let selectionHaptic = UISelectionFeedbackGenerator()
+    private var isDismissing = false
+    private var opensAbove = false
+    private var alignsTrailing = true
+    private var settledPreviewFrame: CGRect = .zero
+    private var settledMenuFrame: CGRect = .zero
+    private var visibleKeyboardTop: CGFloat?
+
+    private var anchorDisplayLink: CADisplayLink?
+    private var keyboardObservers: [NSObjectProtocol] = []
+    private var lastLayoutBoundsSize: CGSize = .zero
+
+    init(
+        hostWindow: UIWindow,
+        sections: [LiquidGlassMenuSection],
+        alignment: Alignment,
+        anchorRect: CGRect?,
+        anchorView: UIView?,
+        verticalAnchorOffset: CGFloat,
+        horizontalAnchor: NagramContextMenuPlacement.HorizontalAnchor,
+        preferAboveAnchor: Bool,
+        previewSnapshot: UIImage?,
+        previewCornerRadius: CGFloat
+    ) {
+        self.alignment = alignment
+        self.initialAnchorRect = anchorRect
+        self.currentAnchorRect = anchorRect
+        self.liveAnchorView = anchorView
+        self.verticalAnchorOffset = verticalAnchorOffset
+        self.horizontalAnchor = horizontalAnchor
+        self.preferAboveAnchor = preferAboveAnchor
+        self.previewSnapshot = previewSnapshot
+        self.previewCornerRadius = previewCornerRadius
+
+        super.init(frame: hostWindow.bounds)
+        backgroundColor = .clear
+        lastLayoutBoundsSize = hostWindow.bounds.size
+
+        self.visibleKeyboardTop = NagramKeyboardTracker.shared.keyboardTop(in: hostWindow)
+
+        // 1. Scrim (frosted blur for long-press context menus; light dim for tap popovers)
+        if previewSnapshot != nil {
+            let blur = UIVisualEffectView(effect: nil)
+            blur.frame = bounds
+            blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            blur.isUserInteractionEnabled = false
+            addSubview(blur)
+            blurScrimView = blur
+        }
+
+        dimScrimView.frame = bounds
+        dimScrimView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        if previewSnapshot != nil {
+            dimScrimView.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.24 : 0.08)
         } else {
-            GeometryReader { geo in
-                let maxHeight = max(220, geo.size.height * 0.66)
-                ZStack(alignment: alignment) {
-                    // Subtle dimmed scrim — tap anywhere outside to dismiss.
-                    Color.black
-                        .opacity(isPresented ? (colorScheme == .dark ? 0.28 : 0.08) : 0)
-                        .ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            dismissWithAnimation()
-                        }
+            dimScrimView.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.14 : 0.04)
+        }
+        dimScrimView.alpha = 0
+        let tapScrim = UITapGestureRecognizer(target: self, action: #selector(handleScrimTap))
+        dimScrimView.addGestureRecognizer(tapScrim)
+        addSubview(dimScrimView)
 
-                    // Floating Liquid Glass Menu Panel
-                    menuPanel(maxHeight: maxHeight, emphasizeShadow: false)
-                        .frame(width: 252)
-                        .padding(.top, 52)
-                        .padding(.horizontal, 12)
-                        .scaleEffect(isPresented ? 1.0 : 0.86, anchor: anchorPoint)
-                        .opacity(isPresented ? 1.0 : 0.0)
-                }
-            }
-            .onAppear {
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                    isPresented = true
-                }
-            }
+        // 2. Lifted preview card (for long-press menus)
+        if let snapshot = previewSnapshot, let rect = anchorRect {
+            let container = UIView(frame: rect)
+            container.isUserInteractionEnabled = false
+            container.layer.shadowColor = UIColor.black.cgColor
+            container.layer.shadowOpacity = isDark ? 0.42 : 0.18
+            container.layer.shadowRadius = 18
+            container.layer.shadowOffset = CGSize(width: 0, height: 8)
+
+            let iv = UIImageView(image: snapshot)
+            iv.frame = container.bounds
+            iv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            iv.clipsToBounds = true
+            iv.layer.cornerCurve = .continuous
+            iv.layer.cornerRadius = previewCornerRadius
+            iv.layer.borderWidth = 0.75
+            iv.layer.borderColor = (isDark ? UIColor.white.withAlphaComponent(0.20) : UIColor.black.withAlphaComponent(0.10)).cgColor
+            container.addSubview(iv)
+            addSubview(container)
+            previewContainer = container
+            previewImageView = iv
+        }
+
+        // 3. Glass menu host (unified 20pt continuous corner radius)
+        menuShadowHost.backgroundColor = .clear
+        glassView.cornerMode = .fixed(20)
+        glassView.showsShadow = true
+        glassView.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(hostWindow)
+        menuShadowHost.addSubview(glassView)
+
+        pageClipView.clipsToBounds = true
+        pageClipView.layer.cornerCurve = .continuous
+        pageClipView.layer.cornerRadius = 20
+        menuShadowHost.addSubview(pageClipView)
+        addSubview(menuShadowHost)
+
+        selectionHaptic.prepare()
+        installRootPage(sections: sections, safeInsets: hostWindow.safeAreaInsets)
+        installLiveTracking()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func willMove(toSuperview newSuperview: UIView?) {
+        super.willMove(toSuperview: newSuperview)
+        if newSuperview == nil {
+            stopLiveTracking()
         }
     }
 
-    private var estimatedRowCount: Int {
-        sections.reduce(0) { total, section in
-            total + section.items.reduce(0) { sub, item in
-                let childCount = (expandedSubmenuID == item.id) ? (item.children?.count ?? 0) : 0
-                return sub + 1 + childCount
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !isDismissing, bounds.size != lastLayoutBoundsSize, let page = pageView else { return }
+        lastLayoutBoundsSize = bounds.size
+        if let window, let anchor = liveAnchorView, anchor.window === window {
+            let liveRect = Self.liveWindowFrame(of: anchor, in: window)
+                .offsetBy(dx: 0, dy: verticalAnchorOffset)
+            if !liveRect.isEmpty {
+                currentAnchorRect = liveRect
             }
+        }
+        let safeInsets = window?.safeAreaInsets ?? .zero
+        let (previewTarget, menuTarget) = computePlacement(for: page.naturalSize, safeInsets: safeInsets)
+        settledPreviewFrame = previewTarget
+        settledMenuFrame = menuTarget
+        applyMenuFrame(menuTarget, page: page)
+        if let pc = previewContainer {
+            pc.frame = previewTarget
         }
     }
 
-    private var estimatedHeaderHeight: CGFloat {
-        CGFloat(sections.filter { $0.headerTitle != nil }.count) * 30
-    }
-
-    private var estimatedPanelHeight: CGFloat {
-        CGFloat(estimatedRowCount) * 46
-            + CGFloat(max(0, sections.count - 1)) * 5
-            + estimatedHeaderHeight
-            + 16
-    }
-
-    @ViewBuilder
-    private func menuPanel(maxHeight: CGFloat, emphasizeShadow: Bool = false) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        let menuContent = VStack(spacing: 0) {
-            ForEach(Array(sections.enumerated()), id: \.element.id) { sectionIdx, section in
-                if sectionIdx > 0 {
-                    Rectangle()
-                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09))
-                        .frame(height: 5)
-                        .opacity(0.45)
-                }
-                if let headerTitle = section.headerTitle, !headerTitle.isEmpty {
-                    Text(headerTitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color(UIColor.secondaryLabel))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 6)
-                    Rectangle()
-                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
-                        .frame(height: 0.5)
-                }
-                ForEach(Array(section.items.enumerated()), id: \.element.id) { itemIdx, item in
-                    if itemIdx > 0 {
-                        Rectangle()
-                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
-                            .frame(height: 0.5)
-                            .padding(.leading, 16)
-                    }
-                    menuRow(item)
-                }
+    private func installLiveTracking() {
+        let nc = NotificationCenter.default
+        let kbChange = nc.addObserver(
+            forName: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                self?.handleKeyboardNotification(note, hiding: false)
             }
         }
-        .padding(.vertical, 6)
+        let kbHide = nc.addObserver(
+            forName: UIResponder.keyboardWillHideNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                self?.handleKeyboardNotification(note, hiding: true)
+            }
+        }
+        keyboardObservers = [kbChange, kbHide]
 
-        // Pure VStack when items fit (zero extra space on iOS 16); only wrap in
-        // ScrollView when the estimated height actually exceeds `maxHeight`.
-        let estimatedHeight = estimatedPanelHeight
+        if liveAnchorView != nil && previewSnapshot == nil {
+            let proxy = DisplayLinkProxy(target: self)
+            let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick))
+            link.add(to: .main, forMode: .common)
+            anchorDisplayLink = link
+        }
+    }
 
-        Group {
-            if estimatedHeight > maxHeight {
-                ScrollView(.vertical, showsIndicators: false) {
-                    menuContent
-                }
-                .frame(height: maxHeight)
+    private func stopLiveTracking() {
+        anchorDisplayLink?.invalidate()
+        anchorDisplayLink = nil
+        for obs in keyboardObservers {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        keyboardObservers.removeAll()
+    }
+
+    private func handleKeyboardNotification(_ note: Notification, hiding: Bool) {
+        guard !isDismissing, let window = self.window, let page = pageView else { return }
+        let newKbTop: CGFloat?
+        if hiding {
+            newKbTop = nil
+        } else if let endFrame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+            let winFrame = window.convert(endFrame, from: nil)
+            if winFrame.height > 40 && winFrame.minY < window.bounds.height - 20 && winFrame.minY > 80 {
+                newKbTop = winFrame.minY
             } else {
-                menuContent
-            }
-        }
-        .clipShape(shape)
-        .modifier(LiquidGlassSurface(shape: shape, style: .menu))
-        .overlay {
-            if emphasizeShadow {
-                shape
-                    .strokeBorder(
-                        colorScheme == .dark
-                            ? Color.white.opacity(0.22)
-                            : Color.black.opacity(0.12),
-                        lineWidth: 0.75
-                    )
-                    .allowsHitTesting(false)
-            }
-        }
-        .shadow(
-            color: emphasizeShadow
-                ? Color.black.opacity(colorScheme == .dark ? 0.42 : 0.14)
-                : .clear,
-            radius: emphasizeShadow ? 6 : 0,
-            x: 0,
-            y: emphasizeShadow ? 2 : 0
-        )
-        .shadow(
-            color: emphasizeShadow
-                ? Color.black.opacity(colorScheme == .dark ? 0.55 : 0.22)
-                : .clear,
-            radius: emphasizeShadow ? 24 : 0,
-            x: 0,
-            y: emphasizeShadow ? 12 : 0
-        )
-    }
-
-    @ViewBuilder
-    private func menuRow(_ item: LiquidGlassMenuItem) -> some View {
-        if let children = item.children, !children.isEmpty {
-            let isExpanded = expandedSubmenuID == item.id
-            VStack(spacing: 0) {
-                Button {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                        expandedSubmenuID = isExpanded ? nil : item.id
-                    }
-                } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(item.title)
-                                .font(.system(size: 16, weight: .regular))
-                                .foregroundStyle(Color(UIColor.label))
-                            if let subtitle = item.subtitle, !subtitle.isEmpty {
-                                Text(subtitle)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Color(UIColor.secondaryLabel))
-                            }
-                        }
-                        Spacer(minLength: 8)
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color(UIColor.secondaryLabel))
-                        if let icon = item.systemImage {
-                            Image(systemName: icon)
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Color(UIColor.label))
-                                .frame(width: 22, alignment: .center)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(LiquidGlassMenuRowButtonStyle())
-
-                if isExpanded {
-                    VStack(spacing: 0) {
-                        ForEach(children) { child in
-                            Rectangle()
-                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06))
-                                .frame(height: 0.5)
-                                .padding(.leading, 28)
-                            menuLeafRow(child, indented: true)
-                        }
-                    }
-                    .background(Color.primary.opacity(colorScheme == .dark ? 0.05 : 0.03))
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                }
+                newKbTop = nil
             }
         } else {
-            menuLeafRow(item, indented: false)
+            newKbTop = NagramKeyboardTracker.shared.keyboardTop(in: window)
+        }
+
+        visibleKeyboardTop = newKbTop
+
+        // Anchored menus with a live view (`+` composer menu) track frame-by-frame via CADisplayLink.
+        guard liveAnchorView == nil else { return }
+
+        let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        let rawCurve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
+        let options = UIView.AnimationOptions(rawValue: (rawCurve << 16) | UIView.AnimationOptions.beginFromCurrentState.rawValue)
+
+        let (previewTarget, menuTarget) = computePlacement(for: page.naturalSize, safeInsets: window.safeAreaInsets)
+        settledPreviewFrame = previewTarget
+        settledMenuFrame = menuTarget
+
+        UIView.animate(withDuration: max(0.18, duration), delay: 0, options: options) {
+            self.applyMenuFrame(menuTarget, page: page)
         }
     }
 
-    private func menuLeafRow(_ item: LiquidGlassMenuItem, indented: Bool) -> some View {
-        Button {
-            guard !item.isDisabled else { return }
-            let haptic = UISelectionFeedbackGenerator()
-            haptic.selectionChanged()
-            dismissWithAnimation {
-                item.action?()
+    private func handleAnchorTrackingTick() {
+        guard !isDismissing,
+              let anchor = liveAnchorView,
+              let window = self.window,
+              anchor.window === window,
+              let page = pageView else {
+            return
+        }
+        let rawRect = Self.liveWindowFrame(of: anchor, in: window)
+        guard !rawRect.isEmpty else { return }
+        let liveRect = rawRect.offsetBy(dx: 0, dy: verticalAnchorOffset)
+        if let prev = currentAnchorRect,
+           abs(prev.origin.x - liveRect.origin.x) < 0.4,
+           abs(prev.origin.y - liveRect.origin.y) < 0.4,
+           abs(prev.size.width - liveRect.size.width) < 0.4,
+           abs(prev.size.height - liveRect.size.height) < 0.4 {
+            return
+        }
+        currentAnchorRect = liveRect
+        let (_, menuTarget) = computePlacement(for: page.naturalSize, safeInsets: window.safeAreaInsets)
+        settledMenuFrame = menuTarget
+        applyMenuFrame(menuTarget, page: page)
+    }
+
+    /// Reads `view`'s current frame in `window`, following Core Animation presentation
+    /// layers on ancestors so SwiftUI keyboard transitions track smoothly at display refresh.
+    private static func liveWindowFrame(of view: UIView, in window: UIWindow) -> CGRect {
+        var rect = (view.layer.presentation() ?? view.layer).bounds
+        var current: CALayer? = view.layer
+        let winLayer = window.layer
+        var hasPresentation = false
+        var reachedWindow = false
+
+        while let layer = current {
+            if layer === winLayer {
+                reachedWindow = true
+                break
             }
-        } label: {
-            HStack(spacing: 10) {
-                if item.isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 16, alignment: .center)
-                } else if indented {
-                    Color.clear.frame(width: 16, height: 1)
-                }
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title)
-                        .font(.system(size: indented ? 15 : 16, weight: .regular))
-                        .foregroundStyle(rowForegroundColor(item))
-                        .lineLimit(1)
-                    if let subtitle = item.subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color(UIColor.secondaryLabel))
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                if let icon = item.systemImage {
-                    Image(systemName: icon)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(rowForegroundColor(item))
-                        .frame(width: 22, alignment: .center)
-                }
+            let pres = layer.presentation()
+            if pres != nil { hasPresentation = true }
+            let active = pres ?? layer
+            if !CATransform3DIsIdentity(active.transform) {
+                return view.convert(view.bounds, to: window)
             }
-            .padding(.leading, indented ? 20 : 16)
-            .padding(.trailing, 16)
-            .padding(.vertical, indented ? 9.5 : 11)
-            .contentShape(Rectangle())
+            rect.origin.x += active.frame.origin.x - active.bounds.origin.x
+            rect.origin.y += active.frame.origin.y - active.bounds.origin.y
+            current = layer.superlayer
         }
-        .buttonStyle(LiquidGlassMenuRowButtonStyle())
-        .disabled(item.isDisabled)
+
+        if reachedWindow && hasPresentation && !rect.isEmpty
+            && rect.origin.x.isFinite && rect.origin.y.isFinite
+            && rect.size.width.isFinite && rect.size.height.isFinite {
+            return rect
+        }
+        return view.convert(view.bounds, to: window)
     }
 
-    private func rowForegroundColor(_ item: LiquidGlassMenuItem) -> Color {
-        if item.isDisabled {
-            return Color(UIColor.tertiaryLabel)
-        }
-        if item.isDestructive {
-            return Color(UIColor.systemRed)
-        }
-        return Color(UIColor.label)
+    @objc private func handleScrimTap() {
+        animateOut(completion: nil)
     }
 
-    private func dismissWithAnimation(after: (() -> Void)? = nil) {
-        withAnimation(.easeOut(duration: 0.16)) {
-            isPresented = false
+    private func computePlacement(for naturalMenuSize: CGSize, safeInsets: UIEdgeInsets) -> (previewRect: CGRect, menuRect: CGRect) {
+        let solved = NagramContextMenuPlacement.solve(
+            containerSize: bounds.size,
+            safeTop: safeInsets.top,
+            safeBottom: safeInsets.bottom,
+            naturalMenuSize: naturalMenuSize,
+            anchorRect: currentAnchorRect,
+            hasPreview: previewSnapshot != nil,
+            preferAboveAnchor: preferAboveAnchor,
+            cornerLeadsLeading: alignment == .topLeading,
+            visibleKeyboardTop: visibleKeyboardTop,
+            horizontalAnchor: horizontalAnchor
+        )
+        alignsTrailing = solved.alignsTrailing
+        opensAbove = solved.opensAbove
+        return (solved.previewRect, solved.menuRect)
+    }
+
+    /// Updates `menuShadowHost` bounds & center safely even when `layer.anchorPoint != (0.5, 0.5)`
+    /// or `transform != .identity` during `animateIn()`.
+    private func applyMenuFrame(_ target: CGRect, page: NagramMenuPageView) {
+        let ap = menuShadowHost.layer.anchorPoint
+        menuShadowHost.bounds = CGRect(origin: .zero, size: target.size)
+        menuShadowHost.center = CGPoint(
+            x: target.minX + target.width * ap.x,
+            y: target.minY + target.height * ap.y
+        )
+        glassView.frame = CGRect(origin: .zero, size: target.size)
+        pageClipView.frame = CGRect(origin: .zero, size: target.size)
+        page.frame = CGRect(origin: .zero, size: target.size)
+        page.layoutForFrame(size: target.size)
+    }
+
+    private func installRootPage(sections: [LiquidGlassMenuSection], safeInsets: UIEdgeInsets) {
+        let maxW = min(268, bounds.width - 24)
+        let page = NagramMenuPageView(
+            sections: sections,
+            maxWidth: maxW,
+            selectionHaptic: selectionHaptic,
+            onSelectItem: { [weak self] item in self?.handleItemChosen(item) },
+            onNaturalSizeChanged: { [weak self] newSize, revealRect in
+                self?.handleInlineSizeChange(newSize, revealRect: revealRect)
+            }
+        )
+        let (previewTarget, menuTarget) = computePlacement(for: page.naturalSize, safeInsets: safeInsets)
+        settledPreviewFrame = previewTarget
+        settledMenuFrame = menuTarget
+
+        pageClipView.addSubview(page)
+        pageView = page
+        applyMenuFrame(menuTarget, page: page)
+    }
+
+    private func handleInlineSizeChange(_ newNaturalSize: CGSize, revealRect: CGRect?) {
+        guard !isDismissing, let page = pageView else { return }
+        let safeInsets = window?.safeAreaInsets ?? .zero
+        let (previewTarget, menuTarget) = computePlacement(for: newNaturalSize, safeInsets: safeInsets)
+        settledPreviewFrame = previewTarget
+        settledMenuFrame = menuTarget
+
+        applyMenuFrame(menuTarget, page: page)
+        if let pc = previewContainer {
+            pc.frame = previewTarget
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-            onDismiss()
-            after?()
+        if let revealRect {
+            page.scrollToReveal(revealRect, animated: false)
         }
+    }
+
+    private func handleItemChosen(_ item: LiquidGlassMenuItem) {
+        guard !item.isDisabled else { return }
+        let action = item.action
+        animateOut {
+            action?()
+        }
+    }
+
+    func animateIn() {
+        let ax: CGFloat = alignsTrailing ? 0.86 : 0.14
+        let ay: CGFloat = opensAbove ? 1.0 : 0.0
+        setAnchorPoint(CGPoint(x: ax, y: ay), for: menuShadowHost)
+
+        menuShadowHost.alpha = 0
+        menuShadowHost.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
+
+        let animator = UIViewPropertyAnimator(duration: 0.28, dampingRatio: 0.82) {
+            self.dimScrimView.alpha = 1.0
+            self.blurScrimView?.effect = UIBlurEffect(style: .systemUltraThinMaterial)
+            self.menuShadowHost.alpha = 1.0
+            self.menuShadowHost.transform = .identity
+            if let pc = self.previewContainer {
+                pc.frame = self.settledPreviewFrame
+                pc.transform = CGAffineTransform(scaleX: 1.015, y: 1.015)
+            }
+        }
+        animator.addCompletion { [weak self] _ in
+            self?.pageView?.flashScrollIndicatorIfScrollable()
+        }
+        animator.startAnimation()
+    }
+
+    func animateOut(completion: (() -> Void)?) {
+        guard !isDismissing else { return }
+        isDismissing = true
+        isUserInteractionEnabled = false
+        stopLiveTracking()
+
+        let animator = UIViewPropertyAnimator(duration: 0.13, curve: .easeOut) {
+            self.dimScrimView.alpha = 0.0
+            self.blurScrimView?.effect = nil
+            self.menuShadowHost.alpha = 0.0
+            self.menuShadowHost.transform = CGAffineTransform(scaleX: 0.84, y: 0.84)
+            if let pc = self.previewContainer, let orig = self.initialAnchorRect {
+                pc.transform = .identity
+                pc.frame = orig
+                pc.alpha = 0.0
+            }
+        }
+        animator.addCompletion { _ in
+            self.removeFromSuperview()
+            self.onRemoved?()
+            completion?()
+        }
+        animator.startAnimation()
+    }
+
+    private func setAnchorPoint(_ point: CGPoint, for view: UIView) {
+        let oldOrigin = view.frame.origin
+        view.layer.anchorPoint = point
+        let newOrigin = view.frame.origin
+        let delta = CGPoint(x: newOrigin.x - oldOrigin.x, y: newOrigin.y - oldOrigin.y)
+        view.center = CGPoint(x: view.center.x - delta.x, y: view.center.y - delta.y)
     }
 }
 
-private struct LiquidGlassMenuRowButtonStyle: ButtonStyle {
-    @Environment(\.colorScheme) private var colorScheme
+// MARK: - Pure UIKit Menu Page (Nagram ContextActionsContainerNode + iOS Inline Submenu style)
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(
-                configuration.isPressed
-                    ? Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
-                    : Color.clear
-            )
+@MainActor
+private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
+    private struct BuiltRow {
+        let view: UIView
+        let titleLabel: UILabel
+        let leadingIndicator: UIImageView?
+    }
+
+    private struct ChildRowEntry {
+        let item: LiquidGlassMenuItem
+        let view: UIView
+        let height: CGFloat
+        let dividerAbove: UIView?
+    }
+
+    private struct TopRowEntry {
+        let item: LiquidGlassMenuItem
+        let view: UIView
+        let titleLabel: UILabel
+        let leadingIndicator: UIImageView?
+        let height: CGFloat
+        let dividerBelow: UIView?
+        let childrenContainer: UIView?
+        let childEntries: [ChildRowEntry]
+        let childrenTotalHeight: CGFloat
+    }
+
+    private struct SectionEntry {
+        let headerLabel: UILabel?
+        let rows: [TopRowEntry]
+        let trailingBand: UIView?
+    }
+
+    private struct HitTarget {
+        let frameInContent: CGRect
+        let isEnabled: Bool
+        let isDimmedSibling: Bool
+        let onTrigger: () -> Void
+    }
+
+    private(set) var naturalSize: CGSize = .zero
+
+    private let scrollView = UIScrollView()
+    private let contentHost = UIView()
+    private let highlightPill = UIView()
+    private var sectionEntries: [SectionEntry] = []
+    private var hitTargets: [HitTarget] = []
+    private var expandedItemID: UUID?
+    private var highlightedIndex: Int?
+    private var touchStartPoint: CGPoint?
+    private var touchStartContentOffset: CGPoint = .zero
+    private var didScrollDuringTouch = false
+    private let selectionHaptic: UISelectionFeedbackGenerator
+    private let onSelectItem: (LiquidGlassMenuItem) -> Void
+    private let onNaturalSizeChanged: (CGSize, CGRect?) -> Void
+    private let pixel: CGFloat
+    private let panelWidth: CGFloat
+
+    init(
+        sections: [LiquidGlassMenuSection],
+        maxWidth: CGFloat,
+        selectionHaptic: UISelectionFeedbackGenerator,
+        onSelectItem: @escaping (LiquidGlassMenuItem) -> Void,
+        onNaturalSizeChanged: @escaping (CGSize, CGRect?) -> Void
+    ) {
+        self.selectionHaptic = selectionHaptic
+        self.onSelectItem = onSelectItem
+        self.onNaturalSizeChanged = onNaturalSizeChanged
+        let px = 1.0 / max(UIScreen.main.scale, 2.0)
+        self.pixel = px
+
+        let minWidth: CGFloat = 232
+        var measuredWidth = minWidth
+
+        // Match stock iOS UIMenu typography: whenever ANY row has a leading
+        // checkmark or submenu disclosure chevron, reserve the leading indicator
+        // gutter across the ENTIRE menu so every row's title text left-aligns on
+        // the exact same vertical column.
+        let hasLeadingGutter = sections.contains { sec in
+            sec.items.contains { item in
+                item.isSelected
+                    || !(item.children?.isEmpty ?? true)
+                    || (item.children?.contains(where: \.isSelected) ?? false)
+            }
+        }
+
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.delaysContentTouches = false
+        scrollView.canCancelContentTouches = true
+        scrollView.bounces = true
+        scrollView.contentInsetAdjustmentBehavior = .never
+
+        highlightPill.layer.cornerCurve = .continuous
+        highlightPill.layer.cornerRadius = 12
+        highlightPill.alpha = 0
+        highlightPill.isUserInteractionEnabled = false
+        contentHost.addSubview(highlightPill)
+
+        var builtSections: [SectionEntry] = []
+        let nonEmptySections = sections.filter { !$0.items.isEmpty }
+        let leadX: CGFloat = hasLeadingGutter ? 38 : 16
+
+        for (secIdx, section) in nonEmptySections.enumerated() {
+            var headerLabel: UILabel? = nil
+            if let header = section.headerTitle, !header.isEmpty {
+                let lbl = UILabel()
+                lbl.text = header
+                lbl.font = .systemFont(ofSize: 12, weight: .medium)
+                lbl.textColor = NagramOpticsThemeBridge.secondaryTextColor()
+                lbl.frame = CGRect(x: leadX, y: 0, width: maxWidth - leadX - 16, height: 18)
+                lbl.autoresizingMask = [.flexibleWidth]
+                contentHost.addSubview(lbl)
+                headerLabel = lbl
+            }
+
+            var topRows: [TopRowEntry] = []
+            for (itemIdx, item) in section.items.enumerated() {
+                let hasSub = (item.subtitle != nil && !(item.subtitle?.isEmpty ?? true))
+                let rowH: CGFloat = hasSub ? 50 : 42
+                let built = Self.makeItemRow(
+                    item: item,
+                    reserveLeadingGutter: hasLeadingGutter,
+                    maxWidth: maxWidth,
+                    height: rowH,
+                    widthOut: &measuredWidth
+                )
+                contentHost.addSubview(built.view)
+
+                var childrenContainer: UIView? = nil
+                var childEntries: [ChildRowEntry] = []
+                var childrenTotalH: CGFloat = 0
+
+                if let children = item.children, !children.isEmpty {
+                    let container = UIView()
+                    container.clipsToBounds = true
+                    container.alpha = 0
+                    container.isUserInteractionEnabled = false
+                    container.backgroundColor = UIColor { trait in
+                        let ink = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: trait)
+                        return ink.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.045 : 0.028)
+                    }
+
+                    var cy: CGFloat = 0
+                    for (childIdx, child) in children.enumerated() {
+                        let sep = Self.makeHairline(
+                            x: childIdx == 0 ? 0 : leadX,
+                            width: childIdx == 0 ? maxWidth : (maxWidth - leadX),
+                            height: px
+                        )
+                        sep.frame.origin.y = cy
+                        container.addSubview(sep)
+                        cy += px
+
+                        let childHasSub = (child.subtitle != nil && !(child.subtitle?.isEmpty ?? true))
+                        let childH: CGFloat = childHasSub ? 50 : 42
+                        let childBuilt = Self.makeItemRow(
+                            item: child,
+                            reserveLeadingGutter: hasLeadingGutter,
+                            maxWidth: maxWidth,
+                            height: childH,
+                            widthOut: &measuredWidth
+                        )
+                        childBuilt.view.frame = CGRect(x: 0, y: cy, width: maxWidth, height: childH)
+                        container.addSubview(childBuilt.view)
+                        childEntries.append(ChildRowEntry(
+                            item: child,
+                            view: childBuilt.view,
+                            height: childH,
+                            dividerAbove: sep
+                        ))
+                        cy += childH
+                    }
+
+                    childrenTotalH = cy
+                    contentHost.addSubview(container)
+                    childrenContainer = container
+                }
+
+                var dividerBelow: UIView? = nil
+                if itemIdx < section.items.count - 1 {
+                    let line = Self.makeHairline(x: 16, width: maxWidth - 32, height: px)
+                    contentHost.addSubview(line)
+                    dividerBelow = line
+                }
+
+                topRows.append(TopRowEntry(
+                    item: item,
+                    view: built.view,
+                    titleLabel: built.titleLabel,
+                    leadingIndicator: built.leadingIndicator,
+                    height: rowH,
+                    dividerBelow: dividerBelow,
+                    childrenContainer: childrenContainer,
+                    childEntries: childEntries,
+                    childrenTotalHeight: childrenTotalH
+                ))
+            }
+
+            var trailingBand: UIView? = nil
+            if secIdx < nonEmptySections.count - 1 {
+                let band = Self.makeSectionBand(y: 0)
+                contentHost.addSubview(band)
+                trailingBand = band
+            }
+
+            builtSections.append(SectionEntry(
+                headerLabel: headerLabel,
+                rows: topRows,
+                trailingBand: trailingBand
+            ))
+        }
+
+        let finalW = min(maxWidth, max(minWidth, ceil(measuredWidth)))
+        self.panelWidth = finalW
+        self.sectionEntries = builtSections
+
+        super.init(frame: .zero)
+        backgroundColor = .clear
+
+        highlightPill.backgroundColor = UIColor { trait in
+            let ink = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: trait)
+            return ink.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.11 : 0.065)
+        }
+
+        applyLayout(width: finalW)
+
+        scrollView.addSubview(contentHost)
+        addSubview(scrollView)
+
+        let tracker = UILongPressGestureRecognizer(target: self, action: #selector(handleTouchGlide(_:)))
+        tracker.minimumPressDuration = 0
+        tracker.allowableMovement = 1000
+        tracker.cancelsTouchesInView = false
+        tracker.delegate = self
+        scrollView.addGestureRecognizer(tracker)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @discardableResult
+    private func applyLayout(width: CGFloat) -> CGRect? {
+        var y: CGFloat = 6
+        var targets: [HitTarget] = []
+        var expandedGroupRect: CGRect? = nil
+        let hasExpanded = (expandedItemID != nil)
+
+        for section in sectionEntries {
+            if let header = section.headerLabel {
+                header.frame = CGRect(x: header.frame.origin.x, y: y + 4, width: width - header.frame.origin.x - 16, height: 18)
+                header.alpha = hasExpanded ? 0.34 : 1.0
+                y += 24
+            }
+
+            for entry in section.rows {
+                let isExpanded = (expandedItemID == entry.item.id) && !entry.childEntries.isEmpty
+                let isDimmed = hasExpanded && !isExpanded
+
+                entry.view.frame = CGRect(x: 0, y: y, width: width, height: entry.height)
+                if entry.item.isDisabled {
+                    entry.view.alpha = isDimmed ? 0.22 : 0.42
+                } else {
+                    entry.view.alpha = isDimmed ? 0.34 : 1.0
+                }
+                entry.titleLabel.font = .systemFont(ofSize: 16, weight: isExpanded ? .semibold : .regular)
+                if !entry.childEntries.isEmpty {
+                    entry.leadingIndicator?.transform = isExpanded
+                        ? CGAffineTransform(rotationAngle: .pi / 2)
+                        : .identity
+                }
+
+                let rowRect = entry.view.frame
+                let rowItem = entry.item
+                let hasChildren = !entry.childEntries.isEmpty
+                targets.append(HitTarget(
+                    frameInContent: rowRect,
+                    isEnabled: !rowItem.isDisabled,
+                    isDimmedSibling: isDimmed,
+                    onTrigger: { [weak self] in
+                        guard let self else { return }
+                        if isDimmed {
+                            self.toggleSubmenu(for: nil)
+                        } else if hasChildren {
+                            self.toggleSubmenu(for: isExpanded ? nil : rowItem.id)
+                        } else {
+                            self.onSelectItem(rowItem)
+                        }
+                    }
+                ))
+                y += entry.height
+
+                if let container = entry.childrenContainer {
+                    let ch = isExpanded ? entry.childrenTotalHeight : 0
+                    container.frame = CGRect(x: 0, y: y, width: width, height: ch)
+                    container.alpha = isExpanded ? 1.0 : 0.0
+
+                    var cy: CGFloat = 0
+                    for child in entry.childEntries {
+                        if let sep = child.dividerAbove {
+                            let sx = sep.frame.origin.x
+                            sep.frame = CGRect(x: sx, y: cy, width: width - sx, height: pixel)
+                            cy += pixel
+                        }
+                        child.view.frame = CGRect(x: 0, y: cy, width: width, height: child.height)
+                        if isExpanded {
+                            let childItem = child.item
+                            let rectInContent = CGRect(x: 0, y: y + cy, width: width, height: child.height)
+                            targets.append(HitTarget(
+                                frameInContent: rectInContent,
+                                isEnabled: !childItem.isDisabled,
+                                isDimmedSibling: false,
+                                onTrigger: { [weak self] in
+                                    self?.onSelectItem(childItem)
+                                }
+                            ))
+                        }
+                        cy += child.height
+                    }
+
+                    if isExpanded {
+                        expandedGroupRect = CGRect(
+                            x: 0,
+                            y: rowRect.minY,
+                            width: width,
+                            height: entry.height + ch
+                        )
+                    }
+                    y += ch
+                }
+
+                if let line = entry.dividerBelow {
+                    line.frame = CGRect(x: 16, y: y, width: width - 32, height: pixel)
+                    line.alpha = isDimmed ? 0.5 : 1.0
+                    y += pixel
+                }
+            }
+
+            if let band = section.trailingBand {
+                band.frame = CGRect(x: 0, y: y, width: width, height: 7)
+                band.alpha = hasExpanded ? 0.55 : 1.0
+                y += 7
+            }
+        }
+
+        y += 6
+        self.hitTargets = targets
+        self.naturalSize = CGSize(width: width, height: ceil(y))
+        contentHost.frame = CGRect(origin: .zero, size: self.naturalSize)
+        return expandedGroupRect
+    }
+
+    private func toggleSubmenu(for itemID: UUID?) {
+        guard expandedItemID != itemID else { return }
+        expandedItemID = itemID
+        clearHighlight(animated: false)
+
+        let impact = UIImpactFeedbackGenerator(style: .light)
+        impact.impactOccurred()
+
+        let animator = UIViewPropertyAnimator(duration: 0.30, dampingRatio: 0.86) {
+            let revealRect = self.applyLayout(width: self.panelWidth)
+            self.onNaturalSizeChanged(self.naturalSize, revealRect)
+        }
+        animator.startAnimation()
+    }
+
+    func layoutForFrame(size: CGSize) {
+        scrollView.frame = CGRect(origin: .zero, size: size)
+        contentHost.frame = CGRect(x: 0, y: 0, width: size.width, height: naturalSize.height)
+        scrollView.contentSize = CGSize(width: size.width, height: naturalSize.height)
+        let scrollable = naturalSize.height > size.height + 1
+        scrollView.isScrollEnabled = scrollable
+        scrollView.alwaysBounceVertical = scrollable
+        scrollView.showsVerticalScrollIndicator = scrollable
+        if !scrollable && scrollView.contentOffset != .zero {
+            scrollView.contentOffset = .zero
+        } else if scrollable {
+            let maxY = max(0, naturalSize.height - size.height)
+            if scrollView.contentOffset.y > maxY {
+                scrollView.contentOffset.y = maxY
+            }
+        }
+    }
+
+    func scrollToReveal(_ rect: CGRect, animated: Bool) {
+        let visibleHeight = scrollView.bounds.height
+        guard visibleHeight > 0, naturalSize.height > visibleHeight + 1 else { return }
+        let currentTop = scrollView.contentOffset.y
+        let currentBottom = currentTop + visibleHeight
+        var targetY = currentTop
+        if rect.maxY + 8 > currentBottom {
+            targetY = rect.maxY + 8 - visibleHeight
+        } else if rect.minY - 8 < currentTop {
+            targetY = rect.minY - 8
+        }
+        let maxOffset = max(0, naturalSize.height - visibleHeight)
+        targetY = min(max(0, targetY), maxOffset)
+        if abs(targetY - currentTop) > 1 {
+            scrollView.setContentOffset(CGPoint(x: 0, y: targetY), animated: animated)
+        }
+    }
+
+    func flashScrollIndicatorIfScrollable() {
+        if scrollView.isScrollEnabled {
+            scrollView.flashScrollIndicators()
+        }
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
+
+    @objc private func handleTouchGlide(_ gr: UILongPressGestureRecognizer) {
+        let ptInScroll = gr.location(in: scrollView)
+        let pt = gr.location(in: contentHost)
+
+        switch gr.state {
+        case .began:
+            touchStartPoint = ptInScroll
+            touchStartContentOffset = scrollView.contentOffset
+            didScrollDuringTouch = false
+            updateHighlight(at: pt, moved: false)
+        case .changed:
+            if scrollView.isDragging || scrollView.isDecelerating {
+                didScrollDuringTouch = true
+                clearHighlight(animated: true)
+                return
+            }
+            if let start = touchStartPoint, scrollView.isScrollEnabled {
+                let dragDelta = abs(ptInScroll.y - start.y)
+                let offsetDelta = abs(scrollView.contentOffset.y - touchStartContentOffset.y)
+                if dragDelta > 8 || offsetDelta > 2 {
+                    didScrollDuringTouch = true
+                    clearHighlight(animated: true)
+                    return
+                }
+            }
+            if !didScrollDuringTouch {
+                updateHighlight(at: pt, moved: true)
+            }
+        case .ended:
+            if !didScrollDuringTouch, !scrollView.isDragging, !scrollView.isDecelerating,
+               bounds.contains(gr.location(in: self)) {
+                if let idx = highlightedIndex, idx < hitTargets.count {
+                    let target = hitTargets[idx]
+                    clearHighlight(animated: true)
+                    if target.isEnabled {
+                        target.onTrigger()
+                    }
+                } else if let idx = hitTargets.firstIndex(where: { $0.frameInContent.contains(pt) }),
+                          hitTargets[idx].isDimmedSibling {
+                    // Tapping a dimmed sibling row while a submenu is expanded collapses the submenu.
+                    clearHighlight(animated: true)
+                    hitTargets[idx].onTrigger()
+                } else {
+                    clearHighlight(animated: true)
+                }
+            } else {
+                clearHighlight(animated: true)
+            }
+        default:
+            clearHighlight(animated: true)
+        }
+    }
+
+    private func updateHighlight(at point: CGPoint, moved: Bool) {
+        guard contentHost.bounds.contains(point) else {
+            clearHighlight(animated: true)
+            return
+        }
+        let hit = hitTargets.firstIndex { $0.isEnabled && !$0.isDimmedSibling && $0.frameInContent.contains(point) }
+        guard hit != highlightedIndex else { return }
+        highlightedIndex = hit
+
+        guard let idx = hit else {
+            clearHighlight(animated: true)
+            return
+        }
+        if moved {
+            selectionHaptic.selectionChanged()
+        }
+        let r = hitTargets[idx].frameInContent.insetBy(dx: 6, dy: 2)
+        if highlightPill.alpha < 0.01 {
+            highlightPill.frame = r
+            UIView.animate(withDuration: 0.10) {
+                self.highlightPill.alpha = 1.0
+            }
+        } else {
+            UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+                self.highlightPill.frame = r
+                self.highlightPill.alpha = 1.0
+            }
+        }
+    }
+
+    private func clearHighlight(animated: Bool) {
+        highlightedIndex = nil
+        if animated {
+            UIView.animate(withDuration: 0.15) {
+                self.highlightPill.alpha = 0
+            }
+        } else {
+            highlightPill.alpha = 0
+        }
+    }
+
+    private static func makeHairline(x: CGFloat, width: CGFloat, height: CGFloat) -> UIView {
+        let line = UIView(frame: CGRect(x: x, y: 0, width: width, height: height))
+        line.backgroundColor = UIColor { trait in
+            let ink = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: trait)
+            return ink.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.08 : 0.07)
+        }
+        line.isUserInteractionEnabled = false
+        return line
+    }
+
+    private static func makeSectionBand(y: CGFloat) -> UIView {
+        let band = UIView(frame: CGRect(x: 0, y: y, width: 240, height: 7))
+        band.backgroundColor = UIColor { trait in
+            trait.userInterfaceStyle == .dark
+                ? UIColor(white: 0.0, alpha: 0.22)
+                : NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: trait).withAlphaComponent(0.045)
+        }
+        band.isUserInteractionEnabled = false
+        return band
+    }
+
+    private static func makeItemRow(
+        item: LiquidGlassMenuItem,
+        reserveLeadingGutter: Bool,
+        maxWidth: CGFloat,
+        height: CGFloat,
+        widthOut: inout CGFloat
+    ) -> BuiltRow {
+        let row = UIView(frame: CGRect(x: 0, y: 0, width: maxWidth, height: height))
+        row.isUserInteractionEnabled = false
+        row.alpha = item.isDisabled ? 0.42 : 1.0
+
+        let primaryColor: UIColor = item.isDestructive
+            ? NagramOpticsThemeBridge.dangerColor()
+            : NagramOpticsThemeBridge.primaryTextColor()
+        let leadX: CGFloat = reserveLeadingGutter ? 38 : 16
+        let hasChildren = (item.children != nil && !(item.children?.isEmpty ?? true))
+
+        var leadingIndicator: UIImageView? = nil
+        if hasChildren {
+            // Leading disclosure chevron in the left gutter (rotates 90° to `v`
+            // when expanded inline), leaving the title text strictly left-aligned
+            // with sibling rows above and below — matching stock iOS UIMenu.
+            let chevCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+            let chev = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: chevCfg))
+            chev.tintColor = primaryColor
+            chev.contentMode = .scaleAspectFit
+            chev.frame = CGRect(x: 14, y: (height - 16) * 0.5, width: 16, height: 16)
+            row.addSubview(chev)
+            leadingIndicator = chev
+        } else if item.isSelected {
+            let checkCfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+            let check = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: checkCfg))
+            check.tintColor = primaryColor
+            check.contentMode = .scaleAspectFit
+            check.frame = CGRect(x: 14, y: (height - 16) * 0.5, width: 16, height: 16)
+            row.addSubview(check)
+            leadingIndicator = check
+        }
+
+        let hasIcon = (item.systemImage != nil || item.uiImage != nil)
+        let trailReserved: CGFloat = hasIcon ? 42 : 16
+
+        let titleLabel = UILabel()
+        titleLabel.text = item.title
+        titleLabel.font = .systemFont(ofSize: 16, weight: .regular)
+        titleLabel.textColor = primaryColor
+        let titleIdeal = titleLabel.sizeThatFits(CGSize(width: maxWidth - leadX - trailReserved, height: height))
+
+        if let sub = item.subtitle, !sub.isEmpty {
+            titleLabel.frame = CGRect(x: leadX, y: 7, width: maxWidth - leadX - trailReserved, height: 20)
+            titleLabel.autoresizingMask = [.flexibleWidth]
+            row.addSubview(titleLabel)
+
+            let subLabel = UILabel()
+            subLabel.text = sub
+            subLabel.font = .systemFont(ofSize: 12, weight: .regular)
+            subLabel.textColor = NagramOpticsThemeBridge.secondaryTextColor()
+            let subIdeal = subLabel.sizeThatFits(CGSize(width: maxWidth - leadX - trailReserved, height: 16))
+            subLabel.frame = CGRect(x: leadX, y: 27, width: maxWidth - leadX - trailReserved, height: 16)
+            subLabel.autoresizingMask = [.flexibleWidth]
+            row.addSubview(subLabel)
+            widthOut = max(widthOut, leadX + max(titleIdeal.width, subIdeal.width) + trailReserved + 8)
+        } else {
+            titleLabel.frame = CGRect(x: leadX, y: 0, width: maxWidth - leadX - trailReserved, height: height)
+            titleLabel.autoresizingMask = [.flexibleWidth]
+            row.addSubview(titleLabel)
+            widthOut = max(widthOut, leadX + titleIdeal.width + trailReserved + 8)
+        }
+
+        if let sym = item.systemImage {
+            let iconCfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .regular)
+            let iv = UIImageView(image: UIImage(systemName: sym, withConfiguration: iconCfg))
+            iv.tintColor = primaryColor
+            iv.contentMode = .scaleAspectFit
+            iv.frame = CGRect(x: maxWidth - 36, y: (height - 20) * 0.5, width: 20, height: 20)
+            iv.autoresizingMask = [.flexibleLeftMargin]
+            row.addSubview(iv)
+        } else if let rawImage = item.uiImage {
+            let rendered = (rawImage.renderingMode == .alwaysOriginal)
+                ? rawImage
+                : rawImage.withRenderingMode(.alwaysTemplate)
+            let iv = UIImageView(image: rendered)
+            iv.tintColor = primaryColor
+            iv.contentMode = .scaleAspectFit
+            iv.frame = CGRect(x: maxWidth - 36, y: (height - 20) * 0.5, width: 20, height: 20)
+            iv.autoresizingMask = [.flexibleLeftMargin]
+            row.addSubview(iv)
+        }
+
+        return BuiltRow(view: row, titleLabel: titleLabel, leadingIndicator: leadingIndicator)
     }
 }
 
@@ -516,9 +1291,12 @@ final class LiquidGlassNavBarAppearanceManager {
     private init() {}
 
     func install() {
+        NagramKeyboardTracker.shared.start()
         if #available(iOS 26.0, *) { return }
         guard !installed else { return }
         installed = true
+        NagramSystemMenuInterceptor.installIfNeeded()
+        NagramGlassActionSheetInterceptor.installIfNeeded()
         applyAppearance()
         NotificationCenter.default.addObserver(
             forName: LiquidGlassLegacySettings.didChangeNotification,
@@ -555,7 +1333,6 @@ final class LiquidGlassNavBarAppearanceManager {
         proxy.scrollEdgeAppearance = scrollEdge
         proxy.compactAppearance = standard
 
-        // Live-refresh already-mounted navigation bars across active scenes.
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for window in scene.windows {
                 refreshNavBars(in: window, standard: standard, scrollEdge: scrollEdge)
@@ -581,29 +1358,19 @@ final class LiquidGlassNavBarAppearanceManager {
 
 // MARK: - Long-Press Liquid Glass Context Menu Helper (iOS 16–25)
 
-/// Bridges a native UIKit `UILongPressGestureRecognizer` onto the enclosing
-/// hosting view while keeping `probe.isUserInteractionEnabled = false`.
-///
-/// Why UIKit instead of SwiftUI `.simultaneousGesture(LongPressGesture)`:
-/// On iOS 16, a SwiftUI `LongPressGesture` inside a `UIHostingController` cell
-/// hosted by `UICollectionView` (`NativeAccordionList`) blocks the outer
-/// `UIScrollView.panGestureRecognizer`, freezing vertical scrolling.
-/// A UIKit `UILongPressGestureRecognizer` with `cancelsTouchesInView = false`
-/// and `shouldRecognizeSimultaneouslyWith = true` coexists cleanly with
-/// `UICollectionView` scrolling, `Button` taps, and `DraggableFAB` drags.
 private struct LiquidGlassLongPressBridge: UIViewRepresentable {
     let previewInsets: UIEdgeInsets
-    let onLongPress: @MainActor (CGRect?, UIImage?) -> Void
+    let onLongPress: @MainActor (CGRect?, UIImage?, UIWindow?) -> Void
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var previewInsets: UIEdgeInsets
-        var onLongPress: @MainActor (CGRect?, UIImage?) -> Void
+        var onLongPress: @MainActor (CGRect?, UIImage?, UIWindow?) -> Void
         weak var probeView: UIView?
         weak var attachedHostView: UIView?
         var recognizer: UILongPressGestureRecognizer?
 
-        init(previewInsets: UIEdgeInsets, onLongPress: @escaping @MainActor (CGRect?, UIImage?) -> Void) {
+        init(previewInsets: UIEdgeInsets, onLongPress: @escaping @MainActor (CGRect?, UIImage?, UIWindow?) -> Void) {
             self.previewInsets = previewInsets
             self.onLongPress = onLongPress
         }
@@ -626,7 +1393,7 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
             detach()
 
             let gr = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-            gr.minimumPressDuration = 0.38
+            gr.minimumPressDuration = 0.36
             gr.allowableMovement = 10
             gr.cancelsTouchesInView = false
             gr.delaysTouchesBegan = false
@@ -648,9 +1415,6 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
         private func cancelCompetingGestures(in view: UIView, except active: UIGestureRecognizer) {
             if let recognizers = view.gestureRecognizers {
                 for other in recognizers where other !== active {
-                    // Never disturb scroll-view pan gestures; cancel competing
-                    // drag-lift / tap / long-press recognizers so modal
-                    // presentation fires immediately while the finger is held.
                     if other is UIPanGestureRecognizer { continue }
                     if other.isEnabled {
                         other.isEnabled = false
@@ -670,7 +1434,8 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
             }
             var rect: CGRect?
             var snapshot: UIImage?
-            if let v = probeView, let window = v.window {
+            let win = probeView?.window
+            if let v = probeView, let window = win {
                 let raw = v.convert(v.bounds, to: window)
                 let cropped = raw.inset(by: previewInsets)
                 let finalRect = (cropped.width > 8 && cropped.height > 8) ? cropped : raw
@@ -688,7 +1453,7 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
                     }
                 }
             }
-            onLongPress(rect, snapshot)
+            onLongPress(rect, snapshot, win)
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -723,18 +1488,12 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil {
-                onAttach?(self)
-            } else {
-                onDetach?()
-            }
+            if window != nil { onAttach?(self) } else { onDetach?() }
         }
 
         override func didMoveToSuperview() {
             super.didMoveToSuperview()
-            if window != nil && superview != nil {
-                onAttach?(self)
-            }
+            if window != nil && superview != nil { onAttach?(self) }
         }
     }
 
@@ -768,9 +1527,6 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
     }
 }
 
-/// Attaches a scroll-safe UIKit long-press gesture that presents
-/// `LiquidGlassPopoverMenu` anchored to the pressed view's live window frame,
-/// complete with a lifted preview card + shadow border over a blurred backdrop.
 struct LiquidGlassLongPressMenuModifier: ViewModifier {
     var previewInsets: EdgeInsets = EdgeInsets()
     var previewCornerRadius: CGFloat = 16
@@ -785,12 +1541,13 @@ struct LiquidGlassLongPressMenuModifier: ViewModifier {
         )
         content
             .background(
-                LiquidGlassLongPressBridge(previewInsets: uiInsets) { anchorRect, snapshot in
+                LiquidGlassLongPressBridge(previewInsets: uiInsets) { anchorRect, snapshot, win in
                     let sections = buildSections()
                     guard !sections.isEmpty else { return }
                     LiquidGlassPopoverMenu.present(
                         sections: sections,
                         anchorRect: anchorRect,
+                        sourceWindow: win,
                         previewSnapshot: snapshot,
                         previewCornerRadius: previewCornerRadius,
                         hapticStyle: .medium
@@ -803,57 +1560,1437 @@ struct LiquidGlassLongPressMenuModifier: ViewModifier {
 
 // MARK: - Tap-Triggered Anchored Liquid Glass Menu Button
 
-/// Captures a view's live window frame on demand so tap-triggered buttons
-/// (e.g. composer `+` attachment, selection toolbar `Export`) can anchor
-/// `LiquidGlassPopoverMenu` directly above or below themselves.
-private struct LiquidGlassFrameProbe: UIViewRepresentable {
-    final class Box {
-        weak var view: UIView?
-        @MainActor
-        func windowRect() -> CGRect? {
-            guard let v = view, let window = v.window else { return nil }
-            let r = v.convert(v.bounds, to: window)
-            return r.isEmpty ? nil : r
-        }
-    }
+/// Lightweight reference box capturing a SwiftUI view's backing `UIView` so
+/// `LiquidGlassPopoverMenu` can align to a container (e.g. the composer card)
+/// and track it live across keyboard animations without re-rendering SwiftUI.
+final class LiquidGlassAnchorProbe {
+    weak var view: UIView?
 
-    let box: Box
+    @MainActor
+    func windowInfo() -> (rect: CGRect?, view: UIView?, window: UIWindow?) {
+        guard let v = view, let window = v.window else { return (nil, nil, nil) }
+        let r = v.convert(v.bounds, to: window)
+        return (r.isEmpty ? nil : r, v, window)
+    }
+}
+
+struct LiquidGlassAnchorProbeView: UIViewRepresentable {
+    let probe: LiquidGlassAnchorProbe
 
     func makeUIView(context: Context) -> UIView {
         let v = UIView()
         v.backgroundColor = .clear
         v.isUserInteractionEnabled = false
-        box.view = v
+        probe.view = v
         return v
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        box.view = uiView
+        probe.view = uiView
     }
 }
 
-/// Button that presents `LiquidGlassPopoverMenu` anchored to its own live
-/// window frame on tap (no frosted preview lift; crisp lightweight scrim).
 struct LiquidGlassAnchorMenuButton<Label: View>: View {
+    var preferAboveAnchor: Bool = false
+    var verticalAnchorOffset: CGFloat = 0
+    var horizontalAnchor: NagramContextMenuPlacement.HorizontalAnchor = .auto
+    var anchorProbe: LiquidGlassAnchorProbe? = nil
     let buildSections: () -> [LiquidGlassMenuSection]
     @ViewBuilder let label: () -> Label
-    @State private var probeBox = LiquidGlassFrameProbe.Box()
+    @State private var selfProbe = LiquidGlassAnchorProbe()
 
     var body: some View {
         Button {
             let sections = buildSections()
             guard !sections.isEmpty else { return }
+            let external = anchorProbe?.windowInfo()
+            let fallback = selfProbe.windowInfo()
+            let baseRect = external?.rect ?? fallback.rect
+            let liveView = external?.view ?? fallback.view
+            let targetWindow = external?.window ?? fallback.window
+            let adjusted = baseRect.map { r in
+                r.offsetBy(dx: 0, dy: verticalAnchorOffset)
+            }
             LiquidGlassPopoverMenu.present(
                 sections: sections,
-                anchorRect: probeBox.windowRect(),
+                anchorRect: adjusted,
+                anchorView: liveView,
+                verticalAnchorOffset: verticalAnchorOffset,
+                horizontalAnchor: horizontalAnchor,
+                preferAboveAnchor: preferAboveAnchor,
+                sourceWindow: targetWindow,
                 hapticStyle: .light
             )
         } label: {
             label()
                 .background(
-                    LiquidGlassFrameProbe(box: probeBox)
+                    LiquidGlassAnchorProbeView(probe: selfProbe)
                         .allowsHitTesting(false)
                 )
         }
     }
 }
+
+// MARK: - Global System UIMenu Interceptor (SwiftUI Picker & UIControl Menus, iOS 16–25)
+
+/// Intercepts primary-action system `UIMenu` presentations (SwiftUI `Picker(.menu)`
+/// with `⌃⌄` chevrons, `UIButton` / `_UIButtonBarButton` menus, and native `Menu`
+/// controls) on iOS 16–25 when Liquid Glass is enabled, routing them into
+/// `LiquidGlassPopoverMenu` (Nagram glass overlay) while executing the exact
+/// original `UIMenuLeaf` (`UIAction` / `UICommand`) via public
+/// `performWithSender(_:target:)`. Gracefully falls back to native UIKit if any
+/// menu contains deferred elements, custom preview providers, or date pickers.
+@MainActor
+enum NagramSystemMenuInterceptor {
+    private static var didInstall = false
+    private static var isIntercepting = false
+
+    nonisolated(unsafe) private static var capturedConfigKey: UInt8 = 0
+
+    @MainActor
+    private final class CapturedConfigBox: NSObject {
+        let hasPreviewProvider: Bool
+        let actionProvider: UIContextMenuActionProvider?
+
+        init(hasPreviewProvider: Bool, actionProvider: UIContextMenuActionProvider?) {
+            self.hasPreviewProvider = hasPreviewProvider
+            self.actionProvider = actionProvider
+        }
+    }
+
+    static func installIfNeeded() {
+        if #available(iOS 26.0, *) { return }
+        guard !didInstall else { return }
+        didInstall = true
+
+        // 1. Capture actionProvider & previewProvider on UIContextMenuConfiguration creation.
+        let configOrigSel = NSSelectorFromString("configurationWithIdentifier:previewProvider:actionProvider:")
+        let configSwizSel = #selector(
+            UIContextMenuConfiguration.nagramMenu_configuration(identifier:previewProvider:actionProvider:)
+        )
+        if let orig = class_getClassMethod(UIContextMenuConfiguration.self, configOrigSel),
+           let swiz = class_getClassMethod(UIContextMenuConfiguration.self, configSwizSel) {
+            method_exchangeImplementations(orig, swiz)
+        }
+
+        // 2. Intercept primary-action context menu configurations on UIControl and UIButton.
+        let menuOrigSel = #selector(UIControl.contextMenuInteraction(_:configurationForMenuAtLocation:))
+        let controlMethod = class_getInstanceMethod(UIControl.self, menuOrigSel)
+        let buttonMethod = class_getInstanceMethod(UIButton.self, menuOrigSel)
+        let buttonOverridesControl = (controlMethod != nil && buttonMethod != nil && controlMethod != buttonMethod)
+
+        if let orig = controlMethod,
+           let swiz = class_getInstanceMethod(
+               UIControl.self,
+               #selector(UIControl.nagramMenu_controlContextMenuInteraction(_:configurationForMenuAtLocation:))
+           ) {
+            method_exchangeImplementations(orig, swiz)
+        }
+
+        if buttonOverridesControl,
+           let orig = class_getInstanceMethod(UIButton.self, menuOrigSel),
+           let swiz = class_getInstanceMethod(
+               UIButton.self,
+               #selector(UIButton.nagramMenu_buttonContextMenuInteraction(_:configurationForMenuAtLocation:))
+           ) {
+            method_exchangeImplementations(orig, swiz)
+        }
+    }
+
+    static func recordConfiguration(
+        _ config: UIContextMenuConfiguration,
+        hasPreviewProvider: Bool,
+        actionProvider: UIContextMenuActionProvider?
+    ) {
+        let box = CapturedConfigBox(
+            hasPreviewProvider: hasPreviewProvider,
+            actionProvider: actionProvider
+        )
+        objc_setAssociatedObject(
+            config,
+            &capturedConfigKey,
+            box,
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
+    }
+
+    static func handleControlMenuRequest(
+        control: UIControl,
+        originalCall: () -> UIContextMenuConfiguration?
+    ) -> UIContextMenuConfiguration? {
+        if #available(iOS 26.0, *) { return originalCall() }
+        guard LiquidGlassLegacySettings.isEnabledNow else { return originalCall() }
+        guard !isIntercepting else { return originalCall() }
+        guard control.showsMenuAsPrimaryAction, control.isEnabled else { return originalCall() }
+        guard !isInsideDatePicker(control) else { return originalCall() }
+        guard let window = control.window else { return originalCall() }
+
+        isIntercepting = true
+        defer { isIntercepting = false }
+
+        guard let config = originalCall() else { return nil }
+
+        let resolvedMenu: UIMenu?
+        if let box = objc_getAssociatedObject(config, &capturedConfigKey) as? CapturedConfigBox {
+            if box.hasPreviewProvider {
+                return config
+            }
+            resolvedMenu = box.actionProvider?([]) ?? (control as? UIButton)?.menu
+        } else {
+            resolvedMenu = (control as? UIButton)?.menu
+        }
+
+        guard let menu = resolvedMenu,
+              let sections = convertMenuToSections(menu, sender: control),
+              !sections.isEmpty else {
+            return config
+        }
+
+        let anchorRect = control.convert(control.bounds, to: window)
+        LiquidGlassPopoverMenu.present(
+            sections: sections,
+            anchorRect: anchorRect,
+            anchorView: control,
+            horizontalAnchor: .auto,
+            preferAboveAnchor: false,
+            sourceWindow: window,
+            hapticStyle: .light
+        )
+        return nil
+    }
+
+    private static func isInsideDatePicker(_ view: UIView) -> Bool {
+        var cursor: UIView? = view
+        var depth = 0
+        while let current = cursor, depth < 8 {
+            if current is UIDatePicker {
+                return true
+            }
+            let name = NSStringFromClass(type(of: current))
+            if name.contains("DatePicker") || name.contains("ColorWell") {
+                return true
+            }
+            cursor = current.superview
+            depth += 1
+        }
+        return false
+    }
+
+    private static func convertMenuToSections(
+        _ menu: UIMenu,
+        sender: UIControl
+    ) -> [LiquidGlassMenuSection]? {
+        var sections: [LiquidGlassMenuSection] = []
+        var pendingItems: [LiquidGlassMenuItem] = []
+
+        func flushPending(header: String? = nil) {
+            if !pendingItems.isEmpty {
+                sections.append(LiquidGlassMenuSection(headerTitle: header, items: pendingItems))
+                pendingItems.removeAll()
+            }
+        }
+
+        for child in menu.children {
+            if child is UIDeferredMenuElement {
+                return nil
+            }
+            if let submenu = child as? UIMenu {
+                if submenu.options.contains(.displayInline) {
+                    flushPending()
+                    guard let subItems = convertElementsToItems(submenu.children, sender: sender) else {
+                        return nil
+                    }
+                    if !subItems.isEmpty {
+                        let header = submenu.title.isEmpty ? nil : submenu.title
+                        sections.append(LiquidGlassMenuSection(headerTitle: header, items: subItems))
+                    }
+                } else {
+                    guard let subItems = convertElementsToItems(submenu.children, sender: sender) else {
+                        return nil
+                    }
+                    if !subItems.isEmpty {
+                        pendingItems.append(LiquidGlassMenuItem(
+                            title: submenu.title,
+                            uiImage: submenu.image,
+                            isDestructive: submenu.options.contains(.destructive),
+                            children: subItems
+                        ))
+                    }
+                }
+            } else if let leaf = child as? UIMenuLeaf {
+                if leaf.attributes.contains(.hidden) { continue }
+                pendingItems.append(makeItem(from: leaf, sender: sender))
+            }
+        }
+
+        let rootHeader = (sections.isEmpty && !menu.title.isEmpty) ? menu.title : nil
+        flushPending(header: rootHeader)
+        return sections
+    }
+
+    private static func convertElementsToItems(
+        _ elements: [UIMenuElement],
+        sender: UIControl
+    ) -> [LiquidGlassMenuItem]? {
+        var result: [LiquidGlassMenuItem] = []
+        for element in elements {
+            if element is UIDeferredMenuElement {
+                return nil
+            }
+            if let submenu = element as? UIMenu {
+                guard let nested = convertElementsToItems(submenu.children, sender: sender) else {
+                    return nil
+                }
+                if submenu.options.contains(.displayInline) {
+                    result.append(contentsOf: nested)
+                } else if !nested.isEmpty {
+                    result.append(LiquidGlassMenuItem(
+                        title: submenu.title,
+                        uiImage: submenu.image,
+                        isDestructive: submenu.options.contains(.destructive),
+                        children: nested
+                    ))
+                }
+            } else if let leaf = element as? UIMenuLeaf {
+                if leaf.attributes.contains(.hidden) { continue }
+                result.append(makeItem(from: leaf, sender: sender))
+            }
+        }
+        return result
+    }
+
+    private static func makeItem(from leaf: UIMenuLeaf, sender: UIControl) -> LiquidGlassMenuItem {
+        let subtitle: String?
+        if let disc = leaf.discoverabilityTitle, !disc.isEmpty, disc != leaf.title {
+            subtitle = disc
+        } else {
+            subtitle = nil
+        }
+        return LiquidGlassMenuItem(
+            title: leaf.title,
+            subtitle: subtitle,
+            uiImage: leaf.image,
+            isDestructive: leaf.attributes.contains(.destructive),
+            isSelected: leaf.state == .on,
+            isDisabled: leaf.attributes.contains(.disabled),
+            action: { [sender] in
+                leaf.performWithSender(sender, target: nil)
+            }
+        )
+    }
+}
+
+private extension UIContextMenuConfiguration {
+    @objc class func nagramMenu_configuration(
+        identifier: NSCopying?,
+        previewProvider: UIContextMenuContentPreviewProvider?,
+        actionProvider: UIContextMenuActionProvider?
+    ) -> UIContextMenuConfiguration {
+        let config = self.nagramMenu_configuration(
+            identifier: identifier,
+            previewProvider: previewProvider,
+            actionProvider: actionProvider
+        )
+        NagramSystemMenuInterceptor.recordConfiguration(
+            config,
+            hasPreviewProvider: previewProvider != nil,
+            actionProvider: actionProvider
+        )
+        return config
+    }
+}
+
+private extension UIControl {
+    @objc func nagramMenu_controlContextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        NagramSystemMenuInterceptor.handleControlMenuRequest(control: self) {
+            self.nagramMenu_controlContextMenuInteraction(interaction, configurationForMenuAtLocation: location)
+        }
+    }
+}
+
+private extension UIButton {
+    @objc func nagramMenu_buttonContextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        NagramSystemMenuInterceptor.handleControlMenuRequest(control: self) {
+            self.nagramMenu_buttonContextMenuInteraction(interaction, configurationForMenuAtLocation: location)
+        }
+    }
+}
+
+// MARK: - Global Liquid Glass ActionSheet Interceptor (`.confirmationDialog` & `.actionSheet`, iOS 16–25)
+
+/// Replaces opaque UIKit `.actionSheet` / SwiftUI `.confirmationDialog` chrome
+/// on iOS 16–25 (when Liquid Glass is enabled) with a Nagram-inspired Liquid
+/// Glass bottom action sheet (`26pt` continuous glass cards, `54pt` rows,
+/// separated glass Cancel pill, smooth spring entrance) while keeping the real
+/// `UIAlertController` lifecycle intact so SwiftUI `isPresented` bindings and
+/// `AlwaysOnController` alert detection continue working identically.
+@MainActor
+enum NagramGlassActionSheetInterceptor {
+    private static var didInstall = false
+
+    nonisolated(unsafe) private static var capturedActionKey: UInt8 = 0
+    nonisolated(unsafe) private static var hostViewKey: UInt8 = 0
+
+    @MainActor
+    private final class CapturedActionBox: NSObject {
+        let handler: ((UIAlertAction) -> Void)?
+        init(handler: ((UIAlertAction) -> Void)?) {
+            self.handler = handler
+        }
+    }
+
+    static func installIfNeeded() {
+        if #available(iOS 26.0, *) { return }
+        guard !didInstall else { return }
+        didInstall = true
+
+        // 1. Capture UIAlertAction handlers cleanly at construction time (zero private KVC).
+        let actionOrigSel = NSSelectorFromString("actionWithTitle:style:handler:")
+        let actionSwizSel = #selector(UIAlertAction.nagramActionSheet_action(title:style:handler:))
+        if let orig = class_getClassMethod(UIAlertAction.self, actionOrigSel),
+           let swiz = class_getClassMethod(UIAlertAction.self, actionSwizSel) {
+            method_exchangeImplementations(orig, swiz)
+        }
+
+        // 2. Suppress native 1-frame slide-up flash for styled action sheets.
+        if let orig = class_getInstanceMethod(
+            UIViewController.self,
+            #selector(UIViewController.present(_:animated:completion:))
+        ),
+           let swiz = class_getInstanceMethod(
+               UIViewController.self,
+               #selector(UIViewController.nagramActionSheet_present(_:animated:completion:))
+           ) {
+            method_exchangeImplementations(orig, swiz)
+        }
+
+        // 3. Mount Nagram glass sheet overlay inside UIAlertController's presentation container.
+        // Use class_addMethod + class_replaceMethod so inherited UIViewController methods are never swapped globally.
+        swizzleSubclassInstanceMethod(
+            on: UIAlertController.self,
+            original: #selector(UIViewController.viewWillAppear(_:)),
+            swizzled: #selector(UIAlertController.nagramActionSheet_viewWillAppear(_:))
+        )
+        swizzleSubclassInstanceMethod(
+            on: UIAlertController.self,
+            original: #selector(UIViewController.viewDidLayoutSubviews),
+            swizzled: #selector(UIAlertController.nagramActionSheet_viewDidLayoutSubviews)
+        )
+    }
+
+    private static func swizzleSubclassInstanceMethod(
+        on cls: AnyClass,
+        original: Selector,
+        swizzled: Selector
+    ) {
+        guard let origMethod = class_getInstanceMethod(cls, original),
+              let swizMethod = class_getInstanceMethod(cls, swizzled) else {
+            return
+        }
+        let didAdd = class_addMethod(
+            cls,
+            original,
+            method_getImplementation(swizMethod),
+            method_getTypeEncoding(swizMethod)
+        )
+        if didAdd {
+            class_replaceMethod(
+                cls,
+                swizzled,
+                method_getImplementation(origMethod),
+                method_getTypeEncoding(origMethod)
+            )
+        } else {
+            method_exchangeImplementations(origMethod, swizMethod)
+        }
+    }
+
+    static func recordAction(_ action: UIAlertAction, handler: ((UIAlertAction) -> Void)?) {
+        objc_setAssociatedObject(
+            action,
+            &capturedActionKey,
+            CapturedActionBox(handler: handler),
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
+    }
+
+    static func capturedHandler(for action: UIAlertAction) -> ((UIAlertAction) -> Void)? {
+        (objc_getAssociatedObject(action, &capturedActionKey) as? CapturedActionBox)?.handler
+    }
+
+    static func shouldStyle(_ alert: UIAlertController) -> Bool {
+        if #available(iOS 26.0, *) { return false }
+        guard LiquidGlassLegacySettings.isEnabledNow else { return false }
+        guard alert.preferredStyle == .actionSheet || alert.preferredStyle == .alert else { return false }
+        guard (alert.textFields ?? []).isEmpty else { return false }
+        guard !alert.actions.isEmpty else { return false }
+        // Safety gate: only take over if every action was captured through our factory hook.
+        return alert.actions.allSatisfy {
+            objc_getAssociatedObject($0, &capturedActionKey) is CapturedActionBox
+        }
+    }
+
+    static func attachOrUpdateHost(for alert: UIAlertController) {
+        guard shouldStyle(alert) else { return }
+        alert.view.alpha = 0.0
+        alert.view.isUserInteractionEnabled = false
+
+        guard let containerView = alert.presentationController?.containerView else { return }
+
+        let host: UIView & NagramGlassAlertPresentable
+        if let existing = objc_getAssociatedObject(alert, &hostViewKey) as? (UIView & NagramGlassAlertPresentable) {
+            host = existing
+        } else {
+            let created: UIView & NagramGlassAlertPresentable = (alert.preferredStyle == .alert)
+                ? NagramGlassAlertHostView(alertController: alert)
+                : NagramGlassActionSheetHostView(alertController: alert)
+            objc_setAssociatedObject(alert, &hostViewKey, created, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            host = created
+        }
+
+        // Hide UIKit's stock dimming view so only our animated backdrop renders.
+        for subview in containerView.subviews where subview !== host && subview !== alert.view {
+            if subview.alpha > 0.01 {
+                subview.alpha = 0.0
+            }
+            subview.isUserInteractionEnabled = false
+        }
+
+        if host.superview !== containerView {
+            host.frame = containerView.bounds
+            host.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            containerView.addSubview(host)
+            host.presentAnimated()
+        } else {
+            if host.frame != containerView.bounds {
+                host.frame = containerView.bounds
+            }
+            if containerView.subviews.last !== host {
+                containerView.bringSubviewToFront(host)
+            }
+        }
+    }
+}
+
+@MainActor
+private protocol NagramGlassAlertPresentable: AnyObject {
+    func presentAnimated()
+}
+
+@MainActor
+private final class NagramGlassActionSheetHostView: UIView, NagramGlassAlertPresentable {
+    private weak var alertController: UIAlertController?
+    private let backdropButton = UIButton(type: .custom)
+    private let stackContainer = UIView()
+    private let primaryContainer = UIView()
+    private let primaryCard = NagramGlassUIView()
+    private let primaryClipView = UIView()
+    private let primaryScrollView = UIScrollView()
+    private let primaryContentView = UIView()
+    private var cancelContainer: UIView?
+    private var cancelCard: NagramGlassUIView?
+    private var cancelClipView: UIView?
+    private var cancelButton: ActionSheetRowButton?
+    private var cancelAction: UIAlertAction?
+    private var primaryActions: [UIAlertAction] = []
+    private var headerTitle: String?
+    private var headerMessage: String?
+    private var didPresent = false
+    private var didDismiss = false
+
+    private let cardRadius: CGFloat = 20.0
+    private let rowHeight: CGFloat = 54.0
+    private let cardGap: CGFloat = 8.0
+
+    init(alertController: UIAlertController) {
+        self.alertController = alertController
+        super.init(frame: .zero)
+        backgroundColor = .clear
+
+        let title = alertController.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = alertController.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.headerTitle = (title?.isEmpty == false) ? title : nil
+        self.headerMessage = (message?.isEmpty == false) ? message : nil
+
+        let allActions = alertController.actions
+        if let lastCancelIdx = allActions.lastIndex(where: { $0.style == .cancel }),
+           allActions.count > 1 {
+            self.cancelAction = allActions[lastCancelIdx]
+            self.primaryActions = allActions.enumerated().compactMap { $0.offset == lastCancelIdx ? nil : $0.element }
+        } else {
+            self.cancelAction = nil
+            self.primaryActions = allActions
+        }
+
+        setupViews()
+        syncColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func setupViews() {
+        backdropButton.backgroundColor = .clear
+        backdropButton.alpha = 0.0
+        backdropButton.addTarget(self, action: #selector(handleBackdropTap), for: .touchUpInside)
+        backdropButton.accessibilityLabel = NSLocalizedString("Cancel", comment: "")
+        addSubview(backdropButton)
+
+        stackContainer.backgroundColor = .clear
+        stackContainer.alpha = 0.0
+        addSubview(stackContainer)
+
+        primaryContainer.backgroundColor = .clear
+        primaryContainer.clipsToBounds = false
+        stackContainer.addSubview(primaryContainer)
+
+        primaryCard.cornerMode = .fixed(cardRadius)
+        primaryCard.isClearStyle = false
+        primaryCard.showsShadow = true
+        primaryCard.isUserInteractionEnabled = false
+        primaryContainer.addSubview(primaryCard)
+
+        primaryClipView.backgroundColor = .clear
+        primaryClipView.clipsToBounds = true
+        primaryClipView.layer.cornerRadius = cardRadius
+        primaryClipView.layer.cornerCurve = .continuous
+        primaryContainer.addSubview(primaryClipView)
+
+        primaryScrollView.showsVerticalScrollIndicator = true
+        primaryScrollView.showsHorizontalScrollIndicator = false
+        primaryScrollView.alwaysBounceVertical = false
+        primaryScrollView.backgroundColor = .clear
+        primaryClipView.addSubview(primaryScrollView)
+        primaryScrollView.addSubview(primaryContentView)
+
+        if let cancel = cancelAction {
+            let container = UIView()
+            container.backgroundColor = .clear
+            container.clipsToBounds = false
+
+            let card = NagramGlassUIView()
+            card.cornerMode = .fixed(cardRadius)
+            card.isClearStyle = false
+            card.showsShadow = true
+            card.isUserInteractionEnabled = false
+            container.addSubview(card)
+
+            let clip = UIView()
+            clip.backgroundColor = .clear
+            clip.clipsToBounds = true
+            clip.layer.cornerRadius = cardRadius
+            clip.layer.cornerCurve = .continuous
+            container.addSubview(clip)
+
+            let btn = ActionSheetRowButton(
+                title: cancel.title ?? NSLocalizedString("Cancel", comment: ""),
+                isDestructive: false,
+                isCancel: true,
+                isEnabled: cancel.isEnabled
+            ) { [weak self] in
+                self?.dismissAndInvoke(cancel)
+            }
+            clip.addSubview(btn)
+            stackContainer.addSubview(container)
+
+            self.cancelContainer = container
+            self.cancelCard = card
+            self.cancelClipView = clip
+            self.cancelButton = btn
+        }
+
+        rebuildPrimaryRows()
+    }
+
+    private func rebuildPrimaryRows() {
+        for sub in primaryContentView.subviews {
+            sub.removeFromSuperview()
+        }
+        // Rows are laid out dynamically in `layoutSubviews` to respect current sheet width.
+        if headerTitle != nil || headerMessage != nil {
+            let header = UIView()
+            header.tag = 1001
+            if let t = headerTitle {
+                let lbl = UILabel()
+                lbl.tag = 1002
+                lbl.text = t
+                lbl.font = .systemFont(ofSize: 13.0, weight: .semibold)
+                lbl.textAlignment = .center
+                lbl.numberOfLines = 0
+                header.addSubview(lbl)
+            }
+            if let m = headerMessage {
+                let lbl = UILabel()
+                lbl.tag = 1003
+                lbl.text = m
+                lbl.font = .systemFont(ofSize: 13.0, weight: .regular)
+                lbl.textAlignment = .center
+                lbl.numberOfLines = 0
+                header.addSubview(lbl)
+            }
+            let sep = UIView()
+            sep.tag = 1004
+            header.addSubview(sep)
+            primaryContentView.addSubview(header)
+        }
+
+        for (index, action) in primaryActions.enumerated() {
+            let btn = ActionSheetRowButton(
+                title: action.title ?? "",
+                isDestructive: action.style == .destructive,
+                isCancel: action.style == .cancel,
+                isEnabled: action.isEnabled
+            ) { [weak self] in
+                self?.dismissAndInvoke(action)
+            }
+            btn.tag = 2000 + index
+            primaryContentView.addSubview(btn)
+
+            if index < primaryActions.count - 1 {
+                let sep = UIView()
+                sep.tag = 3000 + index
+                primaryContentView.addSubview(sep)
+            }
+        }
+    }
+
+    private func syncColors() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        backdropButton.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.42 : 0.28)
+        let secondaryColor = NagramOpticsThemeBridge.secondaryTextColor().resolvedColor(with: traitCollection)
+        let sepColor = isDark
+            ? UIColor.white.withAlphaComponent(0.11)
+            : UIColor.black.withAlphaComponent(0.08)
+
+        if let header = primaryContentView.viewWithTag(1001) {
+            (header.viewWithTag(1002) as? UILabel)?.textColor = secondaryColor
+            (header.viewWithTag(1003) as? UILabel)?.textColor = secondaryColor
+            header.viewWithTag(1004)?.backgroundColor = sepColor
+        }
+        for sub in primaryContentView.subviews {
+            if sub.tag >= 3000 {
+                sub.backgroundColor = sepColor
+            } else if let btn = sub as? ActionSheetRowButton {
+                btn.syncColors(traitCollection: traitCollection)
+            }
+        }
+        cancelButton?.syncColors(traitCollection: traitCollection)
+        primaryCard.applyColors()
+        cancelCard?.applyColors()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if let window {
+            let usesWallpaper = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(window)
+            primaryCard.usesWallpaperTint = usesWallpaper
+            cancelCard?.usesWallpaperTint = usesWallpaper
+            syncColors()
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            syncColors()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        backdropButton.frame = bounds
+
+        let sideMargin: CGFloat = 12.0
+        let sheetWidth = min(max(260.0, bounds.width - sideMargin * 2.0), 414.0)
+        let safeBottom = max(safeAreaInsets.bottom, 12.0)
+        let safeTop = max(safeAreaInsets.top + 16.0, 48.0)
+        let hairline = 1.0 / max(UIScreen.main.scale, 2.0)
+
+        var y: CGFloat = 0.0
+        if let header = primaryContentView.viewWithTag(1001) {
+            let textPadX: CGFloat = 18.0
+            let textW = sheetWidth - textPadX * 2.0
+            var hy: CGFloat = 14.0
+            if let tLbl = header.viewWithTag(1002) as? UILabel {
+                let sz = tLbl.sizeThatFits(CGSize(width: textW, height: 180.0))
+                tLbl.frame = CGRect(x: textPadX, y: hy, width: textW, height: ceil(sz.height))
+                hy = tLbl.frame.maxY + (headerMessage != nil ? 4.0 : 0.0)
+            }
+            if let mLbl = header.viewWithTag(1003) as? UILabel {
+                let sz = mLbl.sizeThatFits(CGSize(width: textW, height: 220.0))
+                mLbl.frame = CGRect(x: textPadX, y: hy, width: textW, height: ceil(sz.height))
+                hy = mLbl.frame.maxY
+            }
+            hy += 14.0
+            if let sep = header.viewWithTag(1004) {
+                sep.frame = CGRect(x: 0, y: hy - hairline, width: sheetWidth, height: hairline)
+            }
+            header.frame = CGRect(x: 0, y: 0, width: sheetWidth, height: hy)
+            y = hy
+        }
+
+        for index in 0..<primaryActions.count {
+            if let btn = primaryContentView.viewWithTag(2000 + index) {
+                btn.frame = CGRect(x: 0, y: y, width: sheetWidth, height: rowHeight)
+                y += rowHeight
+            }
+            if let sep = primaryContentView.viewWithTag(3000 + index) {
+                sep.frame = CGRect(x: 0, y: y - hairline, width: sheetWidth, height: hairline)
+            }
+        }
+
+        let totalPrimaryHeight = y
+        let cancelHeight: CGFloat = (cancelCard != nil) ? (rowHeight + cardGap) : 0.0
+        let maxAvailableHeight = max(140.0, bounds.height - safeTop - safeBottom - 8.0)
+        let maxPrimaryHeight = max(rowHeight, maxAvailableHeight - cancelHeight)
+        let primaryVisibleHeight = min(totalPrimaryHeight, maxPrimaryHeight)
+
+        let totalStackHeight = primaryVisibleHeight + cancelHeight
+        let stackX = floor((bounds.width - sheetWidth) * 0.5)
+        let stackY = bounds.height - safeBottom - 8.0 - totalStackHeight
+
+        let savedTransform = stackContainer.transform
+        stackContainer.transform = .identity
+        stackContainer.frame = CGRect(x: stackX, y: stackY, width: sheetWidth, height: totalStackHeight)
+        primaryContainer.frame = CGRect(x: 0, y: 0, width: sheetWidth, height: primaryVisibleHeight)
+        primaryCard.frame = primaryContainer.bounds
+        primaryClipView.frame = primaryContainer.bounds
+        primaryScrollView.frame = primaryClipView.bounds
+        primaryContentView.frame = CGRect(x: 0, y: 0, width: sheetWidth, height: totalPrimaryHeight)
+        primaryScrollView.contentSize = CGSize(width: sheetWidth, height: totalPrimaryHeight)
+        primaryScrollView.isScrollEnabled = totalPrimaryHeight > primaryVisibleHeight + 1.0
+
+        if let cancelContainer {
+            cancelContainer.frame = CGRect(x: 0, y: primaryVisibleHeight + cardGap, width: sheetWidth, height: rowHeight)
+            cancelCard?.frame = cancelContainer.bounds
+            cancelClipView?.frame = cancelContainer.bounds
+            cancelButton?.frame = cancelClipView?.bounds ?? cancelContainer.bounds
+        }
+        stackContainer.transform = savedTransform
+    }
+
+    func presentAnimated() {
+        guard !didPresent else { return }
+        didPresent = true
+        layoutIfNeeded()
+        backdropButton.alpha = 0.0
+        stackContainer.alpha = 0.0
+        stackContainer.transform = CGAffineTransform(translationX: 0, y: 38.0).scaledBy(x: 0.96, y: 0.96)
+        UIView.animate(
+            withDuration: 0.34,
+            delay: 0,
+            usingSpringWithDamping: 0.86,
+            initialSpringVelocity: 0.35,
+            options: [.allowUserInteraction, .beginFromCurrentState]
+        ) {
+            self.backdropButton.alpha = 1.0
+            self.stackContainer.alpha = 1.0
+            self.stackContainer.transform = .identity
+        }
+    }
+
+    @objc private func handleBackdropTap() {
+        dismissAndInvoke(cancelAction)
+    }
+
+    private func dismissAndInvoke(_ action: UIAlertAction?) {
+        guard !didDismiss else { return }
+        didDismiss = true
+        let haptic = UIImpactFeedbackGenerator(style: .light)
+        haptic.impactOccurred()
+
+        let capturedHandler = action.flatMap { NagramGlassActionSheetInterceptor.capturedHandler(for: $0) }
+        let alert = self.alertController
+
+        UIView.animate(
+            withDuration: 0.17,
+            delay: 0,
+            options: [.curveEaseIn, .beginFromCurrentState]
+        ) {
+            self.backdropButton.alpha = 0.0
+            self.stackContainer.alpha = 0.0
+            self.stackContainer.transform = CGAffineTransform(translationX: 0, y: 24.0)
+        } completion: { _ in
+            self.removeFromSuperview()
+            if let alert {
+                alert.dismiss(animated: false) {
+                    if let action {
+                        capturedHandler?(action)
+                    }
+                }
+            } else if let action {
+                capturedHandler?(action)
+            }
+        }
+    }
+
+    @MainActor
+    private final class ActionSheetRowButton: UIControl {
+        private let label = UILabel()
+        private let highlightView = UIView()
+        private let isDestructive: Bool
+        private let isCancel: Bool
+        private let onTap: () -> Void
+
+        init(title: String, isDestructive: Bool, isCancel: Bool, isEnabled: Bool, onTap: @escaping () -> Void) {
+            self.isDestructive = isDestructive
+            self.isCancel = isCancel
+            self.onTap = onTap
+            super.init(frame: .zero)
+            self.isEnabled = isEnabled
+            backgroundColor = .clear
+
+            highlightView.isUserInteractionEnabled = false
+            highlightView.alpha = 0.0
+            addSubview(highlightView)
+
+            label.text = title
+            label.font = .systemFont(ofSize: 17.0, weight: isCancel ? .semibold : .regular)
+            label.textAlignment = .center
+            label.lineBreakMode = .byTruncatingMiddle
+            label.isUserInteractionEnabled = false
+            addSubview(label)
+
+            accessibilityTraits = isEnabled ? .button : [.button, .notEnabled]
+            accessibilityLabel = title
+            addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override var isHighlighted: Bool {
+            didSet {
+                UIView.animate(withDuration: isHighlighted ? 0.06 : 0.18) {
+                    self.highlightView.alpha = self.isHighlighted ? 1.0 : 0.0
+                }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            highlightView.frame = bounds
+            label.frame = bounds.insetBy(dx: 18.0, dy: 0)
+        }
+
+        func syncColors(traitCollection: UITraitCollection) {
+            let isDark = traitCollection.userInterfaceStyle == .dark
+            highlightView.backgroundColor = isDark
+                ? UIColor.white.withAlphaComponent(0.10)
+                : UIColor.black.withAlphaComponent(0.06)
+            let baseColor: UIColor
+            if isDestructive {
+                baseColor = NagramOpticsThemeBridge.dangerColor().resolvedColor(with: traitCollection)
+            } else {
+                baseColor = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection)
+            }
+            label.textColor = isEnabled ? baseColor : baseColor.withAlphaComponent(0.4)
+        }
+
+        @objc private func handleTap() {
+            guard isEnabled else { return }
+            onTap()
+        }
+    }
+}
+
+/// Centered Liquid Glass + wallpaper/theme-harmonized alert host replacing
+/// stock iOS 16 `UIAlertController(preferredStyle: .alert)` boxes (e.g.
+/// "Stop this task?") with a 20pt continuous glass surface and capsule action pills.
+@MainActor
+private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentable {
+    private weak var alertController: UIAlertController?
+    private let backdropView = UIView()
+    private let cardContainer = UIView()
+    private let glassCard = NagramGlassUIView()
+    private let clipView = UIView()
+    private let titleLabel = UILabel()
+    private let messageLabel = UILabel()
+    private var actionButtons: [AlertPillButton] = []
+    private let actions: [UIAlertAction]
+    private var didPresent = false
+    private var didDismiss = false
+
+    private let cardRadius: CGFloat = 20.0
+    private let buttonHeight: CGFloat = 44.0
+    private let buttonSpacing: CGFloat = 10.0
+
+    init(alertController: UIAlertController) {
+        self.alertController = alertController
+        self.actions = alertController.actions
+        super.init(frame: .zero)
+        backgroundColor = .clear
+
+        backdropView.backgroundColor = .clear
+        backdropView.alpha = 0.0
+        addSubview(backdropView)
+
+        cardContainer.backgroundColor = .clear
+        cardContainer.clipsToBounds = false
+        cardContainer.alpha = 0.0
+        addSubview(cardContainer)
+
+        glassCard.cornerMode = .fixed(cardRadius)
+        glassCard.isClearStyle = false
+        glassCard.showsShadow = true
+        glassCard.isUserInteractionEnabled = false
+        cardContainer.addSubview(glassCard)
+
+        clipView.backgroundColor = .clear
+        clipView.clipsToBounds = true
+        clipView.layer.cornerRadius = cardRadius
+        clipView.layer.cornerCurve = .continuous
+        cardContainer.addSubview(clipView)
+
+        let rawTitle = alertController.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawMessage = alertController.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let rawTitle, !rawTitle.isEmpty {
+            titleLabel.text = rawTitle
+            titleLabel.font = .systemFont(ofSize: 17.0, weight: .semibold)
+            titleLabel.textAlignment = .center
+            titleLabel.numberOfLines = 0
+            clipView.addSubview(titleLabel)
+        }
+        if let rawMessage, !rawMessage.isEmpty {
+            messageLabel.text = rawMessage
+            messageLabel.font = .systemFont(ofSize: 14.0, weight: .regular)
+            messageLabel.textAlignment = .center
+            messageLabel.numberOfLines = 0
+            clipView.addSubview(messageLabel)
+        }
+
+        for action in actions {
+            let btn = AlertPillButton(
+                title: action.title ?? "",
+                style: action.style,
+                isEnabled: action.isEnabled
+            ) { [weak self] in
+                self?.dismissAndInvoke(action)
+            }
+            clipView.addSubview(btn)
+            actionButtons.append(btn)
+        }
+
+        syncColors()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if let window {
+            glassCard.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(window)
+            syncColors()
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            syncColors()
+        }
+    }
+
+    private func syncColors() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        backdropView.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.46 : 0.28)
+        titleLabel.textColor = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection)
+        messageLabel.textColor = NagramOpticsThemeBridge.secondaryTextColor().resolvedColor(with: traitCollection)
+        for btn in actionButtons {
+            btn.syncColors(traitCollection: traitCollection)
+        }
+        glassCard.applyColors()
+    }
+
+    private var usesSideBySideButtons: Bool {
+        guard actions.count == 2 else { return false }
+        return actions.allSatisfy { ($0.title ?? "").count <= 14 }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        backdropView.frame = bounds
+
+        let cardWidth = min(max(264.0, bounds.width - 64.0), 308.0)
+        let textPadX: CGFloat = 20.0
+        let textW = cardWidth - textPadX * 2.0
+        var y: CGFloat = 20.0
+
+        if titleLabel.superview != nil {
+            let sz = titleLabel.sizeThatFits(CGSize(width: textW, height: 160.0))
+            titleLabel.frame = CGRect(x: textPadX, y: y, width: textW, height: ceil(sz.height))
+            y = titleLabel.frame.maxY + (messageLabel.superview != nil ? 8.0 : 0.0)
+        }
+        if messageLabel.superview != nil {
+            let sz = messageLabel.sizeThatFits(CGSize(width: textW, height: 240.0))
+            messageLabel.frame = CGRect(x: textPadX, y: y, width: textW, height: ceil(sz.height))
+            y = messageLabel.frame.maxY
+        }
+
+        y += 20.0
+        let btnPadX: CGFloat = 16.0
+        let btnAreaW = cardWidth - btnPadX * 2.0
+
+        if usesSideBySideButtons {
+            let eachW = floor((btnAreaW - buttonSpacing) * 0.5)
+            actionButtons[0].frame = CGRect(x: btnPadX, y: y, width: eachW, height: buttonHeight)
+            actionButtons[1].frame = CGRect(x: cardWidth - btnPadX - eachW, y: y, width: eachW, height: buttonHeight)
+            y += buttonHeight
+        } else {
+            for (idx, btn) in actionButtons.enumerated() {
+                btn.frame = CGRect(x: btnPadX, y: y, width: btnAreaW, height: buttonHeight)
+                y += buttonHeight + (idx < actionButtons.count - 1 ? 8.0 : 0.0)
+            }
+        }
+
+        let cardHeight = y + 16.0
+        let cardX = floor((bounds.width - cardWidth) * 0.5)
+        let cardY = floor((bounds.height - cardHeight) * 0.5)
+
+        let savedTransform = cardContainer.transform
+        cardContainer.transform = .identity
+        cardContainer.frame = CGRect(x: cardX, y: cardY, width: cardWidth, height: cardHeight)
+        glassCard.frame = cardContainer.bounds
+        clipView.frame = cardContainer.bounds
+        cardContainer.transform = savedTransform
+    }
+
+    func presentAnimated() {
+        guard !didPresent else { return }
+        didPresent = true
+        layoutIfNeeded()
+        backdropView.alpha = 0.0
+        cardContainer.alpha = 0.0
+        cardContainer.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
+        UIView.animate(
+            withDuration: 0.30,
+            delay: 0.0,
+            usingSpringWithDamping: 0.84,
+            initialSpringVelocity: 0.25,
+            options: [.allowUserInteraction, .beginFromCurrentState]
+        ) {
+            self.backdropView.alpha = 1.0
+            self.cardContainer.alpha = 1.0
+            self.cardContainer.transform = .identity
+        }
+    }
+
+    private func dismissAndInvoke(_ action: UIAlertAction) {
+        guard !didDismiss else { return }
+        didDismiss = true
+        let haptic = UIImpactFeedbackGenerator(style: .light)
+        haptic.impactOccurred()
+
+        let capturedHandler = NagramGlassActionSheetInterceptor.capturedHandler(for: action)
+        let alert = self.alertController
+
+        UIView.animate(
+            withDuration: 0.15,
+            delay: 0.0,
+            options: [.curveEaseIn, .beginFromCurrentState]
+        ) {
+            self.backdropView.alpha = 0.0
+            self.cardContainer.alpha = 0.0
+            self.cardContainer.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
+        } completion: { _ in
+            self.removeFromSuperview()
+            if let alert {
+                alert.dismiss(animated: false) {
+                    capturedHandler?(action)
+                }
+            } else {
+                capturedHandler?(action)
+            }
+        }
+    }
+
+    @MainActor
+    private final class AlertPillButton: UIControl {
+        private let fillView = UIView()
+        private let label = UILabel()
+        private let style: UIAlertAction.Style
+        private let onTap: () -> Void
+
+        init(title: String, style: UIAlertAction.Style, isEnabled: Bool, onTap: @escaping () -> Void) {
+            self.style = style
+            self.onTap = onTap
+            super.init(frame: .zero)
+            self.isEnabled = isEnabled
+            backgroundColor = .clear
+            clipsToBounds = false
+
+            fillView.isUserInteractionEnabled = false
+            fillView.clipsToBounds = true
+            fillView.layer.cornerCurve = .continuous
+            addSubview(fillView)
+
+            label.text = title
+            label.font = .systemFont(ofSize: 16.0, weight: .semibold)
+            label.textAlignment = .center
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.82
+            label.lineBreakMode = .byTruncatingTail
+            label.isUserInteractionEnabled = false
+            addSubview(label)
+
+            accessibilityTraits = isEnabled ? .button : [.button, .notEnabled]
+            accessibilityLabel = title
+            addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override var isHighlighted: Bool {
+            didSet {
+                UIView.animate(
+                    withDuration: isHighlighted ? 0.08 : 0.20,
+                    delay: 0.0,
+                    options: [.allowUserInteraction, .beginFromCurrentState]
+                ) {
+                    self.transform = self.isHighlighted
+                        ? CGAffineTransform(scaleX: 0.96, y: 0.96)
+                        : .identity
+                    self.alpha = self.isHighlighted ? 0.80 : 1.0
+                }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            fillView.frame = bounds
+            fillView.layer.cornerRadius = bounds.height * 0.5
+            label.frame = bounds.insetBy(dx: 12.0, dy: 0)
+        }
+
+        func syncColors(traitCollection: UITraitCollection) {
+            let isDark = traitCollection.userInterfaceStyle == .dark
+            switch style {
+            case .destructive:
+                let danger = NagramOpticsThemeBridge.dangerColor().resolvedColor(with: traitCollection)
+                fillView.backgroundColor = danger.withAlphaComponent(isDark ? 0.18 : 0.12)
+                label.textColor = isEnabled ? danger : danger.withAlphaComponent(0.4)
+            case .cancel:
+                let ink = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection)
+                fillView.backgroundColor = isDark
+                    ? UIColor.white.withAlphaComponent(0.11)
+                    : UIColor.black.withAlphaComponent(0.06)
+                label.textColor = isEnabled ? ink : ink.withAlphaComponent(0.4)
+            default:
+                let tint = NagramOpticsThemeBridge.controlTintColor().resolvedColor(with: traitCollection)
+                fillView.backgroundColor = tint.withAlphaComponent(isDark ? 0.18 : 0.12)
+                label.textColor = isEnabled ? tint : tint.withAlphaComponent(0.4)
+            }
+        }
+
+        @objc private func handleTap() {
+            guard isEnabled else { return }
+            onTap()
+        }
+    }
+}
+
+private extension UIAlertAction {
+    @objc class func nagramActionSheet_action(
+        title: String?,
+        style: UIAlertAction.Style,
+        handler: ((UIAlertAction) -> Void)?
+    ) -> UIAlertAction {
+        let action = self.nagramActionSheet_action(title: title, style: style, handler: handler)
+        NagramGlassActionSheetInterceptor.recordAction(action, handler: handler)
+        return action
+    }
+}
+
+private extension UIViewController {
+    @objc func nagramActionSheet_present(
+        _ viewControllerToPresent: UIViewController,
+        animated flag: Bool,
+        completion: (() -> Void)?
+    ) {
+        if let alert = viewControllerToPresent as? UIAlertController,
+           NagramGlassActionSheetInterceptor.shouldStyle(alert) {
+            alert.view.alpha = 0.0
+            alert.view.isUserInteractionEnabled = false
+            self.nagramActionSheet_present(viewControllerToPresent, animated: false, completion: completion)
+            return
+        }
+        self.nagramActionSheet_present(viewControllerToPresent, animated: flag, completion: completion)
+    }
+}
+
+private extension UIAlertController {
+    @objc func nagramActionSheet_viewWillAppear(_ animated: Bool) {
+        self.nagramActionSheet_viewWillAppear(animated)
+        NagramGlassActionSheetInterceptor.attachOrUpdateHost(for: self)
+    }
+
+    @objc func nagramActionSheet_viewDidLayoutSubviews() {
+        self.nagramActionSheet_viewDidLayoutSubviews()
+        NagramGlassActionSheetInterceptor.attachOrUpdateHost(for: self)
+    }
+}
+
+// MARK: - Pure-Geometry Placement Solver (compiled & verified standalone on Linux + iOS)
+
+// BEGIN NagramContextMenuPlacement
+enum NagramContextMenuPlacement {
+    enum HorizontalAnchor: Equatable {
+        case auto
+        case leading
+        case trailing
+    }
+
+    struct Result: Equatable {
+        let previewRect: CGRect
+        let menuRect: CGRect
+        let alignsTrailing: Bool
+        let opensAbove: Bool
+    }
+
+    static func solve(
+        containerSize: CGSize,
+        safeTop: CGFloat,
+        safeBottom: CGFloat,
+        naturalMenuSize: CGSize,
+        anchorRect: CGRect?,
+        hasPreview: Bool,
+        preferAboveAnchor: Bool,
+        cornerLeadsLeading: Bool,
+        visibleKeyboardTop: CGFloat?,
+        horizontalAnchor: HorizontalAnchor = .auto
+    ) -> Result {
+        let minTop = max(safeTop + 8, 52)
+        let rawBottom = containerSize.height - max(safeBottom + 8, 16)
+        let maxBottom: CGFloat
+        if let kbTop = visibleKeyboardTop, !hasPreview {
+            maxBottom = min(rawBottom, kbTop - 8)
+        } else {
+            maxBottom = rawBottom
+        }
+        let availableBand = max(140, maxBottom - minTop)
+        let sideMargin: CGFloat = 12
+        let gap: CGFloat = 8
+
+        let panelW = min(naturalMenuSize.width, max(120, containerSize.width - sideMargin * 2))
+
+        guard let anchor = anchorRect else {
+            let alignsTrailing: Bool
+            switch horizontalAnchor {
+            case .leading: alignsTrailing = false
+            case .trailing: alignsTrailing = true
+            case .auto: alignsTrailing = !cornerLeadsLeading
+            }
+            let x = alignsTrailing ? (containerSize.width - sideMargin - panelW) : sideMargin
+            let preferredTop = max(safeTop + 50, minTop)
+            let y: CGFloat
+            let h: CGFloat
+            if maxBottom - preferredTop >= 180 {
+                y = preferredTop
+                h = min(naturalMenuSize.height, maxBottom - y)
+            } else {
+                h = min(naturalMenuSize.height, availableBand)
+                y = max(minTop, maxBottom - h)
+            }
+            return Result(
+                previewRect: .zero,
+                menuRect: CGRect(x: x, y: y, width: panelW, height: h),
+                alignsTrailing: alignsTrailing,
+                opensAbove: false
+            )
+        }
+
+        let alignsTrailing: Bool
+        switch horizontalAnchor {
+        case .leading: alignsTrailing = false
+        case .trailing: alignsTrailing = true
+        case .auto: alignsTrailing = anchor.midX > containerSize.width * 0.5
+        }
+        let rawX = alignsTrailing ? (anchor.maxX - panelW) : anchor.minX
+        let clampedX = min(max(sideMargin, rawX), max(sideMargin, containerSize.width - sideMargin - panelW))
+
+        if hasPreview {
+            // Long-press with lifted preview card: NEVER overlap `previewRect` and `menuRect`.
+            var pRect = anchor
+            var mHeight = min(naturalMenuSize.height, max(160, availableBand * 0.65))
+
+            if pRect.maxY + gap + mHeight <= maxBottom {
+                return Result(
+                    previewRect: pRect,
+                    menuRect: CGRect(x: clampedX, y: pRect.maxY + gap, width: panelW, height: mHeight),
+                    alignsTrailing: alignsTrailing,
+                    opensAbove: false
+                )
+            } else if pRect.minY - gap - mHeight >= minTop {
+                return Result(
+                    previewRect: pRect,
+                    menuRect: CGRect(x: clampedX, y: pRect.minY - gap - mHeight, width: panelW, height: mHeight),
+                    alignsTrailing: alignsTrailing,
+                    opensAbove: true
+                )
+            } else {
+                // Shift lifted preview UPWARD (just like UIKit ContextMenu & Nagram ContextController)
+                // so the menu fits cleanly below it without covering the pressed row.
+                if pRect.height + gap + mHeight > availableBand {
+                    if availableBand - pRect.height - gap >= 160 {
+                        mHeight = availableBand - pRect.height - gap
+                    } else {
+                        mHeight = min(mHeight, max(160, availableBand * 0.42))
+                        pRect.size.height = max(60, availableBand - mHeight - gap)
+                    }
+                }
+                let targetPreviewY = max(minTop, maxBottom - mHeight - gap - pRect.height)
+                pRect.origin.y = targetPreviewY
+                let menuY = pRect.maxY + gap
+                return Result(
+                    previewRect: pRect,
+                    menuRect: CGRect(x: clampedX, y: menuY, width: panelW, height: mHeight),
+                    alignsTrailing: alignsTrailing,
+                    opensAbove: false
+                )
+            }
+        } else {
+            // Tap-triggered anchored popover (`+` composer menu, browser reader menu, etc.)
+            let spaceBelow = maxBottom - (anchor.maxY + gap)
+            let spaceAbove = (anchor.minY - gap) - minTop
+            let opensAbove: Bool
+            if preferAboveAnchor && spaceAbove >= min(naturalMenuSize.height, 120) {
+                opensAbove = true
+            } else if !preferAboveAnchor && spaceBelow >= min(naturalMenuSize.height, 140) {
+                opensAbove = false
+            } else {
+                opensAbove = spaceAbove >= spaceBelow
+            }
+
+            if opensAbove {
+                let maxH = max(120, spaceAbove)
+                let h = min(naturalMenuSize.height, maxH)
+                let y = max(minTop, anchor.minY - gap - h)
+                return Result(
+                    previewRect: .zero,
+                    menuRect: CGRect(x: clampedX, y: y, width: panelW, height: h),
+                    alignsTrailing: alignsTrailing,
+                    opensAbove: true
+                )
+            } else {
+                let maxH = max(120, min(availableBand, spaceBelow > 120 ? spaceBelow : availableBand))
+                let h = min(naturalMenuSize.height, maxH)
+                let rawY = anchor.maxY + gap
+                let clampedY = min(max(minTop, rawY), max(minTop, maxBottom - h))
+                return Result(
+                    previewRect: .zero,
+                    menuRect: CGRect(x: clampedX, y: clampedY, width: panelW, height: h),
+                    alignsTrailing: alignsTrailing,
+                    opensAbove: false
+                )
+            }
+        }
+    }
+}
+// END NagramContextMenuPlacement

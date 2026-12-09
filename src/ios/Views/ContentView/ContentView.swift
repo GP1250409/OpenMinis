@@ -115,14 +115,14 @@ struct ContentView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject var shareCoordinator: ShareCoordinator
-    @ObservedObject private var deepLink = DeepLinkCoordinator.shared
+    @ObservedObject var deepLink = DeepLinkCoordinator.shared
     /// Subscribe to the router so changes to its `@Published` fields are
     /// observed by SwiftUI — without this, `onChange(of: router.newChatTrigger)`
     /// reads a static value and never fires after the view mounts. Quick
     /// Actions that arrive before this view's `.onReceive(.newChatRequested)`
     /// publisher is attached (typical cold-launch race) would otherwise be
     /// dropped.
-    @ObservedObject private var quickActionRouter = QuickActionRouter.shared
+    @ObservedObject var quickActionRouter = QuickActionRouter.shared
     // [T-ios-ipad-sidebar-running-indicator-stale] Observe the activity /
     // concurrency trackers AT THE LIST LEVEL too (SessionRow already observes
     // them, but the #584 id-list ForEach reuses an already-materialized cell
@@ -366,13 +366,14 @@ struct ContentView: View {
     /// [T-ios-crash-contextmenu-uaf]). `.task` is owned by the view graph
     /// and cancelled with it.
     @State var sessionRefreshCooldownDeadline: Date?
-    /// Whether the initial session load has completed (prevents showing the list before we decide to auto-navigate).
+    @State var launchSidebarGate: LaunchSidebarGate = .routing
+    /// True only after the first complete sidebar snapshot (sessions + folders).
     @State var didInitialLoad = false
     /// Controls sidebar visibility on iPad (automatic handles iPhone collapse).
     @State var columnVisibility: NavigationSplitViewVisibility = .automatic
 
-    /// Launch screen preference: 0=Auto, 1=Last Session, 2=New Chat.
-    @AppStorage("launchScreen") private var launchScreen: Int = 0
+    /// Launch screen preference: 0=Auto, 1=Last Session, 2=New Chat, 3=Home.
+    @AppStorage("launchScreen") var launchScreen: Int = 0
     /// FAB position preference: false = right (default), true = left.
     @AppStorage("fabOnLeft") var fabOnLeft = false
     /// Mirror of `SyncV2Bootstrap.isEnabled` so SwiftUI re-evaluates
@@ -424,6 +425,8 @@ struct ContentView: View {
     @State var fabActions = FABActionChannel()
 
     // Search
+    @AppStorage(SidebarTopSearchMetrics.defaultsKey) var sidebarTopSearchBarEnabled: Bool = false
+    @State var sidebarTopSearchBridge = SidebarTopSearchScrollBridge()
     @State var showSearchBar = false
     var isSearching: Bool { showSearchBar && !searchText.isEmpty }
     @State var searchText = ""
@@ -488,7 +491,7 @@ struct ContentView: View {
     /// SwiftUI's `onChange` fires for transitions, not for initial values,
     /// so we use this to decide whether `onAppear` (or `onChange`) still
     /// owes a `handleNewChatRequest()` call.
-    @State private var consumedQuickActionTrigger: Int = 0
+    @State var consumedQuickActionTrigger: Int = 0
 
     /// Set when `handleNewChatRequest()` had to pop the iPhone
     /// NavigationStack before it could open the new draft session.
@@ -632,12 +635,13 @@ struct ContentView: View {
         }
         .onAppear {
             if quickActionRouter.newChatTrigger != consumedQuickActionTrigger {
-                consumedQuickActionTrigger = quickActionRouter.newChatTrigger
-                // Defer one runloop so the NavigationStack body has a
-                // chance to attach `$navigationPath` before we append to
-                // it — otherwise the append on a freshly-mounted stack
-                // can be lost.
+                // Let NavigationStack attach its binding. Keep the trigger
+                // pending until it is actually handed off, so the fast launch
+                // route cannot slip in between consumption and navigation.
                 DispatchQueue.main.async {
+                    let trigger = quickActionRouter.newChatTrigger
+                    guard trigger != consumedQuickActionTrigger else { return }
+                    consumedQuickActionTrigger = trigger
                     handleNewChatRequest()
                 }
             }
@@ -759,7 +763,7 @@ struct ContentView: View {
             // [T-notification-tap-vs-launch-session] Warm path owns this
             // navigation: drop the cold-launch buffer copy and stamp the
             // handling time so an in-flight launch `.task` (the post can land
-            // during its `await listSessions()`) doesn't clobber the target
+            // during the candidate lookup) doesn't clobber the target
             // session with the Launch Session default afterwards.
             NotificationNavigationStore.shared.markHandled()
             // Skip navigation if the target session is already visible
@@ -778,6 +782,7 @@ struct ContentView: View {
             NavigationStack {
                 ISHTerminalView(showCloseButton: true)
             }
+            .preferredColorScheme(.dark)
         }
         // [T-crash-breadcrumbs] Toolbar sheets and the terminal cover: which
         // one is up (an enum name), and when it goes away.
@@ -792,7 +797,7 @@ struct ContentView: View {
         .sheet(isPresented: $showAlarmList, onDismiss: { fetchAlarmsIfNeeded() }) {
             AlarmListView()
         }
-        .sheet(item: $activeToolSheet) { sheet in
+        .browserAwareSheet(item: $activeToolSheet, isBrowser: { $0 == .browser }, isFullScreen: { $0 == .settings }) { sheet in
             switch sheet {
             case .settings:
                 SettingsSheet(showTerminal: $showTerminal)
@@ -801,7 +806,12 @@ struct ContentView: View {
                     RootfsManagementView()
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("Done") { activeToolSheet = nil }
+                                Button {
+                                    activeToolSheet = nil
+                                } label: {
+                                    Text("Done")
+                                        .modifier(LiquidGlassNavBarPillChrome())
+                                }
                             }
                         }
                 }
@@ -816,7 +826,12 @@ struct ContentView: View {
                     SyncMigrationDetailView()
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("Done") { activeToolSheet = nil }
+                                Button {
+                                    activeToolSheet = nil
+                                } label: {
+                                    Text("Done")
+                                        .modifier(LiquidGlassNavBarPillChrome())
+                                }
                             }
                         }
                 }
@@ -982,141 +997,20 @@ struct ContentView: View {
                 .animation(.easeInOut(duration: 0.2), value: isExporting)
             }
         }
-        .task {
-            // [T-p1-delegate-task] Hidden child sessions never reach the
-            // sidebar; they are entered from their parent's helper block.
-            sessions = await ChatStore.shared.listSessions().filter { !$0.isChild }
-            // [T-ios-moveto-seed] Hand the sidebar's freshly-loaded list to the
-            // Move-to sheet's seed, so opening the picker paints populated
-            // instead of waiting on the ChatStore actor.
-            ViewModelCache.noteSessionsLoaded(sessions)
-            // Folders must load WITH the first session batch: groupedSessionIDs
-            // treats a folder_id whose folder isn't loaded as an orphan and
-            // renders the session ungrouped, so a first paint with sessions
-            // but no folders shows a flat list and the folder cards only
-            // "appear after a while" (whenever refreshSessionList next ran —
-            // the exact symptom reported from the Mac build).
-            folders = await ChatStore.shared.listFolders()
-            let shareAlreadyHandled = shareCoordinator.bufferVersion > 0
-            // A Home Screen Quick Action that fired during launch will
-            // open the right session itself via `quickActionRouter.newChatTrigger`.
-            // Skip the Launch Session logic so we don't open a second,
-            // conflicting session (the "last session" / "new chat"
-            // launchScreen branch races the shortcut and the user ends
-            // up watching one view replaced by the other).
-            // Two signals indicate a quick-action launch is in flight:
-            //   1. Router bumped newChatTrigger but ContentView hasn't
-            //      consumed it yet (race: .task runs before .onAppear).
-            //   2. QuickActionWorkflow is past .idle — router already
-            //      called start(), workflow owns the next session to
-            //      open. Even if (1) flipped because .onAppear already
-            //      ran and consumed the trigger, the workflow is still
-            //      mid-flight and the launch session would clobber it.
-            let workflowActive: Bool = {
-                if case .idle = QuickActionWorkflow.shared.state { return false }
-                return true
-            }()
-            let quickActionPending = quickActionRouter.newChatTrigger != consumedQuickActionTrigger || workflowActive
-            shareLog.info("[Share] .task: hasPendingShare=\(shareCoordinator.hasPendingShare) launchScreen=\(launchScreen) sessions=\(sessions.count) bufferVersion=\(shareCoordinator.bufferVersion) shareAlreadyHandled=\(shareAlreadyHandled) quickActionPending=\(quickActionPending) workflowActive=\(workflowActive)")
-
-            // [T-notification-tap-vs-launch-session] A notification tap's
-            // explicit target session outranks every launch-screen default.
-            // Cold launch: didReceive fired before our .onReceive subscriber
-            // existed, so the post was lost — the buffered copy is the only
-            // surviving signal. Consume it and navigate. Warm-ish overlap: the
-            // post arrived while this .task was awaiting listSessions() and
-            // .onReceive already navigated — handledRecently suppresses the
-            // launch-screen default so it can't clobber that navigation.
-            if let notificationTarget = NotificationNavigationStore.shared.takePending() {
-                shareLog.info("[Share] .task: notification tap target=\(notificationTarget.prefix(8)) — overriding launchScreen logic")
-                var tx = Transaction()
-                tx.disablesAnimations = true
-                withTransaction(tx) { openSession(notificationTarget) }
-            } else if NotificationNavigationStore.shared.handledRecently {
-                shareLog.info("[Share] .task: notification navigation just handled — skipping launchScreen logic")
-            } else if quickActionPending {
-                shareLog.info("[Share] .task: quick action pending — deferring launchScreen logic to QuickActionRouter")
-            } else if shareAlreadyHandled {
-                // onChange(hasPendingShare) already processed the share and
-                // opened a new session before .task ran. Skip normal launch
-                // screen logic so we don't clobber it with a different session.
-                shareLog.info("[Share] .task: share already handled by onChange — skipping launchScreen logic")
-            } else if shareCoordinator.hasPendingShare {
-                // onChange hasn't fired yet (e.g. onOpenURL arrived during await).
-                // Process share here and open a new session for it.
-                shareLog.info("[Share] .task: processing pending share")
-                processPendingShare()
-                shareLog.info("[Share] .task: buffer stored, bufferVersion=\(shareCoordinator.bufferVersion) buffer=\(shareCoordinator.pendingShareBuffer != nil)")
-                // [T-share-routes-to-background-session] Cold launch: nothing is
-                // on screen yet (this branch runs before any launch-screen
-                // navigation), so the "foreground session" the warm path looks
-                // for does not exist and a new session IS the right
-                // destination. It is still stamped onto the buffer, which is
-                // what stops a session restored moments later — e.g. the
-                // Launch-Session default, or a chat resuming an agent loop —
-                // from mounting first and swallowing the share.
-                let target = Self.makeNewSessionId()
-                shareCoordinator.setBufferTarget(target)
-                shareLog.info("[Share] .task: cold launch — opening new session \(target.prefix(16)) for share")
-                var tx = Transaction()
-                tx.disablesAnimations = true
-                withTransaction(tx) { openSession(target) }
-            } else if CrashReporter.shared.shouldBypassSessionRestore {
-                // [T-ios-session-crash-loop] The last two launches both died in
-                // the foreground within a minute of each other — the signature
-                // of a session that faults while loading and is then re-opened
-                // automatically on the next launch, which the user cannot
-                // escape from inside the app (they can reach neither Settings
-                // to change the launch screen nor the list to delete it).
-                //
-                // Open nothing: fall through to the session list so the app is
-                // usable again. Deliberately placed AFTER the notification-tap
-                // and share branches — those are explicit, just-expressed user
-                // intent, and a stale crash flag must not swallow them.
-                CrashReporter.shared.clearCrashLoopFlag()
-                shareLog.warning("[Share] .task: crash-loop detected — skipping session restore, landing on the session list")
-            } else {
-                // No share — normal launch screen behavior
-                switch launchScreen {
-                case 1:
-                    if let latest = sessions.first {
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { openSession(latest.id) }
-                    }
-                case 2:
-                    var tx = Transaction()
-                    tx.disablesAnimations = true
-                    withTransaction(tx) { openSession(Self.makeNewSessionId()) }
-                case 3:
-                    break
-                default:
-                    if !sessions.isEmpty,
-                       let latest = sessions.first,
-                       Date().timeIntervalSince(latest.updatedAt) > 15 * 60 {
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { openSession(Self.makeNewSessionId()) }
-                    } else if isWideLayout, let latest = sessions.first {
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { openSession(latest.id) }
-                    }
-                }
+        .task(id: scenePhase == .active) {
+            // Layout and the scene's incoming-action observers must be attached
+            // before the no-database launch branches can push a destination.
+            guard scenePhase == .active, launchSidebarGate == .routing else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            await resolveLaunchSession()
+        }
+        .onChange(of: launchHasChat) { hasChat in
+            // The user may return home before the chat finishes loading, or a
+            // background-deferred push can expire without mounting a chat.
+            if !hasChat, launchSidebarGate == .waitingForChat {
+                openLaunchSidebarGate()
             }
-            // iPad split launch: every launchScreen branch above has resolved
-            // by now, so if the restored selection lives inside a collapsed
-            // folder, expand that folder (accordion — closes the others) so
-            // the selected row is actually visible in the sidebar instead of
-            // hidden behind a collapsed card.
-            if isWideLayout, let sid = selectedSessionId,
-               let fid = sessions.first(where: { $0.id == sid })?.folderId,
-               collapsedFolderIds.contains(fid) {
-                toggleFolderCollapsed(fid)
-            }
-            didInitialLoad = true
-            fetchAlarmsIfNeeded()
-            await refreshRemoteDeviceSessions()
         }
         .onReceive(NotificationCenter.default.publisher(for: .cloudSyncDidFetchChanges)) { _ in
             // [T-ios-state-publish-offmain-crash] cloud-sync fetch fires off-main;
@@ -1363,6 +1257,9 @@ struct ContentView: View {
                         tx.disablesAnimations = true
                         withTransaction(tx) { openSession(target) }
                     }
+                }
+                if launchSidebarGate == .waitingForShare {
+                    finishLaunchRouting()
                 }
             }
         }

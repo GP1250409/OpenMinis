@@ -254,6 +254,7 @@ struct UnifiedModelPicker: View {
     /// changes (Enhanced/Premium pack download, Personal Voice creation).
     @ObservedObject private var systemVoiceRoster = SystemVoiceRoster.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var appTheme
 
     @State private var searchText = ""
     /// [T-picker-search-debounce] The query the LIST actually filters on (GH#271).
@@ -724,6 +725,7 @@ struct UnifiedModelPicker: View {
             NavigationStack {
                 UnifiedModelPicker(config: createGroupConfig())
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .sheet(isPresented: $showGroupsManager) {
             NavigationStack {
@@ -915,15 +917,15 @@ struct UnifiedModelPicker: View {
         HStack(spacing: 10) {
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 20))
-                .foregroundStyle(isSelected ? Color.accentColor : Color(UIColor.tertiaryLabel))
+                .foregroundStyle(isSelected ? appTheme.controlTint : appTheme.textTertiary)
             Image(systemName: "square.stack.3d.up.fill")
-                .font(.caption).foregroundStyle(.blue)
+                .font(.caption).foregroundStyle(appTheme.controlTint)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(group.name)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color(UIColor.label))
+                        .foregroundStyle(appTheme.textPrimary)
                     strategyBadge(group.strategy)
                 }
                 groupSubtitle(group)
@@ -940,11 +942,11 @@ struct UnifiedModelPicker: View {
                 // narrows the group name beside it instead of wrapping here.
                 Text("Default (badge)", comment: "Short tag on the default model group in the model picker; keep it as short as possible")
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(appTheme.controlTint)
                     .lineLimit(1)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
-                    .background(Color.blue.opacity(0.1))
+                    .background(appTheme.controlTint.opacity(0.12))
                     .clipShape(Capsule())
                     .fixedSize()
             }

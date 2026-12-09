@@ -13,6 +13,9 @@ final class BrowserUseManager: NSObject, ObservableObject {
     @Published var currentURL: String = ""
     @Published var pageTitle: String = ""
     @Published var isLoading: Bool = false
+    /// Normalized page load progress in `0...1`, fed by `WKWebView.estimatedProgress`
+    /// so the floating browser address capsule can render a Nagram-style bottom progress bar.
+    @Published var pageLoadProgress: Double = 0.0
     /// [T-ios-webview-error-ui] Non-nil when the last navigation failed
     /// (DNS/host/offline/timeout/TLS). Drives a Safari-style error overlay in
     /// BrowserSheetView so an agent-driven navigation failure isn't a blank
@@ -123,6 +126,57 @@ final class BrowserUseManager: NSObject, ObservableObject {
     /// Current effective viewport. Defaults track the UA profile; the pool
     /// rebuilds the webView via `setViewport(...)` when a custom size is set.
     private(set) var currentViewport: (width: Int, height: Int) = (390, 844)
+    private var webViewNavObservations: [NSKeyValueObservation] = []
+
+    /// Observe `WKWebView.canGoBack`, `canGoForward`, `isLoading`, and
+    /// `estimatedProgress` via KVO so the browser toolbar back/forward buttons
+    /// and address-bar loading progress update immediately on commits, SPA
+    /// `history.pushState` / `popstate`, link clicks, reloads, and cancelled
+    /// loads rather than waiting solely for `didFinish`.
+    private func observeWebViewNavigationState(_ wv: WKWebView) {
+        webViewNavObservations = [
+            wv.observe(\.canGoBack, options: [.initial, .new]) { [weak self] _, change in
+                guard let value = change.newValue else { return }
+                Task { @MainActor [weak self] in
+                    if self?.canGoBack != value {
+                        self?.canGoBack = value
+                    }
+                }
+            },
+            wv.observe(\.canGoForward, options: [.initial, .new]) { [weak self] _, change in
+                guard let value = change.newValue else { return }
+                Task { @MainActor [weak self] in
+                    if self?.canGoForward != value {
+                        self?.canGoForward = value
+                    }
+                }
+            },
+            wv.observe(\.isLoading, options: [.new]) { [weak self] _, change in
+                guard let value = change.newValue else { return }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if self.isLoading != value {
+                        self.isLoading = value
+                    }
+                    if !value && self.webView.estimatedProgress < 0.995 && self.pageLoadProgress > 0.0 {
+                        self.pageLoadProgress = 0.0
+                    }
+                }
+            },
+            wv.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] _, change in
+                guard let raw = change.newValue else { return }
+                let clamped = min(max(raw, 0.0), 1.0)
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let loading = self.webView.isLoading
+                    let effective = (loading || clamped >= 0.995) ? clamped : 0.0
+                    if abs(self.pageLoadProgress - effective) > 0.001 || effective == 0.0 || effective >= 0.995 {
+                        self.pageLoadProgress = effective
+                    }
+                }
+            }
+        ]
+    }
 
     init(profile: UserAgentProfile = .mobileSafari, customString: String? = nil,
          viewportWidth: Int? = nil, viewportHeight: Int? = nil) {
@@ -135,6 +189,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         registerPrintHandler(on: webView)
+        observeWebViewNavigationState(webView)
     }
 
     /// The user-agent string this tab's page requests are sent with. Lets the
@@ -155,6 +210,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         registerPrintHandler(on: webView)
+        observeWebViewNavigationState(webView)
     }
 
     private static func resolveViewport(profile: UserAgentProfile,
@@ -1882,6 +1938,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
         let oldURL = webView.url
 
         webView = newView
+        observeWebViewNavigationState(webView)
 
         if let url = oldURL {
             webView.load(URLRequest(url: url))
@@ -1906,6 +1963,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
 
         let oldURL = webView.url
         webView = newView
+        observeWebViewNavigationState(webView)
         if let url = oldURL {
             webView.load(URLRequest(url: url))
         }
@@ -1990,6 +2048,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
     func stopLoading() {
         webView.stopLoading()
         isLoading = false
+        pageLoadProgress = 0.0
     }
 
     func loadURL(_ urlString: String) {
@@ -2349,6 +2408,7 @@ extension BrowserUseManager: WKNavigationDelegate {
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { @MainActor in
             self.isLoading = false
+            self.pageLoadProgress = 1.0
             self.loadError = nil  // [T-ios-webview-error-ui]
             self.currentURL = webView.url?.absoluteString ?? self.currentURL
             self.pageTitle = webView.title ?? ""
@@ -2368,6 +2428,7 @@ extension BrowserUseManager: WKNavigationDelegate {
     nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         Task { @MainActor in
             self.isLoading = false
+            self.pageLoadProgress = 0.0
             // [T-ios-webview-error-ui] Show a Safari-style overlay in the
             // browser sheet instead of a blank page. Still thrown to the agent.
             self.loadError = WebLoadError(error: error, failedURL: self.lastRequestedURL)
@@ -2383,6 +2444,7 @@ extension BrowserUseManager: WKNavigationDelegate {
     nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         Task { @MainActor in
             self.isLoading = false
+            self.pageLoadProgress = 0.0
             // [T-ios-webview-error-ui] see didFail above.
             self.loadError = WebLoadError(error: error, failedURL: self.lastRequestedURL)
             logger.error("Provisional navigation failed: \(error.localizedDescription)")

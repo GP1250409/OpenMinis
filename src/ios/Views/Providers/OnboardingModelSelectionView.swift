@@ -109,11 +109,21 @@ struct OnboardingModelSelectionView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Skip") { dismiss() }
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Skip")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Next") { createGroupAndDismiss() }
-                    .disabled(selectedModelEntryIds.isEmpty)
+                Button {
+                    createGroupAndDismiss()
+                } label: {
+                    Text("Next")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
+                .disabled(selectedModelEntryIds.isEmpty)
             }
         }
         .sheet(item: $manualAddTarget) { target in
