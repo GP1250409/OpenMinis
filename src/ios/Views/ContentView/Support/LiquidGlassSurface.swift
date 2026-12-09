@@ -639,7 +639,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
 
         private func applyThemeColors() {
             iconView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
-            glassView.refreshForCurrentAppearance()
+            glassView.applyColors()
         }
 
         private func unclipNavBarAncestors() {
