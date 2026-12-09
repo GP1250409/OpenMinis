@@ -364,6 +364,7 @@ extension ContentView {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Color(NagramOpticsThemeBridge.tertiaryTextColor()))
                                 .rotationEffect(.degrees(group.isCollapsed ? -90 : 0))
+                                .animation(.spring(response: 0.36, dampingFraction: 0.96), value: group.isCollapsed)
                         }
                     }
                 }

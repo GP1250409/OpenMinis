@@ -843,6 +843,22 @@ def check_wiring_contracts():
          and 'static func prewarmVisiblePresets(' in wallpaper
          and 'TelegramWallpaperPreviewTile.prewarmVisiblePresets(' in settings_sheet,
          'Settings push eliminates 2 redundant synchronous full-VC layoutIfNeeded() passes, removes per-row sortedByReleaseRank() and O(N^2) entry lookups, and async-renders/prewarms wallpaper preview tiles off-main'),
+        # 38. TextField glass alerts + stutter-free segmented intensity picker + Liquid Glass chat message long-press menu (zero white corners) + 120Hz critically-damped QX accordion spring
+        ('private final class AlertGlassTextField: UITextField' in popover
+         and 'syncAllTextFieldsToSource()' in popover
+         and 'if let cell = r as? UICollectionViewCell' in popover
+         and 'private final class JSONWriteCoalescer' in read('Providers/ProviderConfigStore.swift')
+         and 'jsonWriteQueue.async' in read('Providers/ProviderConfigStore.swift')
+         and '.matchedGeometryEffect(' not in surface
+         and '.interactiveSpring(response: 0.26, dampingFraction: 0.84)' in surface
+         and '@State private var localThinkingLevel: ThinkingLevel?' in model_group_detail
+         and 'private struct UserMessageContextMenuModifier: ViewModifier' in chat_msg_views
+         and 'private struct ToolCapsuleContextMenuModifier: ViewModifier' in assistant_block
+         and 'private struct FooterErrorContextMenuModifier: ViewModifier' in footer_v3
+         and 'CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in accordion
+         and 'private func retargetMotion(to target: [CGFloat])' in accordion
+         and 'static func rowRevealAlpha(_ frac: CGFloat) -> CGFloat' in accordion_layout,
+         'TextField alerts use NagramGlassAlertHostView, reasoning intensity picker avoids main-thread JSON writes and List animation glitches, chat message long-press uses LiquidGlassLongPressMenuModifier without white corner residue, and home accordion runs a 120Hz critically-damped spring with live retargeting'),
     ]
 
     for ok, msg in checks:

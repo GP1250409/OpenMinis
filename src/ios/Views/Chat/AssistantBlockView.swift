@@ -248,6 +248,12 @@ struct ToolCapsuleView: View {
     @State private var revokeMemoryResult: String?
     @State private var showRevokeMemoryResultAlert = false
     @ObservedObject private var keepAlive = BackgroundKeepAliveManager.shared
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassMenu: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
 
     /// Show the yellow ⓘ hint only when this tool was flagged as background-
     /// suspended AND enhanced background isn't already effective (nothing to
@@ -482,76 +488,23 @@ struct ToolCapsuleView: View {
             .onTapGesture {
                 detailBlock = block
             }
-            .contextMenu {
-                // [T-ios-msg-contextmenu-recursion-crash] Gate the eager menu
-                // tree behind an Equatable key so this tool cell's body churn
-                // during `gh`/shell streaming doesn't rebuild + re-diff the menu
-                // subtree every frame (part of the deep ContextMenuModifier
-                // recursion in incident 98E8805F). `toolDetailsClipboard` is read
-                // lazily at TAP time, so the key only tracks structure: the tool
-                // (blockId), whether the Re-run branch is shown (isProcessing),
-                // and whether the memory-Undo branch is shown. All three are
-                // cheap reads — the expensive payloads (clipboard dump, written
-                // memory text) are built at tap time, never in the key.
-                EquatableMenuGate(key: ToolMenuKey(
-                    blockId: block.id,
-                    isProcessing: vm.isProcessing,
-                    canRevokeMemoryWrite: isRevocableMemoryWrite,
-                    canSearchInChat: searchHighlights?.openSearch != nil
-                )) {
-                    // [T-ios-tool-bubble-longpress-menu]
-                    Button {
-                        UIPasteboard.general.string = toolDetailsClipboard
-                    } label: {
-                        Label(AppLocalized("Copy Tool Details"), systemImage: "doc.on.doc")
-                    }
-                    // [T-in-chat-search] Read at tap time, like the clipboard dump.
-                    if let open = searchHighlights?.openSearch {
-                        Button {
-                            open(nil)
-                        } label: {
-                            Label(AppLocalized("Search in Chat"), systemImage: "magnifyingglass")
-                        }
-                    }
-                    // [T-ios-retry-hide-when-processing] Only expose the
-                    // destructive Re-run action when the agent loop is idle.
-                    // Re-running mid-stream would tear down an in-flight turn
-                    // and confuse downstream state — hide both the divider and
-                    // the button as a group so the menu doesn't leave a
-                    // trailing separator with nothing under it.
-                    if !vm.isProcessing {
-                        Divider()
-                        Button(role: .destructive) {
-                            // Re-run the whole assistant turn that owns this
-                            // tool_use. Routed via notification so we don't have
-                            // to thread a vm closure through the 4-layer cell
-                            // hosting chain — AIChatView's RerunFromToolBlockListener
-                            // maps blockId → owning assistant msg → preceding user
-                            // msg → vm.retryFromMessage.
-                            NotificationCenter.default.post(
-                                name: .rerunFromToolBlock,
-                                object: nil,
-                                userInfo: ["blockId": block.id]
-                            )
-                        } label: {
-                            Label(AppLocalized("Re-run From Here"), systemImage: "arrow.clockwise")
-                        }
-                    }
-                    // [T-ios-memory-write-revoke] Undo the daily-log entry this
-                    // memory_write produced, without a detour through
-                    // Memories in Session → detail sheet. Only appears for a
-                    // memory_write that carries input args.
-                    if isRevocableMemoryWrite {
-                        Divider()
-                        Button(role: .destructive) {
-                            showRevokeMemoryAlert = true
-                        } label: {
-                            Label(AppLocalized("Undo This Memory Write"), systemImage: "trash.slash")
-                        }
-                    }
-                }
-                .equatable()
-            }
+            .modifier(ToolCapsuleContextMenuModifier(
+                usesLegacyGlassMenu: usesLegacyGlassMenu,
+                blockId: block.id,
+                isProcessing: vm.isProcessing,
+                canRevokeMemoryWrite: isRevocableMemoryWrite,
+                canSearchInChat: searchHighlights?.openSearch != nil,
+                buildClipboard: { toolDetailsClipboard },
+                onSearchInChat: searchHighlights?.openSearch.map { open in { open(nil) } },
+                onRerunFromHere: {
+                    NotificationCenter.default.post(
+                        name: .rerunFromToolBlock,
+                        object: nil,
+                        userInfo: ["blockId": block.id]
+                    )
+                },
+                onRevokeMemory: { showRevokeMemoryAlert = true }
+            ))
             // [T-tool-bg-suspended-hint] Yellow ⓘ just outside the capsule's
             // trailing edge when this tool was likely suspended by the OS in the
             // background. Tapping shows an alert offering to enable enhanced
@@ -1546,5 +1499,106 @@ private struct ToolCopyButton: View {
                 .foregroundStyle(copied ? accentColor : accentColor.opacity(0.4))
         }
         .animation(.easeInOut(duration: 0.15), value: copied)
+    }
+}
+
+// MARK: - Tool Capsule Context Menu (Liquid Glass on iOS < 26, Native Fallback on iOS 26+)
+
+private struct ToolCapsuleContextMenuModifier: ViewModifier {
+    let usesLegacyGlassMenu: Bool
+    let blockId: UUID
+    let isProcessing: Bool
+    let canRevokeMemoryWrite: Bool
+    let canSearchInChat: Bool
+    let buildClipboard: () -> String
+    let onSearchInChat: (() -> Void)?
+    let onRerunFromHere: () -> Void
+    let onRevokeMemory: () -> Void
+
+    private func buildGlassSections() -> [LiquidGlassMenuSection] {
+        var primaryItems: [LiquidGlassMenuItem] = [
+            LiquidGlassMenuItem(
+                title: AppLocalized("Copy Tool Details"),
+                systemImage: "doc.on.doc"
+            ) {
+                UIPasteboard.general.string = buildClipboard()
+            }
+        ]
+        if let onSearchInChat {
+            primaryItems.append(
+                LiquidGlassMenuItem(
+                    title: AppLocalized("Search in Chat"),
+                    systemImage: "magnifyingglass",
+                    action: onSearchInChat
+                )
+            )
+        }
+        var sections: [LiquidGlassMenuSection] = [
+            LiquidGlassMenuSection(items: primaryItems)
+        ]
+        if !isProcessing {
+            sections.append(LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(
+                    title: AppLocalized("Re-run From Here"),
+                    systemImage: "arrow.clockwise",
+                    isDestructive: true,
+                    action: onRerunFromHere
+                )
+            ]))
+        }
+        if canRevokeMemoryWrite {
+            sections.append(LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(
+                    title: AppLocalized("Undo This Memory Write"),
+                    systemImage: "trash.slash",
+                    isDestructive: true,
+                    action: onRevokeMemory
+                )
+            ]))
+        }
+        return sections
+    }
+
+    func body(content: Content) -> some View {
+        if usesLegacyGlassMenu {
+            content.modifier(LiquidGlassLongPressMenuModifier(
+                previewCornerRadius: LiquidGlassPopupMetrics.cornerRadius
+            ) {
+                buildGlassSections()
+            })
+        } else {
+            content.contextMenu {
+                EquatableMenuGate(key: ToolMenuKey(
+                    blockId: blockId,
+                    isProcessing: isProcessing,
+                    canRevokeMemoryWrite: canRevokeMemoryWrite,
+                    canSearchInChat: canSearchInChat
+                )) {
+                    Button {
+                        UIPasteboard.general.string = buildClipboard()
+                    } label: {
+                        Label(AppLocalized("Copy Tool Details"), systemImage: "doc.on.doc")
+                    }
+                    if let onSearchInChat {
+                        Button(action: onSearchInChat) {
+                            Label(AppLocalized("Search in Chat"), systemImage: "magnifyingglass")
+                        }
+                    }
+                    if !isProcessing {
+                        Divider()
+                        Button(role: .destructive, action: onRerunFromHere) {
+                            Label(AppLocalized("Re-run From Here"), systemImage: "arrow.clockwise")
+                        }
+                    }
+                    if canRevokeMemoryWrite {
+                        Divider()
+                        Button(role: .destructive, action: onRevokeMemory) {
+                            Label(AppLocalized("Undo This Memory Write"), systemImage: "trash.slash")
+                        }
+                    }
+                }
+                .equatable()
+            }
+        }
     }
 }

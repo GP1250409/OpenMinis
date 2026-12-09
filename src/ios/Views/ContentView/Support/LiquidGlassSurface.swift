@@ -1456,11 +1456,16 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
     var size: Size = .pageHeader
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTheme) private var appTheme
-    @Namespace private var thumbNamespace
+
+    private var selectedIndex: Int? {
+        segments.firstIndex(where: { $0.option == selection })
+    }
 
     var body: some View {
         let outerRadius = size.trackHeight * 0.5
+        let innerRadius = max(8, outerRadius - size.trackPadding)
         let trackShape = RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
+        let thumbShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
         let trackFill: Color = !appTheme.isDefault
             ? appTheme.controlFill.opacity(colorScheme == .dark ? 0.85 : 0.90)
             : (colorScheme == .dark
@@ -1471,21 +1476,6 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
             : (colorScheme == .dark
                 ? Color.white.opacity(0.10)
                 : Color.black.opacity(0.06))
-
-        HStack(spacing: size.trackPadding) {
-            ForEach(segments) { seg in
-                segmentButton(seg, innerRadius: max(8, outerRadius - size.trackPadding))
-            }
-        }
-        .padding(size.trackPadding)
-        .frame(height: size.trackHeight)
-        .background(trackFill, in: trackShape)
-        .overlay(trackShape.strokeBorder(trackStroke, lineWidth: 0.5))
-    }
-
-    private func segmentButton(_ segment: Segment, innerRadius: CGFloat) -> some View {
-        let isSelected = (selection == segment.option)
-        let thumbShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
         let thumbFill: Color = !appTheme.isDefault
             ? appTheme.groupedCardBg
             : (colorScheme == .dark
@@ -1500,28 +1490,59 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
             ? Color.black.opacity(0.28)
             : Color.black.opacity(0.08)
 
+        ZStack(alignment: .leading) {
+            // Persistent GPU-interpolated sliding thumb: never torn down across
+            // ForEach branches (unlike matchedGeometryEffect inside a List cell),
+            // so parent store updates cannot hitch or cancel mid-flight slides.
+            if let idx = selectedIndex, !segments.isEmpty {
+                GeometryReader { geo in
+                    let count = CGFloat(segments.count)
+                    let totalSpacing = size.trackPadding * CGFloat(max(0, segments.count - 1))
+                    let segWidth = max(0, (geo.size.width - totalSpacing) / count)
+                    let offsetX = CGFloat(idx) * (segWidth + size.trackPadding)
+                    thumbShape
+                        .fill(thumbFill)
+                        .overlay(thumbShape.strokeBorder(thumbStroke, lineWidth: 0.5))
+                        .shadow(color: thumbShadow, radius: 6, x: 0, y: 2)
+                        .frame(width: segWidth, height: geo.size.height)
+                        .offset(x: offsetX)
+                        .animation(.interactiveSpring(response: 0.26, dampingFraction: 0.84), value: idx)
+                }
+                .allowsHitTesting(false)
+            }
+
+            HStack(spacing: size.trackPadding) {
+                ForEach(segments) { seg in
+                    segmentButton(seg, innerRadius: innerRadius)
+                }
+            }
+        }
+        .padding(size.trackPadding)
+        .frame(height: size.trackHeight)
+        .background(trackFill, in: trackShape)
+        .overlay(trackShape.strokeBorder(trackStroke, lineWidth: 0.5))
+    }
+
+    private func segmentButton(_ segment: Segment, innerRadius: CGFloat) -> some View {
+        let isSelected = (selection == segment.option)
+        let thumbShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
+
         return Button {
             guard selection != segment.option else { return }
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                selection = segment.option
-            }
+            // Do NOT wrap the external binding write in a global `withAnimation`:
+            // parent bindings often mutate `@ObservedObject` stores whose
+            // `objectWillChange` would otherwise animate the entire enclosing List.
+            // The sliding thumb and label weight animate locally via `.animation(..., value:)`.
+            selection = segment.option
         } label: {
             Text(segment.title)
                 .font(.system(size: size.fontSize, weight: isSelected ? .semibold : .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
                 .foregroundStyle(isSelected ? appTheme.textPrimary : appTheme.textSecondary)
+                .animation(.easeOut(duration: 0.18), value: isSelected)
                 .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background {
-                    if isSelected {
-                        thumbShape
-                            .fill(thumbFill)
-                            .overlay(thumbShape.strokeBorder(thumbStroke, lineWidth: 0.5))
-                            .shadow(color: thumbShadow, radius: 6, x: 0, y: 2)
-                            .matchedGeometryEffect(id: "liquidGlassSegmentedThumb", in: thumbNamespace)
-                    }
-                }
                 .contentShape(thumbShape)
         }
         .buttonStyle(.plain)

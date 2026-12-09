@@ -119,6 +119,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 全局带输入框玻璃弹窗 + 模型分组推理强度防卡顿 + 聊天长按玻璃菜单去白边 + 120Hz 临界阻尼手风琴弹簧动画
+- **问题根因**（实机截图与录屏反馈）：
+  1. **带输入框弹窗未适配液态玻璃面板**（如「新建模型分组」等全 App 8 处带 `TextField` 弹窗）：`NagramGlassActionSheetInterceptor.shouldStyle(_:)` 写死了 `guard (alert.textFields ?? []).isEmpty else { return false }`，导致全部输入弹窗回退为系统原生旧白盒。
+  2. **模型分组「推理强度」选择卡顿**：`LiquidGlassSegmentedControl` 把 `selection = segment.option` 包在全局 `withAnimation` 内并用 `.matchedGeometryEffect` 切换滑块；`ModelGroupDetailView` 每次点击同步触发 `ProviderConfigStore.updateGroup` 全量 `@Published` 列表重算，并在主线程同步 `JSONEncoder().encode(config)` + `.atomic` 写盘整份 `provider-config.json`，直接卡住动画首帧。
+  3. **聊天页长按消息未适配玻璃菜单且消息胶囊四角残留白边**：`ChatMessageRow.userRow`、`ToolCapsuleView` 与报错条仍走系统 `.contextMenu(preview:)`，系统预览底板以较小圆角白底托住 `20pt` 蓝色气泡造成四角白边残留。
+  4. **首页分组展开/折叠动画生硬**：`NativeAccordionList` 的 `CADisplayLink` 硬锁 60fps、时长仅 `0.25s`、缓动为对称 smoothstep（`3x² - 2x³`，起手慢收尾急）、日期分组行无渐显随动、且动画中途连点被排队阻塞无法无缝反向。
+- **改动方案**：
+  1. **`LiquidGlassPopoverMenu.swift` + `GroupedListCornerTests.swift`**：放开 `.alert` 带 `textFields` 拦截，在 `NagramGlassAlertHostView` 新增 `AlertGlassTextField`（13pt 连续圆角半透明输入槽、聚焦主题高亮、实时同步回原 `UITextField`、自动聚焦接管、键盘高度动态避让、回车切下一项或提交默认按钮）。
+  2. **`ProviderConfigStore.swift` + `LiquidGlassSurface.swift` + `ModelGroupDetailView.swift`**：`provider-config.json` 镜像编码与原子写盘移至串行后台队列（`JSONWriteCoalescer` 合并连续写）；`LiquidGlassSegmentedControl` 改为常驻滑块 + `GeometryReader` `.offset` 局部 `.interactiveSpring(response: 0.26, dampingFraction: 0.84)` 且不包裹外部 binding；`ModelGroupDetailView` 增加本地 `@State localThinkingLevel` 即时响应滑块并延迟无动画提交至 store（退出自动 flush）。
+  3. **`LiquidGlassPopoverMenu.swift` + `ChatMessageViews.swift` + `AssistantBlockView.swift` + `BridgedAssistantFooterV3.swift`**：`LiquidGlassLongPressBridge` 支持 `UIHostingConfiguration` 的单 `UICollectionViewCell.contentView` 透明截图与监听；聊天用户气泡、工具胶囊与报错条在 iOS 16–25 液态玻璃下切换至 `LiquidGlassLongPressMenuModifier`（`20pt` 连续圆角透明快照，彻底消除白边残留），并为 `ContextMenuPreviewSurface` 补齐 `.clipShape`。
+  4. **`AccordionCollectionLayout.swift` + `NativeAccordionList.swift` + `ContentView+SectionHeaders.swift` + `SidebarSurfaces.swift`**：放开 ProMotion `120Hz`（`60...120`）、`duration = 0.36s`、归一化临界阻尼弹簧曲线（`ζ = 1.0, ω = 6.5`）、非卡片日期分组行增加 `rowRevealAlpha` 渐显与轻微随动下滑、新增 `retargetMotion(to:)` 实现中途连点零跳动无缝反向，并同步统一文件夹/置顶/最近箭头弹簧旋转。
+- **验证**：`nagram_optics_menu_regression.py` 102 项接线契约全部通过（含新增第 38 项），`bundle_identity_check.py` 全绿；待 macOS CI 实机出包验收。
+
 ### `mod-appearance-corners-20261208` · 2026-12-09 · 修复首页顶部搜索框输入首字符键盘退出 + 首页分组标题与左上角胶囊居中对齐
 - **问题根因**（实机验收 `#48193300578` 反馈）：
   1. **搜索框输入第 1 个字符即退出键盘**：`ContentView+SessionList.swift` 的 `sessionList(useNavigationLinks:)` 使用透明容器 `Group { ... }` 包裹 `stackList`，SwiftUI 会将挂在 `Group` 上的 `.overlay(alignment: .top) { SidebarTopSearchBar(...) }` 与 `.modifier(SidebarNavigationChrome)` 分发到内部 `if/else` 两个分支；输入第 1 个字符使 `isSearching` 从 `false → true`，`stackList` 从 `nativeAccordionSidebar` 切换到 `ScrollViewReader` 时把原分支连同 `SidebarTopSearchBar` 及其 `TextField` 一起销毁重建，导致第一响应者丢失、键盘瞬间收起（同时 `stackList` 与 `stackListBody` 还叠加了两层 `56pt` 顶部 `safeAreaInset`）。

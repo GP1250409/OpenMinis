@@ -1381,6 +1381,16 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
                 if let vc = r as? UIViewController, let hostView = vc.view {
                     return hostView
                 }
+                // `UIHostingConfiguration` cells (e.g. CollectionViewMessageListV3)
+                // have no per-cell UIHostingController: scope the recognizer and
+                // transparent snapshot strictly to the enclosing cell's contentView
+                // rather than the entire MessageListViewController.view.
+                if let cell = r as? UICollectionViewCell {
+                    return cell.contentView
+                }
+                if let cell = r as? UITableViewCell {
+                    return cell.contentView
+                }
                 responder = r.next
             }
             return probe.window
@@ -2028,7 +2038,9 @@ enum NagramGlassActionSheetInterceptor {
         if #available(iOS 26.0, *) { return false }
         guard LiquidGlassLegacySettings.isEnabledNow else { return false }
         guard alert.preferredStyle == .actionSheet || alert.preferredStyle == .alert else { return false }
-        guard (alert.textFields ?? []).isEmpty else { return false }
+        if alert.preferredStyle == .actionSheet {
+            guard (alert.textFields ?? []).isEmpty else { return false }
+        }
         guard !alert.actions.isEmpty else { return false }
         // Safety gate: only take over if every action was captured through our factory hook.
         return alert.actions.allSatisfy {
@@ -2499,10 +2511,12 @@ private final class NagramGlassActionSheetHostView: UIView, NagramGlassAlertPres
 }
 
 /// Centered Liquid Glass + wallpaper/theme-harmonized alert host replacing
-/// stock iOS 16 `UIAlertController(preferredStyle: .alert)` boxes (e.g.
-/// "Stop this task?") with a 20pt continuous glass surface and capsule action pills.
+/// stock iOS 16 `UIAlertController(preferredStyle: .alert)` boxes (both plain
+/// confirmation alerts and textField-bearing input alerts such as "New Group",
+/// "Rename Group", and JS `prompt`) with a 20pt continuous glass surface,
+/// frosted glass input wells, keyboard avoidance, and capsule action pills.
 @MainActor
-private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentable {
+private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentable, UITextFieldDelegate {
     private weak var alertController: UIAlertController?
     private let backdropView = UIView()
     private let cardContainer = UIView()
@@ -2510,18 +2524,25 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
     private let clipView = UIView()
     private let titleLabel = UILabel()
     private let messageLabel = UILabel()
+    private let sourceTextFields: [UITextField]
+    private var inputFields: [AlertGlassTextField] = []
     private var actionButtons: [AlertPillButton] = []
     private let actions: [UIAlertAction]
+    private var keyboardTopY: CGFloat?
+    private nonisolated(unsafe) var keyboardObservers: [NSObjectProtocol] = []
     private var didPresent = false
     private var didDismiss = false
 
     private let cardRadius: CGFloat = 20.0
+    private let fieldHeight: CGFloat = 42.0
+    private let fieldSpacing: CGFloat = 8.0
     private let buttonHeight: CGFloat = 44.0
     private let buttonSpacing: CGFloat = 10.0
 
     init(alertController: UIAlertController) {
         self.alertController = alertController
         self.actions = alertController.actions
+        self.sourceTextFields = alertController.textFields ?? []
         super.init(frame: .zero)
         backgroundColor = .clear
 
@@ -2564,6 +2585,33 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
             clipView.addSubview(messageLabel)
         }
 
+        for (index, source) in sourceTextFields.enumerated() {
+            let field = AlertGlassTextField()
+            field.text = source.text
+            field.placeholder = source.placeholder
+            field.isSecureTextEntry = source.isSecureTextEntry
+            field.keyboardType = source.keyboardType
+            field.autocapitalizationType = source.autocapitalizationType
+            field.autocorrectionType = source.autocorrectionType
+            field.spellCheckingType = source.spellCheckingType
+            field.smartQuotesType = source.smartQuotesType
+            field.smartDashesType = source.smartDashesType
+            field.textContentType = source.textContentType
+            field.enablesReturnKeyAutomatically = source.enablesReturnKeyAutomatically
+            field.clearButtonMode = (source.clearButtonMode == .never) ? .whileEditing : source.clearButtonMode
+            if source.returnKeyType != .default {
+                field.returnKeyType = source.returnKeyType
+            } else {
+                field.returnKeyType = (index < sourceTextFields.count - 1) ? .next : .done
+            }
+            field.tag = index
+            field.delegate = self
+            field.addTarget(self, action: #selector(handleFieldEditingChanged(_:)), for: .editingChanged)
+            field.addTarget(self, action: #selector(handleFieldFocusChanged(_:)), for: [.editingDidBegin, .editingDidEnd])
+            clipView.addSubview(field)
+            inputFields.append(field)
+        }
+
         for action in actions {
             let btn = AlertPillButton(
                 title: action.title ?? "",
@@ -2576,16 +2624,36 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
             actionButtons.append(btn)
         }
 
+        if !inputFields.isEmpty {
+            installKeyboardObservers()
+        }
+
         syncColors()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit {
+        for obs in keyboardObservers {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
+
+    override func willMove(toSuperview newSuperview: UIView?) {
+        super.willMove(toSuperview: newSuperview)
+        if newSuperview == nil {
+            removeKeyboardObservers()
+        }
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if let window {
             glassCard.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(window)
+            if !inputFields.isEmpty, let top = NagramKeyboardTracker.shared.keyboardTop(in: window) {
+                keyboardTopY = convert(CGPoint(x: 0, y: top), from: window).y
+            }
             syncColors()
         }
     }
@@ -2597,11 +2665,123 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
         }
     }
 
+    private func installKeyboardObservers() {
+        guard keyboardObservers.isEmpty else { return }
+        let nc = NotificationCenter.default
+        let changeObs = nc.addObserver(
+            forName: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                self?.handleKeyboardNotification(note, hiding: false)
+            }
+        }
+        let hideObs = nc.addObserver(
+            forName: UIResponder.keyboardWillHideNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                self?.handleKeyboardNotification(note, hiding: true)
+            }
+        }
+        keyboardObservers = [changeObs, hideObs]
+    }
+
+    private func removeKeyboardObservers() {
+        for obs in keyboardObservers {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        keyboardObservers.removeAll()
+    }
+
+    private func handleKeyboardNotification(_ note: Notification, hiding: Bool) {
+        guard !didDismiss else { return }
+        let newTop: CGFloat?
+        if hiding {
+            newTop = nil
+        } else if let endFrame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+            let localFrame = convert(endFrame, from: nil)
+            if localFrame.height > 40 && localFrame.minY < bounds.height - 20 && localFrame.minY > 80 {
+                newTop = localFrame.minY
+            } else {
+                newTop = nil
+            }
+        } else {
+            newTop = nil
+        }
+        guard keyboardTopY != newTop else { return }
+        keyboardTopY = newTop
+        let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        let rawCurve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
+        let options = UIView.AnimationOptions(rawValue: (rawCurve << 16) | UIView.AnimationOptions.beginFromCurrentState.rawValue)
+        UIView.animate(withDuration: max(0.16, duration), delay: 0.0, options: options) {
+            self.setNeedsLayout()
+            self.layoutIfNeeded()
+        }
+    }
+
+    private func syncTextField(at index: Int) {
+        guard inputFields.indices.contains(index), sourceTextFields.indices.contains(index) else { return }
+        let source = sourceTextFields[index]
+        let value = inputFields[index].text ?? ""
+        if source.text != value {
+            source.text = value
+        }
+        source.sendActions(for: .editingChanged)
+        NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: source)
+    }
+
+    private func syncAllTextFieldsToSource() {
+        for idx in inputFields.indices {
+            syncTextField(at: idx)
+        }
+    }
+
+    @objc private func handleFieldEditingChanged(_ sender: UITextField) {
+        syncTextField(at: sender.tag)
+        for (idx, action) in actions.enumerated() where actionButtons.indices.contains(idx) {
+            actionButtons[idx].updateEnabled(action.isEnabled, traitCollection: traitCollection)
+        }
+    }
+
+    @objc private func handleFieldFocusChanged(_ sender: UITextField) {
+        if let field = sender as? AlertGlassTextField {
+            field.syncColors(traitCollection: traitCollection)
+        }
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        let idx = textField.tag
+        if idx + 1 < inputFields.count {
+            inputFields[idx + 1].becomeFirstResponder()
+            return false
+        }
+        syncAllTextFieldsToSource()
+        let preferred = alertController?.preferredAction
+        let confirmAction: UIAlertAction? = {
+            if let preferred, preferred.isEnabled, preferred.style != .cancel {
+                return preferred
+            }
+            return actions.first(where: { $0.style != .cancel && $0.isEnabled })
+        }()
+        if let confirmAction {
+            dismissAndInvoke(confirmAction)
+        } else {
+            textField.resignFirstResponder()
+        }
+        return false
+    }
+
     private func syncColors() {
         let isDark = traitCollection.userInterfaceStyle == .dark
         backdropView.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.46 : 0.28)
         titleLabel.textColor = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection)
         messageLabel.textColor = NagramOpticsThemeBridge.secondaryTextColor().resolvedColor(with: traitCollection)
+        for field in inputFields {
+            field.syncColors(traitCollection: traitCollection)
+        }
         for btn in actionButtons {
             btn.syncColors(traitCollection: traitCollection)
         }
@@ -2617,7 +2797,9 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
         super.layoutSubviews()
         backdropView.frame = bounds
 
-        let cardWidth = min(max(264.0, bounds.width - 64.0), 308.0)
+        let cardWidth = inputFields.isEmpty
+            ? min(max(264.0, bounds.width - 64.0), 308.0)
+            : min(max(280.0, bounds.width - 48.0), 324.0)
         let textPadX: CGFloat = 20.0
         let textW = cardWidth - textPadX * 2.0
         var y: CGFloat = 20.0
@@ -2633,9 +2815,21 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
             y = messageLabel.frame.maxY
         }
 
-        y += 20.0
         let btnPadX: CGFloat = 16.0
         let btnAreaW = cardWidth - btnPadX * 2.0
+
+        if !inputFields.isEmpty {
+            if titleLabel.superview != nil || messageLabel.superview != nil {
+                y += 14.0
+            }
+            for (idx, field) in inputFields.enumerated() {
+                field.frame = CGRect(x: btnPadX, y: y, width: btnAreaW, height: fieldHeight)
+                y += fieldHeight + (idx < inputFields.count - 1 ? fieldSpacing : 0.0)
+            }
+            y += 16.0
+        } else {
+            y += 20.0
+        }
 
         if usesSideBySideButtons {
             let eachW = floor((btnAreaW - buttonSpacing) * 0.5)
@@ -2651,7 +2845,10 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
 
         let cardHeight = y + 16.0
         let cardX = floor((bounds.width - cardWidth) * 0.5)
-        let cardY = floor((bounds.height - cardHeight) * 0.5)
+        let visibleBottom = keyboardTopY ?? bounds.height
+        let topSafe = safeAreaInsets.top + 16.0
+        let centeredY = floor((visibleBottom - cardHeight) * 0.5)
+        let cardY = max(topSafe, min(centeredY, max(topSafe, visibleBottom - cardHeight - 16.0)))
 
         let savedTransform = cardContainer.transform
         cardContainer.transform = .identity
@@ -2668,6 +2865,21 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
         backdropView.alpha = 0.0
         cardContainer.alpha = 0.0
         cardContainer.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
+        if !inputFields.isEmpty {
+            sourceTextFields.forEach { $0.resignFirstResponder() }
+            inputFields.first?.becomeFirstResponder()
+            // Re-assert focus on the next runloop tick in case UIAlertController's
+            // own viewDidAppear tries to focus its hidden stock UITextField.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.didDismiss, self.window != nil else { return }
+                let hiddenFocused = self.sourceTextFields.contains(where: { $0.isFirstResponder })
+                let oursFocused = self.inputFields.contains(where: { $0.isFirstResponder })
+                if hiddenFocused || !oursFocused {
+                    self.sourceTextFields.forEach { $0.resignFirstResponder() }
+                    self.inputFields.first?.becomeFirstResponder()
+                }
+            }
+        }
         UIView.animate(
             withDuration: 0.30,
             delay: 0.0,
@@ -2684,6 +2896,9 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
     private func dismissAndInvoke(_ action: UIAlertAction) {
         guard !didDismiss else { return }
         didDismiss = true
+        syncAllTextFieldsToSource()
+        endEditing(true)
+        sourceTextFields.forEach { $0.resignFirstResponder() }
         let haptic = UIImpactFeedbackGenerator(style: .light)
         haptic.impactOccurred()
 
@@ -2706,6 +2921,59 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
                 }
             } else {
                 capturedHandler?(action)
+            }
+        }
+    }
+
+    @MainActor
+    private final class AlertGlassTextField: UITextField {
+        private let horizontalInset: CGFloat = 12.0
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            borderStyle = .none
+            font = .systemFont(ofSize: 15.5, weight: .regular)
+            layer.cornerRadius = 13.0
+            layer.cornerCurve = .continuous
+            layer.borderWidth = 0.75
+            clipsToBounds = true
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func textRect(forBounds bounds: CGRect) -> CGRect {
+            let rightPad: CGFloat = (clearButtonMode != .never) ? 30.0 : horizontalInset
+            return bounds.inset(by: UIEdgeInsets(top: 0, left: horizontalInset, bottom: 0, right: rightPad))
+        }
+
+        override func editingRect(forBounds bounds: CGRect) -> CGRect {
+            textRect(forBounds: bounds)
+        }
+
+        override func placeholderRect(forBounds bounds: CGRect) -> CGRect {
+            textRect(forBounds: bounds)
+        }
+
+        func syncColors(traitCollection: UITraitCollection) {
+            let isDark = traitCollection.userInterfaceStyle == .dark
+            let ink = NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection)
+            let secondary = NagramOpticsThemeBridge.tertiaryTextColor().resolvedColor(with: traitCollection)
+            let tint = NagramOpticsThemeBridge.controlTintColor().resolvedColor(with: traitCollection)
+
+            textColor = ink
+            tintColor = tint
+            backgroundColor = isDark
+                ? UIColor.white.withAlphaComponent(0.10)
+                : UIColor.black.withAlphaComponent(0.055)
+            layer.borderColor = (isFirstResponder
+                ? tint.withAlphaComponent(isDark ? 0.65 : 0.55)
+                : (isDark ? UIColor.white.withAlphaComponent(0.16) : UIColor.black.withAlphaComponent(0.08))).cgColor
+            if let placeholder, !placeholder.isEmpty {
+                attributedPlaceholder = NSAttributedString(
+                    string: placeholder,
+                    attributes: [.foregroundColor: secondary]
+                )
             }
         }
     }
@@ -2746,6 +3014,13 @@ private final class NagramGlassAlertHostView: UIView, NagramGlassAlertPresentabl
 
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError() }
+
+        func updateEnabled(_ enabled: Bool, traitCollection: UITraitCollection) {
+            guard isEnabled != enabled else { return }
+            isEnabled = enabled
+            accessibilityTraits = enabled ? .button : [.button, .notEnabled]
+            syncColors(traitCollection: traitCollection)
+        }
 
         override var isHighlighted: Bool {
             didSet {

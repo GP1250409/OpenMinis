@@ -15,6 +15,34 @@ import UIKit
 import Combine
 import UniformTypeIdentifiers
 
+private struct FooterErrorContextMenuModifier: ViewModifier {
+    let usesLegacyGlassMenu: Bool
+    let errorText: String
+
+    func body(content: Content) -> some View {
+        if usesLegacyGlassMenu {
+            content.modifier(LiquidGlassLongPressMenuModifier(previewCornerRadius: 10) {
+                [LiquidGlassMenuSection(items: [
+                    LiquidGlassMenuItem(
+                        title: AppLocalized("Copy Error"),
+                        systemImage: "doc.on.doc"
+                    ) {
+                        UIPasteboard.general.string = errorText
+                    }
+                ])]
+            })
+        } else {
+            content.contextMenu {
+                Button {
+                    UIPasteboard.general.string = errorText
+                } label: {
+                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
+                }
+            }
+        }
+    }
+}
+
 /// Footer: typing indicator, error, resume banner, token usage.
 /// V3: No GeometryReader. Sheet moved to zero-size overlay to prevent
 /// inflated self-sizing from sheet-capable view modifiers.
@@ -26,8 +54,14 @@ struct BridgedAssistantFooterV3: View {
     var retryLogKey: String
     @ObservedObject private var retryLog = RetryLogStore.shared
     @State private var showRetryLog = false
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     /// [T-in-chat-search] Highlights for the error line; "Search in Chat".
     @Environment(\.chatSearchHighlights) private var searchHighlights
+
+    private var usesLegacyGlassMenu: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
 
     // showUsage and usageContentVisible are on bridge, toggled by double-tap on block cells.
 
@@ -195,13 +229,10 @@ struct BridgedAssistantFooterV3: View {
                     .font(.caption).foregroundStyle(ChatColors.danger).lineLimit(2)
             }
             .contentShape(Rectangle())
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = error
-                } label: {
-                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
-                }
-            }
+            .modifier(FooterErrorContextMenuModifier(
+                usesLegacyGlassMenu: usesLegacyGlassMenu,
+                errorText: error
+            ))
             Spacer()
             if bridge.autoRetryAttempt > 0 {
                 Text("Retry in \(bridge.autoRetryCountdown)s (\(bridge.autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")

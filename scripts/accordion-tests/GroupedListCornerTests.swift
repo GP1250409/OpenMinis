@@ -493,8 +493,8 @@ extension AccordionTestApp {
         nav.navigationBar.setNeedsLayout()
         nav.navigationBar.layoutIfNeeded()
 
-        // Verify NagramGlassActionSheetInterceptor recognizes standard .actionSheet and
-        // textField-less .alert UIAlertControllers (leaving textField alerts native).
+        // Verify NagramGlassActionSheetInterceptor recognizes standard .actionSheet,
+        // plain confirmation .alert, and textField-bearing .alert UIAlertControllers.
         let sampleSheet = UIAlertController(title: "Feedback", message: nil, preferredStyle: .actionSheet)
         sampleSheet.addAction(UIAlertAction(title: "Report Bug", style: .default) { _ in })
         sampleSheet.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in })
@@ -510,8 +510,8 @@ extension AccordionTestApp {
         let sampleInputAlert = UIAlertController(title: "Rename", message: nil, preferredStyle: .alert)
         sampleInputAlert.addTextField { _ in }
         sampleInputAlert.addAction(UIAlertAction(title: "Save", style: .default) { _ in })
-        check(!NagramGlassActionSheetInterceptor.shouldStyle(sampleInputAlert),
-              "NagramGlassActionSheetInterceptor leaves textField-bearing .alert dialogs native")
+        check(NagramGlassActionSheetInterceptor.shouldStyle(sampleInputAlert),
+              "NagramGlassActionSheetInterceptor qualifies textField-bearing .alert dialogs for glass styling")
 
         if let pop = nav.interactivePopGestureRecognizer, let delegate = pop.delegate {
             let allowsPop = delegate.gestureRecognizerShouldBegin?(pop) ?? true

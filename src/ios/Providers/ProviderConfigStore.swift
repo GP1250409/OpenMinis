@@ -234,6 +234,35 @@ final class ProviderConfigStore: ObservableObject {
 
     private let fileURL: URL
 
+    /// Serial background queue + coalescing generation token for the
+    /// downgrade-safety `provider-config.json` mirror. Keeping JSON encoding
+    /// and `.atomic` disk writes off `@MainActor` prevents ~800 KB config
+    /// serializations from stalling 60/120fps SwiftUI control animations (e.g.
+    /// tapping reasoning intensity segments in `ModelGroupDetailView`).
+    private final class JSONWriteCoalescer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var generation: UInt64 = 0
+
+        func next() -> UInt64 {
+            lock.lock()
+            defer { lock.unlock() }
+            generation &+= 1
+            return generation
+        }
+
+        func isLatest(_ candidate: UInt64) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return candidate == generation
+        }
+    }
+
+    private let jsonWriteQueue = DispatchQueue(
+        label: "com.minismod.provider-config.json-writer",
+        qos: .utility
+    )
+    private let jsonWriteCoalescer = JSONWriteCoalescer()
+
     /// [review B3] The on-disk config path, exposed so the backup importer can
     /// snapshot it before a restore. Read-only accessor — the file itself is
     /// still written exclusively through `save()`.
@@ -782,19 +811,28 @@ final class ProviderConfigStore: ObservableObject {
         // 1. Downgrade-safety mirror: keep provider-config.json fully
         //    current so a user reverting to a v2 build sees a complete
         //    snapshot. v2 builds ignore unknown SQLite files; the JSON
-        //    remains the cross-version source.
-        do {
-            let data = try JSONEncoder().encode(config)
-            try data.write(to: fileURL, options: .atomic)
-        } catch {
-            logger.error("Failed to save provider config: \(error)")
+        //    remains the cross-version source. Offloaded onto a serial
+        //    background queue with generation coalescing so rapid UI edits
+        //    (e.g. segmented control / slider drags) never stall @MainActor.
+        let snapshot = config
+        let writeGen = jsonWriteCoalescer.next()
+        let targetURL = fileURL
+        let coalescer = jsonWriteCoalescer
+        jsonWriteQueue.async {
+            guard coalescer.isLatest(writeGen) else { return }
+            do {
+                let data = try JSONEncoder().encode(snapshot)
+                guard coalescer.isLatest(writeGen) else { return }
+                try data.write(to: targetURL, options: .atomic)
+            } catch {
+                logger.error("Failed to save provider config: \(error)")
+            }
         }
 
         // 2. v3 SQLite mirror — bulk-replace the whole DB from the
         //    current ProviderConfig. At single-instance-per-row sizes
         //    (< 1MB total) full-replace per mutate is < 1ms inside a
         //    single transaction; not a hot path.
-        let snapshot = config
         let prior = lastSavedSnapshot
         lastSavedSnapshot = snapshot
         if let db {

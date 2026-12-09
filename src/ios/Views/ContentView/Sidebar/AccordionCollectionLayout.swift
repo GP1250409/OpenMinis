@@ -88,6 +88,8 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
         let height = min(s.rowHeight, max(0, s.fullHeight * p - CGFloat(row) * s.rowHeight))
         a.frame = CGRect(x: 0, y: y + s.headerHeight + CGFloat(row) * s.rowHeight,
                          width: width, height: height)
+        let frac = s.rowHeight > 0 ? min(1, max(0, height / s.rowHeight)) : 1
+        a.alpha = (s.folderID == nil) ? AccordionMotion.rowRevealAlpha(frac) : 1
         a.isHidden = height <= 0
         return a
     }
@@ -120,8 +122,23 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
 
 /// Shared by production and simulator regression tests.
 enum AccordionMotion {
+    /// Critically-damped spring response (`ζ = 1.0`, `ω = 6.5`) normalized to
+    /// exact `[0, 1]` endpoints: immediate responsive launch on tap and a long,
+    /// velvety zero-overshoot settling tail matching native UIKit / QX accordions.
     static func ease(_ t: CGFloat) -> CGFloat {
-        let x = min(1, max(0, t)); return x * x * (3 - 2 * x)
+        let x = min(1, max(0, t))
+        if x <= 0 { return 0 }
+        if x >= 1 { return 1 }
+        let w: CGFloat = 6.5
+        let num = 1 - (1 + w * x) * exp(-w * x)
+        let den = 1 - (1 + w) * exp(-w)
+        return num / den
+    }
+    /// Smooth opacity ramp for an emerging/retracting non-folder row so it
+    /// glides softly into view instead of popping at full opacity while clipped.
+    static func rowRevealAlpha(_ frac: CGFloat) -> CGFloat {
+        let x = min(1, max(0, frac / 0.72))
+        return x * x * (3 - 2 * x)
     }
     static func clampedOffset(_ desired: CGFloat, contentHeight: CGFloat,
                               viewportHeight: CGFloat, inset: UIEdgeInsets) -> CGFloat {

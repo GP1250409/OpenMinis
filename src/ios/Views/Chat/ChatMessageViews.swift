@@ -132,12 +132,19 @@ private struct ContextMenuPreviewSurface: ViewModifier {
                 // Opaque floor first — see the note above.
                 .background(shape.fill(ChatColors.background))
                 .glassEffect(.regular, in: shape)
+                .clipShape(shape)
+                .contentShape(.contextMenuPreview, shape)
         } else if liquidGlassEnabled {
             content
                 .modifier(LiquidGlassSurface(shape: shape, style: .bubble))
                 .background(shape.fill(ChatColors.background))
+                .clipShape(shape)
+                .contentShape(.contextMenuPreview, shape)
         } else {
-            content.background(ChatColors.background)
+            content
+                .background(ChatColors.background)
+                .clipShape(shape)
+                .contentShape(.contextMenuPreview, shape)
         }
     }
 }
@@ -257,7 +264,13 @@ private struct PreviewContentSizeKey: PreferenceKey {
 
 struct ChatMessageRow: View {
     @AppStorage("chatThemeId") private var chatThemeIdObserver: String = ""
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @ObservedObject var message: ChatMessage
+
+    private var usesLegacyGlassMenu: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
     /// Only the actively streaming message needs vm access (for typing indicator & stop button).
     let isActiveMessage: Bool
     var commandStartTime: Date?
@@ -534,74 +547,16 @@ struct ChatMessageRow: View {
                         toggleLocalUserTimestamp()
                     }
                 }
-                // [T-ios-usermsg-contextmenu-preview-shape] The hit-test shape above
-                // stays a full Rectangle (so the whole row is long-pressable), but
-                // the context-menu PREVIEW must clip to the bubble's rounded shape —
-                // otherwise the lifted preview shows square corners while the bubble
-                // is RoundedRectangle(cornerRadius: 18). iOS 16+ lets us specify the
-                // preview clip shape independently from the interaction shape.
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
-                .contextMenu {
-                    Button {
-                        UIPasteboard.general.string = message.content
-                    } label: {
-                        Label("Copy", systemImage: "doc.on.doc")
-                    }
-                    if let onEdit {
-                        Button {
-                            onEdit()
-                        } label: {
-                            Label("Edit", systemImage: "square.and.pencil")
-                        }
-                    }
-                    if let onRetry {
-                        Button {
-                            onRetry()
-                        } label: {
-                            Label("Retry", systemImage: "arrow.counterclockwise")
-                        }
-                    }
-                    // [T-multi-select-share] Copy / Edit / Retry, a divider, then Share
-                    // Chat… on its own; the destructive items stay last.
-                    if let onShareMessages {
-                        Divider()
-                        Button {
-                            onShareMessages()
-                        } label: {
-                            Label(AppLocalized("Share Chat…"), systemImage: "square.and.arrow.up")
-                        }
-                    }
-                    // [T-in-chat-search]
-                    if let open = searchHighlights?.openSearch {
-                        if onShareMessages == nil { Divider() }
-                        Button {
-                            open(nil)
-                        } label: {
-                            Label(AppLocalized("Search in Chat"), systemImage: "magnifyingglass")
-                        }
-                    }
-                    if onDeleteFrom != nil || onCompact != nil {
-                        Divider()
-                    }
-                    if onDeleteFrom != nil {
-                        Button(role: .destructive) {
-                            showDeleteFromConfirm = true
-                        } label: {
-                            Label("Delete From Here", systemImage: "trash")
-                        }
-                    }
-                    if let onCompact {
-                        Button(role: .destructive) {
-                            onCompact()
-                        } label: {
-                            Label("Compact Above", systemImage: "arrow.down.right.and.arrow.up.left")
-                        }
-                    }
-                } preview: {
-                    // [T-ios-longpress-menu-preview-background] Opaque card so the
-                    // long-press preview isn't transparent (see MessageContextMenuPreview).
-                    MessageContextMenuPreview(text: message.content)
-                }
+                .modifier(UserMessageContextMenuModifier(
+                    usesLegacyGlassMenu: usesLegacyGlassMenu,
+                    messageContent: message.content,
+                    onEdit: onEdit,
+                    onRetry: onRetry,
+                    onShareMessages: onShareMessages,
+                    onSearchInChat: searchHighlights?.openSearch.map { open in { open(nil) } },
+                    onDeleteFrom: onDeleteFrom != nil ? { showDeleteFromConfirm = true } : nil,
+                    onCompact: onCompact
+                ))
 
                 if showsTimestamp {
                     Text(CompletionStampParts(message.timestamp).singleLine)
@@ -974,13 +929,10 @@ struct ChatMessageRow: View {
                     .textSelection(.enabled)
             }
             .contentShape(Rectangle())
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = error
-                } label: {
-                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
-                }
-            }
+            .modifier(CopyErrorContextMenuModifier(
+                usesLegacyGlassMenu: usesLegacyGlassMenu,
+                errorText: error
+            ))
 
             Spacer()
 
@@ -1054,6 +1006,193 @@ struct ChatMessageRow: View {
     // definition, `ChatMessage.shouldShowTypingIndicator`. Keeping a private
     // copy per view is what let the four call sites drift apart in the first
     // place.
+}
+
+// MARK: - Chat Message Long-Press Menus (Liquid Glass on iOS < 26)
+
+/// Replaces SwiftUI's native `.contextMenu(preview:)` on user message bubbles on
+/// iOS 16–25 when Liquid Glass is active:
+/// - Renders the Nagram 20pt continuous Liquid Glass popover menu.
+/// - Lifts a transparent snapshot of the exact bubble clipped to `20pt`
+///   continuous corners, eliminating the opaque white corner residue UIKit's
+///   native context-menu platter leaves around rounded message capsules.
+private struct UserMessageContextMenuModifier: ViewModifier {
+    let usesLegacyGlassMenu: Bool
+    let messageContent: String
+    let onEdit: (() -> Void)?
+    let onRetry: (() -> Void)?
+    let onShareMessages: (() -> Void)?
+    let onSearchInChat: (() -> Void)?
+    let onDeleteFrom: (() -> Void)?
+    let onCompact: (() -> Void)?
+
+    private func buildGlassSections() -> [LiquidGlassMenuSection] {
+        var primaryItems: [LiquidGlassMenuItem] = [
+            LiquidGlassMenuItem(
+                title: AppLocalized("Copy"),
+                systemImage: "doc.on.doc"
+            ) {
+                UIPasteboard.general.string = messageContent
+            }
+        ]
+        if let onEdit {
+            primaryItems.append(
+                LiquidGlassMenuItem(
+                    title: AppLocalized("Edit"),
+                    systemImage: "square.and.pencil",
+                    action: onEdit
+                )
+            )
+        }
+        if let onRetry {
+            primaryItems.append(
+                LiquidGlassMenuItem(
+                    title: AppLocalized("Retry"),
+                    systemImage: "arrow.counterclockwise",
+                    action: onRetry
+                )
+            )
+        }
+
+        var sections: [LiquidGlassMenuSection] = [
+            LiquidGlassMenuSection(items: primaryItems)
+        ]
+
+        var utilityItems: [LiquidGlassMenuItem] = []
+        if let onShareMessages {
+            utilityItems.append(
+                LiquidGlassMenuItem(
+                    title: AppLocalized("Share Chat…"),
+                    systemImage: "square.and.arrow.up",
+                    action: onShareMessages
+                )
+            )
+        }
+        if let onSearchInChat {
+            utilityItems.append(
+                LiquidGlassMenuItem(
+                    title: AppLocalized("Search in Chat"),
+                    systemImage: "magnifyingglass",
+                    action: onSearchInChat
+                )
+            )
+        }
+        if !utilityItems.isEmpty {
+            sections.append(LiquidGlassMenuSection(items: utilityItems))
+        }
+
+        var destructiveItems: [LiquidGlassMenuItem] = []
+        if let onDeleteFrom {
+            destructiveItems.append(
+                LiquidGlassMenuItem(
+                    title: AppLocalized("Delete From Here"),
+                    systemImage: "trash",
+                    isDestructive: true,
+                    action: onDeleteFrom
+                )
+            )
+        }
+        if let onCompact {
+            destructiveItems.append(
+                LiquidGlassMenuItem(
+                    title: AppLocalized("Compact Above"),
+                    systemImage: "arrow.down.right.and.arrow.up.left",
+                    isDestructive: true,
+                    action: onCompact
+                )
+            )
+        }
+        if !destructiveItems.isEmpty {
+            sections.append(LiquidGlassMenuSection(items: destructiveItems))
+        }
+
+        return sections
+    }
+
+    func body(content: Content) -> some View {
+        if usesLegacyGlassMenu {
+            content.modifier(LiquidGlassLongPressMenuModifier(
+                previewCornerRadius: LiquidGlassPopupMetrics.cornerRadius
+            ) {
+                buildGlassSections()
+            })
+        } else {
+            content
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
+                .contextMenu {
+                    Button {
+                        UIPasteboard.general.string = messageContent
+                    } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                    }
+                    if let onEdit {
+                        Button(action: onEdit) {
+                            Label("Edit", systemImage: "square.and.pencil")
+                        }
+                    }
+                    if let onRetry {
+                        Button(action: onRetry) {
+                            Label("Retry", systemImage: "arrow.counterclockwise")
+                        }
+                    }
+                    if let onShareMessages {
+                        Divider()
+                        Button(action: onShareMessages) {
+                            Label(AppLocalized("Share Chat…"), systemImage: "square.and.arrow.up")
+                        }
+                    }
+                    if let onSearchInChat {
+                        if onShareMessages == nil { Divider() }
+                        Button(action: onSearchInChat) {
+                            Label(AppLocalized("Search in Chat"), systemImage: "magnifyingglass")
+                        }
+                    }
+                    if onDeleteFrom != nil || onCompact != nil {
+                        Divider()
+                    }
+                    if let onDeleteFrom {
+                        Button(role: .destructive, action: onDeleteFrom) {
+                            Label("Delete From Here", systemImage: "trash")
+                        }
+                    }
+                    if let onCompact {
+                        Button(role: .destructive, action: onCompact) {
+                            Label("Compact Above", systemImage: "arrow.down.right.and.arrow.up.left")
+                        }
+                    }
+                } preview: {
+                    MessageContextMenuPreview(text: messageContent)
+                }
+        }
+    }
+}
+
+private struct CopyErrorContextMenuModifier: ViewModifier {
+    let usesLegacyGlassMenu: Bool
+    let errorText: String
+
+    func body(content: Content) -> some View {
+        if usesLegacyGlassMenu {
+            content.modifier(LiquidGlassLongPressMenuModifier(previewCornerRadius: 10) {
+                [LiquidGlassMenuSection(items: [
+                    LiquidGlassMenuItem(
+                        title: AppLocalized("Copy Error"),
+                        systemImage: "doc.on.doc"
+                    ) {
+                        UIPasteboard.general.string = errorText
+                    }
+                ])]
+            })
+        } else {
+            content.contextMenu {
+                Button {
+                    UIPasteboard.general.string = errorText
+                } label: {
+                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
+                }
+            }
+        }
+    }
 }
 
 

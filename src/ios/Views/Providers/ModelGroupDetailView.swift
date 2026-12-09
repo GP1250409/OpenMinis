@@ -13,6 +13,8 @@ struct ModelGroupDetailView: View {
     }
 
     @State private var editingName = ""
+    @State private var localThinkingLevel: ThinkingLevel?
+    @State private var thinkingCommitToken: UInt = 0
     @State private var showAddModels = false
     /// [T-quota-group-member-pill] Provider whose quota sheet a member's pill
     /// opened; hosted at page level, not on the row.
@@ -257,10 +259,13 @@ struct ModelGroupDetailView: View {
             Section {
                 // Thinking
                 Toggle(isOn: Binding(
-                    get: { group.defaultThinkingLevel != nil },
+                    get: { (localThinkingLevel ?? group.defaultThinkingLevel) != nil },
                     set: { enabled in
+                        let next: ThinkingLevel? = enabled ? .medium : nil
+                        thinkingCommitToken &+= 1
+                        localThinkingLevel = next
                         var updated = group
-                        updated.defaultThinkingLevel = enabled ? .medium : nil
+                        updated.defaultThinkingLevel = next
                         store.updateGroup(updated)
                     }
                 )) {
@@ -276,7 +281,7 @@ struct ModelGroupDetailView: View {
                     }
                 }
 
-                if group.defaultThinkingLevel != nil {
+                if (localThinkingLevel ?? group.defaultThinkingLevel) != nil {
                     let maxLevel = groupMaxThinkingLevel(group)
                     let levels = groupThinkingLevels(group)
                     let intensityBinding = Binding<ThinkingLevel>(
@@ -287,16 +292,32 @@ struct ModelGroupDetailView: View {
                             // picker whose selection matches no tag renders with
                             // NOTHING highlighted, so snap the displayed value
                             // onto the nearest offered tier at or below it.
-                            let current = group.defaultThinkingLevel ?? .medium
+                            let current = localThinkingLevel ?? group.defaultThinkingLevel ?? .medium
                             if levels.contains(current) { return current }
                             return levels.last(where: { $0 <= current })
                                 ?? levels.first
                                 ?? current
                         },
                         set: { level in
-                            var updated = group
-                            updated.defaultThinkingLevel = min(level, maxLevel)
-                            store.updateGroup(updated)
+                            let clamped = min(level, maxLevel)
+                            localThinkingLevel = clamped
+                            thinkingCommitToken &+= 1
+                            let token = thinkingCommitToken
+                            // Defer store publication off the tap frame so the
+                            // segmented thumb glides at full 60/120fps without
+                            // synchronous List re-diffing from ProviderConfigStore.
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                                guard thinkingCommitToken == token,
+                                      var latest = store.group(for: groupId),
+                                      latest.defaultThinkingLevel != nil,
+                                      latest.defaultThinkingLevel != clamped else { return }
+                                latest.defaultThinkingLevel = clamped
+                                var tx = Transaction()
+                                tx.disablesAnimations = true
+                                withTransaction(tx) {
+                                    store.updateGroup(latest)
+                                }
+                            }
                         }
                     )
                     if usesGlassInlineSegmented {
@@ -380,6 +401,22 @@ struct ModelGroupDetailView: View {
         // the iPadOS 27 abort described at ModelEntryDetailSheet
         // (ProviderInstanceDetailView.swift).
         .scrollDismissesKeyboard(.immediately)
+        .onAppear {
+            localThinkingLevel = group.defaultThinkingLevel
+        }
+        .onChange(of: group.defaultThinkingLevel) { newValue in
+            localThinkingLevel = newValue
+        }
+        .onDisappear {
+            // Flush any in-flight coalesced selection immediately if the user navigates back.
+            if let pending = localThinkingLevel,
+               var latest = store.group(for: groupId),
+               latest.defaultThinkingLevel != nil,
+               latest.defaultThinkingLevel != pending {
+                latest.defaultThinkingLevel = min(pending, groupMaxThinkingLevel(latest))
+                store.updateGroup(latest)
+            }
+        }
         .environment(\.editMode, $editMode)
         .sheet(isPresented: $showAddModels) {
             NavigationStack {
