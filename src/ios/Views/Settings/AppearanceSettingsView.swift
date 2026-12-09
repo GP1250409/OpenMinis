@@ -405,6 +405,9 @@ struct AppearanceSettingsView: View {
     /// [MOD ios16-liquid-glass] Literal key matching `LiquidGlassLegacySettings.defaultsKey`
     /// so this file stays standalone-compilable in the settings harness.
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassLegacyEnabled: Bool = true
+    /// [MOD ios16-liquid-glass] Literal key matching `NagramOpticsThemeBridge.iridescentCapsuleGlowStorageKey`
+    /// (default OFF) so this file stays standalone-compilable in the settings harness.
+    @AppStorage("iridescentCapsuleGlowEnabled") private var iridescentCapsuleGlowEnabled: Bool = false
     /// [MOD nagram-top-search] Literal key matching `SidebarTopSearchMetrics.defaultsKey`
     /// (default OFF) so this file stays standalone-compilable in the settings harness.
     @AppStorage("sidebarTopSearchBarEnabled") private var sidebarTopSearchBarEnabled: Bool = false
@@ -521,13 +524,33 @@ struct AppearanceSettingsView: View {
                             object: nil
                         )
                     }
+
+                    Toggle(
+                        isZhLocale ? "虹彩微光胶囊" : "Iridescent Glow Capsules",
+                        isOn: Binding(
+                            get: { iridescentCapsuleGlowEnabled },
+                            set: { newValue in
+                                guard iridescentCapsuleGlowEnabled != newValue else { return }
+                                Self.performLiquidGlassCrossDissolve {
+                                    iridescentCapsuleGlowEnabled = newValue
+                                }
+                            }
+                        )
+                    )
+                    .disabled(!liquidGlassLegacyEnabled)
+                    .onChange(of: iridescentCapsuleGlowEnabled) { _ in
+                        NotificationCenter.default.post(
+                            name: NagramOpticsThemeBridge.iridescentCapsuleGlowDidChangeNotification,
+                            object: nil
+                        )
+                    }
                 } header: {
                     Text(Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "液态玻璃" : "Liquid Glass")
                 } footer: {
                     Text(
                         Locale.preferredLanguages.first?.hasPrefix("zh") == true
-                            ? "在 iOS 16–18 上为悬浮按钮、输入框、搜索栏、弹出菜单、消息气泡、顶部导航栏与设置页启用半透明液态玻璃质感。关闭后恢复原版不透明样式。"
-                            : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–18. Turn off to restore the original opaque style."
+                            ? "在 iOS 16–18 上为悬浮按钮、输入框、搜索栏、弹出菜单、消息气泡、顶部导航栏与设置页启用半透明液态玻璃质感。关闭后恢复原版不透明样式；开启「虹彩微光胶囊」可为胶囊控件叠加青紫渐变辉光与 1pt 渐变高光边框。"
+                            : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–18. Turn off to restore the original opaque style; enable Iridescent Glow Capsules for cyan-lavender glow and a 1pt gradient rim on capsules."
                     )
                 }
             }

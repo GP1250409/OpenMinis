@@ -916,6 +916,15 @@ def check_wiring_contracts():
          and 'SQLITE_OPEN_READONLY' in read('Shared/Config/Audit/ConfigAuditLog.swift')
          and 'await ConfigAuditLog.shared.loadSnapshotAsync(limit: 200)' in read('Views/Settings/ConfigAuditView.swift'),
          'ModelGroupDetailView and LogManagementView isolate segmented switching from parent Lists, ConfigAuditView reads WAL SQLite off-main, and LiquidGlassSegmentedThumbUIView preserves in-flight GPU springs across layoutSubviews jitter'),
+        # 44. Optional Iridescent Glow Capsules toggle (iOS 16-25 only, default OFF, excluded on iOS 26+)
+        ('static let iridescentCapsuleGlowStorageKey = "iridescentCapsuleGlowEnabled"' in optics
+         and 'static var isIridescentCapsuleGlowEnabled: Bool' in optics
+         and 'if #available(iOS 26.0, *) { return false }' in optics
+         and 'private func applyIridescentColors(isDark: Bool)' in optics
+         and '@AppStorage("iridescentCapsuleGlowEnabled") private var iridescentCapsuleGlowEnabled: Bool = false' in appearance_settings
+         and 'NagramOpticsThemeBridge.iridescentCapsuleGlowDidChangeNotification' in appearance_settings
+         and 'private var isIridescentCapsuleFallbackActive: Bool' in surface,
+         'AppearanceSettingsView exposes Iridescent Glow Capsules toggle under iOS < 26 Liquid Glass section, and NagramGlassUIView/LiquidGlassSurface render cyan-lavender radial glow + 1pt 4-stop gradient rim when enabled'),
     ]
 
     for ok, msg in checks:

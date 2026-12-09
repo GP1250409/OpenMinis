@@ -103,9 +103,19 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
     @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @AppStorage(NagramOpticsThemeBridge.iridescentCapsuleGlowStorageKey) private var iridescentCapsuleGlowEnabled: Bool = false
 
     private var usesNagramOptics: Bool {
         style != .bubble && !reduceTransparency && NagramBackdropRuntime.supportsGlassBackdrop
+    }
+
+    private var isIridescentCapsuleFallbackActive: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return iridescentCapsuleGlowEnabled
+            && !reduceTransparency
+            && LiquidGlassLegacySettings.isEnabledNow
+            && (style == .floatingButton || style == .navBarButton || style == .pill)
+            && shadowCornerRadius == nil
     }
 
     private var nagramCornerMode: NagramGlassUIView.CornerMode {
@@ -160,7 +170,11 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                             if let tint {
                                 shape.fill(tint)
                             }
-                            shape.fill(innerSpecularWash)
+                            if isIridescentCapsuleFallbackActive {
+                                iridescentFallbackFill
+                            } else {
+                                shape.fill(innerSpecularWash)
+                            }
                         }
                     }
                 }
@@ -168,7 +182,11 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
             .overlay {
                 if !suppressGlassSurface && !usesNagramOptics {
                     ZStack {
-                        shape.strokeBorder(specularRimGradient, lineWidth: 0.8)
+                        if isIridescentCapsuleFallbackActive {
+                            shape.strokeBorder(iridescentRimGradient, lineWidth: 1.0)
+                        } else {
+                            shape.strokeBorder(specularRimGradient, lineWidth: 0.8)
+                        }
                         if colorScheme == .light {
                             shape.strokeBorder(Color.black.opacity(lightOuterHairlineOpacity), lineWidth: 0.5)
                         }
@@ -176,6 +194,97 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                     .allowsHitTesting(false)
                 }
             }
+    }
+
+    @ViewBuilder
+    private var iridescentFallbackFill: some View {
+        let isDark = (colorScheme == .dark)
+        ZStack {
+            shape.fill(
+                isDark
+                    ? Color(red: 34 / 255.0, green: 38 / 255.0, blue: 62 / 255.0).opacity(0.48)
+                    : Color(red: 176 / 255.0, green: 182 / 255.0, blue: 212 / 255.0).opacity(0.16)
+            )
+            shape.fill(
+                RadialGradient(
+                    stops: isDark
+                        ? [
+                            .init(color: Color(red: 116 / 255.0, green: 224 / 255.0, blue: 214 / 255.0).opacity(0.34), location: 0.0),
+                            .init(color: Color(red: 132 / 255.0, green: 136 / 255.0, blue: 238 / 255.0).opacity(0.24), location: 0.4859),
+                            .init(color: Color(red: 110 / 255.0, green: 116 / 255.0, blue: 204 / 255.0).opacity(0.10), location: 1.0)
+                        ]
+                        : [
+                            .init(color: Color(red: 174 / 255.0, green: 245 / 255.0, blue: 237 / 255.0), location: 0.0),
+                            .init(color: Color(red: 184 / 255.0, green: 186 / 255.0, blue: 248 / 255.0).opacity(0.541), location: 0.4859),
+                            .init(color: Color(red: 180 / 255.0, green: 184 / 255.0, blue: 236 / 255.0).opacity(0.141), location: 1.0)
+                        ],
+                    center: .bottom,
+                    startRadius: 0,
+                    endRadius: 96
+                )
+            )
+            shape.fill(
+                RadialGradient(
+                    stops: isDark
+                        ? [
+                            .init(color: Color(red: 112 / 255.0, green: 236 / 255.0, blue: 226 / 255.0).opacity(0.28), location: 0.0),
+                            .init(color: .clear, location: 0.6231)
+                        ]
+                        : [
+                            .init(color: Color(red: 162 / 255.0, green: 242 / 255.0, blue: 234 / 255.0).opacity(0.78), location: 0.0),
+                            .init(color: .clear, location: 0.6231)
+                        ],
+                    center: .bottom,
+                    startRadius: 0,
+                    endRadius: 48
+                )
+            )
+            shape.fill(
+                LinearGradient(
+                    stops: isDark
+                        ? [
+                            .init(color: Color(red: 226 / 255.0, green: 250 / 255.0, blue: 250 / 255.0).opacity(0.20), location: 0.0),
+                            .init(color: Color(red: 118 / 255.0, green: 120 / 255.0, blue: 232 / 255.0).opacity(0.08), location: 0.48),
+                            .init(color: .clear, location: 1.0)
+                        ]
+                        : [
+                            .init(color: Color(red: 255 / 255.0, green: 248 / 255.0, blue: 228 / 255.0).opacity(0.702), location: 0.0),
+                            .init(color: Color(red: 255 / 255.0, green: 248 / 255.0, blue: 228 / 255.0).opacity(0.22), location: 0.16),
+                            .init(color: Color(red: 118 / 255.0, green: 120 / 255.0, blue: 232 / 255.0).opacity(0.129), location: 0.48),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                    startPoint: .bottom,
+                    endPoint: .top
+                )
+            )
+        }
+    }
+
+    private var iridescentRimGradient: LinearGradient {
+        if colorScheme == .dark {
+            return LinearGradient(
+                stops: [
+                    .init(color: Color(red: 165 / 255.0, green: 169 / 255.0, blue: 245 / 255.0).opacity(0.42), location: 0.0),
+                    .init(color: Color(red: 155 / 255.0, green: 205 / 255.0, blue: 245 / 255.0).opacity(0.40), location: 0.2939),
+                    .init(color: Color(red: 186 / 255.0, green: 244 / 255.0, blue: 244 / 255.0).opacity(0.46), location: 0.6585),
+                    .init(color: Color(red: 245 / 255.0, green: 242 / 255.0, blue: 220 / 255.0).opacity(0.50), location: 0.7723),
+                    .init(color: Color(red: 245 / 255.0, green: 242 / 255.0, blue: 220 / 255.0).opacity(0.50), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        return LinearGradient(
+            stops: [
+                .init(color: Color(red: 191 / 255.0, green: 194 / 255.0, blue: 248 / 255.0), location: 0.0),
+                .init(color: Color(red: 188 / 255.0, green: 224 / 255.0, blue: 248 / 255.0), location: 0.2939),
+                .init(color: Color(red: 226 / 255.0, green: 250 / 255.0, blue: 250 / 255.0), location: 0.6585),
+                .init(color: Color(red: 250 / 255.0, green: 247 / 255.0, blue: 230 / 255.0), location: 0.7723),
+                .init(color: Color(red: 250 / 255.0, green: 247 / 255.0, blue: 230 / 255.0), location: 1.0)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
     }
 
     private var bubbleStaticFillColor: Color {

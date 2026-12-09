@@ -119,6 +119,14 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 新增「虹彩微光胶囊」外观开关（仅 iOS 16–25，默认关闭）
+- **改动目的**：应用户需求将 Stitch Loop (`_variant:glow`) 风格的青紫虹彩发光胶囊作为可选开关加入 MinisMod，且不改动 iOS 26+ 原生液态玻璃。
+- **改动方案**：
+  1. **`NagramOptics.swift`**：`NagramOpticsThemeBridge` 新增 `iridescentCapsuleGlowStorageKey = "iridescentCapsuleGlowEnabled"`、`iridescentCapsuleGlowDidChangeNotification` 与 `isIridescentCapsuleGlowEnabled`（iOS 26+ 恒为 `false`，且受 `liquidGlassLegacyEnabled` 总开关约束）。`NagramGlassUIView` 针对 `cornerMode == .capsule` 懒加载 4 层 CoreAnimation 光学层（底部宽域青绿→淡紫径向辉光 `#aef5ed → #b8baf88a → #b4b8ec24`、底部中心光斑 `#a2f2eac7`、暖白内反光 `#fff8e4b3` 与 `CAShapeLayer` 1pt 遮罩的 4 色渐变描边 `#bfc2f8 → #bce0f8 → #e2fafa → #faf7e6`），深色模式自动降饱和压暗保可读性，并完整接入 `animateShape` / `clearShapeAnimations` 120Hz 转场动画及 `NagramGlassSwiftUIBackdrop` 实时刷新。
+  2. **`LiquidGlassSurface.swift`**：无 `CABackdropLayer` 兜底路径同步适配 `isIridescentCapsuleFallbackActive`（SwiftUI `RadialGradient` + `strokeBorder`）。
+  3. **`AppearanceSettingsView.swift`**：在 `if #available(iOS 26.0, *)` 的 `else` 分支「液态玻璃」分组内新增 `虹彩微光胶囊` / `Iridescent Glow Capsules` 开关（受 `.disabled(!liquidGlassLegacyEnabled)` 约束，使用 `performLiquidGlassCrossDissolve` 平滑切换并广播通知）。
+  4. **`scripts/nagram_optics_menu_regression.py`**：新增第 44 项接线契约校验。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 彻底根治推理强度与日志分段切换残余卡顿（子视图隔离 + 后台 WAL 异步读取 + 弹簧保活）
 - **问题根因**（复核 `dc3772b` 源码）：
   1. `dc3772b` 的 CI (`48265277626`) 因 macOS runner 容量不足失败未产出 IPA，且其源码仍存在 3 处残余主线程卡顿风险：

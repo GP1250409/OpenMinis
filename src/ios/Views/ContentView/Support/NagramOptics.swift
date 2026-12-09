@@ -62,6 +62,19 @@ enum NagramOpticsThemeBridge {
     static let wallpaperDimStorageKey = "nagramChatWallpaperDimPercent"
     static let themeDidChangeNotification = Notification.Name("minis.chatThemeChanged")
     static let themeStorageKey = "chatThemeId"
+    static let liquidGlassLegacyStorageKey = "liquidGlassLegacyEnabled"
+    static let iridescentCapsuleGlowStorageKey = "iridescentCapsuleGlowEnabled"
+    static let iridescentCapsuleGlowDidChangeNotification = Notification.Name("NagramIridescentCapsuleGlowDidChange")
+
+    /// True on iOS 16–25 when Legacy Liquid Glass is enabled and the user has
+    /// turned on the Iridescent Glow Capsules toggle in Appearance Settings.
+    /// Always false on iOS 26+ (which keeps native system Liquid Glass untouched).
+    static var isIridescentCapsuleGlowEnabled: Bool {
+        if #available(iOS 26.0, *) { return false }
+        let legacyEnabled = (UserDefaults.standard.object(forKey: liquidGlassLegacyStorageKey) as? Bool) ?? true
+        guard legacyEnabled else { return false }
+        return UserDefaults.standard.bool(forKey: iridescentCapsuleGlowStorageKey)
+    }
 }
 
 // MARK: - Global AppTheme Snapshot & SwiftUI Environment (Apple HIG Semantic Hierarchy)
@@ -425,6 +438,11 @@ final class NagramGlassUIView: UIView {
     private var backdropLayer: CALayer?
     private var fallbackBlurView: UIVisualEffectView?
     private let fillLayer = CALayer()
+    private var iridescentWideGlowLayer: CAGradientLayer?
+    private var iridescentHotspotLayer: CAGradientLayer?
+    private var iridescentBottomBounceLayer: CAGradientLayer?
+    private var iridescentRimGradientLayer: CAGradientLayer?
+    private var iridescentRimMaskLayer: CAShapeLayer?
     private let innerRimLayer = CALayer()
     private let outerHairlineLayer = CALayer()
     private var radialTouchHighlightLayer: CAGradientLayer?
@@ -433,6 +451,14 @@ final class NagramGlassUIView: UIView {
     private var livePressUpdatedAt: CFTimeInterval = 0.0
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
     private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var iridescentObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var legacyGlassObserver: NSObjectProtocol?
+
+    private var isIridescentCapsuleActive: Bool {
+        cornerMode == .capsule
+            && !UIAccessibility.isReduceTransparencyEnabled
+            && NagramOpticsThemeBridge.isIridescentCapsuleGlowEnabled
+    }
 
     var highlightClipContainer: UIView { clipContainer }
 
@@ -582,6 +608,26 @@ final class NagramGlassUIView: UIView {
                 self?.applyColors()
             }
         }
+        iridescentObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.iridescentCapsuleGlowDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyColors()
+                self?.setNeedsLayout()
+            }
+        }
+        legacyGlassObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name("LiquidGlassLegacySettingsDidChange"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyColors()
+                self?.setNeedsLayout()
+            }
+        }
     }
 
     /// Forces a synchronous theme-colour refresh (called from SwiftUI `updateUIView`
@@ -596,6 +642,8 @@ final class NagramGlassUIView: UIView {
     deinit {
         if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
         if let wallpaperObserver { NotificationCenter.default.removeObserver(wallpaperObserver) }
+        if let iridescentObserver { NotificationCenter.default.removeObserver(iridescentObserver) }
+        if let legacyGlassObserver { NotificationCenter.default.removeObserver(legacyGlassObserver) }
     }
 
     private func resolvedRadius(for rect: CGRect) -> CGFloat {
@@ -638,6 +686,9 @@ final class NagramGlassUIView: UIView {
         backdropLayer?.frame = b
         fallbackBlurView?.frame = b
         fillLayer.frame = b
+        iridescentWideGlowLayer?.frame = b
+        iridescentHotspotLayer?.frame = b
+        iridescentBottomBounceLayer?.frame = b
 
         // Native CALayer border follows the exact `.continuous` squircle curve
         // of `clipContainer` (unlike `UIBezierPath(roundedRect:cornerRadius:)`,
@@ -647,6 +698,18 @@ final class NagramGlassUIView: UIView {
         innerRimLayer.cornerCurve = curve
         innerRimLayer.cornerRadius = radius
         innerRimLayer.borderWidth = rimWidth
+
+        if let rimGrad = iridescentRimGradientLayer, let rimMask = iridescentRimMaskLayer {
+            let strokeWidth: CGFloat = isClearStyle ? 1.2 : 1.0
+            let inset = strokeWidth * 0.5
+            rimGrad.frame = b
+            rimMask.frame = b
+            rimMask.lineWidth = strokeWidth
+            rimMask.path = UIBezierPath(
+                roundedRect: b.insetBy(dx: inset, dy: inset),
+                cornerRadius: max(0.0, radius - inset)
+            ).cgPath
+        }
 
         outerHairlineLayer.frame = b
         outerHairlineLayer.cornerCurve = curve
@@ -690,6 +753,12 @@ final class NagramGlassUIView: UIView {
         fallbackBlurView?.center = lastCenter
         fillLayer.bounds = lastRect
         fillLayer.position = lastCenter
+        iridescentWideGlowLayer?.bounds = lastRect
+        iridescentWideGlowLayer?.position = lastCenter
+        iridescentHotspotLayer?.bounds = lastRect
+        iridescentHotspotLayer?.position = lastCenter
+        iridescentBottomBounceLayer?.bounds = lastRect
+        iridescentBottomBounceLayer?.position = lastCenter
 
         let rimWidth: CGFloat = isClearStyle ? 1.2 : 0.8
         innerRimLayer.bounds = lastRect
@@ -697,6 +766,20 @@ final class NagramGlassUIView: UIView {
         innerRimLayer.cornerCurve = curve
         innerRimLayer.cornerRadius = lastRadius
         innerRimLayer.borderWidth = rimWidth
+
+        if let rimGrad = iridescentRimGradientLayer, let rimMask = iridescentRimMaskLayer {
+            let strokeWidth: CGFloat = isClearStyle ? 1.2 : 1.0
+            let inset = strokeWidth * 0.5
+            rimGrad.bounds = lastRect
+            rimGrad.position = lastCenter
+            rimMask.bounds = lastRect
+            rimMask.position = lastCenter
+            rimMask.lineWidth = strokeWidth
+            rimMask.path = UIBezierPath(
+                roundedRect: lastRect.insetBy(dx: inset, dy: inset),
+                cornerRadius: max(0.0, lastRadius - inset)
+            ).cgPath
+        }
 
         outerHairlineLayer.bounds = lastRect
         outerHairlineLayer.position = lastCenter
@@ -722,6 +805,11 @@ final class NagramGlassUIView: UIView {
             backdropLayer,
             fallbackBlurView?.layer,
             fillLayer,
+            iridescentWideGlowLayer,
+            iridescentHotspotLayer,
+            iridescentBottomBounceLayer,
+            iridescentRimGradientLayer,
+            iridescentRimMaskLayer,
             innerRimLayer,
             outerHairlineLayer
         ].compactMap { $0 }
@@ -733,6 +821,17 @@ final class NagramGlassUIView: UIView {
         for roundedLayer in [clipContainer.layer, innerRimLayer, outerHairlineLayer] {
             nagramAddKeyframes(to: roundedLayer, key: "nagramGlass.cornerRadius", keyPath: "cornerRadius", values: radiusValues, timing: timing)
         }
+        if let rimGrad = iridescentRimGradientLayer,
+           let rimMask = iridescentRimMaskLayer,
+           !rimGrad.isHidden {
+            let strokeWidth: CGFloat = isClearStyle ? 1.2 : 1.0
+            let inset = strokeWidth * 0.5
+            let rimPaths: [Any] = zip(sizes, cornerRadii).map { size, r in
+                let rect = CGRect(origin: .zero, size: CGSize(width: max(0.5, size.width), height: max(0.5, size.height)))
+                return UIBezierPath(roundedRect: rect.insetBy(dx: inset, dy: inset), cornerRadius: max(0.0, r - inset)).cgPath
+            }
+            nagramAddKeyframes(to: rimMask, key: "nagramGlass.path", keyPath: "path", values: rimPaths, timing: timing)
+        }
         if layer.shadowOpacity > 0.001 {
             let shadowPaths: [Any] = zip(sizes, cornerRadii).map { size, r in
                 let rect = CGRect(origin: .zero, size: CGSize(width: max(0.5, size.width), height: max(0.5, size.height)))
@@ -743,13 +842,18 @@ final class NagramGlassUIView: UIView {
     }
 
     func clearShapeAnimations() {
-        let keys = ["nagramGlass.bounds", "nagramGlass.position", "nagramGlass.cornerRadius", "nagramGlass.shadowPath"]
+        let keys = ["nagramGlass.bounds", "nagramGlass.position", "nagramGlass.cornerRadius", "nagramGlass.shadowPath", "nagramGlass.path"]
         let allLayers: [CALayer] = [
             layer,
             clipContainer.layer,
             backdropLayer,
             fallbackBlurView?.layer,
             fillLayer,
+            iridescentWideGlowLayer,
+            iridescentHotspotLayer,
+            iridescentBottomBounceLayer,
+            iridescentRimGradientLayer,
+            iridescentRimMaskLayer,
             innerRimLayer,
             outerHairlineLayer
         ].compactMap { $0 }
@@ -779,17 +883,157 @@ final class NagramGlassUIView: UIView {
         backdropLayer.isHidden = false
         let isDark = traitCollection.userInterfaceStyle == .dark
         let hasWallpaperTint = usesWallpaperTint && (NagramOpticsThemeBridge.activeWallpaperTintColor(isDark) != nil)
+        let iridescent = isIridescentCapsuleActive
         // Skip Nagram's 1.50x brightness colorMatrix when harmonizing with a chat
-        // wallpaper so light pastel wallpapers are blurred naturally instead of
-        // clipping all RGB channels to pure white (#FFFFFF).
-        let blurRadius: Double = isClearStyle ? 3.0 : (hasWallpaperTint ? 6.0 : 2.0)
+        // wallpaper or rendering iridescent glow capsules so pastel cyan/lavender
+        // gradients and frosted blur read naturally without clipping to pure white.
+        let blurRadius: Double = isClearStyle ? 3.0 : ((iridescent || hasWallpaperTint) ? 6.0 : 2.0)
         if let blur = NagramBackdropRuntime.makeBlurFilter(radius: blurRadius) {
-            if !isClearStyle && !hasWallpaperTint, let matrix = NagramBackdropRuntime.makeNagramColorMatrixFilter() {
+            if !isClearStyle && !hasWallpaperTint && !iridescent,
+               let matrix = NagramBackdropRuntime.makeNagramColorMatrixFilter() {
                 backdropLayer.filters = [matrix, blur]
             } else {
                 backdropLayer.filters = [blur]
             }
         }
+    }
+
+    private func ensureIridescentLayersIfNeeded() {
+        if iridescentWideGlowLayer == nil {
+            let wide = CAGradientLayer()
+            wide.type = .radial
+            wide.startPoint = CGPoint(x: 0.5, y: 1.0)
+            wide.endPoint = CGPoint(x: 2.274, y: -0.168)
+            wide.locations = [0.0, 0.4859, 1.0]
+            wide.delegate = NagramNullActionLayerDelegate.shared
+            wide.frame = bounds
+            clipContainer.layer.insertSublayer(wide, above: fillLayer)
+            iridescentWideGlowLayer = wide
+        }
+        if iridescentHotspotLayer == nil, let wide = iridescentWideGlowLayer {
+            let hotspot = CAGradientLayer()
+            hotspot.type = .radial
+            hotspot.startPoint = CGPoint(x: 0.5, y: 1.0)
+            hotspot.endPoint = CGPoint(x: 1.364, y: 0.299)
+            hotspot.locations = [0.0, 0.6231]
+            hotspot.delegate = NagramNullActionLayerDelegate.shared
+            hotspot.frame = bounds
+            clipContainer.layer.insertSublayer(hotspot, above: wide)
+            iridescentHotspotLayer = hotspot
+        }
+        if iridescentBottomBounceLayer == nil, let hotspot = iridescentHotspotLayer {
+            let bounce = CAGradientLayer()
+            bounce.type = .axial
+            bounce.startPoint = CGPoint(x: 0.5, y: 1.0)
+            bounce.endPoint = CGPoint(x: 0.5, y: 0.0)
+            bounce.locations = [0.0, 0.16, 0.48, 1.0]
+            bounce.delegate = NagramNullActionLayerDelegate.shared
+            bounce.frame = bounds
+            clipContainer.layer.insertSublayer(bounce, above: hotspot)
+            iridescentBottomBounceLayer = bounce
+        }
+        if iridescentRimGradientLayer == nil {
+            let rim = CAGradientLayer()
+            rim.type = .axial
+            rim.startPoint = CGPoint(x: 0.5, y: 0.0)
+            rim.endPoint = CGPoint(x: 0.5, y: 1.0)
+            rim.locations = [0.0, 0.2939, 0.6585, 0.7723, 1.0]
+            rim.delegate = NagramNullActionLayerDelegate.shared
+            rim.frame = bounds
+
+            let mask = CAShapeLayer()
+            mask.fillColor = nil
+            mask.strokeColor = UIColor.white.cgColor
+            mask.delegate = NagramNullActionLayerDelegate.shared
+            mask.frame = bounds
+            rim.mask = mask
+
+            clipContainer.layer.insertSublayer(rim, above: innerRimLayer)
+            iridescentRimGradientLayer = rim
+            iridescentRimMaskLayer = mask
+        }
+    }
+
+    private func setIridescentLayersHidden(_ hidden: Bool) {
+        iridescentWideGlowLayer?.isHidden = hidden
+        iridescentHotspotLayer?.isHidden = hidden
+        iridescentBottomBounceLayer?.isHidden = hidden
+        iridescentRimGradientLayer?.isHidden = hidden
+    }
+
+    private func applyIridescentColors(isDark: Bool) {
+        ensureIridescentLayersIfNeeded()
+        setIridescentLayersHidden(false)
+
+        let baseFill: UIColor = isDark
+            ? UIColor(red: 34 / 255.0, green: 38 / 255.0, blue: 62 / 255.0, alpha: isClearStyle ? 0.42 : 0.62)
+            : UIColor(red: 176 / 255.0, green: 182 / 255.0, blue: 212 / 255.0, alpha: isClearStyle ? 0.12 : 0.16)
+        if let tint = customTintColor?.resolvedColor(with: traitCollection) {
+            var tr: CGFloat = 0, tg: CGFloat = 0, tb: CGFloat = 0, ta: CGFloat = 0
+            tint.getRed(&tr, green: &tg, blue: &tb, alpha: &ta)
+            let tintedRGB = UIColor(red: tr, green: tg, blue: tb, alpha: 1.0)
+            let mixFraction = min(max(ta, 0.15), 0.45)
+            fillLayer.backgroundColor = Self.blend(baseFill, with: tintedRGB, fraction: mixFraction).cgColor
+        } else {
+            fillLayer.backgroundColor = baseFill.cgColor
+        }
+
+        if isDark {
+            iridescentWideGlowLayer?.colors = [
+                UIColor(red: 116 / 255.0, green: 224 / 255.0, blue: 214 / 255.0, alpha: 0.34).cgColor,
+                UIColor(red: 132 / 255.0, green: 136 / 255.0, blue: 238 / 255.0, alpha: 0.24).cgColor,
+                UIColor(red: 110 / 255.0, green: 116 / 255.0, blue: 204 / 255.0, alpha: 0.10).cgColor
+            ]
+            iridescentHotspotLayer?.colors = [
+                UIColor(red: 112 / 255.0, green: 236 / 255.0, blue: 226 / 255.0, alpha: 0.28).cgColor,
+                UIColor(red: 112 / 255.0, green: 236 / 255.0, blue: 226 / 255.0, alpha: 0.0).cgColor
+            ]
+            iridescentBottomBounceLayer?.colors = [
+                UIColor(red: 226 / 255.0, green: 250 / 255.0, blue: 250 / 255.0, alpha: 0.20).cgColor,
+                UIColor(red: 184 / 255.0, green: 186 / 255.0, blue: 248 / 255.0, alpha: 0.10).cgColor,
+                UIColor(red: 118 / 255.0, green: 120 / 255.0, blue: 232 / 255.0, alpha: 0.08).cgColor,
+                UIColor.clear.cgColor
+            ]
+            let warmBottom = UIColor(red: 245 / 255.0, green: 242 / 255.0, blue: 220 / 255.0, alpha: 0.50).cgColor
+            iridescentRimGradientLayer?.colors = [
+                UIColor(red: 165 / 255.0, green: 169 / 255.0, blue: 245 / 255.0, alpha: 0.42).cgColor,
+                UIColor(red: 155 / 255.0, green: 205 / 255.0, blue: 245 / 255.0, alpha: 0.40).cgColor,
+                UIColor(red: 186 / 255.0, green: 244 / 255.0, blue: 244 / 255.0, alpha: 0.46).cgColor,
+                warmBottom,
+                warmBottom
+            ]
+            outerHairlineLayer.borderColor = UIColor.clear.cgColor
+        } else {
+            // Exact Stitch Loop (`_variant:glow`) palette:
+            // #aef5ed -> #b8baf88a -> #b4b8ec24 + #a2f2eac7 hotspot + #fff8e4b3 bottom bounce
+            // and 1px gradient rim #bfc2f8 -> #bce0f8 -> #e2fafa -> #faf7e6.
+            iridescentWideGlowLayer?.colors = [
+                UIColor(red: 174 / 255.0, green: 245 / 255.0, blue: 237 / 255.0, alpha: 1.0).cgColor,
+                UIColor(red: 184 / 255.0, green: 186 / 255.0, blue: 248 / 255.0, alpha: 0.541).cgColor,
+                UIColor(red: 180 / 255.0, green: 184 / 255.0, blue: 236 / 255.0, alpha: 0.141).cgColor
+            ]
+            iridescentHotspotLayer?.colors = [
+                UIColor(red: 162 / 255.0, green: 242 / 255.0, blue: 234 / 255.0, alpha: 0.78).cgColor,
+                UIColor(red: 162 / 255.0, green: 242 / 255.0, blue: 234 / 255.0, alpha: 0.0).cgColor
+            ]
+            iridescentBottomBounceLayer?.colors = [
+                UIColor(red: 255 / 255.0, green: 248 / 255.0, blue: 228 / 255.0, alpha: 0.702).cgColor,
+                UIColor(red: 255 / 255.0, green: 248 / 255.0, blue: 228 / 255.0, alpha: 0.22).cgColor,
+                UIColor(red: 118 / 255.0, green: 120 / 255.0, blue: 232 / 255.0, alpha: 0.129).cgColor,
+                UIColor.clear.cgColor
+            ]
+            let warmBottom = UIColor(red: 250 / 255.0, green: 247 / 255.0, blue: 230 / 255.0, alpha: 1.0).cgColor
+            iridescentRimGradientLayer?.colors = [
+                UIColor(red: 191 / 255.0, green: 194 / 255.0, blue: 248 / 255.0, alpha: 1.0).cgColor,
+                UIColor(red: 188 / 255.0, green: 224 / 255.0, blue: 248 / 255.0, alpha: 1.0).cgColor,
+                UIColor(red: 226 / 255.0, green: 250 / 255.0, blue: 250 / 255.0, alpha: 1.0).cgColor,
+                warmBottom,
+                warmBottom
+            ]
+            outerHairlineLayer.borderColor = UIColor(red: 7 / 255.0, green: 6 / 255.0, blue: 12 / 255.0, alpha: 0.05).cgColor
+        }
+        innerRimLayer.borderColor = UIColor.clear.cgColor
+        setNeedsLayout()
     }
 
     func applyColors() {
@@ -803,11 +1047,19 @@ final class NagramGlassUIView: UIView {
         }
 
         if reduce {
+            setIridescentLayersHidden(true)
             fillLayer.backgroundColor = NagramOpticsThemeBridge.fallbackInputBackground().resolvedColor(with: traitCollection).cgColor
             innerRimLayer.borderColor = NagramOpticsThemeBridge.borderColor().resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
             outerHairlineLayer.borderColor = UIColor.clear.cgColor
             return
         }
+
+        if isIridescentCapsuleActive {
+            applyIridescentColors(isDark: isDark)
+            return
+        }
+
+        setIridescentLayersHidden(true)
 
         // Exact Nagram GlassBackgroundView `.panel` fill (lines 942–949):
         // Dark: white 0.11 @ 0.85; Light: white 1.0 @ 0.70 (slightly firmer 0.72).
@@ -971,6 +1223,7 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
     @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @AppStorage(NagramOpticsThemeBridge.iridescentCapsuleGlowStorageKey) private var iridescentCapsuleGlowEnabled: Bool = false
 
     func makeUIView(context: Context) -> NagramGlassUIView {
         let v = NagramGlassUIView()
@@ -988,6 +1241,7 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
         _ = chatThemeId
         _ = wallpaperId
         _ = wallpaperDimPercent
+        _ = iridescentCapsuleGlowEnabled
         let targetStyle: UIUserInterfaceStyle = (context.environment.colorScheme == .dark) ? .dark : .light
         if uiView.overrideUserInterfaceStyle != targetStyle {
             uiView.overrideUserInterfaceStyle = targetStyle
