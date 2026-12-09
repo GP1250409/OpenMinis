@@ -3,6 +3,7 @@
 > **维护约定**：每次向 MinisMod 分支提交代码变更时，同步在本文档「四、逐次提交变更日志」最上方追加一条记录（含提交哈希、日期、改动目的、涉及文件、关键参数及验证/CI 状态）。
 > 当上游 OpenMinis 更新（如 Tailscale、定时任务优化、底层引擎升级等）需要 `merge` / `rebase` 时，按「一、改造模块与上游接入点映射」逐项核对即可快速解决冲突。
 
+- **总览与续改入口文档**：[MINISMOD-MASTER-GUIDE.md](./MINISMOD-MASTER-GUIDE.md)（全量改造模块全景、防回归红线、冲突热区与上游合入 SOP）
 - **当前维护分支**：`mod`（已于 2026-12-09 合并 `mod-appearance-corners-20261208`，实机验收通过 CI `#48204884675` / `53f0800`；远端 `GP1250409/OpenMinis`）
 - **历史与阶段交接文档**：
   - [HANDOFF-20261206-CHAT-THEME-COLORS.md](./HANDOFF-20261206-CHAT-THEME-COLORS.md)（2026-12-06 全局主题配色与壁纸卡片协调基线）

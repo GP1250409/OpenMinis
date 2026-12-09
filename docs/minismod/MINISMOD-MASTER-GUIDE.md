@@ -1,0 +1,216 @@
+# MinisMod 完整改造总览与上游更新续改指南
+
+> **用途**：本文件是 MinisMod（基于 OpenMinis iOS 的深度魔改分支）的**唯一总入口交接文档**。清空历史会话后，下一次上游 OpenMinis 发布新版本或继续二次开发时，让新会话先通读本文档即可恢复全部上下文，无需翻找旧聊天记录。
+
+---
+
+## 一、仓库拓扑与当前基线（2026-12-09）
+
+| 项目 | 当前值 |
+| --- | --- |
+| 本地路径 | `/home/iphone/OpenMinis` |
+| 远端 `origin` | `https://github.com/GP1250409/OpenMinis.git`（私人魔改仓） |
+| 远端 `upstream` | `https://github.com/OpenMinis/OpenMinis.git`（上游官方仓） |
+| 主维护分支 | `mod`（最新合并提交 `fc45d6b`，与 `origin/mod` 同步） |
+| 上游共同基线 | `upstream` tag `1.15`（`6eda552`，`OpenMinis/v1.15`） |
+| 实机验收绿包 | CI Run `#48204884675`（commit `53f0800`，全部 30 步全绿通过，IPA 已验证） |
+| 代码规模参考 | Swift 1,074 文件 / 42.9 万行（纯 SwiftUI 137 文件 / 5.8 万行，混编 150 文件 / 9.0 万行，纯 UIKit 140 文件 / 8.0 万行） |
+| 架构原则 | **SwiftUI 壳子 + UIKit 关键热路径混编**：低频表单/配置页保留 SwiftUI 以保持上游可合并性；高频滚动、手势、光学、转场与顶栏胶囊采用 UIKit |
+| Git 提交作者 | `git -c user.name="GP1250409" -c user.email="GP1250409@users.noreply.github.com"` |
+| 变更记录约定 | 每次功能/修复提交须同步在 `docs/minismod/MOD-CHANGELOG.md` 顶部追加记录 |
+
+### 关联专项文档
+- 逐次提交详细变更日志：[MOD-CHANGELOG.md](./MOD-CHANGELOG.md)
+- Bundle ID 与独立身份迁移：[../bundleid-com-minismod-migration.md](../bundleid-com-minismod-migration.md)
+- 2026-12-06 全局主题与壁纸配色基线：[HANDOFF-20261206-CHAT-THEME-COLORS.md](./HANDOFF-20261206-CHAT-THEME-COLORS.md)
+- 2026-12-05 首页与设置页改造基线：[HANDOFF-20261205-HOME-SETTINGS.md](./HANDOFF-20261205-HOME-SETTINGS.md)
+- 2026-11-26 聊天滚动性能优化：[HANDOFF-20261126-CHAT-SCROLL-PERF.md](./HANDOFF-20261126-CHAT-SCROLL-PERF.md)
+- 图表与离线地图增强：[CHARTS.md](./CHARTS.md) · [MAPS.md](./MAPS.md) · [CHANGELOG-20261112.md](./CHANGELOG-20261112.md)
+
+---
+
+## 二、身份隔离与硬性门禁（合并上游绝不可破坏）
+
+1. **Bundle ID 与 URL Scheme 独立共存**：主 App、Widget、ShareExtension、FileProvider 均迁移至 `com.minismod.*` 与 `minismod://`，Keychain 与 AppGroup 采用新前缀写入 + 兼容读取旧凭据，以便与官方 Minis 同机共存。
+2. **自动化门禁**：`scripts/bundle_identity_check.py` 同时在源码阶段和 IPA 打包后阶段做强校验，合并上游 `project.pbxproj` / `Info.plist` / `Entitlements` 时必须跑过此脚本。
+
+---
+
+## 三、十大改造子系统全景（文件、参数与防回归红线）
+
+### 1. Nagram 光学引擎、液态玻璃与纯 UIKit 弹出菜单
+- **独立核心文件**：
+  - `src/ios/Views/ContentView/Support/NagramOptics.swift`
+  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`
+  - `src/ios/Views/ContentView/Support/LiquidGlassPopoverMenu.swift`
+- **能力**：
+  - iOS 16–25 零依赖复刻 Nagram 液态玻璃：`CABackdropLayer` + `gaussianBlur` + `colorMatrix`（饱和度 `2.67`）+ 90-stop 80pt `variableBlur` LUT（`NagramGlassUIView` / `NagramEdgeEffectUIView`）。iOS 26+ 自动走系统原生 `.glassEffect`，关闭 `liquidGlassLegacyEnabled` 即时免重启退回系统外观。
+  - 全局非阻塞弹性按压放大：`NagramHighlightGestureRecognizer`（`.nagramTouchEffect()`）与纯 UIKit 导航栏胶囊按钮 `NagramNavBarIconCapsuleButton: UIViewRepresentable`（统一用于首页 `⚙️`、`>_`、`alarm` 及各导航胶囊，主动解除父链至 `UINavigationBar` 的 `clipsToBounds` 裁剪，亮色模式下 `showsShadow` 抑制但不阻断放大动效）。
+  - `LiquidGlassPopoverMenu`：直接挂载 `UIWindow`，不弹 Modal VC、不顶掉键盘；`NagramKeyboardTracker` 在键盘上方自动限高滚动；`CADisplayLink` 锚点跟随；子菜单采用行内原地展开（`expandedItemID`）。
+- **防回归红线**：
+  - 禁止在液态玻璃表面外层套 `.compositingGroup()`（会破坏实时模糊）。
+  - `NagramGlassUIView` 外观刷新方法为 `applyColors()`（不要误调不存在的方法）。
+  - 亮色模式无阴影时必须保留弹性按压放大，不得在 `showsShadow == false` 时提前 return 阻断 `NagramHighlightGestureRecognizer`。
+
+### 2. 全局主题、深浅色即时同步、Telegram 壁纸与圆角体系
+- **核心文件**：
+  - `src/ios/Views/Chat/AIChatView/Support/ChatColors.swift`（`AppTheme`、`AppAppearanceSync`）
+  - `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift` + `Assets.xcassets/TGPattern*.imageset`（8 套矢量底纹）
+  - `src/ios/Views/ContentView/Support/NagramGroupedListStyle.swift`
+  - `src/ios/Views/Settings/AppearanceSettingsView.swift`
+  - `src/ios/Views/Chat/Markdown/Attachments/CodeBlock/CodeBlockAttachment.swift`
+  - `src/ios/Views/Chat/Markdown/Attachments/Table/TableAttachment.swift`
+- **关键参数与机制**：
+  - **外观即时同步**：`AppAppearanceSync` 通过 `UIWindow.overrideUserInterfaceStyle` 驱动浅色/深色/跟随系统即时生效；**禁止**在 `MinisApp` / `SettingsSheet` / `MinisMedia` / `WebPreview` 上挂粘性 `.preferredColorScheme(...)`（会导致从深/浅切回「跟随系统」失效）。
+  - **全局 `.insetGrouped` 列表几何**：iOS 16–25 开启液态玻璃时由 `NagramGroupedListStyle` 统一为连续圆角 `26pt`（卡片/弹窗/代码块 `20pt`、Markdown 表格 `14pt`）、单行最小行高 `52pt` / 分组行 `56pt`、紧凑侧边距 `16pt`、分组间距 `24pt`，严格豁免 `.plain` 列表、`NativeAccordionList` 与 `MessageList`。
+  - **聊天壁纸**：8 套内置 Telegram 底纹 + 相册自定义图片，支持顶底无缝克隆渲染；`drawPresetMeshAndPattern` 已标 `nonisolated`，`TelegramWallpaperPreviewTile` 走 `NSCache` + `Task.detached` 异步解码，并在 `SettingsSheet.task` 后台预热前 6 张，彻底消除进入「外观」页面的主线程卡顿。
+  - **代码块/表格/ShowUI 协调**：`ChatColors` 避免 Default 浅色模式双重变暗（`minBri: 0.20, maxBri: 0.72`），代码块 `20pt` 连续圆角 + `0.5pt` 动态边框，表格 `14pt` 连续圆角。
+
+### 3. 首页会话列表、手风琴、下拉顶部搜索栏与标题对齐
+- **核心文件**：
+  - `src/ios/Views/ContentView/ContentView+Launch.swift`（冷启动直达目标会话）
+  - `src/ios/Views/ContentView/ContentView+SessionList.swift`
+  - `src/ios/Views/ContentView/ContentView+NativeAccordion.swift`
+  - `src/ios/Views/ContentView/ContentView+SidebarToolbar.swift`
+  - `src/ios/Views/ContentView/ContentView+FAB.swift`
+  - `src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`
+  - `src/ios/Views/ContentView/Sidebar/AccordionCollectionLayout.swift`
+  - `src/ios/Views/ContentView/Sidebar/FloatingSidebarSurface.swift`
+  - `src/ios/Views/ContentView/Sidebar/SidebarNavigationChrome.swift`
+  - `src/ios/Views/ContentView/Sidebar/SidebarSurfaces.swift`
+- **关键机制与防回归红线**：
+  - **「最近」与「置顶」手风琴分组**：`NativeAccordionList`（`UICollectionView`）驱动折叠动画；`FloatingSidebarSurface` 延伸内容至 `[.top, .bottom]` 穿透透明导航栏；`StickySectionLabelBackdrop` 液态玻璃下保持 `Color.clear` 透明吸顶（禁用 `.ultraThinMaterial`）。
+  - **章节标题精准居中**：`ContentView+NativeAccordion.swift` 中「置顶 / 最近 / 分组 / 本周」统一使用 **`.padding(.leading, 22)`**，四组左缘垂直对齐，双字标题（`30pt` 宽）中心落在 `37.0pt`，精准对齐左上角 `44pt` `⚙️` 胶囊正下方（不受「最近 / 置顶」右侧 `>` / `⌄` 影响）。
+  - **Nagram 下拉顶部搜索栏**（开关 `sidebarTopSearchBarEnabled`，位于外观设置液态玻璃下方，默认 `false`；开启时自动隐藏底部搜索 FAB）：
+    - 默认隐藏于导航栏上方，通过 `NativeAccordionList` 的 `restoreInitialOffsetIfNeeded()`（同时在 `viewDidLayoutSubviews` 与 `receive(_:)` 调用）和 `hasOldInset = oldTop > 1.0` 保证冷启动及异步载入后稳定停靠在收起态，下滑展开、上滑按 Nagram 曲线（`innerContentAlpha: 0.77...1.0`，`outerBackgroundAlpha: 0.0...0.30`）平滑折叠。
+    - 激活态自动隐藏顶部导航栏、全中文「搜索」占位（已补齐 18 种语言本地化）、空白遮罩点击退出。
+    - **铁律**：`ContentView+SessionList.swift` 的 `sessionList(useNavigationLinks:)` **必须使用具象 `ZStack`（严禁改回透明 `Group`）**，否则当输入第 1 个字符使 `isSearching` 从 `false → true`、`stackList` 从 `nativeAccordionSidebar` 切换到 `ScrollViewReader` 时，SwiftUI 会销毁并重建 `SidebarTopSearchBar` 及其 `TextField`，导致键盘瞬间收起并中断拼音输入。
+    - `stackList` 不再重复添加 `.safeAreaInset(edge: .top)`，统一由 `stackListBody` 单处保留 `SidebarTopSearchMetrics.slotHeight`（`56pt`）。
+
+### 4. 满屏设置页、羽化顶栏、29×29 图标与 Push 零延迟优化
+- **核心文件**：
+  - `src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`
+  - `src/ios/Views/Settings/SettingsSheet.swift`
+  - `src/ios/Providers/ProviderConfigStore.swift`
+  - `src/ios/Views/Providers/ProviderInstancesView.swift`
+  - `src/ios/Views/Providers/ModelGroupsView.swift`
+  - `src/ios/Views/Settings/MemoryManagementView.swift`、`SoulSettingsView.swift`、`LogManagementView.swift`、`BackupSettingsView.swift` 等
+- **关键机制与防回归红线**：
+  - `SettingsSheet` 通过 `.fullScreenCover` 全屏展示；`NagramSettingsChrome` 统一安装透明羽化顶栏、`29×29pt`（`cornerRadius = 7.5pt`）系统级图标、返回胶囊及 `.nagramSettingsTrailingBar` 跨页胶囊变形（`PlatterTransition`），支持交互式右滑返回。
+  - **Push 零延迟铁律**：
+    1. `NagramSettingsChrome` 在 `prepareBeforePush` 与 `startPlatterTransition` 中**严禁对目标 VC 调用整页同步 `view.layoutIfNeeded()`**（否则会把 push 同步布局放大到 3×，令重表单页明显卡顿）。
+    2. `ProviderInstancesView` 使用 `ProviderConfigStore.visibleEntryCountsByInstance()` 单次 O(M) 计数（严禁逐行调用带排序的 `visibleEntries(for:)`），凭据缓存 `ProviderRowCredentialCache` 在 `SettingsSheet.task` 后台预热。
+    3. `ModelGroupsView` 在 `body` 顶层一次构建 `entryById` 字典传入 `GroupRow`，杜绝 O(N²) 线性扫描。
+    4. 磁盘扫描类设置页（记忆、SOUL、日志、备份）统一放 `.task` 后台加载。
+
+### 5. 聊天页顶栏、发送飞行、点击显示时间与回复耗时胶囊
+- **核心文件**：
+  - `src/ios/Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift` & `NavBarModifiers.swift`
+  - `src/ios/Views/Chat/AIChatView/Support/ChatCapsuleReadingProgressFill.swift` & `CompactChatCapsuleHitTargets.swift`
+  - `src/ios/Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift`
+  - `src/ios/Agent/Chat/ChatModels.swift`、`ChatStoreModels.swift`、`RawMessage+Conversion.swift`、`AIChatViewModel+AgentLoop.swift`、`AIChatViewModel+Persistence.swift`
+  - `src/ios/Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedWholeMessageV3.swift`、`BridgedAssistantFooterV3.swift`
+  - `src/ios/Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+FooterHeight.swift`
+  - `src/ios/Views/Chat/ChatMessageViews.swift`
+- **关键机制**：
+  - 聊天顶栏采用 44pt 悬浮胶囊 + Nagram 方案 A 羽化渐隐（`veilHeight = topSafeArea + 84`，`maxBlurRadius = 1.0`，壁纸 `0.75` / 纯色 `0.85`）；标题胶囊带阅读进度填充。
+  - `Home <-> Chat` 主导航栈挂载 `NagramMainNavPlatterCoordinator`：`NagramChatLegacyBarHoldState` 拆分 `isHeld` 与 `isCenterHeld`，`Home -> Chat` push 传 `includeCenter: false` 让真实会话标题从第 0 帧零延迟滑入；关闭任意预览 Sheet 后由 `LiquidGlassInteractivePopRestorer.enforceHiddenNavBarIfRestingTop()` 确保系统导航栏不复活遮挡 `<` 与 `...`。
+  - **点击显示发送时间（1A）**：从 `RawMessage.createdAt` 恢复 `timestamp`，点击用户气泡切换显隐，通过 `withoutAnimation` + 锚点保持消除页面抖动。
+  - **回复端到端耗时（Plan B）**：`responseDurationSeconds` 随消息持久化，在助手用量胶囊中以单空格紧凑前置显示（`3.4s ctx:56k in:56k out:29 cache:256`，超过 60s 为 `1m12s` / `1h5m`）。
+
+### 6. 工具/思考过程折叠与消息列表稳定性
+- **核心文件**：
+  - `src/ios/Agent/MessageList/ToolFoldPlanner.swift`
+  - `src/ios/Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+ToolFolding.swift`、`+Snapshot.swift`、`+Scroll.swift`、`+ScrollViewDelegate.swift`
+  - `src/ios/Views/Chat/UserAskCardView.swift`
+- **能力**：单次工具/思考独立折叠与过程计数、折叠展开锚点防跳动、`UserAskCardView` 与主题/壁纸统一。
+
+### 7. 内置浏览器悬浮阅读栏与聊天预览页羽化
+- **核心文件**：
+  - `src/ios/Agent/BrowserUse/BrowserSheetView.swift`、`BrowserWebView.swift`、`BrowserUseManager.swift`、`BrowserHistory.swift`
+  - `src/ios/Views/Chat/WebPreviewSheet.swift`、`src/ios/Views/Rootfs/FileBrowserView.swift`、`src/ios/Views/Chat/AIChatView/AIChatView+LinkAndDrop.swift`
+- **能力**：聊天链接直走主 `BrowserSheetView`；滚动自动折叠/展开的悬浮阅读栏、同心屏幕圆角、`WKWebView` KVO 监听前进/后退、静态吸顶留白（面板 `68pt` / Sheet `60pt`）；Markdown/文本/HTML/链接/文件预览 Sheet 统一挂载页面底色羽化顶栏。
+
+### 8. ShowUI / 图表 / 离线地图增强
+- **核心文件**：`src/ios/Views/Chat/AIChatView/MinisUI/*.swift`、`src/ios/Resources/MapPacks/*`；详见 [CHARTS.md](./CHARTS.md) 与 [MAPS.md](./MAPS.md)。
+
+### 9. 关键 `@AppStorage` 开关总表
+| Key | 默认值 | 用途 | 所在文件 |
+| --- | --- | --- | --- |
+| `liquidGlassLegacyEnabled` | `true` | iOS 16–25 液态玻璃与圆角分组开关 | `LiquidGlassSurface.swift` / `AppearanceSettingsView.swift` |
+| `sidebarTopSearchBarEnabled` | `false` | 首页 Nagram 下拉顶部搜索栏开关（开则隐底部搜索 FAB） | `SidebarNavigationChrome.swift` / `AppearanceSettingsView.swift` |
+| `chatWallpaper*` / `appTheme*` | Default | 全局配色主题与 8 套内置/自定义壁纸 | `ChatWallpaper.swift` / `ChatColors.swift` / `AppearanceSettingsView.swift` |
+| `appearanceMode` | system | 外观模式（由 `AppAppearanceSync` 同步至 `UIWindow`） | `ChatColors.swift` / `MinisApp.swift` |
+
+### 10. 合并上游时的冲突热区速查
+- **几乎零冲突（纯新增文件）**：`NagramOptics.swift`、`LiquidGlassSurface.swift`、`LiquidGlassPopoverMenu.swift`、`NagramGroupedListStyle.swift`、`NagramSettingsChrome.swift`、`ChatWallpaper.swift`、`NagramSendFlightAnimator.swift`、`ChatCapsuleReadingProgressFill.swift`、`CompactChatCapsuleHitTargets.swift`、`ContentView+Launch.swift`、`ContentView+NativeAccordion.swift`、`AccordionCollectionLayout.swift`、`FloatingSidebarSurface.swift`、`NativeAccordionList.swift`、`SidebarNavigationChrome.swift`、`MinisUI/*`、全部 `scripts/*_regression.py`。
+- **重点核对冲突区（上游高频修改文件）**：
+  1. `src/ios/Localizable.xcstrings`（改动最大，合入后检查新增英文/中文词条，尤其是「搜索」等词条不丢失）
+  2. `src/ios/Agent/BrowserUse/BrowserSheetView.swift` & `BrowserWebView.swift`
+  3. `src/ios/Agent/MessageList/ToolFoldPlanner.swift` & `MessageListV3Coordinator+ToolFolding.swift` / `+Snapshot.swift` / `+Scroll.swift` / `+FooterHeight.swift`
+  4. `src/ios/Views/Chat/AIChatView/Support/ChatColors.swift` & `Toolbar/ChatToolbarHost.swift` & `ChatMessageViews.swift`
+  5. `src/ios/Views/ContentView/ContentView.swift`、`+SessionList.swift`、`+SidebarToolbar.swift`、`+FAB.swift`、`+SectionHeaders.swift`、`Sidebar/SidebarSurfaces.swift`
+  6. `src/ios/Views/Settings/SettingsSheet.swift`、`AppearanceSettingsView.swift`、`Providers/ProviderInstancesView.swift`、`ModelGroupsView.swift`
+  7. `src/ios/MinisApp.swift`、`Minis.xcodeproj/project.pbxproj`、`Info.plist`（合并后务必跑 `bundle_identity_check.py`）
+
+---
+
+## 四、下次上游更新时的标准合入 SOP
+
+### 第 1 步：拉取上游并开新集成分支（不在 `mod` 上直接硬改）
+```bash
+cd /home/iphone/OpenMinis
+git fetch upstream --tags
+git fetch origin
+git checkout mod
+git pull --ff-only origin mod
+git checkout -b mod-upstream-merge-$(date +%Y%m%d)
+git merge upstream/main   # 或具体 release tag，如 upstream/v1.16
+```
+
+### 第 2 步：解冲突核对原则
+- 涉及 **Bundle ID / Entitlements / Info.plist**：严格保留 `com.minismod.*` 与 `minismod://`。
+- 涉及 **Settings / Providers / Appearance**：保留 `NagramSettingsChrome`（无同步 `layoutIfNeeded`）、`visibleEntryCountsByInstance()`、`entryById`、异步壁纸渲染与 `AppAppearanceSync`（不要重新引入 `.preferredColorScheme`）。
+- 涉及 **Home Sidebar**：保留 `sessionList` 外层 `ZStack`、`NativeAccordionList` 默认隐藏搜索栏逻辑、`.padding(.leading, 22)` 标题对齐、纯 UIKit 顶栏胶囊。
+- 涉及 **Chat**：保留点击显时 `withoutAnimation`、用量胶囊紧凑耗时格式、预览 Sheet 羽化与 `enforceHiddenNavBarIfRestingTop()`。
+
+### 第 3 步：Linux 本地快速门禁（推送前必跑）
+```bash
+cd /home/iphone/OpenMinis
+
+# 1. Nagram / MinisMod 101+ 项源码接线契约校验（不依赖 macOS/swiftc）
+python3 -c "import sys; sys.path.insert(0, 'scripts'); import nagram_optics_menu_regression as m; m.check_wiring_contracts(); print('WIRING_OK')"
+
+# 2. Bundle ID 源码门禁
+python3 scripts/bundle_identity_check.py
+
+# 3. 如在 macOS 上，额外执行完整回归脚本：
+# python3 scripts/nagram_optics_menu_regression.py
+# python3 scripts/browser_reader_chrome_regression.py
+# python3 scripts/glass_home_popup_chrome_regression.py
+# python3 scripts/sidebar_recent_regression.py
+```
+
+### 第 4 步：提交、推送并触发 GitHub Actions 出包
+```bash
+git -c user.name="GP1250409" -c user.email="GP1250409@users.noreply.github.com" commit -m "..."
+git push -u origin mod-upstream-merge-YYYYMMDD
+
+# 触发 unsigned iOS IPA 构建（macos-latest 排队显著快于 macos-26）
+gh workflow run build-ios.yml \
+  --repo GP1250409/OpenMinis \
+  --ref mod-upstream-merge-YYYYMMDD \
+  -f runner=macos-latest
+```
+- **CI 运维经验**：
+  - GitHub `macos-latest` 偶尔会因平台容量紧张触发 **15 分钟排队超时**（无代码报错、自动取消），直接重新触发即可。
+  - 若 `MOD UIKit regression tests`（第 16 步）报错，先查 `scripts/nagram_optics_menu_regression.py` 及独立测试夹具（如 `SettingsMenuFixture.swift`、`SidebarChromeTests.swift`）是否需要同步上游新签名。
+  - 实机验收通过后，同步更新 `docs/minismod/MOD-CHANGELOG.md`，再以 `git merge --no-ff <branch>` 合入 `mod` 并推送 `origin/mod`。
+
+---
+
+## 五、下次开新会话的推荐开场提示词
+
+清空全部会话后，下次只需把下面这段发给新会话即可无缝衔接：
+
+> 请先阅读 `/home/iphone/OpenMinis/docs/minismod/MINISMOD-MASTER-GUIDE.md`（需要历史细节时再查 `MOD-CHANGELOG.md`）。现在上游 OpenMinis 有更新（或我要继续改造某某功能），先帮我检查 `upstream/main` 与当前 `mod` 的差异并制定合并/改造方案。
