@@ -14,12 +14,9 @@ class LogManagementViewModel: ObservableObject {
     }
 
     @Published var logFiles: [LogFile] = []
+    @Published private(set) var runningFiles: [LogFile] = []
+    @Published private(set) var crashFiles: [LogFile] = []
     @Published var totalSize: Int64 = 0
-
-    /// Running + other logs (non-crash). Shown in the "Log Files" section.
-    var runningFiles: [LogFile] { logFiles.filter { $0.type != "crash" } }
-    /// Crash reports (crash-*.log). Shown in a separate section only if non-empty.
-    var crashFiles: [LogFile] { logFiles.filter { $0.type == "crash" } }
 
     private let formatter: ByteCountFormatter = {
         let f = ByteCountFormatter()
@@ -34,16 +31,29 @@ class LogManagementViewModel: ObservableObject {
 
     @MainActor
     func loadAsync() async {
-        let result = await Task.detached(priority: .userInitiated) { () -> ([LogFile], Int64) in
+        let result = await Task.detached(priority: .userInitiated) { () -> ([LogFile], [LogFile], [LogFile], Int64) in
             let files = LoggingManager.shared.logFiles()
-            let mapped = files.map {
-                LogFile(id: $0.name, name: $0.name, url: $0.url, date: $0.date, size: $0.size, type: $0.type)
+            var mapped: [LogFile] = []
+            var running: [LogFile] = []
+            var crash: [LogFile] = []
+            var total: Int64 = 0
+            mapped.reserveCapacity(files.count)
+            for item in files {
+                let entry = LogFile(id: item.name, name: item.name, url: item.url, date: item.date, size: item.size, type: item.type)
+                mapped.append(entry)
+                if entry.type == "crash" {
+                    crash.append(entry)
+                } else {
+                    running.append(entry)
+                }
+                total += entry.size
             }
-            let total = mapped.reduce(Int64(0)) { $0 + $1.size }
-            return (mapped, total)
+            return (mapped, running, crash, total)
         }.value
         logFiles = result.0
-        totalSize = result.1
+        runningFiles = result.1
+        crashFiles = result.2
+        totalSize = result.3
     }
 
     func load() {
@@ -55,9 +65,6 @@ class LogManagementViewModel: ObservableObject {
 
 struct LogManagementView: View {
     @StateObject private var vm = LogManagementViewModel()
-    @ObservedObject private var loggingManager = LoggingManager.shared
-    @State private var showDeleteAllConfirm = false
-    @State private var showShareSheet = false
 
     /// Selected top-level tab. Bound to a deep-link query string so
     /// `minis://settings/logs?tab=config-audit` lands users straight on
@@ -128,10 +135,10 @@ struct LogManagementView: View {
                 .padding(.vertical, 8)
             }
 
-            // Keep both lists alive once visited so switching tabs never tears
-            // down and rebuilds UICollectionView mid-spring.
+            // Keep both isolated list children alive once visited so switching
+            // tabs only flips layer opacity without re-evaluating either `List`.
             ZStack {
-                logsBody
+                LogFilesListView(vm: vm)
                     .opacity(displayedTab == "logs" ? 1 : 0)
                     .allowsHitTesting(displayedTab == "logs")
                     .accessibilityHidden(displayedTab != "logs")
@@ -161,9 +168,17 @@ struct LogManagementView: View {
             await vm.loadAsync()
         }
     }
+}
 
-    @ViewBuilder
-    private var logsBody: some View {
+/// Isolated logs list child so toggling `LogManagementView`'s segmented tab
+/// never re-evaluates `List` rows, toggles, or file sections.
+private struct LogFilesListView: View {
+    @ObservedObject var vm: LogManagementViewModel
+    @ObservedObject private var loggingManager = LoggingManager.shared
+    @State private var showDeleteAllConfirm = false
+    @State private var showShareSheet = false
+
+    var body: some View {
         List {
             Section {
                 Toggle("Enable Logging", isOn: $loggingManager.isEnabled)

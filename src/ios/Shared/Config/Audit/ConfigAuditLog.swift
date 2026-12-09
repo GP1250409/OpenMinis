@@ -212,6 +212,58 @@ final class ConfigAuditLog: ObservableObject {
 
     // MARK: Reads
 
+    /// Off-main read-only snapshot for `ConfigAuditView` so reading & decoding
+    /// up to `limit` audit rows (including `ReadableSummary` JSON) never blocks
+    /// the main thread or segmented tab animation. Uses a short-lived WAL
+    /// read-only connection so the main-actor write handle is never touched
+    /// across threads.
+    func loadSnapshotAsync(
+        limit: Int = 200,
+        scope: String? = nil
+    ) async -> (entries: [ConfigAuditEntry], usage: (count: Int, capacity: Int)) {
+        let path = dbURL.path
+        let cap = max(1, min(limit, Self.maxRows))
+        let maxRows = Self.maxRows
+        return await Task.detached(priority: .userInitiated) {
+            var roDB: OpaquePointer?
+            guard sqlite3_open_v2(path, &roDB, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+                  let roDB else {
+                if let roDB { sqlite3_close(roDB) }
+                return ([], (0, maxRows))
+            }
+            defer { sqlite3_close(roDB) }
+            sqlite3_busy_timeout(roDB, 500)
+
+            var sql = "SELECT id, at, actor, session_id, scope, key, old_value, new_value, confirmed_at, status, revert_of, caption, readable FROM config_audit"
+            if scope != nil { sql += " WHERE scope = ?" }
+            sql += " ORDER BY at DESC LIMIT ?"
+            var out: [ConfigAuditEntry] = []
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(roDB, sql, -1, &stmt, nil) == SQLITE_OK {
+                var bindIdx: Int32 = 1
+                if let s = scope {
+                    sqlite3_bind_text(stmt, bindIdx, (s as NSString).utf8String, -1, nil)
+                    bindIdx += 1
+                }
+                sqlite3_bind_int(stmt, bindIdx, Int32(cap))
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    if let entry = Self.decode(stmt: stmt) { out.append(entry) }
+                }
+            }
+            sqlite3_finalize(stmt)
+
+            var countStmt: OpaquePointer?
+            var count = 0
+            if sqlite3_prepare_v2(roDB, "SELECT COUNT(*) FROM config_audit", -1, &countStmt, nil) == SQLITE_OK,
+               sqlite3_step(countStmt) == SQLITE_ROW {
+                count = Int(sqlite3_column_int(countStmt, 0))
+            }
+            sqlite3_finalize(countStmt)
+
+            return (out, (count, maxRows))
+        }.value
+    }
+
     /// Most-recent first. `limit` capped at `maxRows`.
     func recent(limit: Int = 200, scope: String? = nil) -> [ConfigAuditEntry] {
         guard db != nil else { return [] }
@@ -229,7 +281,7 @@ final class ConfigAuditLog: ObservableObject {
             }
             sqlite3_bind_int(stmt, bindIdx, Int32(cap))
             while sqlite3_step(stmt) == SQLITE_ROW {
-                if let entry = decode(stmt: stmt) { out.append(entry) }
+                if let entry = Self.decode(stmt: stmt) { out.append(entry) }
             }
         }
         sqlite3_finalize(stmt)
@@ -243,7 +295,7 @@ final class ConfigAuditLog: ObservableObject {
         var entry: ConfigAuditEntry?
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
-            if sqlite3_step(stmt) == SQLITE_ROW { entry = decode(stmt: stmt) }
+            if sqlite3_step(stmt) == SQLITE_ROW { entry = Self.decode(stmt: stmt) }
         }
         sqlite3_finalize(stmt)
         return entry
@@ -262,7 +314,7 @@ final class ConfigAuditLog: ObservableObject {
         return (count, Self.maxRows)
     }
 
-    private func decode(stmt: OpaquePointer?) -> ConfigAuditEntry? {
+    nonisolated private static func decode(stmt: OpaquePointer?) -> ConfigAuditEntry? {
         guard let stmt else { return nil }
         let id = String(cString: sqlite3_column_text(stmt, 0))
         let at = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1))

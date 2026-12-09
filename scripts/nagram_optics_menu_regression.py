@@ -851,7 +851,7 @@ def check_wiring_contracts():
          and 'private final class JSONWriteCoalescer' in read('Providers/ProviderConfigStore.swift')
          and 'jsonWriteQueue.async' in read('Providers/ProviderConfigStore.swift')
          and '.matchedGeometryEffect(' not in surface
-         and '.interactiveSpring(response: 0.26, dampingFraction: 0.84)' in surface
+         and 'CASpringAnimation(keyPath: "position")' in surface
          and '@State private var localThinkingLevel: ThinkingLevel?' in model_group_detail
          and 'private struct UserMessageContextMenuModifier: ViewModifier' in chat_msg_views
          and 'private struct ToolCapsuleContextMenuModifier: ViewModifier' in assistant_block
@@ -906,6 +906,16 @@ def check_wiring_contracts():
          and 'static let searchBarActiveBottomCompensation: CGFloat = 3.0' in grouped_list
          and 'static func syncSearchBarBottomSpacingIfNeeded(' in grouped_list,
          'Plan A platter transitions suppress both screens real glass capsules (including pure-UIKit Home buttons and Chat center title from frame 0) with symmetric push/pop title materialize/dematerialize, and Home + .searchable search bars enforce symmetric 14pt top/bottom spacing'),
+        # 43. Complete elimination of segmented picker stutter in ModelGroupDetailView & LogManagementView (isolated subviews, off-main WAL ConfigAuditLog snapshot, non-interrupting GPU spring relayout)
+        ('let isSliding = hadPriorLayout && thumbLayer.animation(forKey: "nagramSegmentSlide") != nil' in surface
+         and '.transaction { $0.animation = nil }' in surface
+         and 'private struct GroupThinkingIntensityControl: View' in model_group_detail
+         and 'private struct LogFilesListView: View' in log_mgmt
+         and '@Published private(set) var runningFiles: [LogFile] = []' in log_mgmt
+         and 'func loadSnapshotAsync(' in read('Shared/Config/Audit/ConfigAuditLog.swift')
+         and 'SQLITE_OPEN_READONLY' in read('Shared/Config/Audit/ConfigAuditLog.swift')
+         and 'await ConfigAuditLog.shared.loadSnapshotAsync(limit: 200)' in read('Views/Settings/ConfigAuditView.swift'),
+         'ModelGroupDetailView and LogManagementView isolate segmented switching from parent Lists, ConfigAuditView reads WAL SQLite off-main, and LiquidGlassSegmentedThumbUIView preserves in-flight GPU springs across layoutSubviews jitter'),
     ]
 
     for ok, msg in checks:

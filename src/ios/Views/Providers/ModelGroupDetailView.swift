@@ -13,8 +13,6 @@ struct ModelGroupDetailView: View {
     }
 
     @State private var editingName = ""
-    @State private var localThinkingLevel: ThinkingLevel?
-    @State private var thinkingCommitToken: UInt = 0
     @State private var showAddModels = false
     /// [T-quota-group-member-pill] Provider whose quota sheet a member's pill
     /// opened; hosted at page level, not on the row.
@@ -259,11 +257,9 @@ struct ModelGroupDetailView: View {
             Section {
                 // Thinking
                 Toggle(isOn: Binding(
-                    get: { (localThinkingLevel ?? group.defaultThinkingLevel) != nil },
+                    get: { group.defaultThinkingLevel != nil },
                     set: { enabled in
                         let next: ThinkingLevel? = enabled ? .medium : nil
-                        thinkingCommitToken &+= 1
-                        localThinkingLevel = next
                         var updated = group
                         updated.defaultThinkingLevel = next
                         store.updateGroup(updated)
@@ -281,62 +277,26 @@ struct ModelGroupDetailView: View {
                     }
                 }
 
-                if (localThinkingLevel ?? group.defaultThinkingLevel) != nil {
-                    let maxLevel = groupMaxThinkingLevel(group)
-                    let levels = groupThinkingLevels(group)
-                    let intensityBinding = Binding<ThinkingLevel>(
-                        get: {
-                            // [T-thinking-levels-data-driven] A stored level may
-                            // no longer be offered (the catalog now declares a
-                            // sparse set, or membership changed). A segmented
-                            // picker whose selection matches no tag renders with
-                            // NOTHING highlighted, so snap the displayed value
-                            // onto the nearest offered tier at or below it.
-                            let current = localThinkingLevel ?? group.defaultThinkingLevel ?? .medium
-                            if levels.contains(current) { return current }
-                            return levels.last(where: { $0 <= current })
-                                ?? levels.first
-                                ?? current
-                        },
-                        set: { level in
-                            let clamped = min(level, maxLevel)
-                            localThinkingLevel = clamped
-                            thinkingCommitToken &+= 1
-                            let token = thinkingCommitToken
-                            // Defer store publication until after the 120Hz GPU
-                            // segmented thumb glide finishes settling (onDisappear
-                            // still flushes immediately if the user leaves early).
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
-                                guard thinkingCommitToken == token,
-                                      var latest = store.group(for: groupId),
-                                      latest.defaultThinkingLevel != nil,
-                                      latest.defaultThinkingLevel != clamped else { return }
-                                latest.defaultThinkingLevel = clamped
-                                var tx = Transaction()
-                                tx.disablesAnimations = true
-                                withTransaction(tx) {
-                                    store.updateGroup(latest)
-                                }
+                if let persistedThinking = group.defaultThinkingLevel {
+                    // Isolated subview owns `localThinkingLevel` + post-glide commit
+                    // so tapping a segment never invalidates the parent `List` on frame 0/1.
+                    GroupThinkingIntensityControl(
+                        persistedLevel: persistedThinking,
+                        maxLevel: groupMaxThinkingLevel(group),
+                        levels: groupThinkingLevels(group),
+                        usesGlassInlineSegmented: usesGlassInlineSegmented,
+                        onCommit: { clamped in
+                            guard var latest = store.group(for: groupId),
+                                  latest.defaultThinkingLevel != nil,
+                                  latest.defaultThinkingLevel != clamped else { return }
+                            latest.defaultThinkingLevel = clamped
+                            var tx = Transaction()
+                            tx.disablesAnimations = true
+                            withTransaction(tx) {
+                                store.updateGroup(latest)
                             }
                         }
                     )
-                    if usesGlassInlineSegmented {
-                        LiquidGlassSegmentedControl(
-                            selection: intensityBinding,
-                            segments: levels.map {
-                                .init(option: $0, title: LocalizedStringKey($0.displayName))
-                            },
-                            size: .inline
-                        )
-                        .padding(.vertical, 4)
-                    } else {
-                        Picker("Intensity", selection: intensityBinding) {
-                            ForEach(levels, id: \.self) { level in
-                                Text(level.displayName).tag(level)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
                 }
 
                 // Context Limit
@@ -401,22 +361,6 @@ struct ModelGroupDetailView: View {
         // the iPadOS 27 abort described at ModelEntryDetailSheet
         // (ProviderInstanceDetailView.swift).
         .scrollDismissesKeyboard(.immediately)
-        .onAppear {
-            localThinkingLevel = group.defaultThinkingLevel
-        }
-        .onChange(of: group.defaultThinkingLevel) { newValue in
-            localThinkingLevel = newValue
-        }
-        .onDisappear {
-            // Flush any in-flight coalesced selection immediately if the user navigates back.
-            if let pending = localThinkingLevel,
-               var latest = store.group(for: groupId),
-               latest.defaultThinkingLevel != nil,
-               latest.defaultThinkingLevel != pending {
-                latest.defaultThinkingLevel = min(pending, groupMaxThinkingLevel(latest))
-                store.updateGroup(latest)
-            }
-        }
         .environment(\.editMode, $editMode)
         .sheet(isPresented: $showAddModels) {
             NavigationStack {
@@ -730,5 +674,82 @@ private struct ContextLimitSlider: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Self-contained reasoning intensity segmented row so tapping a segment only
+/// updates this lightweight view while the 120Hz GPU thumb glides, avoiding a
+/// frame-0/1 rebuild of the entire parent `ModelGroupDetailView` `List`.
+private struct GroupThinkingIntensityControl: View {
+    let persistedLevel: ThinkingLevel
+    let maxLevel: ThinkingLevel
+    let levels: [ThinkingLevel]
+    let usesGlassInlineSegmented: Bool
+    let onCommit: (ThinkingLevel) -> Void
+
+    @State private var localThinkingLevel: ThinkingLevel?
+    @State private var thinkingCommitToken: UInt = 0
+
+    private var displayedLevel: ThinkingLevel {
+        // [T-thinking-levels-data-driven] Snap stored/local level onto the
+        // nearest offered tier at or below it so the picker is never blank.
+        let current = localThinkingLevel ?? persistedLevel
+        if levels.contains(current) { return current }
+        return levels.last(where: { $0 <= current })
+            ?? levels.first
+            ?? current
+    }
+
+    var body: some View {
+        let intensityBinding = Binding<ThinkingLevel>(
+            get: { displayedLevel },
+            set: { level in
+                let clamped = min(level, maxLevel)
+                localThinkingLevel = clamped
+                thinkingCommitToken &+= 1
+                let token = thinkingCommitToken
+                // Defer store publication until after the 120Hz GPU
+                // segmented thumb glide finishes settling (onDisappear
+                // still flushes immediately if the user leaves early).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                    guard thinkingCommitToken == token else { return }
+                    onCommit(clamped)
+                }
+            }
+        )
+
+        Group {
+            if usesGlassInlineSegmented {
+                LiquidGlassSegmentedControl(
+                    selection: intensityBinding,
+                    segments: levels.map {
+                        .init(option: $0, title: LocalizedStringKey($0.displayName))
+                    },
+                    size: .inline
+                )
+                .padding(.vertical, 4)
+            } else {
+                Picker("Intensity", selection: intensityBinding) {
+                    ForEach(levels, id: \.self) { level in
+                        Text(level.displayName).tag(level)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+        .onAppear {
+            localThinkingLevel = persistedLevel
+        }
+        .onChange(of: persistedLevel) { newValue in
+            if localThinkingLevel != newValue {
+                localThinkingLevel = newValue
+            }
+        }
+        .onDisappear {
+            if let pending = localThinkingLevel, pending != persistedLevel {
+                thinkingCommitToken &+= 1
+                onCommit(min(pending, maxLevel))
+            }
+        }
     }
 }

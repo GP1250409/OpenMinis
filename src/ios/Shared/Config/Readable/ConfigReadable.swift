@@ -107,7 +107,7 @@ enum ConfigValueFormatter {
 /// `%n$@` placeholders only) plus its arguments. Names are frozen as literal
 /// text at write time; labels stay keys so the sentence re-renders in whatever
 /// language the UI uses later.
-struct ReadableLine: Codable, Hashable {
+struct ReadableLine: Codable, Hashable, Sendable {
     let key: String
     let args: [ReadableArg]
 
@@ -117,7 +117,7 @@ struct ReadableLine: Codable, Hashable {
     }
 }
 
-indirect enum ReadableArg: Codable, Hashable {
+indirect enum ReadableArg: Codable, Hashable, Sendable {
     /// Frozen literal: a group / model / provider name, a number, a URL.
     case text(String)
     /// Localization key, resolved at display time.
@@ -130,7 +130,7 @@ indirect enum ReadableArg: Codable, Hashable {
 }
 
 /// What the confirm sheet shows and the audit row persists (`readable` column).
-struct ReadableSummary: Codable, Hashable {
+struct ReadableSummary: Codable, Hashable, Sendable {
     /// Schema version of this JSON.
     var v: Int = 1
     /// UI language `text` was rendered in (informational).

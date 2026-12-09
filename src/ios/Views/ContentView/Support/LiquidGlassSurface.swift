@@ -1562,7 +1562,7 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
                 .foregroundStyle(isSelected ? appTheme.textPrimary : appTheme.textSecondary)
-                .animation(.interactiveSpring(response: 0.26, dampingFraction: 0.84), value: isSelected)
+                .transaction { $0.animation = nil }
                 .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(thumbShape)
@@ -1687,8 +1687,12 @@ private final class LiquidGlassSegmentedThumbUIView: UIView {
         let sizeChanged = abs(bounds.width - lastLayoutSize.width) > 0.5
             || abs(bounds.height - lastLayoutSize.height) > 0.5
         if sizeChanged {
+            let hadPriorLayout = lastLayoutSize.width > 1.0
             lastLayoutSize = bounds.size
-            applyGeometry(animated: false)
+            // Never abort an in-flight GPU spring slide on minor List cell
+            // relayout jitter; retarget smoothly from presentation position instead.
+            let isSliding = hadPriorLayout && thumbLayer.animation(forKey: "nagramSegmentSlide") != nil
+            applyGeometry(animated: isSliding)
         }
     }
 

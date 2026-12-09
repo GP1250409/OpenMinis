@@ -1,7 +1,7 @@
 import Foundation
 
 /// Who initiated the change.
-enum ConfigAuditActor: String, Codable {
+enum ConfigAuditActor: String, Codable, Sendable {
     /// LLM agent invoked `minis-config <topic> set …`.
     case agent
     /// User interacted with a Settings UI control directly (rare; only
@@ -15,7 +15,7 @@ enum ConfigAuditActor: String, Codable {
 }
 
 /// Final disposition of a config-change attempt.
-enum ConfigAuditStatus: String, Codable {
+enum ConfigAuditStatus: String, Codable, Sendable {
     /// Confirmed by user, value written successfully.
     case applied
     /// User tapped Cancel in the confirmation sheet.
@@ -34,7 +34,7 @@ enum ConfigAuditStatus: String, Codable {
 /// Rejected / timed-out attempts are also recorded so the user can see
 /// what the agent tried (transparency >> disk thrift). The store caps
 /// the table at 1000 most-recent rows.
-struct ConfigAuditEntry: Identifiable, Codable, Hashable {
+struct ConfigAuditEntry: Identifiable, Codable, Hashable, Sendable {
     let id: String                      // UUID
     let at: Date                        // when the attempt happened
     let actor: ConfigAuditActor

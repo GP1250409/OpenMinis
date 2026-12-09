@@ -119,6 +119,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 彻底根治推理强度与日志分段切换残余卡顿（子视图隔离 + 后台 WAL 异步读取 + 弹簧保活）
+- **问题根因**（复核 `dc3772b` 源码）：
+  1. `dc3772b` 的 CI (`48265277626`) 因 macOS runner 容量不足失败未产出 IPA，且其源码仍存在 3 处残余主线程卡顿风险：
+     - `LiquidGlassSegmentedControl` 点击后通过无延时 `DispatchQueue.main.async` 立即回写外部 binding，导致 `ModelGroupDetailView` 改写页面级 `@State localThinkingLevel` 立刻全量重建整张大 `List`（第 1 帧重建 + `0.32s` 写 store 第二次重建），且 `LogManagementView` 改写 `@State tab` / `displayedTab` 时连带重算包含 `logsBody` 在内的整棵视图树（并反复 `.filter` 过滤文件数组）。
+     - `LiquidGlassSegmentedControl` 文本 `.font(weight:)` 套了隐式弹簧动画，且 `LiquidGlassSegmentedThumbUIView.layoutSubviews()` 在宽/高微抖 `> 0.5pt` 时直接 `removeAnimation` 砍断进行中的 GPU 弹簧。
+     - `ConfigAuditView.reload()` 仍在 `@MainActor` 主线程同步查询 200 条 SQLite 记录并解码 `ReadableSummary` JSON，同时 `coarseRelativeTime` 逐行新建 `DateFormatter`。
+- **改动方案**：
+  1. **`LiquidGlassSurface.swift`**：分段按钮文字改用 `.transaction { $0.animation = nil }` 防止父 `List` cell 重测尺寸；`LiquidGlassSegmentedThumbUIView.layoutSubviews()` 在检测到 `nagramSegmentSlide` 正在滑行时不再中断移除，而是从当前 `presentation` 位置平滑续接弹簧。
+  2. **`ModelGroupDetailView.swift`**：将推理强度选择器与 `@State localThinkingLevel` / `0.32s` 防抖提交 / `onDisappear` flush 抽离至独立轻量子视图 `GroupThinkingIntensityControl`，点击分段时外层 `ModelGroupDetailView` 与 `List` 0 次重建。
+  3. **`LogManagementView.swift`**：`LogManagementViewModel.loadAsync()` 在后台线程一次预分组 `runningFiles` / `crashFiles` 为存储属性；拆分独立的 `LogFilesListView` 与 `LogManagementView` 的 Tab 状态彻底隔离，切换 Tab 仅更新 GPU 合成层 `opacity` / `allowsHitTesting`，双 `List` 0 次重建。
+  4. **`ConfigAuditLog.swift` + `ConfigAuditView.swift` + `ConfigAuditEntry.swift` + `ConfigReadable.swift`**：补齐 `Sendable` 声明；新增 `ConfigAuditLog.loadSnapshotAsync(limit:scope:)` 通过 `Task.detached` 打开独立 `SQLITE_OPEN_READONLY` WAL 只读连接在后台完成 SQLite 查询与 JSON 解码；`ConfigAuditView` 全面切换至 `reloadAsync()` 并复用静态 `shortDateFormatter`。
+  5. **`scripts/nagram_optics_menu_regression.py`**：新增第 43 项接线契约。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 方案 A 零同框胶囊转场（含 Push/Pop 对称标题胶囊）+ 全站搜索栏 14pt 上下对称间距
 - **问题根因**（对照 `NextAlone/Nagram-iOS` `NavigationBarTransitionLayer` / `NavigationBarPlatterTransitionView` 源码及三张 `@3x` 实机截图像素实测）：
   1. **转场中两屏胶囊可能同框或重影**：

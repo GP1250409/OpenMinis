@@ -27,7 +27,7 @@ struct ConfigAuditView: View {
                     if !entries.isEmpty {
                         Button("Clear All", role: .destructive) {
                             ConfigAuditLog.shared.clearAll()
-                            reload()
+                            Task { await reloadAsync() }
                         }
                         .font(.footnote)
                     }
@@ -55,9 +55,11 @@ struct ConfigAuditView: View {
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard !Task.isCancelled else { return }
             }
-            reload()
+            await reloadAsync()
         }
-        .onChange(of: log.revision) { _ in reload() }
+        .onChange(of: log.revision) { _ in
+            Task { await reloadAsync() }
+        }
         .alert(item: $revertResult) { msg in
             Alert(title: Text(msg.title), message: Text(msg.body),
                   dismissButton: .default(Text("OK")))
@@ -80,9 +82,16 @@ struct ConfigAuditView: View {
         }
     }
 
+    @MainActor
+    private func reloadAsync() async {
+        let snapshot = await ConfigAuditLog.shared.loadSnapshotAsync(limit: 200)
+        guard !Task.isCancelled else { return }
+        entries = snapshot.entries
+        usage = snapshot.usage
+    }
+
     private func reload() {
-        entries = ConfigAuditLog.shared.recent(limit: 200)
-        usage = ConfigAuditLog.shared.usage()
+        Task { await reloadAsync() }
     }
 
     @ViewBuilder
@@ -162,6 +171,13 @@ struct ConfigAuditView: View {
         .padding(.vertical, 4)
     }
 
+    private static let shortDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .short
+        f.timeStyle = .none
+        return f
+    }()
+
     /// Coarse, static relative time. Computed once per `reload()` —
     /// no Timer-driven updates. Buckets: just-now / N min ago /
     /// N hr ago / yesterday / absolute date.
@@ -183,10 +199,7 @@ struct ConfigAuditView: View {
         if cal.isDateInYesterday(date) {
             return AppLocalized("Yesterday")
         }
-        let f = DateFormatter()
-        f.dateStyle = .short
-        f.timeStyle = .none
-        return f.string(from: date)
+        return Self.shortDateFormatter.string(from: date)
     }
 
     private func displayJSON(_ json: String) -> String {
