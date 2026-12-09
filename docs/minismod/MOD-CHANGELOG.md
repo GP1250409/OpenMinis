@@ -119,6 +119,15 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 分段滑块升级 120Hz GPU `CASpringAnimation` + 点击用户消息显示时间单帧零抖动
+- **问题根因**（实机验收 `d32d2f5` 与 `点击发送消息显示时间页面抖动.MP4` 反馈）：
+  1. **日志与推理强度分段选择仍有轻微卡顿**：`LiquidGlassSegmentedControl` 仍依赖 SwiftUI 主线程 `.offset` 动画，而 `ModelGroupDetailView`（`0.08s`）与 `LogManagementView`（`0.06s`）在滑块滑行中途触发 `ProviderConfigStore.updateGroup` / 首次挂载 `ConfigAuditView`，造成主线程抢帧。
+  2. **点击已发消息显示/隐藏时间页面抖动**：`BridgedWholeMessageV3.toggleUserTimestamp()` 在第 0 帧先翻转 `bridge.showUsage`，再通过 `NotificationCenter.receive(on: DispatchQueue.main)` 延迟到第 1 帧才执行 `reconfigureUserTimestampCell`；第 0 帧新内容在旧高度 cell 内垂直居中使气泡跳动 ±11pt，第 1 帧 `ds.apply` 又先回退估算高度再自测高且未做 `preResizeOffset` / `cardAnchorPlan` 锚定。
+- **改动方案**：
+  1. **`LiquidGlassSurface.swift` + `ModelGroupDetailView.swift` + `LogManagementView.swift`**：将 `LiquidGlassSegmentedControl` 滑块升级为纯 UIKit 渲染服务层 `LiquidGlassSegmentedThumbUIView`（`CASpringAnimation(keyPath: "position")` + `120Hz CAFrameRateRange`），点击瞬间先向 GPU 渲染服务提交弹簧动画再于下一周期提交外部 binding，全 App 5 处分段控件彻底免疫主线程 SwiftUI `List` 重建；同时将推理强度 store 写入与日志「配置变更」首次挂载分别顺延至滑块落地后（`0.32s` / `0.26s`）。
+  2. **`MessageListInfrastructure.swift` + `MessageListV3Coordinator+BridgeUpdates.swift` + `BridgedWholeMessageV3.swift` + `MessageListV3Coordinator+FooterHeight.swift`**：新增直连回调 `CellStateBridgeV2.onToggleUserTimestamp` → `toggleUserTimestampInPlace(messageId:)`，彻底消除异步 `NotificationCenter` 跳帧，在同一 RunLoop 周期内原子完成状态切换、精确自测高、`ToggleAnchorMath.preResizeOffset` 预钳位、`setMeasuredHeight` 布局与 `cardAnchorPlan` 像素锁顶，消除 ±11pt 双段抖动。
+  3. **`scripts/nagram_optics_menu_regression.py`**：新增第 41 项接线契约。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 对齐 Nagram 交互式右滑返回与导航栏胶囊转场动画
 - **问题根因**（对比 `minismod转场胶囊动画.MP4` 与 `nagram转场胶囊动画.MP4`）：
   1. **1.6s 安全兜底在慢速手势拖拽中途提前销毁转场层**：`NagramMainNavPlatterCoordinator` 与 `NagramSettingsGlassHold` 在转场启动瞬间即启动 1.6s 定时器，未区分 `isInteractive == true`；实机慢速右滑返回超过 1.6s 时 `activePlatterView` 被提前拆除。

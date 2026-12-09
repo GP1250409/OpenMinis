@@ -84,10 +84,10 @@ struct LogManagementView: View {
                 tabSwitchToken &+= 1
                 let token = tabSwitchToken
                 if next == "config-audit", !hasMountedAuditTab {
-                    // Defer initial ConfigAuditView mount slightly off frame 0 so
-                    // the segmented thumb launches at full 60/120fps without a
-                    // synchronous List + SQLite stall on the tap frame.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                    // Defer initial ConfigAuditView mount until after the 120Hz
+                    // GPU segmented thumb glide settles so the first switch
+                    // never stalls mid-flight on List + SQLite initialization.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
                         guard tabSwitchToken == token else { return }
                         var tx = Transaction()
                         tx.disablesAnimations = true

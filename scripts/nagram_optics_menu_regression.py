@@ -881,6 +881,17 @@ def check_wiring_contracts():
          and '.environment(\\.horizontalSizeClass, horizontalSizeClass)' in toolbar_host
          and '@Environment(\\.nagramSuppressGlassSurface) private var suppressGlassSurface' in surface,
          'Interactive Home<->Chat and Settings swipe-back keep all top glass capsules pinned stationary above sliding pages without premature 1.6s teardown, morph/dematerialize synchronously on release, forward horizontalSizeClass to title slices, and use direct 0ms UIKit edge button holds without mid-layout @Published writes'),
+        # 41. Pure-UIKit 120Hz GPU CASpringAnimation segmented thumb (zero stutter on Logs & Reasoning Intensity) + single-pass zero-bounce user timestamp toggle
+        ('private final class LiquidGlassSegmentedThumbUIView: UIView' in surface
+         and 'CASpringAnimation(keyPath: "position")' in surface
+         and 'func animateAndDeferCommit(index: Int, commit: @escaping () -> Void)' in surface
+         and 'deadline: .now() + 0.32' in model_group_detail
+         and 'deadline: .now() + 0.26' in log_mgmt
+         and 'var onToggleUserTimestamp: (() -> Void)?' in read('Agent/MessageList/MessageListInfrastructure.swift')
+         and 'func toggleUserTimestampInPlace(messageId: UUID)' in footer_height_v3
+         and 'ToggleAnchorMath.cardAnchorPlan(' in footer_height_v3
+         and 'bridge.onToggleUserTimestamp = (message.role == .user && !message.isQueued)' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+BridgeUpdates.swift'),
+         'LiquidGlassSegmentedControl runs its sliding thumb via a 120Hz GPU render-server CASpringAnimation with post-glide store/tab deferral, and user message timestamp toggle executes in a single synchronous zero-bounce layout pass'),
     ]
 
     for ok, msg in checks:

@@ -1459,16 +1459,24 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
     var size: Size = .pageHeader
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTheme) private var appTheme
+    @StateObject private var thumbDriver = LiquidGlassSegmentedThumbDriver()
+    @State private var optimisticIndex: Int? = nil
 
     private var selectedIndex: Int? {
         segments.firstIndex(where: { $0.option == selection })
+    }
+
+    private var activeIndex: Int? {
+        if let optimisticIndex, optimisticIndex >= 0, optimisticIndex < segments.count {
+            return optimisticIndex
+        }
+        return selectedIndex
     }
 
     var body: some View {
         let outerRadius = size.trackHeight * 0.5
         let innerRadius = max(8, outerRadius - size.trackPadding)
         let trackShape = RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
-        let thumbShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
         let trackFill: Color = !appTheme.isDefault
             ? appTheme.controlFill.opacity(colorScheme == .dark ? 0.85 : 0.90)
             : (colorScheme == .dark
@@ -1479,44 +1487,41 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
             : (colorScheme == .dark
                 ? Color.white.opacity(0.10)
                 : Color.black.opacity(0.06))
-        let thumbFill: Color = !appTheme.isDefault
-            ? appTheme.groupedCardBg
+        let thumbFillUIColor: UIColor = !appTheme.isDefault
+            ? appTheme.groupedCardBgUIColor
             : (colorScheme == .dark
-                ? Color.white.opacity(0.19)
-                : Color(uiColor: .secondarySystemGroupedBackground))
-        let thumbStroke: Color = !appTheme.isDefault
-            ? appTheme.separator.opacity(0.45)
+                ? UIColor(white: 1.0, alpha: 0.19)
+                : UIColor.secondarySystemGroupedBackground)
+        let thumbStrokeUIColor: UIColor = !appTheme.isDefault
+            ? appTheme.separatorUIColor.withAlphaComponent(0.45)
             : (colorScheme == .dark
-                ? Color.white.opacity(0.16)
-                : Color.black.opacity(0.05))
-        let thumbShadow: Color = colorScheme == .dark
-            ? Color.black.opacity(0.28)
-            : Color.black.opacity(0.08)
+                ? UIColor(white: 1.0, alpha: 0.16)
+                : UIColor(white: 0.0, alpha: 0.05))
+        let thumbShadowUIColor: UIColor = colorScheme == .dark
+            ? UIColor(white: 0.0, alpha: 0.28)
+            : UIColor(white: 0.0, alpha: 0.08)
 
         ZStack(alignment: .leading) {
-            // Persistent GPU-interpolated sliding thumb: never torn down across
-            // ForEach branches (unlike matchedGeometryEffect inside a List cell),
-            // so parent store updates cannot hitch or cancel mid-flight slides.
-            if let idx = selectedIndex, !segments.isEmpty {
-                GeometryReader { geo in
-                    let count = CGFloat(segments.count)
-                    let totalSpacing = size.trackPadding * CGFloat(max(0, segments.count - 1))
-                    let segWidth = max(0, (geo.size.width - totalSpacing) / count)
-                    let offsetX = CGFloat(idx) * (segWidth + size.trackPadding)
-                    thumbShape
-                        .fill(thumbFill)
-                        .overlay(thumbShape.strokeBorder(thumbStroke, lineWidth: 0.5))
-                        .shadow(color: thumbShadow, radius: 6, x: 0, y: 2)
-                        .frame(width: segWidth, height: geo.size.height)
-                        .offset(x: offsetX)
-                        .animation(.interactiveSpring(response: 0.26, dampingFraction: 0.84), value: idx)
-                }
-                .allowsHitTesting(false)
-            }
+            // Pure UIKit render-server GPU sliding thumb (`CASpringAnimation` on
+            // `CALayer.position`): runs at locked 120Hz on backboardd, completely
+            // immune to main-thread SwiftUI List diffs or store updates.
+            LiquidGlassSegmentedThumbView(
+                driver: thumbDriver,
+                selectedIndex: activeIndex ?? 0,
+                segmentCount: max(1, segments.count),
+                spacing: size.trackPadding,
+                cornerRadius: innerRadius,
+                fillColor: thumbFillUIColor,
+                strokeColor: thumbStrokeUIColor,
+                shadowColor: thumbShadowUIColor,
+                isHidden: activeIndex == nil || segments.isEmpty,
+                isDark: colorScheme == .dark
+            )
+            .allowsHitTesting(false)
 
             HStack(spacing: size.trackPadding) {
-                ForEach(segments) { seg in
-                    segmentButton(seg, innerRadius: innerRadius)
+                ForEach(Array(segments.enumerated()), id: \.element.id) { index, seg in
+                    segmentButton(seg, index: index, innerRadius: innerRadius)
                 }
             }
         }
@@ -1524,32 +1529,262 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
         .frame(height: size.trackHeight)
         .background(trackFill, in: trackShape)
         .overlay(trackShape.strokeBorder(trackStroke, lineWidth: 0.5))
+        .onChange(of: selection) { _ in
+            let nextIdx = selectedIndex
+            if optimisticIndex != nextIdx {
+                optimisticIndex = nextIdx
+                if let nextIdx {
+                    thumbDriver.animateTo(index: nextIdx)
+                }
+            }
+        }
     }
 
-    private func segmentButton(_ segment: Segment, innerRadius: CGFloat) -> some View {
-        let isSelected = (selection == segment.option)
+    private func segmentButton(_ segment: Segment, index: Int, innerRadius: CGFloat) -> some View {
+        let isSelected = (activeIndex == index)
         let thumbShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
 
         return Button {
-            guard selection != segment.option else { return }
-            // Do NOT wrap the external binding write in a global `withAnimation`:
-            // parent bindings often mutate `@ObservedObject` stores whose
-            // `objectWillChange` would otherwise animate the entire enclosing List.
-            // The sliding thumb and label weight animate locally via `.animation(..., value:)`.
-            selection = segment.option
+            guard activeIndex != index else { return }
+            // Launch the GPU render-server CASpringAnimation synchronously BEFORE
+            // writing the external SwiftUI binding on the next runloop turn, so
+            // frame 0 of the thumb glide is never delayed by parent List diffs.
+            optimisticIndex = index
+            let targetOption = segment.option
+            thumbDriver.animateAndDeferCommit(index: index) {
+                if selection != targetOption {
+                    selection = targetOption
+                }
+            }
         } label: {
             Text(segment.title)
                 .font(.system(size: size.fontSize, weight: isSelected ? .semibold : .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
                 .foregroundStyle(isSelected ? appTheme.textPrimary : appTheme.textSecondary)
-                .animation(.easeOut(duration: 0.18), value: isSelected)
+                .animation(.interactiveSpring(response: 0.26, dampingFraction: 0.84), value: isSelected)
                 .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(thumbShape)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+}
+
+@MainActor
+private final class LiquidGlassSegmentedThumbDriver: ObservableObject {
+    weak var hostView: LiquidGlassSegmentedThumbUIView?
+    private var commitGeneration: UInt = 0
+    private var pendingCommit: (() -> Void)?
+
+    func animateTo(index: Int) {
+        hostView?.select(index: index, animated: true)
+    }
+
+    func animateAndDeferCommit(index: Int, commit: @escaping () -> Void) {
+        hostView?.select(index: index, animated: true)
+        commitGeneration &+= 1
+        let token = commitGeneration
+        pendingCommit = commit
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.commitGeneration == token else { return }
+                let action = self.pendingCommit
+                self.pendingCommit = nil
+                action?()
+            }
+        }
+    }
+}
+
+private final class LiquidGlassSegmentedThumbUIView: UIView {
+    private let thumbLayer = CALayer()
+    private var selectedIndex: Int = 0
+    private var segmentCount: Int = 1
+    private var spacing: CGFloat = 4.0
+    private var thumbCornerRadius: CGFloat = 17.0
+    private var lastLayoutSize: CGSize = .zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        clipsToBounds = false
+        isUserInteractionEnabled = false
+
+        thumbLayer.cornerCurve = .continuous
+        thumbLayer.borderWidth = 0.5
+        thumbLayer.shadowOpacity = 1.0
+        thumbLayer.shadowRadius = 6.0
+        thumbLayer.shadowOffset = CGSize(width: 0, height: 2)
+        thumbLayer.actions = [
+            "position": NSNull(),
+            "bounds": NSNull(),
+            "backgroundColor": NSNull(),
+            "borderColor": NSNull(),
+            "shadowPath": NSNull(),
+            "shadowColor": NSNull(),
+            "cornerRadius": NSNull(),
+            "hidden": NSNull()
+        ]
+        layer.addSublayer(thumbLayer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func configure(
+        selectedIndex: Int,
+        segmentCount: Int,
+        spacing: CGFloat,
+        cornerRadius: CGFloat,
+        fillColor: UIColor,
+        strokeColor: UIColor,
+        shadowColor: UIColor,
+        isHidden: Bool,
+        isDark: Bool
+    ) {
+        let clampedCount = max(1, segmentCount)
+        let clampedIndex = max(0, min(clampedCount - 1, selectedIndex))
+        let styleTraits = UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
+        let indexChanged = (self.selectedIndex != clampedIndex)
+        let geometryChanged = (self.segmentCount != clampedCount)
+            || abs(self.spacing - spacing) > 0.1
+            || abs(self.thumbCornerRadius - cornerRadius) > 0.1
+
+        self.segmentCount = clampedCount
+        self.spacing = spacing
+        self.thumbCornerRadius = cornerRadius
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        thumbLayer.isHidden = isHidden
+        thumbLayer.cornerRadius = cornerRadius
+        thumbLayer.backgroundColor = fillColor.resolvedColor(with: styleTraits).cgColor
+        thumbLayer.borderColor = strokeColor.resolvedColor(with: styleTraits).cgColor
+        thumbLayer.shadowColor = shadowColor.resolvedColor(with: styleTraits).cgColor
+        CATransaction.commit()
+
+        if indexChanged {
+            select(index: clampedIndex, animated: lastLayoutSize.width > 1.0 && !geometryChanged)
+        } else if geometryChanged && lastLayoutSize.width > 1.0 {
+            applyGeometry(animated: false)
+        }
+    }
+
+    func select(index: Int, animated: Bool) {
+        let clamped = max(0, min(max(1, segmentCount) - 1, index))
+        let changed = (selectedIndex != clamped)
+        selectedIndex = clamped
+        guard bounds.width > 1.0, bounds.height > 1.0 else { return }
+        applyGeometry(animated: animated && changed)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 1.0, bounds.height > 1.0 else { return }
+        let sizeChanged = abs(bounds.width - lastLayoutSize.width) > 0.5
+            || abs(bounds.height - lastLayoutSize.height) > 0.5
+        if sizeChanged {
+            lastLayoutSize = bounds.size
+            applyGeometry(animated: false)
+        }
+    }
+
+    private func targetRect(for index: Int) -> CGRect {
+        let count = CGFloat(max(1, segmentCount))
+        let totalSpacing = spacing * CGFloat(max(0, segmentCount - 1))
+        let segWidth = max(0, (bounds.width - totalSpacing) / count)
+        let isRTL = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let visualIndex = isRTL ? (max(1, segmentCount) - 1 - index) : index
+        let x = CGFloat(visualIndex) * (segWidth + spacing)
+        return CGRect(x: x, y: 0, width: segWidth, height: bounds.height)
+    }
+
+    private func applyGeometry(animated: Bool) {
+        let rect = targetRect(for: selectedIndex)
+        let targetBounds = CGRect(origin: .zero, size: rect.size)
+        let targetPos = CGPoint(x: rect.midX, y: rect.midY)
+        let shadowPath = UIBezierPath(roundedRect: targetBounds, cornerRadius: thumbCornerRadius).cgPath
+
+        if animated {
+            let fromPos = thumbLayer.presentation()?.position ?? thumbLayer.position
+            let anim = CASpringAnimation(keyPath: "position")
+            anim.fromValue = NSValue(cgPoint: fromPos)
+            anim.toValue = NSValue(cgPoint: targetPos)
+            anim.mass = 1.0
+            anim.stiffness = 400.0
+            anim.damping = 30.0
+            anim.initialVelocity = 0.0
+            anim.duration = anim.settlingDuration
+            anim.fillMode = .backwards
+            if #available(iOS 15.0, *) {
+                anim.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            }
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            thumbLayer.bounds = targetBounds
+            thumbLayer.position = targetPos
+            thumbLayer.shadowPath = shadowPath
+            CATransaction.commit()
+
+            thumbLayer.add(anim, forKey: "nagramSegmentSlide")
+        } else {
+            thumbLayer.removeAnimation(forKey: "nagramSegmentSlide")
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            thumbLayer.bounds = targetBounds
+            thumbLayer.position = targetPos
+            thumbLayer.shadowPath = shadowPath
+            CATransaction.commit()
+        }
+    }
+}
+
+private struct LiquidGlassSegmentedThumbView: UIViewRepresentable {
+    let driver: LiquidGlassSegmentedThumbDriver
+    let selectedIndex: Int
+    let segmentCount: Int
+    let spacing: CGFloat
+    let cornerRadius: CGFloat
+    let fillColor: UIColor
+    let strokeColor: UIColor
+    let shadowColor: UIColor
+    let isHidden: Bool
+    let isDark: Bool
+
+    func makeUIView(context: Context) -> LiquidGlassSegmentedThumbUIView {
+        let view = LiquidGlassSegmentedThumbUIView()
+        driver.hostView = view
+        view.configure(
+            selectedIndex: selectedIndex,
+            segmentCount: segmentCount,
+            spacing: spacing,
+            cornerRadius: cornerRadius,
+            fillColor: fillColor,
+            strokeColor: strokeColor,
+            shadowColor: shadowColor,
+            isHidden: isHidden,
+            isDark: isDark
+        )
+        return view
+    }
+
+    func updateUIView(_ uiView: LiquidGlassSegmentedThumbUIView, context: Context) {
+        driver.hostView = uiView
+        uiView.configure(
+            selectedIndex: selectedIndex,
+            segmentCount: segmentCount,
+            spacing: spacing,
+            cornerRadius: cornerRadius,
+            fillColor: fillColor,
+            strokeColor: strokeColor,
+            shadowColor: shadowColor,
+            isHidden: isHidden,
+            isDark: isDark
+        )
     }
 }
 

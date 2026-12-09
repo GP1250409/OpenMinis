@@ -144,6 +144,131 @@ extension CollectionViewMessageListV3.Coordinator {
 
         // MARK: - In-place timestamp / usage toggle re-measure (zero viewport jump)
 
+        /// Single-pass synchronous user-bubble timestamp toggle. Flips
+        /// `bridge.showUsage`, re-measures the cell's exact fitted height,
+        /// pre-clamps `contentOffset`, installs the measured height, and pins
+        /// the tapped bubble's screen top (`anchorY`) all in ONE RunLoop turn —
+        /// eliminating the 1-frame vertical bounce caused by the async
+        /// `NotificationCenter.receive(on: .main)` hop.
+        func toggleUserTimestampInPlace(messageId: UUID) {
+            guard let bridge = cellBridges[messageId] else { return }
+            if bridge.showUsage {
+                withAnimation(.easeInOut(duration: 0.14)) {
+                    bridge.usageContentVisible = false
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+                    guard let self,
+                          let current = self.cellBridges[messageId],
+                          current.showUsage,
+                          !current.usageContentVisible else { return }
+                    self.applyUserTimestampResize(messageId: messageId, show: false)
+                }
+            } else {
+                applyUserTimestampResize(messageId: messageId, show: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+                    guard let self,
+                          let current = self.cellBridges[messageId],
+                          current.showUsage else { return }
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        current.usageContentVisible = true
+                    }
+                }
+            }
+        }
+
+        private func applyUserTimestampResize(messageId: UUID, show: Bool) {
+            guard let bridge = cellBridges[messageId],
+                  let cv = viewController?.collectionView,
+                  let layout = viewController?.messageListLayout,
+                  let ds = dataSource else { return }
+            let wholeItem = MessageListItem.wholeMessage(messageId)
+            guard let idx = ds.snapshot().indexOfItem(wholeItem) else { return }
+            let ip = IndexPath(item: idx, section: 0)
+
+            guard let cell = cv.cellForItem(at: ip) as? SelfSizingCell,
+                  let oldAttrs = layout.layoutAttributesForItem(at: ip)?.copy() as? UICollectionViewLayoutAttributes else {
+                bridge.showUsage = show
+                if !show { bridge.usageContentVisible = false }
+                invalidateFooterHeightCaches(messageId: messageId)
+                _ = reconfigureUserTimestampCell(messageId: messageId)
+                return
+            }
+
+            let oldHeight = oldAttrs.frame.height
+            let anchorY = oldAttrs.frame.minY - cv.contentOffset.y
+            let userHoldsOffset = cv.isTracking || cv.isDecelerating
+            let minOff = -cv.adjustedContentInset.top
+            let oldMaxOff = cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom
+
+            let anchorToken = layout.beginTopAnchor(index: idx)
+            let wasSuppressed = layout.suppressContentOffsetAdjustment
+            layout.suppressContentOffsetAdjustment = true
+
+            var fittedHeight: CGFloat = 0
+            UIView.performWithoutAnimation {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                var noAnim = Transaction(animation: nil)
+                noAnim.disablesAnimations = true
+                withTransaction(noAnim) {
+                    bridge.showUsage = show
+                    if !show { bridge.usageContentVisible = false }
+                    layout.invalidateHeight(at: idx)
+                    self.configureCell(cell, item: wholeItem, indexPath: ip)
+                }
+                cell.contentView.setNeedsLayout()
+                cell.contentView.layoutIfNeeded()
+                cell.clearCachedHeight()
+                fittedHeight = cell.preferredLayoutAttributesFitting(oldAttrs).size.height
+                CATransaction.commit()
+            }
+
+            if !userHoldsOffset, fittedHeight.isFinite, fittedHeight > 1 {
+                let predictedMax = ToggleAnchorMath.predictedMaxOffset(
+                    currentMaxOffset: oldMaxOff,
+                    heightDelta: fittedHeight - oldHeight
+                )
+                let pre = ToggleAnchorMath.preResizeOffset(
+                    idealOffset: cv.contentOffset.y,
+                    predictedMaxOffset: predictedMax,
+                    minOffset: minOff
+                )
+                if abs(pre - cv.contentOffset.y) > 0.5 {
+                    cv.contentOffset = CGPoint(x: cv.contentOffset.x, y: pre)
+                }
+            }
+
+            UIView.performWithoutAnimation {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                if fittedHeight.isFinite, fittedHeight > 1 {
+                    layout.setMeasuredHeight(fittedHeight, at: idx)
+                }
+                layout.invalidateLayout()
+                (cv as? NoAnimationCollectionView)?.animatesNextLayoutPass = false
+                cv.layoutIfNeeded()
+
+                if !userHoldsOffset, let newFrame = cv.layoutAttributesForItem(at: ip)?.frame {
+                    let newMaxOff = cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom
+                    let plan = ToggleAnchorMath.cardAnchorPlan(
+                        newMinY: newFrame.minY,
+                        anchorY: anchorY,
+                        minOffset: minOff,
+                        maxOffset: newMaxOff
+                    )
+                    if abs(plan.offset - cv.contentOffset.y) > 0.5 {
+                        cv.contentOffset = CGPoint(x: cv.contentOffset.x, y: plan.offset)
+                    }
+                }
+                CATransaction.commit()
+            }
+
+            layout.suppressContentOffsetAdjustment = wasSuppressed
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak layout] in
+                layout?.endTopAnchor(token: anchorToken)
+            }
+        }
+
         /// Re-measures a user message's `.wholeMessage` cell in place when its
         /// tap-to-reveal timestamp capsule toggles. Parks a token-owned top
         /// anchor and suppresses visible-cell `contentOffsetAdjustment` during

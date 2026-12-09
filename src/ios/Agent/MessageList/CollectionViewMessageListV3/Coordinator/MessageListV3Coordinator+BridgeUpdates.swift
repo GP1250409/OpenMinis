@@ -121,6 +121,12 @@ extension CollectionViewMessageListV3.Coordinator {
                 self.compactSummaryPresenter.summary = summary
             }
 
+            bridge.onToggleUserTimestamp = (message.role == .user && !message.isQueued)
+                ? { [weak self] in
+                    self?.toggleUserTimestampInPlace(messageId: message.id)
+                }
+                : nil
+
             if message.isCompactedHistory || message.role == .compactDivider || message.role == .systemInfo {
                 bridge.onRetry = nil; bridge.onEdit = nil; bridge.onCompact = nil
                 bridge.onDeleteFrom = nil

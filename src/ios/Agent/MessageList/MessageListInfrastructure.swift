@@ -1371,4 +1371,7 @@ final class CellStateBridgeV2: ObservableObject {
     @Published var usageContentVisible: Bool = false
     /// Compact summary — presented from overlay outside cell tree for animation.
     var onShowCompactSummary: ((String) -> Void)?
+    /// Direct single-pass user timestamp toggle (bypasses async NotificationCenter
+    /// hop so content flip and cell height resize land in the exact same frame).
+    var onToggleUserTimestamp: (() -> Void)?
 }

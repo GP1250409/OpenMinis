@@ -76,6 +76,10 @@ struct BridgedWholeMessageV3: View {
 
     private func toggleUserTimestamp() {
         guard message.role == .user, !message.isQueued else { return }
+        if let onToggle = bridge.onToggleUserTimestamp {
+            onToggle()
+            return
+        }
         let userInfo: [AnyHashable: Any] = ["messageId": message.id]
         if bridge.showUsage {
             withAnimation(.easeInOut(duration: 0.15)) { bridge.usageContentVisible = false }

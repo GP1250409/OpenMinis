@@ -303,10 +303,10 @@ struct ModelGroupDetailView: View {
                             localThinkingLevel = clamped
                             thinkingCommitToken &+= 1
                             let token = thinkingCommitToken
-                            // Defer store publication off the tap frame so the
-                            // segmented thumb glides at full 60/120fps without
-                            // synchronous List re-diffing from ProviderConfigStore.
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                            // Defer store publication until after the 120Hz GPU
+                            // segmented thumb glide finishes settling (onDisappear
+                            // still flushes immediately if the user leaves early).
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
                                 guard thinkingCommitToken == token,
                                       var latest = store.group(for: groupId),
                                       latest.defaultThinkingLevel != nil,
