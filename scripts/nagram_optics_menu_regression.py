@@ -949,7 +949,8 @@ def check_wiring_contracts():
          'The rounded chat composer uses the existing iridescent switch on both render paths, keeping its continuous outline'),
         # 48. The first real touch after a completed Chat -> Home pop can end the visual hold.
         (re.search(r'nagramSettings_hitTest\(_ point:[\s\S]*?if event\?\.type == \.touches[\s\S]*?\.releaseHomeHoldForTouch\(at: point[\s\S]*?let hit = self\.nagramSettings_hitTest\(point', settings_chrome) is not None
-         and 'else if isPopChatToHome && !isCancelled {' in settings_chrome
+         and 'let returnedToHome = isPopChatToHome && !isCancelled' in settings_chrome
+         and 'if !platterView.isAnimating || !returnedToHome {' in settings_chrome
          and 'self.didCompleteHomePop = true' in settings_chrome
          and 'guard didCompleteHomePop, isPopping, !isInteractiveTransition,' in settings_chrome
          and 'button.accessibilityIdentifier?.hasPrefix("home.nav.") == true' in settings_chrome
@@ -957,6 +958,27 @@ def check_wiring_contracts():
          and 'finishHandover(deferPlatterRemoval: true)' in settings_chrome
          and re.search(r'restoreHomeBarButtons\(\)\n        if let platterView = activePlatterView[\s\S]*?platterView\.isHidden = true\n                DispatchQueue\.main\.async', settings_chrome) is not None,
          'After a committed return to Home, the real capsule is restored before UIKit resolves the same touch; the abandoned visual overlay detaches out of hit-testing'),
+        # 49. Settings back and trailing hosts restore the real controls without relayout in hitTest.
+        (settings_chrome.count('if event?.type == .touches, isHeldByTransition, !isHidden,') == 2
+         and settings_chrome.count('self?.interrupt(fromHitTest: true)') == 2
+         and 'guard isHeld, !fromHitTest || isSettledLingering else { return }' in settings_chrome
+         and 'self?.finishPlatterHandover(fromHitTest: fromHitTest)' in settings_chrome
+         and re.search(r'func finishPlatterHandover\(fromHitTest:[\s\S]*?platterView\.isHidden = true\n                DispatchQueue\.main\.async[\s\S]*?if !fromHitTest \{\n            persistentBackButton\?\.transform = \.identity\n            layoutBackdrop\(\)', settings_chrome) is not None
+         and 'let shouldShow = hasBack && !barHidden && !searchActive' in settings_chrome
+         and 'button.isUserInteractionEnabled = shouldShow && contentAlpha' not in settings_chrome,
+         'Settings controls stay hittable independently of title alpha; hit-testing does not relayout or remove the overlay synchronously'),
+        # 50. One queued back tap, bound to the intended destination and dropped on cancellation.
+        ('self.requestBack(on: nav)' in settings_chrome
+         and 'pendingBackRequest == nil' in settings_chrome
+         and 'guard !coordinator.isInteractive,' in settings_chrome
+         and 'coordinator.viewController(forKey: .to) === target else { return }' in settings_chrome
+         and 'self?.completeBackRequest(request, on: nav, target: target, cancelled: cancelled, deadline: deadline)' in settings_chrome
+         and 'CACurrentMediaTime() < deadline' in settings_chrome
+         and 'if let transition = nav.transitionCoordinator {' in settings_chrome
+         and 'guard pendingBackRequest == request else { return }' in settings_chrome
+         and 'guard !cancelled, enabled, let nav, self.nav === nav, let target,' in settings_chrome
+         and 'nav.topViewController === target, nav.viewControllers.count > 1' in settings_chrome,
+         'An overlapping back tap is consumed once only if UIKit commits the exact destination and the destination remains in the foreground'),
     ]
 
     for ok, msg in checks:

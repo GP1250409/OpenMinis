@@ -417,7 +417,8 @@ final class NagramSettingsTrailingHostView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        if isHeldByTransition, !isHidden, alpha > 0.01, self.point(inside: point, with: event) {
+        if event?.type == .touches, isHeldByTransition, !isHidden,
+           alpha > 0.01, self.point(inside: point, with: event) {
             onTouchDuringHold?()
         }
         return super.hitTest(point, with: event)
@@ -1009,7 +1010,8 @@ final class NagramSettingsBackCapsuleButton: UIControl {
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        if isHeldByTransition, !isHidden, alpha > 0.01, self.point(inside: point, with: event) {
+        if event?.type == .touches, isHeldByTransition, !isHidden,
+           alpha > 0.01, self.point(inside: point, with: event) {
             onTouchDuringHold?()
         }
         return super.hitTest(point, with: event)
@@ -1662,6 +1664,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private var enabled: Bool = false
     private var edgeEffectView: NagramEdgeEffectUIView?
     private var persistentBackButton: NagramSettingsBackCapsuleButton?
+    private var pendingBackRequest: UUID?
     private var isAnimatingBackTransition = false
     private var transparentAppearance: UINavigationBarAppearance?
     private var savedStandardAppearance: UINavigationBarAppearance?
@@ -1869,6 +1872,7 @@ private final class NagramSettingsNavBackdropAttachment {
                     bar.compactScrollEdgeAppearance = self.savedCompactScrollEdgeAppearance
                 }
                 self.removeStationaryEdgeEffect()
+                self.pendingBackRequest = nil
                 self.cancelActivePlatterTransition()
                 self.isAnimatingBackTransition = false
                 self.persistentBackButton?.removeFromSuperview()
@@ -2152,13 +2156,68 @@ private final class NagramSettingsNavBackdropAttachment {
             }
             return existing
         }
-        let button = NagramSettingsBackCapsuleButton(usesAutoLayoutSize: false) { [weak nav] in
-            guard let nav, nav.viewControllers.count > 1 else { return }
-            nav.popViewController(animated: true)
+        let button = NagramSettingsBackCapsuleButton(usesAutoLayoutSize: false) { [weak self, weak nav] in
+            guard let self, let nav else { return }
+            self.requestBack(on: nav)
         }
         bar.addSubview(button)
         persistentBackButton = button
         return button
+    }
+
+    /// Keep at most one deliberate tap while UIKit commits the preceding stack
+    /// change. Bind it to the exact destination so a cancelled or superseded
+    /// transition cannot pop an unrelated page.
+    private func requestBack(on nav: UINavigationController) {
+        guard enabled, self.nav === nav, pendingBackRequest == nil,
+              nav.viewControllers.count > 1, let target = nav.topViewController else { return }
+        guard let coordinator = nav.transitionCoordinator else {
+            nav.popViewController(animated: true)
+            return
+        }
+        guard !coordinator.isInteractive,
+              coordinator.viewController(forKey: .to) === target else { return }
+        let request = UUID()
+        let deadline = CACurrentMediaTime() + 0.8
+        pendingBackRequest = request
+        let registered = coordinator.animate(alongsideTransition: nil) { [weak self, weak nav, weak target] context in
+            let cancelled = context.isCancelled
+            DispatchQueue.main.async { [weak self, weak nav, weak target] in
+                self?.completeBackRequest(request, on: nav, target: target, cancelled: cancelled, deadline: deadline)
+            }
+        }
+        if !registered {
+            // A late registration may be refused. Wait briefly for UIKit to
+            // release the coordinator; never send a competing pop.
+            completeBackRequest(request, on: nav, target: target, cancelled: false, deadline: deadline)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            if let self, self.pendingBackRequest == request { self.pendingBackRequest = nil }
+        }
+    }
+
+    private func completeBackRequest(_ request: UUID, on nav: UINavigationController?,
+                                     target: UIViewController?, cancelled: Bool, deadline: CFTimeInterval) {
+        guard pendingBackRequest == request else { return }
+        guard !cancelled, enabled, let nav, self.nav === nav, let target,
+              nav.topViewController === target, nav.viewControllers.count > 1,
+              nav.viewIfLoaded?.window != nil, nav.presentedViewController == nil,
+              CACurrentMediaTime() < deadline else {
+            pendingBackRequest = nil
+            return
+        }
+        if let transition = nav.transitionCoordinator {
+            guard !transition.isInteractive, transition.viewController(forKey: .to) === target else {
+                pendingBackRequest = nil
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self, weak nav, weak target] in
+                self?.completeBackRequest(request, on: nav, target: target, cancelled: false, deadline: deadline)
+            }
+            return
+        }
+        pendingBackRequest = nil
+        nav.popViewController(animated: true)
     }
 
     private func findNavigationBarContentView(in bar: UINavigationBar) -> UIView? {
@@ -2215,25 +2274,21 @@ private final class NagramSettingsNavBackdropAttachment {
 
         let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
         let hasBack = nav.viewControllers.count > 1
-        let contentAlpha: CGFloat
-        if let cv = contentView {
-            contentAlpha = cv.isHidden ? 0.0 : cv.alpha
-        } else {
-            contentAlpha = 1.0
-        }
         let searchActive = isSearchActive(in: nav, bar: bar, contentFrame: contentFrame)
         if searchActive && activePlatterView != nil {
             cancelActivePlatterTransition()
         }
-        let shouldShow = hasBack && !barHidden && contentAlpha > 0.05 && !searchActive
+        // UIKit's title-content alpha can drop during a page/search drawer
+        // layout. The persistent control is not owned by that title view.
+        let shouldShow = hasBack && !barHidden && !searchActive
         if button.isHidden != !shouldShow {
             button.isHidden = !shouldShow
         }
-        let targetAlpha: CGFloat = shouldShow ? contentAlpha : 0.0
+        let targetAlpha: CGFloat = shouldShow ? 1.0 : 0.0
         if abs(button.alpha - targetAlpha) > 0.01 {
             button.alpha = targetAlpha
         }
-        button.isUserInteractionEnabled = shouldShow && contentAlpha > 0.5
+        button.isUserInteractionEnabled = shouldShow
 
         if let topVC = nav.topViewController,
            let trailingHost = NagramSettingsNavRegistry.trailingHost(for: topVC) {
@@ -2458,9 +2513,8 @@ private final class NagramSettingsNavBackdropAttachment {
             backButton: button,
             trailingHosts: heldHosts,
             isInteractive: coordinator.isInteractive,
-            interrupted: { [weak self] in
-                guard let self else { return }
-                self.finishPlatterHandover()
+            interrupted: { [weak self] fromHitTest in
+                self?.finishPlatterHandover(fromHitTest: fromHitTest)
             }
         )
 
@@ -2521,7 +2575,7 @@ private final class NagramSettingsNavBackdropAttachment {
         return true
     }
 
-    private func finishPlatterHandover() {
+    private func finishPlatterHandover(fromHitTest: Bool = false) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         isAnimatingBackTransition = false
@@ -2530,15 +2584,33 @@ private final class NagramSettingsNavBackdropAttachment {
         activeTopVC = nil
         glassHold.release()
         if let platterView = activePlatterView {
-            platterView.stopAndClear()
-            platterView.removeFromSuperview()
             activePlatterView = nil
+            if fromHitTest {
+                // Restore the real control in this hit test, but do not relayout
+                // the navigation bar or mutate its hierarchy during traversal.
+                platterView.isHidden = true
+                DispatchQueue.main.async {
+                    platterView.stopAndClear()
+                    platterView.removeFromSuperview()
+                }
+            } else {
+                platterView.stopAndClear()
+                platterView.removeFromSuperview()
+            }
         }
-        if nav != nil {
+        if !fromHitTest {
             persistentBackButton?.transform = .identity
             layoutBackdrop()
         }
         CATransaction.commit()
+        if fromHitTest {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.enabled, let nav = self.nav,
+                      self.persistentBackButton?.superview === nav.navigationBar,
+                      self.activePlatterView == nil, !self.isAnimatingBackTransition else { return }
+                self.layoutBackdrop()
+            }
+        }
     }
 
     func handleStackTransition(
@@ -2546,6 +2618,8 @@ private final class NagramSettingsNavBackdropAttachment {
         previousCount: Int,
         animated: Bool
     ) {
+        // A separate, newer stack mutation supersedes any pending intent.
+        pendingBackRequest = nil
         syncBackButtons()
         layoutBackdrop()
         guard enabled else {
@@ -3058,7 +3132,7 @@ private final class NagramSettingsGlassHold {
     private var isSettledLingering: Bool = false
     private var hasArmedSafetyCap: Bool = false
     private var generation: Int = 0
-    private var interrupted: (() -> Void)?
+    private var interrupted: ((Bool) -> Void)?
     private weak var heldBackButton: NagramSettingsBackCapsuleButton?
     private var heldHosts: [ObjectIdentifier: WeakHostBox] = [:]
     private var settledHostID: ObjectIdentifier?
@@ -3068,7 +3142,7 @@ private final class NagramSettingsGlassHold {
         backButton: NagramSettingsBackCapsuleButton?,
         trailingHosts: [NagramSettingsTrailingHostView],
         isInteractive: Bool = false,
-        interrupted: @escaping () -> Void
+        interrupted: @escaping (Bool) -> Void
     ) {
         release()
         generation &+= 1
@@ -3083,7 +3157,7 @@ private final class NagramSettingsGlassHold {
         if let backButton {
             backButton.isHeldByTransition = true
             backButton.onTouchDuringHold = { [weak self] in
-                self?.interrupt()
+                self?.interrupt(fromHitTest: true)
             }
         }
         for host in trailingHosts {
@@ -3116,7 +3190,7 @@ private final class NagramSettingsGlassHold {
         heldHosts[id] = WeakHostBox(host)
         host.isHeldByTransition = true
         host.onTouchDuringHold = { [weak self] in
-            self?.interrupt()
+            self?.interrupt(fromHitTest: true)
         }
     }
 
@@ -3155,12 +3229,13 @@ private final class NagramSettingsGlassHold {
         }
     }
 
-    func interrupt() {
-        guard isHeld else { return }
+    func interrupt(fromHitTest: Bool = false) {
+        // Do not change the visual handoff while a swipe can still cancel.
+        guard isHeld, !fromHitTest || isSettledLingering else { return }
         let callback = interrupted
         interrupted = nil
         release()
-        callback?()
+        callback?(fromHitTest)
     }
 
     func release() {
@@ -5588,11 +5663,15 @@ final class NagramMainNavPlatterCoordinator {
                 } else {
                     self.scheduleSafetyCap(token: token)
                 }
-                if !platterView.isAnimating {
+                let returnedToHome = isPopChatToHome && !isCancelled
+                if !platterView.isAnimating || !returnedToHome {
+                    // Chat's live controls (including the SwiftUI title) are
+                    // held as a group. Hand them back as soon as UIKit settles
+                    // on Chat so its first back/menu/title touch can hit.
                     self.finishHandover()
-                } else if isPopChatToHome && !isCancelled {
-                    // Only the visual spring may linger from here on. The
-                    // destination page has finished UIKit's navigation transition.
+                } else {
+                    // Home has a real-button pre-hit handoff, so it may finish
+                    // its full visual spring without blocking the first touch.
                     self.didCompleteHomePop = true
                 }
             }
