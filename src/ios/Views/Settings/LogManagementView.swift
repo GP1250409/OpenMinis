@@ -65,6 +65,7 @@ class LogManagementViewModel: ObservableObject {
 
 struct LogManagementView: View {
     @StateObject private var vm = LogManagementViewModel()
+    @State private var showShareSheet = false
 
     /// Selected top-level tab. Bound to a deep-link query string so
     /// `minis://settings/logs?tab=config-audit` lands users straight on
@@ -154,6 +155,20 @@ struct LogManagementView: View {
         .background(appTheme.groupedPageBg)
         .navigationTitle("Logs")
         .navigationBarTitleDisplayMode(.inline)
+        .nagramSettingsTrailingBar {
+            if !vm.logFiles.isEmpty && displayedTab == "logs" {
+                Button {
+                    showShareSheet = true
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
+                }
+            }
+        }
+        .sheet(isPresented: $showShareSheet) {
+            LogShareSheet(urls: vm.logFiles.map(\.url))
+        }
         .onAppear {
             // "crashes" is no longer a tab — crash reports now live in a
             // section of the Logs body. Fall back to "logs" for stale deep links.
@@ -176,7 +191,6 @@ private struct LogFilesListView: View {
     @ObservedObject var vm: LogManagementViewModel
     @ObservedObject private var loggingManager = LoggingManager.shared
     @State private var showDeleteAllConfirm = false
-    @State private var showShareSheet = false
 
     var body: some View {
         List {
@@ -298,20 +312,6 @@ private struct LogFilesListView: View {
                     Text("Total log storage: \(vm.format(vm.totalSize))")
                 }
             }
-        }
-        .nagramSettingsTrailingBar {
-            if !vm.logFiles.isEmpty && tab == "logs" {
-                Button {
-                    showShareSheet = true
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 15, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
-                }
-            }
-        }
-        .sheet(isPresented: $showShareSheet) {
-            LogShareSheet(urls: vm.logFiles.map(\.url))
         }
         .alert("Delete All Logs?", isPresented: $showDeleteAllConfirm) {
             Button("Delete All", role: .destructive) {

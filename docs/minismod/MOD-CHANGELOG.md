@@ -119,6 +119,12 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 修复 `LogManagementView` 拆分 `LogFilesListView` 后 `tab` 作用域编译报错
+- **问题根因**（CI Run `48303836625` / `4dbcb6c` `build.log` 唯一编译错误）：
+  - `9740556` 将 `logsBody` 拆分为独立子视图 `LogFilesListView` 时，`.nagramSettingsTrailingBar` 内的 `if !vm.logFiles.isEmpty && tab == "logs"` 遗留在 `LogFilesListView` 中，导致 Xcode 报 `LogManagementView.swift:303:40: error: cannot find 'tab' in scope`。
+- **改动方案**：
+  - **`LogManagementView.swift`**：将 `@State private var showShareSheet`、`.nagramSettingsTrailingBar`（条件改为 `!vm.logFiles.isEmpty && displayedTab == "logs"`，与首切 0.26s 滑块延迟对齐避免滑行期触发导航栏重排）及 `.sheet(isPresented: $showShareSheet)` 上移至外层 `LogManagementView`，同时保持 `LogFilesListView(vm: vm)` 完全隔离、切 Tab 零重建。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 新增「虹彩微光胶囊」外观开关（仅 iOS 16–25，默认关闭）
 - **改动目的**：应用户需求将 Stitch Loop (`_variant:glow`) 风格的青紫虹彩发光胶囊作为可选开关加入 MinisMod，且不改动 iOS 26+ 原生液态玻璃。
 - **改动方案**：
