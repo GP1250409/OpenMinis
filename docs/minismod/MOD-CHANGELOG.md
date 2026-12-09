@@ -119,6 +119,12 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-10 · 历史会话标题入场、同款胶囊弹簧回弹、输入框虹彩微光
+- **历史会话标题**：`94a8ea1` 实机反馈标题晚出。Push 初始只预隐藏两侧，`.center` 槽位就绪后才由浮层持有中间标题；标题独立布局探针合并异步刷新，迟到槽位接管已可见标题时不二次淡入。已加载的本地历史会话预填列表标题，不等待 SQLite 异步刷新；草稿行为不变。未增加整页强制布局。
+- **同款胶囊**：不同页面的同槽同图标（例如设置页 `‹ → ‹`）不再跳过原地 `ScalePulse`，保留单份图标，不交叉虚化；交互式返回在松手确认时触发，取消仍停在原页；尊重减少动态效果。
+- **聊天输入框**：复用「虹彩微光胶囊」开关，在 iOS 16–25 为输入框外层增加青紫辉光与渐变描边，原生与回退路径均覆盖；保留连续圆角、键盘布局和用量警示，iOS 26+ 不变。
+- **验收**：本地 Swift 5/6 语法检查与 Nagram 接线/逻辑回归通过；动态效果仍需实机验证。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-09 · 修复 `LogManagementView` 拆分 `LogFilesListView` 后 `tab` 作用域编译报错
 - **问题根因**（CI Run `48303836625` / `4dbcb6c` `build.log` 唯一编译错误）：
   - `9740556` 将 `logsBody` 拆分为独立子视图 `LogFilesListView` 时，`.nagramSettingsTrailingBar` 内的 `if !vm.logFiles.isEmpty && tab == "logs"` 遗留在 `LogFilesListView` 中，导致 Xcode 报 `LogManagementView.swift:303:40: error: cannot find 'tab' in scope`。

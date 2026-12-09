@@ -114,7 +114,7 @@
   - `src/ios/Views/Chat/ChatMessageViews.swift`
 - **关键机制**：
   - 聊天顶栏采用 44pt 悬浮胶囊 + Nagram 方案 A 羽化渐隐（`veilHeight = topSafeArea + 84`，`maxBlurRadius = 1.0`，壁纸 `0.75` / 纯色 `0.85`）；标题胶囊带阅读进度填充。
-  - `Home <-> Chat` 主导航栈挂载 `NagramMainNavPlatterCoordinator`：`NagramChatLegacyBarHoldState` 拆分 `isHeld` 与 `isCenterHeld`，`Home -> Chat` push 传 `includeCenter: false` 让真实会话标题从第 0 帧零延迟滑入；关闭任意预览 Sheet 后由 `LiquidGlassInteractivePopRestorer.enforceHiddenNavBarIfRestingTop()` 确保系统导航栏不复活遮挡 `<` 与 `...`。
+  - `Home <-> Chat` 主导航栈挂载 `NagramMainNavPlatterCoordinator`：`isHeld` 与 `isCenterHeld` 独立，Push 预持隐两侧，只有共享浮层拿到 `.center` 才隐藏真实标题；迟到的槽位由标题布局探针通知并无淡入交接，已加载的历史标题由列表快照预填。关闭预览 Sheet 后由 `LiquidGlassInteractivePopRestorer.enforceHiddenNavBarIfRestingTop()` 确保系统导航栏不复活遮挡 `<` 与 `...`。
   - **点击显示发送时间（1A）**：从 `RawMessage.createdAt` 恢复 `timestamp`，点击用户气泡切换显隐，通过 `withoutAnimation` + 锚点保持消除页面抖动。
   - **回复端到端耗时（Plan B）**：`responseDurationSeconds` 随消息持久化，在助手用量胶囊中以单空格紧凑前置显示（`3.4s ctx:56k in:56k out:29 cache:256`，超过 60s 为 `1m12s` / `1h5m`）。
 

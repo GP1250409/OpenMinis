@@ -57,8 +57,11 @@ extension ContentView {
                                 .id(id)
                         }
                     } else {
-                        AIChatView(sessionId: Self.isNewSessionId(id) ? nil : id, draftId: Self.isNewSessionId(id) ? id : nil,
+                        let isNew = Self.isNewSessionId(id)
+                        let initialSession = isNew ? nil : sessionForRow(id)
+                        AIChatView(sessionId: isNew ? nil : id, draftId: isNew ? id : nil,
                                    initialGroupId: Self.extractGroupId(from: id),
+                                   initialSession: initialSession,
                                    onLaunchChatReady: launchChatReadyHandler(for: id))
                             .id(id)
                             .onAppear {
@@ -109,7 +112,9 @@ extension ContentView {
             // on first send. The .id() ensures each draft gets its own View lifecycle.
             let isDraft = Self.isNewSessionId(id)
             let effectiveId: String? = isDraft ? nil : id
+            let initialSession = isDraft ? nil : sessionForRow(id)
             AIChatView(sessionId: effectiveId, draftId: isDraft ? id : nil, initialGroupId: Self.extractGroupId(from: id),
+                       initialSession: initialSession,
                        onLaunchChatReady: launchChatReadyHandler(for: id))
                 .id(id)
                 .onAppear {

@@ -204,12 +204,14 @@ struct AIChatView: View {
     }
 
     init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil,
-         initialGroupId: String? = nil, onLaunchChatReady: (@MainActor () -> Void)? = nil) {
+         initialGroupId: String? = nil, initialSession: ChatSession? = nil,
+         onLaunchChatReady: (@MainActor () -> Void)? = nil) {
         self.sessionId = sessionId
         self.draftId = draftId
         self.remoteDeviceId = remoteDeviceId
         self.initialGroupId = initialGroupId
         self.onLaunchChatReady = onLaunchChatReady
+        _titlePillSession = State(initialValue: initialSession)
         // [T-ios-aichatview-eager-cachedvm] Build the CachedViewModel INSIDE the
         // StateObject autoclosure so SwiftUI only constructs it the first time
         // this view's StateObject is created — NOT on every struct re-init.

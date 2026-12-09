@@ -622,7 +622,7 @@ def check_wiring_contracts():
          and 'final class NagramSettingsPlatterTransitionView: UIView' in settings_chrome
          and 'func beginTransition(isInteractive: Bool, toTop: Bool)' in settings_chrome
          and 'func endInteraction(towardTop: Bool)' in settings_chrome
-         and 'func updateSide(isTop: Bool, side newSide: Side)' in settings_chrome
+         and 'func updateSide(isTop: Bool, side newSide: Side, immediateCenterHandoff: Bool = false)' in settings_chrome
          and 'func extractCapsuleSlots(' in settings_chrome
          and 'notifyWhenInteractionChanges' in settings_chrome
          and 'isHeldByTransition' in settings_chrome
@@ -892,7 +892,7 @@ def check_wiring_contracts():
          and 'ToggleAnchorMath.cardAnchorPlan(' in footer_height_v3
          and 'bridge.onToggleUserTimestamp = (message.role == .user && !message.isQueued)' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+BridgeUpdates.swift'),
          'LiquidGlassSegmentedControl runs its sliding thumb via a 120Hz GPU render-server CASpringAnimation with post-glide store/tab deferral, and user message timestamp toggle executes in a single synchronous zero-bounce layout pass'),
-        # 42. Plan A zero-coexistence Home<->Chat & Settings platter transitions (frame-0 center+edge hold, pure-UIKit Home capsule suppression, push/pop symmetric center title) + symmetric 14pt search bar top/bottom spacing across Home and all .searchable lists
+        # 42. Plan A Home<->Chat & Settings platter transitions (edge pre-hold, center ownership, pure-UIKit Home capsule suppression) + symmetric 14pt search bar top/bottom spacing
         ('private(set) static var shouldStartNewChatBarHeld: Bool = false' in settings_chrome
          and 'private func applyDirectBarChromeHold(held: Bool, centerHeld: Bool)' in settings_chrome
          and 'private func isHomeBarCapsuleChrome(_ view: UIView, in bar: UINavigationBar) -> Bool' in settings_chrome
@@ -905,7 +905,7 @@ def check_wiring_contracts():
          and 'static let searchBarDrawerBottomCompensation: CGFloat = 14.0' in grouped_list
          and 'static let searchBarActiveBottomCompensation: CGFloat = 3.0' in grouped_list
          and 'static func syncSearchBarBottomSpacingIfNeeded(' in grouped_list,
-         'Plan A platter transitions suppress both screens real glass capsules (including pure-UIKit Home buttons and Chat center title from frame 0) with symmetric push/pop title materialize/dematerialize, and Home + .searchable search bars enforce symmetric 14pt top/bottom spacing'),
+         'Plan A platter transitions pre-hold edge capsules and hide the real Chat title only when the overlay owns its slot; search bars keep symmetric 14pt spacing'),
         # 43. Complete elimination of segmented picker stutter in ModelGroupDetailView & LogManagementView (isolated subviews, off-main WAL ConfigAuditLog snapshot, non-interrupting GPU spring relayout)
         ('let isSliding = hadPriorLayout && thumbLayer.animation(forKey: "nagramSegmentSlide") != nil' in surface
          and '.transaction { $0.animation = nil }' in surface
@@ -925,6 +925,28 @@ def check_wiring_contracts():
          and 'NagramOpticsThemeBridge.iridescentCapsuleGlowDidChangeNotification' in appearance_settings
          and 'private var isIridescentCapsuleFallbackActive: Bool' in surface,
          'AppearanceSettingsView exposes Iridescent Glow Capsules toggle under iOS < 26 Liquid Glass section, and NagramGlassUIView/LiquidGlassSurface render cyan-lavender radial glow + 1pt 4-stop gradient rim when enabled'),
+        # 45. Title timing has two independent inputs: known title and usable overlay geometry.
+        ('_titlePillSession = State(initialValue: initialSession)' in ai_chat
+         and 'initialSession: initialSession,' in content_layout
+         and 'NagramChatTitleLayoutProbe()' in toolbar_host
+         and 'private(set) static var shouldStartNewChatBarHeld' in settings_chrome
+         and 'self.isCenterHeld = startHeld' not in settings_chrome
+         and 'ownsChatCenter = chatSide.slots[.center] != nil' in settings_chrome
+         and 'centerHeld: true)' not in settings_chrome
+         and 'immediateCenterHandoff: takingOverVisibleTitle' in settings_chrome
+         and 'guard let self, self.holdGeneration == generation' in settings_chrome,
+         'A known history title is seeded on entry and stays visible unless a usable center overlay slot takes over'),
+        # 46. Identical capsule payloads retain one glyph but get the same spring pulse.
+        (re.search(r'if other\.slots\[role\]\?\.signature == slot\.signature[\s\S]*?\n                        }\n                        platter\.pulse = currentMotion\.pulseCurve', settings_chrome) is not None
+         and 'reduce ? nil : NagramGlassPulseCurve' in settings_chrome,
+         'Matching glyphs skip the cross-blur, not the in-place pulse; Reduce Motion still suppresses the pulse'),
+        # 47. The input bar opts in explicitly, without widening search/menu/bubble scope.
+        ('allowsIridescentGlow: true' in composer_surface
+         and 'eligibleCapsule || allowsIridescentGlow' in surface
+         and 'allowsIridescentGlow: allowsIridescentGlow' in surface
+         and 'cornerMode == .capsule || allowsIridescentGlow' in optics
+         and 'rimMask.cornerCurve = curve' in optics,
+         'The rounded chat composer uses the existing iridescent switch on both render paths, keeping its continuous outline'),
     ]
 
     for ok, msg in checks:

@@ -3518,7 +3518,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
     /// Updates one bar's capsules mid-transition (e.g. when a newly pushed SwiftUI
     /// page mounts its `.nagramSettingsTrailingBar` 1 tick after push begins) and
     /// seamlessly retargets in-flight platters on `Spring(0.416, bounce: 0.25)`.
-    func updateSide(isTop: Bool, side newSide: Side) {
+    func updateSide(isTop: Bool, side newSide: Side, immediateCenterHandoff: Bool = false) {
         let existingSide = isTop ? topSide : bottomSide
         let sameSignatures = existingSide.slots.count == newSide.slots.count
             && existingSide.slots.allSatisfy { role, slot in
@@ -3539,7 +3539,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         let targetKind: SideKind = isTop ? .top : .bottom
         guard targetKind == toSideKind else { return }
         time = now
-        switchTo(toSideKind)
+        switchTo(toSideKind, immediateCenterHandoff: immediateCenterHandoff)
         rebake()
     }
 
@@ -3619,7 +3619,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
         return abs(r0 - r1) < 0.01 && abs(g0 - g1) < 0.01 && abs(b0 - b1) < 0.01 && abs(a0 - a1) < 0.01
     }
 
-    private func switchTo(_ targetKind: SideKind) {
+    private func switchTo(_ targetKind: SideKind, immediateCenterHandoff: Bool = false) {
         let target = side(for: targetKind)
         let other = side(for: targetKind == .bottom ? .top : .bottom)
         let currentMotion = motion
@@ -3638,6 +3638,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
             if let slot = target.slots[role] {
                 if let platter = existing {
                     // Strategy 1: Both sides have this role -> In-place Morph.
+                    // Identical content still gets a spring pulse, without double glyphs.
                     platter.isLeaving = false
                     platter.animateFrame(to: slot.frame, spring: currentMotion.transition, at: time)
                     platter.dematerialization = platter.dematerialization.retargeted(at: time, to: 0.0, spring: currentMotion.transition)
@@ -3647,8 +3648,7 @@ private final class NagramSettingsPlatterTransitionView: UIView {
 
                     let currentItems = platter.items.first(where: { !$0.isLeaving })
                     if currentItems?.side != targetKind {
-                        let otherSig = other.slots[role]?.signature
-                        if otherSig == slot.signature, let currentItems {
+                        if other.slots[role]?.signature == slot.signature, let currentItems {
                             currentItems.view.removeFromSuperview()
                             platter.items.removeAll(where: { $0 === currentItems })
                             platter.items.append(Items(side: targetKind, view: slot.contentView, frame: slot.frame, appearance: 0.0, motion: currentMotion))
@@ -3668,8 +3668,8 @@ private final class NagramSettingsPlatterTransitionView: UIView {
                                 incoming.appearance = incoming.appearance.retargeted(at: time, to: 0.0, spring: currentMotion.transition)
                                 platter.items.append(incoming)
                             }
-                            platter.pulse = currentMotion.pulseCurve(size: slot.frame.size, startTime: time)
                         }
+                        platter.pulse = currentMotion.pulseCurve(size: slot.frame.size, startTime: time)
                     }
                     if !Self.tintsEqual(platter.tintColor, slot.tintColor, isDark: target.isDark) {
                         startTintFade(platter, from: platter.tintColor)
@@ -3686,7 +3686,11 @@ private final class NagramSettingsPlatterTransitionView: UIView {
                         suppressesShadowInLightMode: slot.suppressesShadowInLightMode
                     )
                     let oldPartners = oldRight.filter { ($0.role.rightIndex ?? 0) < (role.rightIndex ?? 0) }
-                    if role.rightIndex != nil, !currentMotion.reduce,
+                    if role == .center && immediateCenterHandoff {
+                        // The real title is already visible; do not fade it out and
+                        // back in when the overlay acquires its slot after layout.
+                        platter.dematerialization = .constant(0.0, restThreshold: 0.001)
+                    } else if role.rightIndex != nil, !currentMotion.reduce,
                        let partnerIndex = NagramNavigationGlassSettings.nearestPartner(
                            of: slot.frame,
                            among: oldPartners.map { $0.platter.frame(at: time) }
@@ -4717,15 +4721,11 @@ private enum NagramChatLegacyBarRegistry {
 @MainActor
 final class NagramChatLegacyBarHoldState: ObservableObject {
     @Published var isHeld: Bool = false
-    /// Separately gates the center title capsule so all chat bar capsules
-    /// (`<`, center title, `...`) stay hidden while owned by the stationary
-    /// top platter overlay (both Home -> Chat push and Chat -> Home pop).
+    /// Hide the real title only after the platter has a usable center slot.
     @Published var isCenterHeld: Bool = false
 
     init() {
-        let startHeld = NagramMainNavPlatterCoordinator.shouldStartNewChatBarHeld
-        self.isHeld = startHeld
-        self.isCenterHeld = startHeld
+        self.isHeld = NagramMainNavPlatterCoordinator.shouldStartNewChatBarHeld
     }
 }
 
@@ -4741,9 +4741,11 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
         private final class WeakViewBox {
             weak var view: UIView?
             let originalAlpha: CGFloat
-            init(_ view: UIView, originalAlpha: CGFloat) {
+            let isCenter: Bool
+            init(_ view: UIView, originalAlpha: CGFloat, isCenter: Bool) {
                 self.view = view
                 self.originalAlpha = originalAlpha
+                self.isCenter = isCenter
             }
         }
 
@@ -4839,9 +4841,15 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
             CATransaction.setDisableActions(true)
             if held {
                 // Preserve previously captured original alphas across repeated layout passes.
+                // If center hold is released while edge capsules remain held, immediately
+                // restore previously captured center title views.
                 var seen = Set<ObjectIdentifier>()
                 heldEdgeButtons = heldEdgeButtons.filter { box in
                     guard let v = box.view else { return false }
+                    if box.isCenter && !centerHeld {
+                        v.alpha = box.originalAlpha
+                        return false
+                    }
                     seen.insert(ObjectIdentifier(v))
                     return true
                 }
@@ -4876,7 +4884,7 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
                                (center.x < width * 0.28 || center.x > width * 0.72) {
                                 let id = ObjectIdentifier(button)
                                 if seen.insert(id).inserted {
-                                    heldEdgeButtons.append(WeakViewBox(button, originalAlpha: max(button.alpha, 1.0)))
+                                    heldEdgeButtons.append(WeakViewBox(button, originalAlpha: max(button.alpha, 1.0), isCenter: false))
                                 }
                                 button.alpha = 0.0
                                 continue
@@ -4888,7 +4896,7 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
                                (centerHeld || isEdge) {
                                 let id = ObjectIdentifier(current)
                                 if seen.insert(id).inserted {
-                                    heldEdgeButtons.append(WeakViewBox(current, originalAlpha: max(current.alpha, 1.0)))
+                                    heldEdgeButtons.append(WeakViewBox(current, originalAlpha: max(current.alpha, 1.0), isCenter: !isEdge))
                                 }
                                 current.alpha = 0.0
                                 continue
@@ -4903,7 +4911,7 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
                                   centerBand.contains(frameInVC) {
                             let id = ObjectIdentifier(current)
                             if seen.insert(id).inserted, current.alpha > 0.01 {
-                                heldEdgeButtons.append(WeakViewBox(current, originalAlpha: current.alpha))
+                                heldEdgeButtons.append(WeakViewBox(current, originalAlpha: current.alpha, isCenter: true))
                                 current.alpha = 0.0
                             } else if seen.contains(id) {
                                 current.alpha = 0.0
@@ -4966,7 +4974,7 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
             if let nav = vc.navigationController {
                 let coord = NagramMainNavPlatterCoordinator.ensureInstalled(on: nav)
                 if coord.isTransitionActive(for: vc) {
-                    coord.chatBarDidLayout(for: vc, in: nav)
+                    coord.scheduleChatBarRefresh(for: vc, in: nav)
                 } else if isHeldByTransition || isCenterHeldByTransition || holdState?.isHeld == true || holdState?.isCenterHeld == true {
                     // Self-heal if no platter transition owns this chat page:
                     // guarantees `<`, title, and `...` can never remain stuck hidden.
@@ -5024,6 +5032,45 @@ struct NagramChatLegacyBarProbe: UIViewRepresentable {
     static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
         uiView.detach()
     }
+}
+
+/// The title is laid out independently of the fixed-width outer toolbar. Observe
+/// its UIKit layout, then defer the overlay update out of the mounting/layout pass.
+struct NagramChatTitleLayoutProbe: UIViewRepresentable {
+    final class NotifierView: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            notifyCoordinator()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            notifyCoordinator()
+        }
+
+        private func notifyCoordinator() {
+            guard window != nil, bounds.width > 12, bounds.height > 12 else { return }
+            var responder: UIResponder? = next
+            while let current = responder, !(current is UINavigationController) {
+                if let vc = current as? UIViewController,
+                   let nav = vc.parent as? UINavigationController,
+                   let coord = NagramSettingsNavRegistry.mainPlatterCoordinator(for: nav),
+                   coord.isTransitionActive(for: vc) {
+                    coord.scheduleChatBarRefresh(for: vc, in: nav)
+                    return
+                }
+                responder = current.next
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> NotifierView {
+        let view = NotifierView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ uiView: NotifierView, context: Context) {}
 }
 
 /// Attaches `NagramMainNavPlatterCoordinator` to `ContentView.stackLayout`'s
@@ -5167,6 +5214,8 @@ final class NagramMainNavPlatterCoordinator {
     private weak var heldChatProbe: NagramChatLegacyBarProbe.ProbeView?
     private var heldHomeButtons: [WeakViewBox] = []
     private var holdGeneration: Int = 0
+    private var scheduledChatRefreshGeneration: Int?
+    private var ownsChatCenter = false
     private var isPopping: Bool = false
     private var isInteractiveTransition: Bool = false
     private var isHoldingHomeBarChrome: Bool = false
@@ -5175,8 +5224,8 @@ final class NagramMainNavPlatterCoordinator {
     private var hasArmedSafetyCap: Bool = false
 
     /// Set right before a Home -> Chat push begins so newly-mounted
-    /// `ChatLegacyGlassNavBar` instances initialize with `isHeld = true` and
-    /// `isCenterHeld = true` on frame 0 (zero flash of sliding chat capsules).
+    /// `isHeld = true` on frame 0 (zero flash of sliding edge capsules).
+    /// Center visibility is negotiated separately against the actual slot.
     private(set) static var shouldStartNewChatBarHeld: Bool = false
     private static var pendingPushHoldToken: Int = 0
 
@@ -5298,18 +5347,50 @@ final class NagramMainNavPlatterCoordinator {
         CATransaction.commit()
     }
 
-    func chatBarDidLayout(for vc: UIViewController, in nav: UINavigationController) {
-        guard let platterView = activePlatterView, activeChatVC === vc else { return }
-        if let probe = NagramChatLegacyBarRegistry.probe(for: vc) {
-            heldChatProbe = probe
-            // Hold ALL real chat bar capsules (`<`, center title, `...`) while the
-            // stationary top platter owns them so two screens' capsules never appear together.
-            probe.setHeldByTransition(true, centerHeld: true)
+    func scheduleChatBarRefresh(for vc: UIViewController, in nav: UINavigationController) {
+        let generation = holdGeneration
+        guard scheduledChatRefreshGeneration != generation else { return }
+        scheduledChatRefreshGeneration = generation
+        DispatchQueue.main.async { [weak self, weak vc, weak nav] in
+            MainActor.assumeIsolated {
+                guard let self, self.holdGeneration == generation else { return }
+                self.scheduledChatRefreshGeneration = nil
+                guard let vc, let nav else { return }
+                self.chatBarDidLayout(for: vc, in: nav)
+            }
         }
-        guard !isPopping else { return }
-        let chatSide = buildChatSide(for: vc, in: nav, allowFallback: true, includeCenter: true)
-        if !chatSide.slots.isEmpty {
-            platterView.updateSide(isTop: true, side: chatSide)
+    }
+
+    private func chatBarDidLayout(for vc: UIViewController, in nav: UINavigationController) {
+        guard let platterView = activePlatterView, activeChatVC === vc else { return }
+        let probe = NagramChatLegacyBarRegistry.probe(for: vc)
+        if !isPopping {
+            let chatSide = buildChatSide(for: vc, in: nav, allowFallback: true, includeCenter: true)
+            if !chatSide.slots.isEmpty {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                // A transient zero-sized layout must not remove an owned title.
+                if !ownsChatCenter || chatSide.slots[.center] != nil {
+                    let takingOverVisibleTitle = !ownsChatCenter && chatSide.slots[.center] != nil
+                    platterView.updateSide(isTop: true, side: chatSide, immediateCenterHandoff: takingOverVisibleTitle)
+                    // rebake() can synchronously settle a no-op transition.
+                    guard activePlatterView === platterView else {
+                        CATransaction.commit()
+                        return
+                    }
+                    ownsChatCenter = chatSide.slots[.center] != nil
+                }
+                if let probe {
+                    heldChatProbe = probe
+                    probe.setHeldByTransition(true, centerHeld: ownsChatCenter)
+                }
+                CATransaction.commit()
+                return
+            }
+        }
+        if let probe {
+            heldChatProbe = probe
+            probe.setHeldByTransition(true, centerHeld: ownsChatCenter)
         }
     }
 
@@ -5421,12 +5502,13 @@ final class NagramMainNavPlatterCoordinator {
         didFadeHomeNavBarIn = false
         hasArmedSafetyCap = false
         activeChatVC = chatVC
+        ownsChatCenter = chatSide.slots[.center] != nil
         holdGeneration &+= 1
         let token = holdGeneration
 
-        // Hold ALL real Home bar buttons & Chat capsules (`<`, center title, `...`)
-        // visually hidden while `NagramSettingsPlatterTransitionView` stays pinned
-        // stationary at the top of `nav.view`.
+        // Hold the real edge capsules and only hold the real center if the
+        // stationary platter has a renderable title. Otherwise the real title
+        // remains visible until a layout callback can hand it over.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         hideHomeBarButtons(in: nav)
@@ -5438,7 +5520,7 @@ final class NagramMainNavPlatterCoordinator {
         }
         if let probe = NagramChatLegacyBarRegistry.probe(for: chatVC) {
             heldChatProbe = probe
-            probe.setHeldByTransition(true, centerHeld: true)
+            probe.setHeldByTransition(true, centerHeld: ownsChatCenter)
         }
 
         let platterView = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
@@ -5514,6 +5596,8 @@ final class NagramMainNavPlatterCoordinator {
         heldChatProbe?.setHeldByTransition(false)
         heldChatProbe = nil
         activeChatVC = nil
+        scheduledChatRefreshGeneration = nil
+        ownsChatCenter = false
         isPopping = false
         isInteractiveTransition = false
         isHoldingHomeBarChrome = false

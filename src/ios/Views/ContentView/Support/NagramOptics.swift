@@ -433,6 +433,15 @@ final class NagramGlassUIView: UIView {
     var usesWallpaperTint: Bool = false {
         didSet { if oldValue != usesWallpaperTint { applyColors() } }
     }
+    /// Allows the optional iridescent glow styling to extend beyond `.capsule`
+    /// surfaces to rounded-capsule inputs (chat composer & search bars).
+    var allowsIridescentGlow: Bool = false {
+        didSet {
+            if oldValue != allowsIridescentGlow {
+                applyColors()
+            }
+        }
+    }
 
     private let clipContainer = UIView()
     private var backdropLayer: CALayer?
@@ -442,7 +451,7 @@ final class NagramGlassUIView: UIView {
     private var iridescentHotspotLayer: CAGradientLayer?
     private var iridescentBottomBounceLayer: CAGradientLayer?
     private var iridescentRimGradientLayer: CAGradientLayer?
-    private var iridescentRimMaskLayer: CAShapeLayer?
+    private var iridescentRimMaskLayer: CALayer?
     private let innerRimLayer = CALayer()
     private let outerHairlineLayer = CALayer()
     private var radialTouchHighlightLayer: CAGradientLayer?
@@ -455,7 +464,7 @@ final class NagramGlassUIView: UIView {
     private nonisolated(unsafe) var legacyGlassObserver: NSObjectProtocol?
 
     private var isIridescentCapsuleActive: Bool {
-        cornerMode == .capsule
+        (cornerMode == .capsule || allowsIridescentGlow)
             && !UIAccessibility.isReduceTransparencyEnabled
             && NagramOpticsThemeBridge.isIridescentCapsuleGlowEnabled
     }
@@ -701,14 +710,11 @@ final class NagramGlassUIView: UIView {
 
         if let rimGrad = iridescentRimGradientLayer, let rimMask = iridescentRimMaskLayer {
             let strokeWidth: CGFloat = isClearStyle ? 1.2 : 1.0
-            let inset = strokeWidth * 0.5
             rimGrad.frame = b
             rimMask.frame = b
-            rimMask.lineWidth = strokeWidth
-            rimMask.path = UIBezierPath(
-                roundedRect: b.insetBy(dx: inset, dy: inset),
-                cornerRadius: max(0.0, radius - inset)
-            ).cgPath
+            rimMask.cornerCurve = curve
+            rimMask.cornerRadius = radius
+            rimMask.borderWidth = strokeWidth
         }
 
         outerHairlineLayer.frame = b
@@ -769,16 +775,13 @@ final class NagramGlassUIView: UIView {
 
         if let rimGrad = iridescentRimGradientLayer, let rimMask = iridescentRimMaskLayer {
             let strokeWidth: CGFloat = isClearStyle ? 1.2 : 1.0
-            let inset = strokeWidth * 0.5
             rimGrad.bounds = lastRect
             rimGrad.position = lastCenter
             rimMask.bounds = lastRect
             rimMask.position = lastCenter
-            rimMask.lineWidth = strokeWidth
-            rimMask.path = UIBezierPath(
-                roundedRect: lastRect.insetBy(dx: inset, dy: inset),
-                cornerRadius: max(0.0, lastRadius - inset)
-            ).cgPath
+            rimMask.cornerCurve = curve
+            rimMask.cornerRadius = lastRadius
+            rimMask.borderWidth = strokeWidth
         }
 
         outerHairlineLayer.bounds = lastRect
@@ -818,19 +821,14 @@ final class NagramGlassUIView: UIView {
             nagramAddKeyframes(to: targetLayer, key: "nagramGlass.bounds", keyPath: "bounds", values: boundsValues, timing: timing)
             nagramAddKeyframes(to: targetLayer, key: "nagramGlass.position", keyPath: "position", values: centerValues, timing: timing)
         }
-        for roundedLayer in [clipContainer.layer, innerRimLayer, outerHairlineLayer] {
+        let roundedLayers: [CALayer] = [
+            clipContainer.layer,
+            iridescentRimMaskLayer,
+            innerRimLayer,
+            outerHairlineLayer
+        ].compactMap { $0 }
+        for roundedLayer in roundedLayers {
             nagramAddKeyframes(to: roundedLayer, key: "nagramGlass.cornerRadius", keyPath: "cornerRadius", values: radiusValues, timing: timing)
-        }
-        if let rimGrad = iridescentRimGradientLayer,
-           let rimMask = iridescentRimMaskLayer,
-           !rimGrad.isHidden {
-            let strokeWidth: CGFloat = isClearStyle ? 1.2 : 1.0
-            let inset = strokeWidth * 0.5
-            let rimPaths: [Any] = zip(sizes, cornerRadii).map { size, r in
-                let rect = CGRect(origin: .zero, size: CGSize(width: max(0.5, size.width), height: max(0.5, size.height)))
-                return UIBezierPath(roundedRect: rect.insetBy(dx: inset, dy: inset), cornerRadius: max(0.0, r - inset)).cgPath
-            }
-            nagramAddKeyframes(to: rimMask, key: "nagramGlass.path", keyPath: "path", values: rimPaths, timing: timing)
         }
         if layer.shadowOpacity > 0.001 {
             let shadowPaths: [Any] = zip(sizes, cornerRadii).map { size, r in
@@ -941,9 +939,11 @@ final class NagramGlassUIView: UIView {
             rim.delegate = NagramNullActionLayerDelegate.shared
             rim.frame = bounds
 
-            let mask = CAShapeLayer()
-            mask.fillColor = nil
-            mask.strokeColor = UIColor.white.cgColor
+            let mask = CALayer()
+            mask.backgroundColor = nil
+            mask.borderColor = UIColor.white.cgColor
+            mask.borderWidth = isClearStyle ? 1.2 : 1.0
+            mask.allowsEdgeAntialiasing = true
             mask.delegate = NagramNullActionLayerDelegate.shared
             mask.frame = bounds
             rim.mask = mask
@@ -965,9 +965,11 @@ final class NagramGlassUIView: UIView {
         ensureIridescentLayersIfNeeded()
         setIridescentLayersHidden(false)
 
+        // The composer contains text, so keep a stronger backing than icon-sized pills.
+        let lightAlpha: CGFloat = allowsIridescentGlow ? 0.64 : (isClearStyle ? 0.12 : 0.16)
         let baseFill: UIColor = isDark
             ? UIColor(red: 34 / 255.0, green: 38 / 255.0, blue: 62 / 255.0, alpha: isClearStyle ? 0.42 : 0.62)
-            : UIColor(red: 176 / 255.0, green: 182 / 255.0, blue: 212 / 255.0, alpha: isClearStyle ? 0.12 : 0.16)
+            : UIColor(red: 176 / 255.0, green: 182 / 255.0, blue: 212 / 255.0, alpha: lightAlpha)
         if let tint = customTintColor?.resolvedColor(with: traitCollection) {
             var tr: CGFloat = 0, tg: CGFloat = 0, tb: CGFloat = 0, ta: CGFloat = 0
             tint.getRed(&tr, green: &tg, blue: &tb, alpha: &ta)
@@ -1220,6 +1222,7 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
     var showsShadow: Bool = true
     var isClearStyle: Bool = false
     var usesWallpaperTint: Bool = false
+    var allowsIridescentGlow: Bool = false
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
     @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
@@ -1233,6 +1236,7 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
         v.showsShadow = showsShadow
         v.isClearStyle = isClearStyle
         v.usesWallpaperTint = usesWallpaperTint
+        v.allowsIridescentGlow = allowsIridescentGlow
         v.isHidden = context.environment.nagramSuppressGlassSurface
         return v
     }
@@ -1251,6 +1255,7 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
         uiView.showsShadow = showsShadow
         uiView.isClearStyle = isClearStyle
         uiView.usesWallpaperTint = usesWallpaperTint
+        uiView.allowsIridescentGlow = allowsIridescentGlow
         uiView.isHidden = context.environment.nagramSuppressGlassSurface
         uiView.refreshTheme()
     }

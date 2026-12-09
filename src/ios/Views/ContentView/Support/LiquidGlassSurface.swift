@@ -95,6 +95,8 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     /// Only opts a particular surface out of the outer shadow. Material,
     /// highlights and the rim remain unchanged.
     var showsShadow = true
+    /// Explicit opt-in for the rounded chat input, not every composer-style surface.
+    var allowsIridescentGlow = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -111,11 +113,12 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
 
     private var isIridescentCapsuleFallbackActive: Bool {
         if #available(iOS 26.0, *) { return false }
+        let eligibleCapsule = (style == .floatingButton || style == .navBarButton || style == .pill)
+            && shadowCornerRadius == nil
         return iridescentCapsuleGlowEnabled
             && !reduceTransparency
             && LiquidGlassLegacySettings.isEnabledNow
-            && (style == .floatingButton || style == .navBarButton || style == .pill)
-            && shadowCornerRadius == nil
+            && (eligibleCapsule || allowsIridescentGlow)
     }
 
     private var nagramCornerMode: NagramGlassUIView.CornerMode {
@@ -143,7 +146,8 @@ struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                             cornerMode: nagramCornerMode,
                             tint: tint.map { UIColor($0) },
                             showsShadow: showsShadow,
-                            usesWallpaperTint: chatWallpaperTintEnabled
+                            usesWallpaperTint: chatWallpaperTintEnabled,
+                            allowsIridescentGlow: allowsIridescentGlow
                         )
                     } else {
                         ZStack {
