@@ -113,8 +113,8 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
   2. **「置顶」「最近」「分组」标题相对左上角 `⚙️` 胶囊明显靠右**：左上角 `44pt` 圆形设置胶囊位于 `x = 16...60pt`（中心 `38pt`），而 `ContentView+NativeAccordion.swift` 使用了 `.padding(.leading, 27)`，使「分组」（`27...57pt`，中心 `42pt`）和「置顶 ⌄」（`27...72pt`，中心 `49.5pt`）整体向右偏移。
 - **改动方案**：
   1. **`ContentView+SessionList.swift`**：将 `sessionList(useNavigationLinks:)` 外层透明 `Group` 改为具象 `ZStack`，让 `SidebarTopSearchBar`（及 `SidebarNavigationChrome`、空查询遮罩、迁移刷新 `.task`）真正锚定在身份稳定的根容器上，在 `nativeAccordionSidebar` 与 `ScrollViewReader` 切换时绝不销毁 `TextField` 或中断拼音输入；同步移除 `stackList` 上与 `stackListBody` 重复的 `.safeAreaInset(edge: .top)`。
-  2. **`ContentView+NativeAccordion.swift`**：将章节标签 `.padding(.leading, 27)` 调整为 `.padding(.leading, 20)`（与 iOS 原生列表章节左缩进一致），使「置顶 ⌄」「最近 ⌄」视觉重心落在 `~38.5pt`、「分组」「本周」居于 `20...50pt`，与上方 `16...60pt` 的 `⚙️` 胶囊光学居中对齐。
-  3. **`scripts/nagram_optics_menu_regression.py`**：更新 `.padding(.leading, 20)` 契约并新增 `sessionList` 使用 `ZStack` 保持顶部搜索栏身份稳定的回归校验。
+  2. **`ContentView+NativeAccordion.swift`**：按实机 3x 像素实测（顶部 `⚙️` 胶囊中心 `37.17pt`、图标中心 `36.83pt`，15pt 苹方双字标题宽 `30pt`），将章节标签 `.padding(.leading, 27)` 调整为 `.padding(.leading, 22)`，使「分组」「本周」「最近」「置顶」全部保持同一垂直左缘且双字文字中心精准落在 `37.0pt`（不受「最近」「置顶」右侧 `>`/`⌄` 箭头影响）。
+  3. **`scripts/nagram_optics_menu_regression.py`**：更新 `.padding(.leading, 22)` 契约并新增 `sessionList` 使用 `ZStack` 保持顶部搜索栏身份稳定的回归校验。
 
 ### `mod-appearance-corners-20261208` · 2026-12-09 · 收紧用量胶囊内用时与 Token 统计的间距
 - **改动目的**：等宽字体下 `"3.4s · ctx:56k"` 中的 `" · "` 占满 3 个字符格、与后续 `ctx:56k in:56k` 间距不统一且浪费横向空间。

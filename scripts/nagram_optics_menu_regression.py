@@ -718,8 +718,8 @@ def check_wiring_contracts():
          and 'container.layer.borderWidth = 0.5' in code_block_att
          and 'scrollView.layer.cornerRadius = min(theme.tableCornerRadius, stackHeight / 2)' in table_att
          and 'scrollView.layer.cornerCurve = .continuous' in table_att
-         and '.padding(.leading, 20)' in native_accordion,
-         'Code blocks avoid Default-light double-darkening and use 20pt continuous capsule corners + dynamic 0.5pt hairline borders, Markdown tables use 14pt continuous corners, and home section labels align optically beneath the top-left Settings capsule'),
+         and '.padding(.leading, 22)' in native_accordion,
+         'Code blocks avoid Default-light double-darkening and use 20pt continuous capsule corners + dynamic 0.5pt hairline borders, Markdown tables use 14pt continuous corners, and home section labels center their 2-char titles beneath the top-left Settings capsule'),
         (minis_media.count('LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)') >= 3
          and 'private final class MinisPreviewTextView: UITextView' in minis_media
          and 'MinisTextView(text: text)\n                        .ignoresSafeArea(.container, edges: [.top, .bottom])' in minis_media
