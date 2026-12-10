@@ -37,13 +37,22 @@ struct NativeAccordionList: UIViewControllerRepresentable {
     var topSearchBarEnabled: Bool = false
     var topSearchActive: Bool = false
     var topSearchBridge: SidebarTopSearchScrollBridge? = nil
+    var ownsLegacyTopFeather: Bool = false
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var legacyGlassEnabled = true
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var toggle: (String) -> Void
+
+    private var showsNativeTopFeather: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return ownsLegacyTopFeather && legacyGlassEnabled
+    }
     var render: (SidebarGroup, Int, AccordionCellRole) -> AnyView
     func makeUIViewController(context: Context) -> NativeAccordionController {
         let controller = NativeAccordionController(viewport: viewport, bottomInset: bottomInset)
         controller.topSearchBarEnabled = topSearchBarEnabled
         controller.topSearchActive = topSearchActive
         controller.topSearchBridge = topSearchBridge
+        controller.setNativeTopFeatherEnabled(showsNativeTopFeather, reduceTransparency: reduceTransparency)
         return controller
     }
     func updateUIViewController(_ controller: NativeAccordionController, context: Context) {
@@ -53,6 +62,7 @@ struct NativeAccordionList: UIViewControllerRepresentable {
             active: topSearchActive,
             bridge: topSearchBridge
         )
+        controller.setNativeTopFeatherEnabled(showsNativeTopFeather, reduceTransparency: reduceTransparency)
         controller.onToggle = toggle
         controller.receive(sections, render: render)
     }
@@ -191,6 +201,10 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     var topSearchActive: Bool = false
     weak var topSearchBridge: SidebarTopSearchScrollBridge?
     var onToggle: ((String) -> Void)?
+    private(set) var nativeTopFeather: NagramEdgeEffectUIView?
+    private var nativeTopFeatherEnabled = false
+    private var nativeTopFeatherReducedTransparency = false
+    private var nativeTopFeatherBaseFrame: CGRect = .zero
     private var restored = false
     private var userHasInteractedWithScroll = false
     private var link: CADisplayLink?
@@ -241,6 +255,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         liveBottomCapView.layer.addSublayer(liveBottomCapLayer)
         collection.addSubview(liveBottomCapView)
         view.addSubview(collection)
+        syncNativeTopFeather()
         let barHost = UIHostingController(rootView: AccordionMiniBarView(title: "", glyphs: [], onReveal: {}, onCollapse: {}))
         if #available(iOS 16.4, *) { barHost.safeAreaRegions = [] }
         barHost.view.backgroundColor = .clear
@@ -399,6 +414,62 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
     }
 
+    func setNativeTopFeatherEnabled(_ enabled: Bool, reduceTransparency: Bool) {
+        guard nativeTopFeatherEnabled != enabled
+            || nativeTopFeatherReducedTransparency != reduceTransparency else { return }
+        nativeTopFeatherEnabled = enabled
+        nativeTopFeatherReducedTransparency = reduceTransparency
+        guard isViewLoaded else { return }
+        syncNativeTopFeather()
+        updateNativeTopFeatherBaseFrame(navTop: resolvedNavBarInset())
+    }
+
+    private func syncNativeTopFeather() {
+        guard nativeTopFeatherEnabled else {
+            nativeTopFeather?.removeFromSuperview()
+            nativeTopFeather = nil
+            return
+        }
+        if let nativeTopFeather {
+            nativeTopFeather.refresh()
+        } else {
+            // Keep the tint and its live blur inside the moving Home page,
+            // immediately above the list and below the search/UI chrome. There
+            // is no transfer into the shared capsule morph or at pop completion.
+            let feather = makeSidebarTopEdgeEffect()
+            view.insertSubview(feather, aboveSubview: collection)
+            nativeTopFeather = feather
+        }
+    }
+
+    private func updateNativeTopFeatherBaseFrame(navTop: CGFloat) {
+        guard nativeTopFeather != nil else { return }
+        // The controller already retains the visible Home nav-bar bottom while
+        // UIKit hides the shared bar for the chat. Do not remeasure the SwiftUI
+        // wrapper's transient safe area (or a chat toolbar) during the pop.
+        let pageTop = view.window.map { view.convert(view.bounds.origin, to: $0).y } ?? 0
+        let startY = view.bounds.minY - max(0, pageTop)
+        nativeTopFeatherBaseFrame = CGRect(
+            x: view.bounds.minX, y: startY, width: view.bounds.width,
+            height: view.bounds.minY + navTop - startY + 24
+        )
+        layoutNativeTopFeather()
+    }
+
+    private func layoutNativeTopFeather() {
+        guard let feather = nativeTopFeather, nativeTopFeatherBaseFrame.width > 1 else { return }
+        var frame = nativeTopFeatherBaseFrame
+        if topSearchBarEnabled {
+            frame.size.height += SidebarTopSearchMetrics.slotHeight * (topSearchBridge?.expansionProgress ?? 0)
+        }
+        guard feather.frame != frame else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        feather.frame = frame
+        feather.layoutIfNeeded()
+        CATransaction.commit()
+    }
+
     private func restoreInitialOffsetIfNeeded() {
         guard !restored, !sections.isEmpty, collection.bounds.height > 0 else { return }
         let navTop = resolvedNavBarInset()
@@ -434,8 +505,10 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         var expectedTopEdgeInWindow = window.safeAreaInsets.top
         if let nav = resolvedNavigationController() {
             if nav.viewControllers.count <= 1,
+               nav.transitionCoordinator == nil,
                !nav.isNavigationBarHidden,
                !nav.navigationBar.isHidden,
+               nav.navigationBar.alpha > 0.99,
                nav.navigationBar.window === window {
                 let barMaxY = nav.navigationBar.convert(nav.navigationBar.bounds, to: window).maxY
                 if barMaxY > window.safeAreaInsets.top + 1 {
@@ -469,6 +542,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
 
     private func updateTopSearchBarProgress() {
         guard isViewLoaded else { return }
+        defer { layoutNativeTopFeather() }
         guard topSearchBarEnabled else {
             if accordionLayout.stickyTopOffset != 0 {
                 accordionLayout.stickyTopOffset = 0
@@ -509,6 +583,10 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         let wasAtRestTop = hasOldInset && abs(collection.contentOffset.y + oldNavTop) <= 1.5
         let wasAtExpandedTop = hasOldInset && topSearchBarEnabled && abs(collection.contentOffset.y + oldTop) <= 1.5
         let navTop = resolvedNavBarInset()
+        updateNativeTopFeatherBaseFrame(navTop: navTop)
+        if topSearchBarEnabled, !topSearchActive, lastKnownNavBarBottom > 0 {
+            topSearchBridge?.barModel.rememberHomeBarBottom(lastKnownNavBarBottom)
+        }
         let top = resolvedTopInset()
         let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
         updateSearchClearanceMinHeight(navTop: navTop, bottom: bottom)

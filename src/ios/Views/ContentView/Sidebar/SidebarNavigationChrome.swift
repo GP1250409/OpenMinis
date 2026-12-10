@@ -7,6 +7,11 @@ import UIKit
 /// - `NavigationBarSearchContentNode.swift` (`fieldHeight = 44.0`, `padding = 16.0`)
 /// - `SearchBarPlaceholderNode.swift` (inner fade `0.77...1.0`, outer fade `0.0...0.30`)
 enum SidebarTopSearchMetrics {
+    static func pageAnchorOffset(homeBarBottom: CGFloat?, overlayTop: CGFloat) -> CGFloat {
+        guard let homeBarBottom, homeBarBottom.isFinite, overlayTop.isFinite else { return 0 }
+        return homeBarBottom - overlayTop
+    }
+
     nonisolated static let defaultsKey = "sidebarTopSearchBarEnabled"
     static let barHeight: CGFloat = 44.0
     /// Matches `.searchable` top capsule gap (`NagramGroupedListStyler.searchBarTopCapsuleGap = 14pt`)
@@ -40,6 +45,13 @@ enum SidebarTopSearchMetrics {
 @MainActor
 final class SidebarTopSearchBarModel: ObservableObject {
     @Published var expansionProgress: CGFloat = 0.0
+    @Published private(set) var homeBarBottom: CGFloat?
+
+    func rememberHomeBarBottom(_ bottom: CGFloat) {
+        guard bottom.isFinite, bottom > 0,
+              homeBarBottom.map({ abs($0 - bottom) > 0.25 }) ?? true else { return }
+        homeBarBottom = bottom
+    }
 }
 
 /// Reference-type bridge connecting `NativeAccordionController` (UIKit scroll
@@ -65,6 +77,25 @@ final class SidebarTopSearchScrollBridge {
 
     func resetExpanded() {
         updateExpansionProgress(1.0)
+    }
+}
+
+/// Like Nagram's search content, the idle pill rides the Home page at the
+/// position it had before the push. The temporary loss of the shared UIKit
+/// bar may change the SwiftUI overlay's origin, not the Home header's anchor.
+struct SidebarTopSearchPageAnchor<Content: View>: View {
+    @ObservedObject var model: SidebarTopSearchBarModel
+    let enabled: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            content()
+                .offset(y: enabled ? SidebarTopSearchMetrics.pageAnchorOffset(
+                    homeBarBottom: model.homeBarBottom,
+                    overlayTop: geo.frame(in: .global).minY
+                ) : 0)
+        }
     }
 }
 
@@ -263,13 +294,15 @@ extension EnvironmentValues {
 /// or sticky `"置顶"` / `"分组"` headers.
 struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
     let items: Items
+    let nativeFeather: Bool
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassEnabled: Bool = true
     @Environment(\.sidebarTopSearchChrome) private var topSearchChrome
     @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    init(@ToolbarContentBuilder items: () -> Items) {
+    init(nativeFeather: Bool, @ToolbarContentBuilder items: () -> Items) {
+        self.nativeFeather = nativeFeather
         self.items = items()
     }
 
@@ -287,7 +320,9 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
                 .toolbar(navBarVisibility, for: .navigationBar)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .toolbar { items }
-                .overlay { topChromeFade }
+                .overlay {
+                    if !nativeFeather { topChromeFade }
+                }
         } else {
             content
                 .navigationBarTitleDisplayMode(.inline)
@@ -326,6 +361,15 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
     }
 }
 
+/// One optical configuration for both page-owned and SwiftUI fallback veils.
+@MainActor
+func makeSidebarTopEdgeEffect() -> NagramEdgeEffectUIView {
+    let view = NagramEdgeEffectUIView()
+    view.usesChatWallpaper = false
+    view.accessibilityElementsHidden = true
+    return view
+}
+
 private struct SidebarTopEdgeEffectRepresentable: UIViewRepresentable {
     let baseHeight: CGFloat
     let maxExtraHeight: CGFloat
@@ -336,7 +380,7 @@ private struct SidebarTopEdgeEffectRepresentable: UIViewRepresentable {
     let themeRevision: String
 
     final class ContainerView: UIView {
-        let edgeView = NagramEdgeEffectUIView()
+        let edgeView = makeSidebarTopEdgeEffect()
         var baseHeight: CGFloat = 0
         var maxExtraHeight: CGFloat = 0
         var topSearchActive: Bool = false
@@ -349,11 +393,6 @@ private struct SidebarTopEdgeEffectRepresentable: UIViewRepresentable {
             backgroundColor = .clear
             clipsToBounds = false
 
-            edgeView.edge = .top
-            edgeView.featherHeight = 80
-            edgeView.blurEnabled = true
-            edgeView.usesChatWallpaper = false
-            edgeView.solidColorProvider = { NagramOpticsThemeBridge.fallbackPageBackground() }
             addSubview(edgeView)
         }
 

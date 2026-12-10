@@ -86,7 +86,7 @@ header_source.write_text('import SwiftUI\nimport UIKit\n'+preview_shape+'\n'+
     ' .padding(.horizontal, 6).padding(.top, 4)\n }\n}\n')
 # The toolbar must have ONE stable owner, outside all three renderer branches.
 session_source=(ios.parent/'ContentView+SessionList.swift').read_text()
-assert session_source.count('SidebarNavigationChrome { sidebarToolbarContent }') == 1
+assert session_source.count('SidebarNavigationChrome(nativeFeather: useNavigationLinks && usesIdleNativeSidebar) { sidebarToolbarContent }') == 1
 assert '.toolbar { sidebarToolbarContent }' not in session_source
 assert '.toolbar { sidebarToolbarContent }' not in (ios.parent/'ContentView+NativeAccordion.swift').read_text()
 # Usage footer row: UsageStampRow compiled verbatim; the usage capsule body and

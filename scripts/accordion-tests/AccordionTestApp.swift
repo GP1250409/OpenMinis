@@ -54,6 +54,47 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
                 members: ids, geometry: spec(id, count: n, folder: i != 0))
         }
     }
+    func testPageOwnedTopFeather() {
+        let home = NativeAccordionController(viewport: AccordionViewportState(), bottomInset: 0)
+        home.setNativeTopFeatherEnabled(true, reduceTransparency: false)
+        let nav = UINavigationController(rootViewController: home)
+        window!.rootViewController = nav
+        nav.view.layoutIfNeeded()
+        home.view.setNeedsLayout()
+        home.view.layoutIfNeeded()
+        guard let feather = home.nativeTopFeather else { check(false, "Home installs native feather"); return }
+        let listIndex = home.view.subviews.firstIndex(of: home.collection)
+        let featherIndex = home.view.subviews.firstIndex(of: feather)
+        check(feather.superview === home.view && listIndex != nil && featherIndex == listIndex! + 1,
+              "Home owns one feather immediately above the moving UIKit list")
+        check(feather.bounds.height >= 24 && !feather.isUserInteractionEnabled,
+              "Home lays out a non-interactive feather before returning")
+        let chat = UIViewController()
+        nav.pushViewController(chat, animated: false)
+        nav.setNavigationBarHidden(true, animated: false)
+        check(home.nativeTopFeather === feather && feather.superview === home.view,
+              "Covered Home keeps the same feather; it does not move to the shared bar")
+        nav.setNavigationBarHidden(false, animated: false)
+        _ = nav.popViewController(animated: false)
+        home.view.layoutIfNeeded()
+        check(home.nativeTopFeather === feather && feather.alpha == 1,
+              "Returning to Home does not recreate or fade in the feather")
+        home.setNativeTopFeatherEnabled(false, reduceTransparency: false)
+        check(home.nativeTopFeather == nil && feather.superview == nil,
+              "Disabling the native path removes it for the fallback renderer")
+    }
+
+    func testIdleSearchPageAnchor() {
+        let homeBarBottom: CGFloat = 103
+        for overlayTop: CGFloat in [103, 59, 80, 103] {
+            let offset = SidebarTopSearchMetrics.pageAnchorOffset(homeBarBottom: homeBarBottom, overlayTop: overlayTop)
+            check(abs(overlayTop + offset - homeBarBottom) < 0.01,
+                  "idle Search stays at the same page-relative height while the overlay origin changes")
+        }
+        check(SidebarTopSearchMetrics.pageAnchorOffset(homeBarBottom: nil, overlayTop: 59) == 0,
+              "initial Search layout remains native until Home measures its own bar")
+    }
+
     func runTests() {
         let layout = AccordionCollectionLayout()
         let cv = UICollectionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), collectionViewLayout: layout)
@@ -87,6 +128,8 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
         check(AccordionMotion.clampedOffset(-100, contentHeight: 20, viewportHeight: 800, inset: .zero) == 0,
               "short-content boundary clamp")
 
+        testPageOwnedTopFeather()
+        testIdleSearchPageAnchor()
         let controller = NativeAccordionController(viewport: AccordionViewportState(), bottomInset: 0)
         window!.rootViewController = controller
         let render: NativeAccordionController.Renderer = { group, _, role in

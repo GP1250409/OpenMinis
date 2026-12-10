@@ -154,8 +154,19 @@ def check_wiring_contracts():
          'NagramEdgeEffectUIView uses Option A top alphas (0.75 wallpaper / 0.85 solid)'),
         ('NagramChatEdgeEffect' in input_bar and 'edge: .bottom' in input_bar,
          'AIChatView+InputBar uses NagramChatEdgeEffect(.bottom)'),
-        ('NagramEdgeEffectUIView' in sidebar_chrome and 'fallbackPageBackground()' in sidebar_chrome and 'band + 24' in sidebar_chrome,
-         'SidebarNavigationChrome uses NagramEdgeEffectUIView with bridged theme color and band + 24 flush blur'),
+        ('NagramEdgeEffectUIView' in sidebar_chrome and 'fallbackPageBackground()' in optics and 'band + 24' in sidebar_chrome,
+         'SidebarNavigationChrome shares the theme-aware Nagram top veil with the native list'),
+        ('if !nativeFeather { topChromeFade }' in sidebar_chrome
+         and 'ownsLegacyTopFeather: usesIdleNativeSidebar' in native_accordion
+         and 'view.insertSubview(feather, aboveSubview: collection)' in accordion
+         and 'updateNativeTopFeatherBaseFrame(navTop: navTop)' in accordion
+         and 'if #available(iOS 26.0, *) { return false }' in accordion,
+         'Legacy Home paints its feather above its moving native list, using the list inset instead of the SwiftUI overlay'),
+        ('SidebarTopSearchPageAnchor(' in read('Views/ContentView/ContentView+SessionList.swift')
+         and 'homeBarBottom - overlayTop' in sidebar_chrome
+         and 'nav.transitionCoordinator == nil' in accordion
+         and 'rememberHomeBarBottom(lastKnownNavBarBottom)' in accordion,
+         'Idle compact Home search keeps its measured Home bar anchor despite transient overlay geometry'),
         ('[.top, .bottom]' in floating_surface and 'LiquidGlassLegacySettings.defaultsKey' in floating_surface,
          'FloatingSidebarSurface extends native session list behind top navigation chrome when Liquid Glass is active'),
         ('resolvedTopInset()' in accordion and 'viewSafeAreaInsetsDidChange()' in accordion and 'lastKnownNavBarBottom' in accordion,

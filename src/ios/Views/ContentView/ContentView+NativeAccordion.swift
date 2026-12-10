@@ -34,6 +34,7 @@ extension ContentView {
                     topSearchBarEnabled: sidebarTopSearchBarEnabled && !isSelecting,
                     topSearchActive: showSearchBar,
                     topSearchBridge: sidebarTopSearchBridge,
+                    ownsLegacyTopFeather: usesIdleNativeSidebar,
                     toggle: { id in toggleFolderCollapsed(id) },
                     render: { group, index, role in
                         nativeAccordionCell(group, index: index, role: role)

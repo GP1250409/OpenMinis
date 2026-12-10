@@ -14,6 +14,12 @@ import SwiftUI
 extension ContentView {
     // MARK: - Session List
 
+    // The normal iPhone list owns its legacy feather in UIKit. The SwiftUI
+    // overlay remains the owner for selection, search and the split column.
+    var usesIdleNativeSidebar: Bool {
+        !isSelecting && !isSearching && !showSearchBar
+    }
+
     @ViewBuilder
     func sessionList(useNavigationLinks: Bool) -> some View {
         // Concrete ZStack (NOT transparent Group): modifiers like
@@ -31,7 +37,7 @@ extension ContentView {
         }
         // One stable toolbar owner across native/search/selection renderers.
         // A renderer swap must not remove the root's navigation preferences.
-        .modifier(SidebarNavigationChrome { sidebarToolbarContent })
+        .modifier(SidebarNavigationChrome(nativeFeather: useNavigationLinks && usesIdleNativeSidebar) { sidebarToolbarContent })
         .environment(
             \.sidebarTopSearchChrome,
             SidebarTopSearchChromeConfig(
@@ -51,20 +57,25 @@ extension ContentView {
         }
         .overlay(alignment: .top) {
             if sidebarTopSearchBarEnabled && !isSelecting {
-                SidebarTopSearchBar(
+                SidebarTopSearchPageAnchor(
                     model: sidebarTopSearchBridge.barModel,
-                    showSearchBar: $showSearchBar,
-                    searchText: $searchText,
-                    searchFocused: $searchFocused,
-                    onActivate: {
-                        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                            showSearchBar = true
-                        }
-                        DispatchQueue.main.async { searchFocused = true }
-                    },
-                    onSearchChanged: { scheduleSearch() },
-                    onDismiss: { dismissSearch() }
-                )
+                    enabled: useNavigationLinks && usesIdleNativeSidebar
+                ) {
+                    SidebarTopSearchBar(
+                        model: sidebarTopSearchBridge.barModel,
+                        showSearchBar: $showSearchBar,
+                        searchText: $searchText,
+                        searchFocused: $searchFocused,
+                        onActivate: {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                                showSearchBar = true
+                            }
+                            DispatchQueue.main.async { searchFocused = true }
+                        },
+                        onSearchChanged: { scheduleSearch() },
+                        onDismiss: { dismissSearch() }
+                    )
+                }
             }
         }
         // Hardware ⌘F → focus search, available while the session list is on
