@@ -119,6 +119,18 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-10｜MinisMod 输入框紧凑改版（父提交 `bfbd20c`）
+- 目标（按 `handoff/minismod-composer-20261210.md` + `-spec-`）：借鉴 Claude「待机一行、编辑两行」。**待机 54pt 单行**（`＋ ｜ 发消息给 Minis ｜ 麦克风`），**聚焦 92pt 起两行**（上排编辑、下排 `＋ ／ [模型 · 思考强度] 麦克风`），27pt 正圆端头；有内容时右端**同一 44pt 槽位**原位变发送/入队，清空后原位回麦克风；长草稿向上长。
+- 几何：新增纯值 `ComposerCompactLayout`（`cornerRadius 27` / `idleMinHeight 54` / `editingMinHeight 92` / `controlDiameter 34` / `hitSlot 44` / `toolRowSpacing 8` / `editingFieldInset 18` / `modelCapsuleMaxWidth 190`）。控件视觉 34pt，触控由 `composerHitSlot` 补到 44×44；`controlInset = 27-17 = 10`、`hitSlotInset = 5`、单行文字内缩 53pt，使「＋」与右端按钮圆心正好落在 27pt 端部弧心。`ComposerSurface` / `ComposerContextGlow` 改为接受 `cornerRadius`（默认仍是旧值），卡片、材质、辉光、点击形状共用一个 `composerShapeRadius`。
+- 稳定编辑身份：紧凑卡片里 `PastableTextView` 始终位于**同一视图树位置**，待机↔编辑只改 padding 与是否插入兄弟工具行（不重新挂载 `UIViewRepresentable`），因此 first responder、IME 组字与选区不丢；待机态「＋」与右端槽位是编辑行上的 overlay，不另起第二行。
+- 右端槽位：新增 `ComposerTrailingSlotView`（单独结构体观察 `AgentJobRegistry`/`SessionActivityTracker`，不给 `AIChatView` 增加观察）。门禁 `ComposerTrailingSlotPolicy.showsAction = 有草稿 ∥ 等待语音识别 ∥ 忙碌`；`hasComposerDraftContent` = 非空文本 ∥ 任意附件 chip（含加载中，沿用「箭头禁用」旧行为）∥ `voiceOwesText`，**仅发附件**同样显示发送。忙碌时槽位仍渲染 `ChatSendButton` 的 Stop（三项 busy 判定与其保持一致）。`ChatSendButton`/`MicButton` 新增 `glyphDiameter`/`diameter` 与 `hitSlot` 参数，**默认值仍是 `ComposerGeometry.buttonDiameter` / 0**，旧调用点字节不变。
+- 模型胶囊（最新拍板）：**不新建选择器**。胶囊只读 `SessionModelDisplay` 的模型短名 + `vm.currentThinkingLevel`（不支持思考则不显示档位，长名 `truncationMode(.tail)` 先截断），点击调用 `openModelPickerFromComposer()` —— 仅设置**顶栏同一个** `showModelPicker`，sheet 仍是原 `SessionModelPicker`；顶栏三处 `showModelPicker = true` 与顶部呈现位置/样式/动效未改。换模型不发送、不改已发请求（胶囊路径内无 `performSend`/`performEnqueue`）。
+- 焦点/光标：打开前记录 `ComposerFocusRestore(wasFocused, caret)`；sheet `onDismiss` → `restoreComposerFocusAfterModelPicker()`。仅当原本聚焦才在关闭后 0.35s（等 dismiss 动画）且 `!hasOverlayPresented` / `canRunDelayedComposerFocus` 时恢复键盘；`vm.inputCaret != 记录值` 时才 `pendingCaret` 回填（避免残留 pendingCaret 反向拽光标）。顶栏入口不写捕获，行为完全不变。
+- 未改 / 保留：iPad 与 Mac（`.pad`）整条旧布局（可拖高度、麦克风与发送并列）字节保留；语音面板 `InlineVoiceInputView`、`+` 菜单、`/` 与 `@`、附件网格、滑动发送、草稿/发送门禁、标题栏与导航转场一律未动。
+- 未完成（明确）：语音「中央点按说话 / 录音中状态」原位化、语音设置收拢、附件预览重排按交接文档第 3 步，本轮未做（不删除、不伪造语音状态）；胶囊档位点击仍打开模型面板（与规格「胶囊=模型入口」一致），思考档位独立入口沿用顶栏徽章。
+- 验证：`swiftc -parse` 9 个改动/新增 Swift 文件全部通过；纯逻辑文件 `swiftc -typecheck` 通过；新增 `MinisTests/Standalone/ComposerCompactLayoutTests.swift` **75 条全通过**（几何/槽位门禁/卡片状态/焦点恢复镜像 + 源码接线与旧默认值钉子）；相关既有静态测试 `VoiceSendGateTests`、`ComposerShrinkAbsorptionTests`、`SendButtonReturnModeMenuTests`、`SendMenuPrimaryActionTests`、`ProgrammaticPromptComposerTests` 均通过（`VoiceToolbarLabelFitTests`/`ComposerPlaceholderWrapTests`/`ComposerTypingLagTests` 需 UIKit、`StopConfirmTests` 需 `xcrun`，Linux 上不可执行，与本次改动无关）。
+- 真机重点：空白→输入→删空右端不跳位；中文候选/粘贴/多行/仅附件；两个模型入口同一 sheet 且同步、关闭后键盘与光标回到原处；语音插入与取消；浅/深色、小屏、大字号下按钮不挤且 44pt 可点。
+
 ### 2026-12-10｜首页纯文本标题随侧滑露出（父提交 `11856ff`）
 - 问题：固定会话顶栏把聊天胶囊挂在导航容器上后，Chat → Home 弹栈期间首页导航栏被整体压隐（`alpha = 0` + 按钮隐去），拖出的首页**没有标题**，直到 UIKit 完成才一帧内出现。本提交只补这一块：首页纯文本标题（原生 item 标题，否则应用显示名 `Minis`）随首页一起滑入、被已露出的首页区域裁切，落地即原生矩形。
 - 参考 Nagram `NavigationBarTransitionLayer.liftedLayout`（L136-159）：到达侧栏内容抬到自己屏幕上、裁剪取「自己屏幕未被离开侧覆盖的一段」、内容按 `screen.minX` 平移（L146-152 / L156）。纯几何 `NagramHomePlainTitleRevealGeometry` 与该规则逐行对应，并可在 Linux 上用真实 `CGRect` 编译执行。

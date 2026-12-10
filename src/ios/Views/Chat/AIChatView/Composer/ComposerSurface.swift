@@ -221,8 +221,13 @@ enum ComposerGeometry {
 struct ComposerSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
+    /// [MOD composer-compact-20261210] Outer radius. Defaults to the legacy
+    /// Dock-concentric value so every existing call site keeps its geometry;
+    /// the compact iPhone card passes its own 27pt.
+    var cornerRadius: CGFloat = ComposerGeometry.cornerRadius
+
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: ComposerGeometry.cornerRadius, style: .continuous)
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
     }
 
     func body(content: Content) -> some View {
@@ -236,7 +241,7 @@ struct ComposerSurface: ViewModifier {
                 .modifier(LiquidGlassSurface(
                     shape: shape,
                     style: .composer,
-                    shadowCornerRadius: ComposerGeometry.cornerRadius,
+                    shadowCornerRadius: cornerRadius,
                     allowsIridescentGlow: true
                 ))
         } else {
@@ -280,6 +285,10 @@ struct ComposerSurface: ViewModifier {
 /// never sees it.
 struct ComposerContextGlow: View {
     let tier: ContextUsage.Tier
+    /// [MOD composer-compact-20261210] Must be the radius the composer's own
+    /// surface uses; defaults to the legacy corner for every existing call
+    /// site.
+    var cornerRadius: CGFloat = ComposerGeometry.cornerRadius
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var breathing = false
@@ -287,7 +296,7 @@ struct ComposerContextGlow: View {
     /// Must match ComposerSurface's shape exactly: it is the stroke path and
     /// the clip that keeps the glow inside the wall.
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: ComposerGeometry.cornerRadius, style: .continuous)
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
     }
     private var color: Color {
         tier == .critical ? ChatColors.danger : ChatColors.warning

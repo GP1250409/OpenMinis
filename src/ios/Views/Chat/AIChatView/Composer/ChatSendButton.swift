@@ -42,6 +42,13 @@ struct ChatSendButton: View {
     /// the mic is stopping and recognition is finishing, then the message goes
     /// out by itself. Until then the button is busy, not tappable.
     var isWaitingToSendVoice: Bool = false
+    /// [MOD composer-compact-20261210] Visual diameter of the state glyph.
+    /// Defaults to the legacy Dock-concentric size, so every existing call site
+    /// keeps its exact geometry; the compact card passes 34pt.
+    var glyphDiameter: CGFloat = ComposerGeometry.buttonDiameter
+    /// [MOD composer-compact-20261210] Touch target around the glyph. 0 keeps
+    /// the control's own bounds (legacy); the compact card passes 44pt.
+    var hitSlot: CGFloat = 0
     let onSend: () -> Void
     let onEnqueue: () -> Void
 
@@ -115,6 +122,19 @@ struct ChatSendButton: View {
         return ChatWallpaperControlColors.sendDisabled(isDark: colorScheme == .dark)
     }
 
+    /// [MOD composer-compact-20261210] One state glyph, at the diameter the
+    /// caller asked for and inside the hit slot it asked for. Every branch of
+    /// `body` draws through this, so "34pt glyph in a 44pt slot" (compact card)
+    /// and "42pt glyph in its own bounds" (legacy) differ by two arguments
+    /// only.
+    private func stateGlyph(_ systemName: String, color: Color) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: glyphDiameter))
+            .frame(width: glyphDiameter, height: glyphDiameter)
+            .foregroundStyle(color)
+            .composerHitSlot(hitSlot, controlDiameter: glyphDiameter)
+    }
+
     var body: some View {
         Group {
             // [T-voice-send-lock] First, before every other state: while the send
@@ -125,10 +145,7 @@ struct ChatSendButton: View {
             // the glyphs below, so the row does not move.
             if isWaitingToSendVoice {
                 ZStack {
-                    Image(systemName: "circle.fill")
-                        .font(.system(size: ComposerGeometry.buttonDiameter))
-                        .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
-                        .foregroundStyle(resolvedSendDisabledColor)
+                    stateGlyph("circle.fill", color: resolvedSendDisabledColor)
                     ProgressView()
                         .controlSize(.small)
                 }
@@ -136,10 +153,7 @@ struct ChatSendButton: View {
                 .accessibilityLabel(Text("Transcribing, then sending…", comment: "Voice input: status while a tapped Send waits for speech recognition to finish"))
             } else if vm.isProcessing && canEnqueue {
                 returnModeMenu(primaryAction: onEnqueue) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: ComposerGeometry.buttonDiameter))
-                        .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
-                        .foregroundStyle(ChatColors.sendButton)
+                    stateGlyph("arrow.up.circle.fill", color: ChatColors.sendButton)
                 }
                 .accessibilityLabel(Text("Add to queue", comment: "VoiceOver label for the send button while a reply is generating"))
                 .accessibilityHint(Text("Queues this message to send after the current reply finishes", comment: "VoiceOver hint for the queue button"))
@@ -171,10 +185,7 @@ struct ChatSendButton: View {
                         vm.stopByUser()
                     }
                 }) {
-                    Image(systemName: "stop.circle.fill")
-                        .font(.system(size: ComposerGeometry.buttonDiameter))
-                        .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
-                        .foregroundStyle(ChatColors.danger)
+                    stateGlyph("stop.circle.fill", color: ChatColors.danger)
                 }
                 // Hosted here rather than on the chat root: this button owns the
                 // decision, and the existing "Task Running" alert up there belongs
@@ -218,10 +229,8 @@ struct ChatSendButton: View {
                 // open from the grey button too (switching Return mode before
                 // typing is the common case). The tap is gated instead.
                 returnModeMenu(primaryAction: { if canSend { onSend() } }) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: ComposerGeometry.buttonDiameter))
-                        .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
-                        .foregroundStyle(canSend ? ChatColors.sendButton : resolvedSendDisabledColor)
+                    stateGlyph("arrow.up.circle.fill",
+                               color: canSend ? ChatColors.sendButton : resolvedSendDisabledColor)
                 }
                 .accessibilityLabel(Text("Send", comment: "VoiceOver label for the send button"))
             }
