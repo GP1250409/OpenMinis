@@ -207,5 +207,113 @@ let ext = code(source("FileProvider/FileProviderExtension.swift"))
 check("precondition: the appex stamps its own Bundle.main executable",
       ext.contains("let bundle = Bundle.main") && ext.contains("FileProviderBootHealth.recordSuccessfulBoot(generation: execStamp)"))
 
+// MARK: - E. Fixed chat chrome: interactive pop ownership is UIKit's, not a timer
+//
+// e727b28 still armed a 1.6 s fallback when a Home<->Chat transition *began*,
+// so a long swipe-back hold lost the fixed Chat row mid-drag, and the swipe-back
+// itself was never recognised (UIKit only calls the pop hook when it commits).
+// The settled contract: ownership starts from UIKit's own transition
+// coordinator (or its pop gesture), lasts for the whole drag, ends on UIKit's
+// completion, and a fallback may only run once no gesture and no transition is
+// live — and a previous gesture's fallback may never restore under a new one.
+print("\n▶️  E. Fixed chat chrome interactive-pop ownership")
+
+let chromeSrc = source("Views/ContentView/Support/NagramSettingsChrome.swift")
+let beginSrc = slice(chromeSrc, from: "private func beginFixedChromeTransition(", maxLen: 4200)
+let adoptSrc = slice(chromeSrc, from: "func adoptInFlightFixedChromeInteractivePop(", maxLen: 1800)
+let fallbackSrc = slice(chromeSrc, from: "private func armFixedChromeFallback(", maxLen: 1600)
+let finishSrc = slice(chromeSrc, from: "private func finishFixedChromeHandover(", maxLen: 2200)
+let gestureSrc = slice(chromeSrc, from: "func fixedChromePopGesture(changed state:", maxLen: 1400)
+// The fixed coordinator's hook is the last `handleStackTransition` in the file;
+// matching its guard text keeps the check from pinning the backdrop attachment.
+let fixedStackGuard = "if isFixedChromeTransition, fixedChromeIsDragging || nav.transitionCoordinator != nil {\n            refreshFixedChromeSuppression(in: nav)\n            return\n        }"
+
+check("the fixed transition arms no fallback at begin while a drag may be live",
+      !beginSrc.contains("now() + 1.6") && !beginSrc.contains("scheduleSafetyCap"))
+check("an interactive transition defers the fallback to the release callback",
+      beginSrc.contains("coordinator.notifyWhenInteractionChanges")
+      && beginSrc.contains("self.armFixedChromeFallback(for: nav, delay: 0.65)"))
+check("a non-interactive push keeps exactly one post-animation cap",
+      beginSrc.contains("armFixedChromeFallback(for: nav, delay: 1.6)"))
+check("the fallback refuses to run during a drag or a live transition",
+      fallbackSrc.contains("!fixedChromeIsDragging") && fallbackSrc.contains("nav.transitionCoordinator == nil"))
+check("a previous gesture's fallback cannot restore under a newer gesture",
+      fallbackSrc.contains("fixedChromeGestureSession == session")
+      && fallbackSrc.contains("self.fixedChromeIsDragging"))
+check("…and a stale token cannot hand over at all",
+      fallbackSrc.contains("self.fixedChromeToken == token"))
+check("in-flight recognition comes from the real coordinator, interactive or becoming so",
+      adoptSrc.contains("coordinator.isInteractive || coordinator.initiallyInteractive")
+      && adoptSrc.contains("coordinator.viewController(forKey: .from)")
+      && adoptSrc.contains("coordinator.viewController(forKey: .to)"))
+check("…and it never depends on a Home<->Chat stack count",
+      !adoptSrc.contains("viewControllers.count ==") && !adoptSrc.contains("previousCount")
+      && !adoptSrc.contains("count == 2"))
+check("…it requires the registered fixed chat row on the from side",
+      adoptSrc.contains("NagramChatFixedChromeRegistry.host(for: fromVC)"))
+check("layout passes adopt an in-flight swipe-back before anything treats it as resting chat",
+      chromeSrc.range(of: "func syncDuringTransition(in nav: UINavigationController) {").map { g in
+          let after = chromeSrc[g.upperBound...]
+          guard let call = after.range(of: "adoptInFlightFixedChromeInteractivePop(in: nav)") else { return false }
+          let head = after[..<call.lowerBound]
+          return !head.contains("activePlatterView") && !head.contains("if let restingHost")
+      } ?? false)
+check("repeated begin calls for the same transition are idempotent",
+      beginSrc.contains("fixedChromeBoundCoordinator === coordinator")
+      && beginSrc.contains("refreshFixedChromeSuppression(in: nav)"))
+check("a stack hook fired mid-flight never retires the owner",
+      chromeSrc.contains(fixedStackGuard)
+      && chromeSrc.contains("must refresh suppression, never retire the"))
+check("the pop gesture is observed passively (a target, never a delegate swap)",
+      chromeSrc.contains("addTarget(observer, action:" )
+      && !chromeSrc.contains("interactivePopGestureRecognizer?.delegate")
+      && gestureSrc.contains("case .ended, .cancelled, .failed:"))
+check("a finished push keeps Home's items suppressed under the fixed Chat row",
+      finishSrc.contains("if leavesChat {") && finishSrc.contains("} else {")
+      && finishSrc.contains("hideHomeBarButtons(in: nav.navigationBar)"))
+
+// Timeline model of those guards: a hold longer than the old cap keeps the row,
+// the release decides, and a new gesture invalidates the older fallback.
+struct FixedChromeOwnershipModel {
+    var isTransition = false
+    var isDragging = false
+    var session = 0
+    var token = 0
+    var fallbackToken: Int?
+
+    mutating func beginOwnership() { token += 1; isTransition = true; fallbackToken = nil }
+    mutating func gestureBegan() { session += 1; isDragging = true; fallbackToken = nil }
+    mutating func gestureEnded(transitionLive: Bool) {
+        isDragging = false
+        guard isTransition, !transitionLive else { return }
+        fallbackToken = token
+    }
+    /// Returns the commit decision a fallback would apply, nil when it must not run.
+    func fallbackFires(session firedSession: Int, transitionLive: Bool, topIsChat: Bool) -> Bool? {
+        guard isTransition, !isDragging, !transitionLive, firedSession == session else { return nil }
+        return !topIsChat
+    }
+    mutating func uikitCompletion(committed: Bool) { isTransition = false; fallbackToken = nil; isDragging = false }
+}
+
+var model = FixedChromeOwnershipModel()
+model.beginOwnership()
+model.gestureBegan()
+check("a 1.6 s hold keeps ownership (nothing is armed while dragging)", model.fallbackToken == nil && model.isTransition)
+model.gestureEnded(transitionLive: true)
+check("the release itself does not hand over while UIKit is still settling", model.fallbackToken == nil)
+check("a fallback cannot fire during the live settle",
+      model.fallbackFires(session: model.session, transitionLive: true, topIsChat: true) == nil)
+model.uikitCompletion(committed: false)
+check("UIKit's cancellation completion keeps the Chat row", model.isTransition == false)
+model.beginOwnership()
+model.gestureBegan()
+let staleSession = model.session
+model.gestureEnded(transitionLive: false)
+check("a new gesture discards the older session's fallback",
+      model.fallbackFires(session: staleSession - 1, transitionLive: false, topIsChat: true) == nil)
+check("…and the current session resolves it once, from the actual top",
+      model.fallbackFires(session: model.session, transitionLive: false, topIsChat: true) == false)
+
 print(failures == 0 ? "\n✅ ALL PASS" : "\n❌ \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

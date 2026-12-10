@@ -5226,6 +5226,23 @@ struct NagramMainNavPlatterInstaller: UIViewRepresentable {
     }
 }
 
+/// Passive observer of UIKit's own interactive pop gesture. It only adds a
+/// target to the recognizer UIKit already installed: the recognizer, its
+/// delegate and its recognition rules are untouched (nothing is added,
+/// removed, replaced or re-prioritised). It exists so the fixed chat row can
+/// learn that a drag began *before* a transition coordinator or a stack hook
+/// is observable, and that it is still dragging, without polling.
+@MainActor
+final class FixedChatChromePopGestureObserver: NSObject {
+    weak var coordinator: NagramMainNavPlatterCoordinator?
+    weak var nav: UINavigationController?
+    weak var recognizer: UIGestureRecognizer?
+
+    @objc func popGestureStateChanged(_ recognizer: UIGestureRecognizer) {
+        coordinator?.fixedChromePopGesture(changed: recognizer.state, in: nav)
+    }
+}
+
 /// Coordinates Nagram floating platter transitions (`⚙️ <-> <`, `>_ <-> ...`,
 /// and center title materialize/dematerialize) on `ContentView.stackLayout`'s
 /// `UINavigationController` without ever mutating `isNavigationBarHidden`.
@@ -5280,6 +5297,22 @@ final class NagramMainNavPlatterCoordinator {
     private var fixedChromeIsPopping: Bool = false
     private var isFixedChromeTransition: Bool = false
     private weak var fixedChromeTransitionVC: UIViewController?
+    // [T-fixed-chat-chrome] Interactive-pop bookkeeping. Ownership is adopted
+    // when UIKit's own pop gesture begins (or, at the latest, from the real
+    // transition coordinator on the next layout pass), kept for the whole drag
+    // and handed back only by UIKit's completion — or, if that never arrives,
+    // by one bounded fallback that refuses to run while a gesture drags or a
+    // matching transition is still settling.
+    private var fixedChromeGestureObserver: FixedChatChromePopGestureObserver?
+    private var fixedChromeGestureSession: Int = 0
+    private var fixedChromeIsDragging: Bool = false
+    private weak var fixedChromeBoundCoordinator: UIViewControllerTransitionCoordinator?
+    private var fixedChromeFallbackToken: Int?
+    /// Last chat controller seen hosting the fixed row at rest. UIKit can drop
+    /// the `from` side from `viewControllers` before a transition is observable,
+    /// so the known endpoints are remembered instead of re-derived.
+    private weak var fixedChromeLastChatVC: UIViewController?
+    private weak var fixedChromeLastHomeVC: UIViewController?
 
     /// Set right before a Home -> Chat push begins so newly-mounted
     /// `isHeld = true` on frame 0 (zero flash of sliding edge capsules).
@@ -5316,6 +5349,34 @@ final class NagramMainNavPlatterCoordinator {
     init(nav: UINavigationController) {
         self.nav = nav
         NagramSettingsNavRegistry.registerMainPlatter(self, for: nav, retain: true)
+        self.installFixedChromeGestureObserver(in: nav)
+    }
+
+    /// Idempotent: one observer per coordinator/nav, one target on the
+    /// recognizer. A re-install (host remount, session swap) keeps the existing
+    /// observer so no duplicate target signals can arrive.
+    private func installFixedChromeGestureObserver(in nav: UINavigationController) {
+        guard NagramChatFixedChromeSettings.isEnabledNow else { return }
+        let recognizer = nav.interactivePopGestureRecognizer
+        if let existing = fixedChromeGestureObserver, existing.nav === nav, existing.coordinator === self,
+           existing.recognizer === recognizer, recognizer != nil {
+            return
+        }
+        // Keep the existing observer when only the recognizer is missing or was
+        // replaced, and re-attach to the current one: `interactivePopGesture-
+        // Recognizer` can be nil or swapped while a bar/page is being rebuilt.
+        if let recognizer, let existing = fixedChromeGestureObserver, existing.recognizer === recognizer {
+            return
+        }
+        let observer = fixedChromeGestureObserver ?? FixedChatChromePopGestureObserver()
+        if observer.coordinator == nil {
+            observer.coordinator = self
+            observer.nav = nav
+        }
+        fixedChromeGestureObserver = observer
+        guard let recognizer else { return }
+        recognizer.addTarget(observer, action: #selector(FixedChatChromePopGestureObserver.popGestureStateChanged(_:)))
+        observer.recognizer = recognizer
     }
 
     func teardown() {
@@ -5359,6 +5420,13 @@ final class NagramMainNavPlatterCoordinator {
     /// interactive swipe-back is in flight (UIKit's `viewWillLayoutSubviews`
     /// otherwise re-orders `navigationBar` to the front and resets bar button alpha).
     func syncDuringTransition(in nav: UINavigationController) {
+        // [T-fixed-chat-chrome] UIKit's swipe-back never calls the stack hooks
+        // until it commits, so ownership is adopted from the real transition
+        // coordinator here, on every layout pass, before anything below can
+        // treat the drag as "resting chat" and let Home's chrome show through.
+        if NagramChatFixedChromeSettings.isEnabledNow {
+            _ = adoptInFlightFixedChromeInteractivePop(in: nav)
+        }
         if let platterView = activePlatterView {
             if platterView.frame != nav.view.bounds {
                 platterView.frame = nav.view.bounds
@@ -5375,28 +5443,34 @@ final class NagramMainNavPlatterCoordinator {
         // the front on every layout) and keep the Home chrome suppressed while
         // a pop is dragging. Geometry comes from the container's safe area —
         // there is no page scan here.
-        if isFixedChromeTransition, let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC) {
-            host.layoutChrome(in: nav)
-            if nav.view.subviews.last !== host {
-                nav.view.bringSubviewToFront(host)
+        if isFixedChromeTransition, (fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC)) != nil {
+            refreshFixedChromeSuppression(in: nav)
+            // Settled (or abandoned) and no transition left: the bounded
+            // fallback resolves a completion UIKit never delivered. It never
+            // arms while the finger is down.
+            if !fixedChromeIsDragging, nav.transitionCoordinator == nil {
+                armFixedChromeFallback(for: nav, delay: 0.5)
             }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            if isHoldingHomeBarChrome { hideHomeBarButtons(in: nav.navigationBar) }
-            if fixedChromeIsPopping, nav.navigationBar.alpha > 0.001 {
-                nav.navigationBar.layer.removeAnimation(forKey: "opacity")
-                nav.navigationBar.alpha = 0.0
-            }
-            CATransaction.commit()
             return
         }
         // Resting chat: UIKit re-orders `navigationBar` above our host on every
         // layout pass, so re-assert the fixed row as the topmost nav subview.
         if let restingHost = NagramChatFixedChromeRegistry.host(for: nav.topViewController) {
+            fixedChromeLastChatVC = nav.topViewController
+            if let homeSide = nav.viewControllers.first, homeSide !== nav.topViewController {
+                fixedChromeLastHomeVC = homeSide
+            }
             restingHost.layoutChrome(in: nav)
+            restingHost.isHidden = false
             if nav.view.subviews.last !== restingHost {
                 nav.view.bringSubviewToFront(restingHost)
             }
+            // The fixed row is the chat's only top chrome, so Home's items must
+            // not reappear on the shared bar underneath it.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            hideHomeBarButtons(in: nav.navigationBar)
+            CATransaction.commit()
         }
     }
 
@@ -5573,6 +5647,15 @@ final class NagramMainNavPlatterCoordinator {
         previousCount: Int,
         animated: Bool
     ) {
+        // [T-fixed-chat-chrome] A fixed-chat transition in flight owns both
+        // surfaces. The hooks UIKit fires meanwhile — its own pop when the
+        // interactive gesture commits (without an animation), a re-entrant
+        // push/pop, a host remount — must refresh suppression, never retire the
+        // owner or hand over early.
+        if isFixedChromeTransition, fixedChromeIsDragging || nav.transitionCoordinator != nil {
+            refreshFixedChromeSuppression(in: nav)
+            return
+        }
         guard LiquidGlassLegacySettings.isEnabledNow,
               animated,
               let coordinator = nav.transitionCoordinator else {
@@ -5755,6 +5838,8 @@ final class NagramMainNavPlatterCoordinator {
     /// leave. Covers non-animated pops and `setViewControllers` replacements,
     /// which never produce a transition completion to hand over on.
     private func retireFixedChromeExceptTop(in nav: UINavigationController) {
+        // Never retire the row out from under a live drag or settle.
+        guard !isFixedChromeTransition || (!fixedChromeIsDragging && nav.transitionCoordinator == nil) else { return }
         let top = nav.topViewController
         for vc in nav.viewControllers where vc !== top {
             guard let host = NagramChatFixedChromeRegistry.host(for: vc) else { continue }
@@ -5773,6 +5858,9 @@ final class NagramMainNavPlatterCoordinator {
     /// Home <-> Chat transition is still in flight.
     func fixedChromeDidMount(_ host: NagramChatFixedChromeHost, in nav: UINavigationController) {
         guard NagramChatFixedChromeSettings.isEnabledNow else { return }
+        // The setting can be enabled after this coordinator was created, when
+        // the pop recognizer may not have been observable yet.
+        installFixedChromeGestureObserver(in: nav)
         host.layoutChrome(in: nav)
         guard let vc = host.chatViewController,
               nav.viewControllers.contains(where: { $0 === vc }) else { return }
@@ -5781,6 +5869,8 @@ final class NagramMainNavPlatterCoordinator {
             return
         }
         guard nav.topViewController === vc else { return }
+        fixedChromeLastChatVC = vc
+        if vc !== nav.viewControllers.first { fixedChromeLastHomeVC = nav.viewControllers.first }
         // Resting chat: the host is the only row. Ensure UIKit has not left a
         // Home capsule visible under it after a completed push.
         CATransaction.begin()
@@ -5807,16 +5897,83 @@ final class NagramMainNavPlatterCoordinator {
         isPush: Bool,
         coordinator: UIViewControllerTransitionCoordinator
     ) {
+        beginFixedChromeTransition(on: nav, chatVC: chatVC, isPush: isPush, coordinator: coordinator)
+    }
+
+    /// UIKit's swipe-back does not run through `popViewController`: until it
+    /// commits there is no stack hook at all, and when it does commit the hook
+    /// arrives with `animated: false`. Ownership is therefore recognised from
+    /// the actual transition coordinator — interactive (or becoming so) — with
+    /// the registered fixed chat row as the `from` side and the page directly
+    /// beneath it as the `to` side. Stack counts are never consulted, so a
+    /// container root that is not index 0, or a stack that changed shape early,
+    /// still matches.
+    @discardableResult
+    func adoptInFlightFixedChromeInteractivePop(in nav: UINavigationController) -> Bool {
+        guard NagramChatFixedChromeSettings.isEnabledNow else { return false }
+        if isFixedChromeTransition {
+            // Already owning: nothing to adopt, just make sure the drag's
+            // suppression is still asserted (idempotent).
+            if fixedChromeIsPopping { refreshFixedChromeSuppression(in: nav) }
+            return true
+        }
+        guard let coordinator = nav.transitionCoordinator,
+              coordinator.isInteractive || coordinator.initiallyInteractive,
+              let fromVC = coordinator.viewController(forKey: .from),
+              let toVC = coordinator.viewController(forKey: .to),
+              fromVC !== toVC else {
+            return false
+        }
+        // The chat side: a registered row, or the endpoint remembered at rest
+        // (UIKit may have retired the row's registration mid-flight).
+        let knownChatVC = fixedChromeLastChatVC
+        let host = NagramChatFixedChromeRegistry.host(for: fromVC)
+        guard host != nil || (knownChatVC != nil && fromVC === knownChatVC) else { return false }
+        // The Home side: the page directly beneath `from` when UIKit still has
+        // both in the stack, or the container root when `from` was already
+        // removed — never another chat page.
+        let toIsHomeSide: Bool
+        if let fromIndex = nav.viewControllers.firstIndex(where: { $0 === fromVC }) {
+            toIsHomeSide = fromIndex > 0 && nav.viewControllers[fromIndex - 1] === toVC
+        } else {
+            toIsHomeSide = toVC === nav.viewControllers.first
+                && NagramChatFixedChromeRegistry.host(for: toVC) == nil
+                && (fixedChromeLastHomeVC == nil || toVC === fixedChromeLastHomeVC)
+        }
+        guard toIsHomeSide else { return false }
+        beginFixedChromeTransition(on: nav, chatVC: fromVC, isPush: false, coordinator: coordinator, host: host)
+        return true
+    }
+
+    /// One entry point for push, pop, and an in-flight interactive pop.
+    /// Repeated calls for the same transition (layout passes, stack hooks,
+    /// gesture targets) are no-ops, so a second registration can never hand the
+    /// row back early or clear the drag state of a live gesture.
+    private func beginFixedChromeTransition(
+        on nav: UINavigationController,
+        chatVC: UIViewController,
+        isPush: Bool,
+        coordinator: UIViewControllerTransitionCoordinator,
+        host explicitHost: NagramChatFixedChromeHost? = nil
+    ) {
+        if isFixedChromeTransition,
+           fixedChromeTransitionVC === chatVC,
+           fixedChromeBoundCoordinator === coordinator {
+            refreshFixedChromeSuppression(in: nav)
+            return
+        }
         finishHandover()
 
         activeChatVC = chatVC
         fixedChromeTransitionVC = chatVC
+        fixedChromeBoundCoordinator = coordinator
         fixedChromeIsPopping = !isPush
         isPopping = !isPush
         isHoldingHomeBarChrome = true
         isFixedChromeTransition = true
         fixedChromeToken &+= 1
         let token = fixedChromeToken
+        fixedChromeFallbackToken = nil
 
         if !isPush {
             // Pop: Home's item must not ride in under the fixed Chat row.
@@ -5828,7 +5985,7 @@ final class NagramMainNavPlatterCoordinator {
             CATransaction.commit()
         }
 
-        if let host = NagramChatFixedChromeRegistry.host(for: chatVC) {
+        if let host = explicitHost ?? NagramChatFixedChromeRegistry.host(for: chatVC) {
             takeFixedChromeOwnership(host, in: nav)
         }
         // Push without a mounted host yet: Home's real row is deliberately left
@@ -5836,21 +5993,121 @@ final class NagramMainNavPlatterCoordinator {
         // one surface (Home's), then swaps in place — never hidden to blank and
         // never duplicated.
 
+        let isInteractive = coordinator.isInteractive || coordinator.initiallyInteractive
+
         coordinator.animate(alongsideTransition: nil) { [weak self, weak nav] context in
             MainActor.assumeIsolated {
-                guard let self, let nav, self.fixedChromeToken == token else { return }
+                guard let self, let nav, self.fixedChromeToken == token,
+                      self.isFixedChromeTransition else { return }
+                self.fixedChromeIsDragging = false
                 self.finishFixedChromeHandover(committed: !context.isCancelled, in: nav, chatVC: chatVC)
             }
         }
 
-        // Same 1.6s linger cap the platter path uses. A missing completion is
-        // resolved by what UIKit actually shows, never by a timer guess.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self, weak nav, weak chatVC] in
+        if isInteractive {
+            // Release: UIKit's decision on where the pages stop. Recorded for
+            // the fallback only; the completion above stays authoritative.
+            coordinator.notifyWhenInteractionChanges { [weak self, weak nav] context in
+                MainActor.assumeIsolated {
+                    guard let self, let nav, self.fixedChromeToken == token,
+                          self.isFixedChromeTransition else { return }
+                    self.fixedChromeIsDragging = false
+                    self.refreshFixedChromeSuppression(in: nav)
+                    if !context.isCancelled {
+                        // The pop is committed: keep the Chat row until the
+                        // completion hands over, Home stays suppressed.
+                        self.keepHomeNavBarSuppressed = true
+                    }
+                    self.armFixedChromeFallback(for: nav, delay: 0.65)
+                }
+            }
+        } else {
+            // No drag involved, so a late completion can be resolved by the
+            // bounded fallback after the animation's own duration.
+            armFixedChromeFallback(for: nav, delay: 1.6)
+        }
+    }
+
+    /// Re-asserts the single visible surface while a fixed-chat transition owns
+    /// the chrome: the row stays frontmost, Home's buttons stay at zero alpha
+    /// and, during a pop, Home's item stays invisible. Idempotent, one
+    /// transaction, and it never changes the row's own hit behaviour.
+    private func refreshFixedChromeSuppression(in nav: UINavigationController) {
+        guard isFixedChromeTransition else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC) {
+            host.layoutChrome(in: nav)
+            host.isHidden = false
+            if nav.view.subviews.last !== host {
+                nav.view.bringSubviewToFront(host)
+            }
+        }
+        hideHomeBarButtons(in: nav.navigationBar)
+        if fixedChromeIsPopping, nav.navigationBar.alpha > 0.001 {
+            nav.navigationBar.layer.removeAnimation(forKey: "opacity")
+            nav.navigationBar.alpha = 0.0
+        }
+        CATransaction.commit()
+    }
+
+    /// UIKit's completion is the only authority. This runs once, and only if a
+    /// matching completion never arrived: it waits out any live gesture and any
+    /// still-running transition, and a fallback belonging to an older token or
+    /// an older gesture session is discarded instead of restoring surfaces
+    /// under a newer drag.
+    private func armFixedChromeFallback(for nav: UINavigationController, delay: Double) {
+        guard isFixedChromeTransition else { return }
+        guard !fixedChromeIsDragging, nav.transitionCoordinator == nil else { return }
+        let token = fixedChromeToken
+        guard fixedChromeFallbackToken == nil else { return }
+        fixedChromeFallbackToken = token
+        let session = fixedChromeGestureSession
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak nav] in
             MainActor.assumeIsolated {
-                guard let self, let nav, let chatVC, self.fixedChromeToken == token,
+                guard let self, let nav, self.fixedChromeToken == token,
                       self.isFixedChromeTransition else { return }
+                self.fixedChromeFallbackToken = nil
+                // A newer gesture (or a resumed settle) owns the surfaces: an
+                // owner from the previous gesture must not restore anything.
+                guard self.fixedChromeGestureSession == session,
+                      !self.fixedChromeIsDragging,
+                      nav.transitionCoordinator == nil,
+                      let chatVC = self.fixedChromeTransitionVC else { return }
                 self.finishFixedChromeHandover(committed: nav.topViewController !== chatVC, in: nav, chatVC: chatVC)
             }
+        }
+    }
+
+    /// Passive gesture feed: begin takes ownership before the transition's own
+    /// coordinator may be readable, and only a release re-arms the fallback.
+    func fixedChromePopGesture(changed state: UIGestureRecognizer.State, in nav: UINavigationController?) {
+        guard NagramChatFixedChromeSettings.isEnabledNow else { return }
+        switch state {
+        case .began:
+            fixedChromeGestureSession &+= 1
+            fixedChromeIsDragging = true
+            fixedChromeFallbackToken = nil
+            // UIKit may not publish its coordinator this early; `.changed`
+            // retries, and `syncDuringTransition` adopts on the first layout.
+            if let nav {
+                _ = adoptInFlightFixedChromeInteractivePop(in: nav)
+            }
+        case .changed:
+            guard fixedChromeIsDragging, let nav else { break }
+            if !isFixedChromeTransition {
+                _ = adoptInFlightFixedChromeInteractivePop(in: nav)
+            }
+            if isFixedChromeTransition {
+                refreshFixedChromeSuppression(in: nav)
+            }
+        case .ended, .cancelled, .failed:
+            fixedChromeIsDragging = false
+            if let nav, isFixedChromeTransition {
+                armFixedChromeFallback(for: nav, delay: 0.65)
+            }
+        default:
+            break
         }
     }
 
@@ -5890,16 +6147,27 @@ final class NagramMainNavPlatterCoordinator {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         nav.navigationBar.layer.removeAnimation(forKey: "opacity")
-        restoreHomeBarButtons()
-        nav.navigationBar.alpha = 1.0
+        if leavesChat {
+            restoreHomeBarButtons()
+            nav.navigationBar.alpha = 1.0
+        } else {
+            // Chat stays: Home's items are the ones that used to leak through
+            // under the fixed row after the push completed. Keep them at zero
+            // alpha; the next Home appearance restores them through a pop.
+            hideHomeBarButtons(in: nav.navigationBar)
+        }
         hosted?.isHidden = leavesChat
         CATransaction.commit()
 
         fixedChromeHost = nil
+        fixedChromeBoundCoordinator = nil
+        fixedChromeFallbackToken = nil
+        fixedChromeIsDragging = false
         activeChatVC = nil
         fixedChromeIsPopping = false
         isPopping = false
         isHoldingHomeBarChrome = false
+        keepHomeNavBarSuppressed = false
         fixedChromeTransitionVC = nil
 
         if leavesChat, let hosted {
