@@ -301,7 +301,8 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    init(nativeFeather: Bool, @ToolbarContentBuilder items: () -> Items) {
+    // Callers opt in only when their native list actually paints the feather.
+    init(nativeFeather: Bool = false, @ToolbarContentBuilder items: () -> Items) {
         self.nativeFeather = nativeFeather
         self.items = items()
     }
