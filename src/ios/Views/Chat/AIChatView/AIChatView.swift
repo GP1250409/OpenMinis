@@ -245,6 +245,12 @@ struct AIChatView: View {
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @Environment(\.dismiss) private var dismiss
     @State var inputFocused: Bool = false
+    /// [MOD composer-compact-20261210] What the composer looked like when its
+    /// model capsule opened the SHARED picker sheet (`showModelPicker`), so the
+    /// dismissal can put the keyboard and the caret back. Nil when the sheet
+    /// was opened from anywhere else (the navbar entry leaves it nil and its
+    /// behaviour is unchanged).
+    @State var composerModelPickerRestore: ComposerFocusRestore?
     /// [T-in-chat-search] The search bar is open (mirrors vm.chatSearch.isActive):
     /// it shows under the navigation bar and the composer is hidden.
     @State var isChatSearchActive = false
@@ -396,6 +402,7 @@ struct AIChatView: View {
         nonmutating set { voiceMode.isVoiceActive = newValue }
     }
     @StateObject var voiceVM = VoiceInputViewModel()
+    @State var composerVoiceCaret: Int?
     /// Global read-replies state — observed so the voice-mode "Read replies" toggle
     /// reflects enabled/muted in lockstep with the global voice-output capsule.
     @ObservedObject var voiceOutput = VoiceOutputState.shared
@@ -1207,7 +1214,15 @@ struct AIChatView: View {
                 vm.browserTakeoverActive = true
             })
         }
-        .sheet(isPresented: $showModelPicker) {
+        // [MOD composer-compact-20261210] The composer's model capsule opens
+        // this SAME sheet (it sets `showModelPicker` and nothing else), so the
+        // two entries share one presentation state, one SessionModelPicker and
+        // one set of bindings. The dismissal only restores what the
+        // presentation took away, and only when the capsule armed the capture:
+        // the navbar entry leaves it nil and is untouched.
+        .sheet(isPresented: $showModelPicker, onDismiss: {
+            restoreComposerFocusAfterModelPicker()
+        }) {
             NavigationStack {
                 SessionModelPicker(sessionId: vm.sessionId) {
                     await vm.ensureSessionReturningId()

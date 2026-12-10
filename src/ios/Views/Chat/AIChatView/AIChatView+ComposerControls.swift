@@ -50,6 +50,9 @@ extension AIChatView {
                 Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
                 Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
                 Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
+                if composerCompactEnabled && !voiceInputActive {
+                    Button { toggleVoiceInput() } label: { Label("Voice Input", systemImage: "mic") }
+                }
             }
         }
     }
@@ -70,13 +73,15 @@ extension AIChatView {
         // [T-ios-voiceover-labels] Labelled on the shared `icon` so all branches
         // announce the same thing; otherwise VoiceOver reads "plus".
         Image(systemName: "plus")
-            .font(.system(size: ComposerGeometry.buttonIconFontSize, weight: .medium))
+            .font(.system(size: composerControlIconSize, weight: .medium))
             .foregroundStyle(ChatColors.secondaryText)
-            .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
+            .frame(width: composerControlDiameter, height: composerControlDiameter)
             .accessibilityLabel(Text("Add attachment", comment: "VoiceOver label for the attachment button"))
             .background(composerIconBg)
             .clipShape(Circle())
             .overlay(Circle().stroke(composerIconBorder, lineWidth: 0.5))
+            // [MOD composer-compact-20261210] No-op outside the compact card.
+            .composerHitSlot(composerControlHitSlot, controlDiameter: composerControlDiameter)
     }
 
     private var attachmentNativeMenu: some View {
@@ -84,6 +89,9 @@ extension AIChatView {
             Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
             Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
             Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
+            if composerCompactEnabled && !voiceInputActive {
+                Button { toggleVoiceInput() } label: { Label("Voice Input", systemImage: "mic") }
+            }
         } label: {
             attachmentMenuIcon
         }
@@ -105,7 +113,11 @@ extension AIChatView {
             systemImage: "doc",
             action: { showDocumentPicker = true }
         )
-        return [LiquidGlassMenuSection(items: [cameraItem, photoItem, fileItem])]
+        var items = [cameraItem, photoItem, fileItem]
+        if composerCompactEnabled && !voiceInputActive {
+            items.append(LiquidGlassMenuItem(title: AppLocalized("Voice Input"), systemImage: "mic", action: { toggleVoiceInput() }))
+        }
+        return [LiquidGlassMenuSection(items: items)]
     }
 
     /// Bottom toolbar under the text field (+ / edit-exit / mic / send).
@@ -114,7 +126,7 @@ extension AIChatView {
     var inputBottomRow: AnyView {
         let row = HStack(spacing: ComposerGeometry.bottomRowSpacing) {
             attachmentMenuButton
-            slashMenuButton
+            if !composerCompactEnabled { slashMenuButton }
             if vm.editingMessageIndex != nil { editExitButton }
             Spacer()
             // Mutually exclusive with editExitButton: while editing a past
@@ -270,13 +282,15 @@ extension AIChatView {
             }
         } label: {
             Text("/")
-                .font(.system(size: ComposerGeometry.buttonIconFontSize, weight: .semibold, design: .rounded))
+                .font(.system(size: composerControlIconSize, weight: .semibold, design: .rounded))
                 .italic()
                 .foregroundStyle(ChatColors.secondaryText)
-                .frame(width: ComposerGeometry.buttonDiameter, height: ComposerGeometry.buttonDiameter)
+                .frame(width: composerControlDiameter, height: composerControlDiameter)
                 .background(composerIconBg)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(composerIconBorder, lineWidth: 0.5))
+                // [MOD composer-compact-20261210] No-op outside the compact card.
+                .composerHitSlot(composerControlHitSlot, controlDiameter: composerControlDiameter)
         }
     }
 
@@ -313,25 +327,83 @@ extension AIChatView {
 
     /// Mic button plus the attached language-picker sheet.
     private var micButtonContainer: some View {
-        MicButton(speechManager: speechManager, inputFocused: $inputFocused, onTap: {
-            if voiceInputActive {
-                // Already in voice mode — the "T" button switches back to text.
-                // [T-ios-voice-keyboard-text-carry] Keep the transcript: the
-                // composer mirrors it, so clearing here would empty the input
-                // box and lose the dictated text on the way back to keyboard.
-                voiceVM.reset(clearTranscript: false)
-                withAnimation(.easeInOut(duration: 0.2)) { voiceInputActive = false }
-            } else {
-                // Mark the composition as voice-assisted (committed to the
-                // "voice" input-mode preference only at send time). Switch the
-                // composer into inline voice mode — the single voice entry point.
+        MicButton(speechManager: speechManager,
+                  inputFocused: $inputFocused,
+                  onTap: { toggleVoiceInput() },
+                  isVoiceActive: voiceInputActive,
+                  diameter: composerControlDiameter,
+                  hitSlot: composerControlHitSlot)
+    }
+
+    /// [MOD composer-compact-20261210] The single voice entry point, lifted out
+    /// of `micButtonContainer` so the compact card's fixed trailing slot can
+    /// drive the very same switch (the mic there is the same control, in the
+    /// same place the send arrow uses).
+    func toggleVoiceInput() {
+        if composerCompactEnabled {
+            if voiceInputActive { finishCompactVoice() }
+            else {
+                composerVoiceCaret = vm.inputCaret
+                voiceVM.reset()
                 vm.voiceUsedInComposition = true
-                // Switching text→voice opens the panel expanded this one time;
-                // afterwards it resumes the remembered expand/compact state.
-                VoiceModePreference.shared.enteredFromText = true
-                withAnimation(.easeInOut(duration: 0.2)) { voiceInputActive = true }
+                inputFocused = false
+                voiceInputActive = true
             }
-        }, isVoiceActive: voiceInputActive)
+            return
+        }
+        if voiceInputActive {
+            // Already in voice mode — the "T" button switches back to text.
+            // [T-ios-voice-keyboard-text-carry] Keep the transcript: the
+            // composer mirrors it, so clearing here would empty the input
+            // box and lose the dictated text on the way back to keyboard.
+            voiceVM.reset(clearTranscript: false)
+            withAnimation(.easeInOut(duration: 0.2)) { voiceInputActive = false }
+        } else {
+            // Mark the composition as voice-assisted (committed to the
+            // "voice" input-mode preference only at send time). Switch the
+            // composer into inline voice mode — the single voice entry point.
+            vm.voiceUsedInComposition = true
+            // Switching text→voice opens the panel expanded this one time;
+            // afterwards it resumes the remembered expand/compact state.
+            VoiceModePreference.shared.enteredFromText = true
+            withAnimation(.easeInOut(duration: 0.2)) { voiceInputActive = true }
+        }
+    }
+
+    private func finishCompactVoice() {
+        guard !voiceVM.isFinishingForSend else { return }
+        voiceVM.finishCaptureForSend { ready in
+            guard ready, voiceInputActive else { return }
+            let spoken = voiceVM.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !spoken.isEmpty {
+                let draft = vm.inputText
+                let utf16 = draft.utf16
+                let requested = max(0, min(composerVoiceCaret ?? vm.inputCaret, utf16.count))
+                var offset = requested
+                while offset > 0 && String.Index(utf16.index(utf16.startIndex, offsetBy: offset), within: draft) == nil {
+                    offset -= 1
+                }
+                let index = String.Index(utf16.index(utf16.startIndex, offsetBy: offset), within: draft) ?? draft.startIndex
+                let prefix = draft[..<index]
+                let suffix = draft[index...]
+                let leading = prefix.last.map { $0.isASCII && $0.isLetter } == true && spoken.first.map { $0.isASCII && $0.isLetter } == true ? " " : ""
+                let trailing = suffix.first.map { $0.isASCII && $0.isLetter } == true && spoken.last.map { $0.isASCII && $0.isLetter } == true ? " " : ""
+                vm.inputText = String(prefix) + leading + spoken + trailing + String(suffix)
+                vm.pendingCaret = offset + (leading + spoken).utf16.count
+            }
+            cancelCompactVoice()
+            DispatchQueue.main.async {
+                guard !voiceInputActive, !hasOverlayPresented,
+                      canRunDelayedComposerFocus("voice-compact-return") else { return }
+                inputFocused = true
+            }
+        }
+    }
+
+    private func cancelCompactVoice() {
+        voiceVM.reset()
+        composerVoiceCaret = nil
+        voiceInputActive = false
     }
 
     /// Send / Enqueue / Stop circular button.
@@ -372,7 +444,7 @@ extension AIChatView {
                 // budgeted by CorrectionContextBuilder.
                 InlineVoiceInputView(
                     viewModel: voiceVM,
-                    inputText: inputTextBinding,
+                    inputText: composerCompactEnabled ? .constant("") : inputTextBinding,
                     onPasteImage: { image in vm.addImageAttachment(image) },
                     onPasteFile: { url in vm.addFileAttachment(from: url) },
                     onPasteLongText: { text in vm.stashPastedText(text) },
@@ -382,8 +454,11 @@ extension AIChatView {
                     },
                     // [T-ios-context-usage-hint] Same request the text composer
                     // gets; the voice panel renders it in its status line.
-                    contextUsageHint: vm.contextUsageHint
+                    contextUsageHint: vm.contextUsageHint,
+                    compactComposer: composerCompactEnabled,
+                    onCompactStop: { finishCompactVoice() }
                 )
+                .frame(height: composerCompactEnabled ? ComposerCompactLayout.idleMinHeight : nil)
             )
         }
         if speechManager.state == .recording {
@@ -504,6 +579,287 @@ extension AIChatView {
         return AnyView(composerBody(field: field, topPadding: topPadding))
     }
 
+    // MARK: - [MOD composer-compact-20261210] Compact card
+
+    /// Whether the compact card applies. iPhone only: iPad keeps the
+    /// draggable-height composer with mic and send side by side, and Mac
+    /// Catalyst reports `.pad`, so both keep the legacy layout byte for byte.
+    var composerCompactEnabled: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone
+    }
+
+    /// Visual diameter of the composer's small controls: 34pt in the compact
+    /// card, the legacy Dock-concentric size everywhere else.
+    var composerControlDiameter: CGFloat {
+        composerCompactEnabled ? ComposerCompactLayout.controlDiameter
+                               : ComposerGeometry.buttonDiameter
+    }
+
+    /// Touch target around those controls: the 44pt slot in the compact card,
+    /// the control's own bounds otherwise (0 = "add no padding").
+    var composerControlHitSlot: CGFloat {
+        composerCompactEnabled ? ComposerCompactLayout.hitSlot : 0
+    }
+
+    var composerControlIconSize: CGFloat {
+        composerCompactEnabled ? 17 : ComposerGeometry.buttonIconFontSize
+    }
+
+    /// Outer radius of the composer card: 27pt in the compact card, the legacy
+    /// Dock-concentric value everywhere else. `ComposerSurface` and
+    /// `ComposerContextGlow` both take it, so the material, the glow and the
+    /// tap shape can never disagree.
+    var composerShapeRadius: CGFloat {
+        composerCompactState.isEnabled ? ComposerCompactLayout.cornerRadius
+                                       : ComposerGeometry.cornerRadius
+    }
+
+    /// "There is something in the composer": non-blank text, any attachment
+    /// chip (a loading one included — the Send arrow then stays disabled
+    /// exactly as before), or speech still being recognised. This is the
+    /// trailing slot's gate, not `canSend`: the slot must not flip back to the
+    /// mic while an attachment is still being prepared.
+    var hasComposerDraftContent: Bool {
+        if !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if !vm.attachments.isEmpty || vm.loadingVideoCount > 0 { return true }
+        return voiceOwesText
+    }
+
+    /// The compact card's layout state, resolved in one place.
+    var composerCompactState: ComposerCompactState {
+        ComposerCompactState.resolve(isEnabled: composerCompactEnabled,
+                                     isFocused: inputFocused,
+                                     isVoiceActive: voiceInputActive)
+    }
+
+    /// The compact card's content: the editor, plus the tool row while
+    /// editing.
+    ///
+    /// The editor keeps its position in the view tree in BOTH states — only its
+    /// padding and the presence of the sibling tool row change. That is what
+    /// keeps the underlying UITextView (first responder, IME composition,
+    /// selection) alive across idle ↔ editing; re-parenting the
+    /// `UIViewRepresentable` would build a new text view and drop all three.
+    var composerCompactBody: some View {
+        let state = composerCompactState
+        return VStack(spacing: 0) {
+            inputFieldOrWaveform
+                // One row: the "+" and the trailing slot ride ON the editor
+                // row, so the card stays 54pt instead of stacking a second row.
+                .overlay(alignment: .leading) {
+                    if !state.isEditingLayout {
+                        Group {
+                            if voiceInputActive && (voiceVM.state == .recording || VoiceModePreference.shared.isCapturing || voiceVM.isFinishingForSend) {
+                                compactRoundButton("xmark", label: "Cancel", action: { cancelCompactVoice() })
+                            } else {
+                                attachmentMenuButton
+                            }
+                        }
+                            .padding(.leading, ComposerCompactLayout.hitSlotInset)
+                    }
+                }
+                .overlay(alignment: .trailing) {
+                    if !state.isEditingLayout {
+                        Group {
+                            if voiceInputActive {
+                                compactRoundButton("keyboard", label: "Keyboard", action: { toggleVoiceInput() })
+                            } else {
+                                composerTrailingSlot
+                            }
+                        }
+                            .padding(.trailing, ComposerCompactLayout.hitSlotInset)
+                    }
+                }
+            if state.isEditingLayout {
+                compactToolRow
+                    // [T-ios-de-voice-toolbar] Measure the row so the
+                    // read-aloud toggle can decide whether its label fits.
+                    // `onGeometryChange`, NOT a GeometryReader background —
+                    // see [T-ios-geometry-observer-crash].
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.width
+                    } action: { w in
+                        guard w > 0, abs(w - inputBottomRowWidth) > 0.5 else { return }
+                        inputBottomRowWidth = w
+                    }
+                    .padding(.horizontal, ComposerCompactLayout.hitSlotInset)
+                    .padding(.bottom, ComposerCompactLayout.hitSlotInset)
+            }
+        }
+        // Idle: the single row is centred in the 54pt stadium, so the "+" and
+        // the trailing slot sit exactly on the corner arcs. Editing: the extra
+        // room above the 92pt floor goes to the TOP, keeping the tool row's
+        // 5pt bottom inset (and the control centres on the bottom arcs) while
+        // a longer draft grows the card upwards.
+        .frame(minHeight: state.minHeight,
+               alignment: state.isEditingLayout ? .bottom : .center)
+    }
+
+    /// Editing card's tool row: "+", "/", the model capsule, then the fixed
+    /// trailing slot. Same controls as the legacy row, one row lower, with the
+    /// mic and the send arrow collapsed into a single slot.
+    var compactToolRow: AnyView {
+        let state = composerCompactState
+        let row = HStack(spacing: ComposerCompactLayout.toolRowSpacing) {
+            attachmentMenuButton
+            if vm.editingMessageIndex != nil { editExitButton }
+            if state.showsModelCapsule { composerModelCapsule }
+            Spacer(minLength: 0)
+            compactRoundButton("speaker.wave.2", label: "Read replies", action: { readLatestComposerReply() })
+                .disabled(vm.messages.isEmpty)
+            composerTrailingSlot
+        }
+        .frame(height: ComposerCompactLayout.hitSlot)
+        return AnyView(row)
+    }
+
+    private func compactRoundButton(_ icon: String, label: StaticString, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: composerControlIconSize, weight: .medium))
+                .foregroundStyle(ChatColors.secondaryText)
+                .frame(width: composerControlDiameter, height: composerControlDiameter)
+                .background(Circle().fill(composerIconBg))
+                .overlay(Circle().strokeBorder(composerIconBorder, lineWidth: 0.5))
+                .composerHitSlot(composerControlHitSlot, controlDiameter: composerControlDiameter)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(AppLocalized(label)))
+    }
+
+    private func readLatestComposerReply() {
+        let activeID = vm.isProcessing ? vm.messages.last?.id : nil
+        guard let reply = vm.messages.last(where: { message in
+            message.role == .assistant && message.id != activeID && message.blocks.contains {
+                if case .text = $0.kind { return !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                return false
+            }
+        }) else { return }
+        vm.readReplyFromStart(reply)
+    }
+
+    /// The fixed trailing slot: one control, one place. Empty + idle → mic;
+    /// anything to send, a send waiting on speech recognition, or a live turn →
+    /// send / queue / stop. See `ComposerTrailingSlotView`.
+    private var composerTrailingSlot: some View {
+        ComposerTrailingSlotView(
+            vm: vm,
+            speechManager: speechManager,
+            inputFocused: $inputFocused,
+            canSend: canSend,
+            canEnqueue: canEnqueue,
+            isWaitingToSendVoice: isWaitingToSendVoice,
+            hasDraftContent: hasComposerDraftContent,
+            controlDiameter: composerControlDiameter,
+            hitSlot: composerControlHitSlot,
+            isVoiceActive: voiceInputActive,
+            onSend: { performSend() },
+            onEnqueue: { performEnqueue() },
+            onVoiceTap: { toggleVoiceInput() }
+        )
+    }
+
+    /// "Model · thinking ▾" capsule in the editing card's tool row.
+    ///
+    /// It is a second TRIGGER for the existing picker and nothing more: the tap
+    /// sets the same `showModelPicker` the navbar's model entry sets, so both
+    /// entries present the one `SessionModelPicker` sheet, over the same model
+    /// state and the same switching logic. No second picker, no local copy of
+    /// the model state, no change to the navbar entry.
+    private var composerModelCapsule: some View {
+        let display = SessionModelDisplay(store: configStore, draftGroupId: vm.initialGroupId)
+        // The model's own short name, not the group name the navbar shows for a
+        // group-bound session: the capsule is about the model being used.
+        let name = display.resolvedDetail(for: vm.sessionId)?.modelName
+            ?? display.displayName(for: vm.sessionId)
+        // Same gate the navbar's thinking badge uses: an enabled level always
+        // shows, "Off" only for models that support reasoning. A model without
+        // thinking support grows no level label at all.
+        let showsLevel = !vm.availableThinkingLevels.isEmpty
+            && (vm.currentThinkingLevel.isEnabled || vm.currentModelSupportsReasoning)
+        return Button {
+            openModelPickerFromComposer()
+        } label: {
+            HStack(spacing: 4) {
+                Text(name)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(ChatColors.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    // Truncates first: the chevron and the level keep their
+                    // intrinsic width so the capsule can never push the
+                    // neighbouring controls.
+                    .layoutPriority(-1)
+                if showsLevel {
+                    Text(verbatim: "·")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(ChatColors.tertiaryText)
+                    Text(vm.currentThinkingLevel.displayName)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(ChatColors.secondaryText)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(ChatColors.tertiaryText)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: ComposerCompactLayout.controlDiameter)
+            .frame(maxWidth: ComposerCompactLayout.modelCapsuleMaxWidth, alignment: .leading)
+            .background(Capsule().fill(composerIconBg))
+            .overlay(Capsule().stroke(composerIconBorder, lineWidth: 0.5))
+            .frame(minWidth: ComposerCompactLayout.hitSlot, minHeight: ComposerCompactLayout.hitSlot)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // [T-ios-voiceover-labels] One element, named like the navbar entry so
+        // VoiceOver hears the same control twice rather than two strangers.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Model", comment: "VoiceOver label for the model picker button"))
+        .accessibilityValue(Text(showsLevel
+            ? "\(name), \(vm.currentThinkingLevel.displayName)"
+            : name))
+        .accessibilityHint(Text("Opens the model picker", comment: "VoiceOver hint for the model picker button"))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// [MOD composer-compact-20261210] Open the SAME picker sheet the navbar's
+    /// model entry opens (`showModelPicker` → `SessionModelPicker`), after
+    /// remembering whether the composer was focused and where the caret was.
+    ///
+    /// Presenting a sheet resigns first responder, so the keyboard drops and
+    /// the card falls back to its idle row; that is expected. The capture is
+    /// what lets the dismissal put both back. Nothing here sends or changes the
+    /// model: the picker's existing bindings do that, exactly as from the
+    /// navbar.
+    func openModelPickerFromComposer() {
+        composerModelPickerRestore = ComposerFocusRestore(wasFocused: inputFocused,
+                                                        caret: vm.inputCaret)
+        showModelPicker = true
+    }
+
+    /// Dismissal half of `openModelPickerFromComposer()`: restore what the
+    /// presentation took away, and only if the composer HAD focus — a tap from
+    /// an unfocused composer must not raise the keyboard on the way back.
+    func restoreComposerFocusAfterModelPicker() {
+        guard let restore = composerModelPickerRestore else { return }
+        composerModelPickerRestore = nil
+        guard restore.wasFocused else { return }
+        // The sheet's dismissal is still animating; asking for first responder
+        // now would be swallowed by it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            guard !hasOverlayPresented, canRunDelayedComposerFocus("model-picker-restore") else { return }
+            // Only when something actually moved the caret: arming
+            // `pendingCaret` unconditionally would leave it set (nothing
+            // publishes a matching caret) and the text view would keep forcing
+            // that offset on later edits.
+            if vm.inputCaret != restore.caret { vm.pendingCaret = restore.caret }
+            inputFocused = true
+        }
+    }
+
     /// [T-ipad-composer-resize] Wraps the text field with its (optional) fixed
     /// height and the iPad drag handle.
     ///
@@ -511,17 +867,30 @@ extension AIChatView {
     /// exclusive: fixedSize asks the view for its intrinsic height, which is
     /// exactly what we're overriding once the user has resized. So the two
     /// modes are separate branches rather than modifiers stacked on one view.
+    ///
+    /// [MOD composer-compact-20261210] The paddings are the only thing the
+    /// compact card changes here — never the field's place in the view tree
+    /// (see `composerCompactBody`).
     private func composerBody(field: PastableTextView, topPadding: CGFloat) -> some View {
-        Group {
+        let compact = composerCompactState
+        return Group {
             if let height = composerTextHeight {
                 field.frame(height: height)
             } else {
                 field.fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, ComposerGeometry.textFieldHorizontalPadding)
-        .padding(.top, topPadding)
-        .padding(.bottom, 10)
+        .padding(.horizontal, compact.isEnabled
+                 ? (compact.isEditingLayout
+                    ? ComposerCompactLayout.editingFieldInset
+                    : ComposerCompactLayout.compactFieldInset)
+                 : ComposerGeometry.textFieldHorizontalPadding)
+        .padding(.top, compact.isEnabled
+                 ? (compact.isEditingLayout ? 10 : 0)
+                 : topPadding)
+        .padding(.bottom, compact.isEnabled
+                 ? (compact.isEditingLayout ? 2 : 0)
+                 : 10)
         .overlay(alignment: .top) {
             if composerResizeEnabled { composerResizeHandle }
         }

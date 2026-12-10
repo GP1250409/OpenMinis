@@ -32,11 +32,53 @@ struct InlineVoiceInputView: View {
     /// voice panel shows it in its status line for a few seconds; see
     /// `voiceUsageHint` for the display rules.
     var contextUsageHint: ContextUsageHint? = nil
+    /// [T-ios-compact-voice-shell] Presents the panel as the THIN shell used by
+    /// a compact composer instead of the standalone 92pt/148pt+ panel.
+    ///
+    /// Default `false` = legacy presentation, byte-for-byte the same layout,
+    /// padding, height and corner controls as before. When `true`:
+    ///  • the view carries NO horizontal/vertical padding and NO fixed height —
+    ///    the caller lays the shell out in its own bar and owns the leading `+`
+    ///    and trailing keyboard (or send) controls at the edges;
+    ///  • neither the expand/collapse circle (top-leading) nor the
+    ///    globe/sparkles circle (top-trailing) is drawn, and the panel's own
+    ///    collapse/expand drag is not installed — those are panel chrome the
+    ///    caller replaces;
+    ///  • the layout is always the compact one: a remembered `expanded`
+    ///    preference must not inflate the thin shell;
+    ///  • the mic disc is centered by a ZStack, so the status label (which sits
+    ///    as a leading overlay) can come and go without moving the button even
+    ///    one point horizontally or vertically.
+    ///
+    /// Everything else — the view model's lifecycle (`prepare`/`stopListening`),
+    /// the transcript mirror into `inputText`, the recognition language / model
+    /// settings, paste, the ASR-stall "Switch Model" pill, the error pill and
+    /// the AI-correction path — is unchanged in both presentations.
+    var compactComposer: Bool = false
+    /// [T-ios-compact-voice-shell] Center-tap STOP hook for the thin shell.
+    ///
+    /// When set, a tap on the centered mic WHILE CAPTURE IS ACTIVE calls this
+    /// instead of `viewModel.handleMainButtonTap()`, and does so BEFORE anything
+    /// pauses: the closure runs with the capture still live, so the caller can
+    /// call `voiceVM.finishCaptureForSend(completion:)` — the existing, reliable
+    /// stop-flush path — and insert `voiceVM.transcript` into the keyboard
+    /// composer when it reports success. This panel does not pause, does not
+    /// poll and does not clear the transcript on that path; the caller owns it.
+    ///
+    /// "Active capture" = `state == .recording` (VAD has speech) or
+    /// `VoiceModePreference.shared.isCapturing` (mic running between utterances).
+    /// Taps in every other situation keep their legacy meaning (start capture,
+    /// cancel a stalled transcription, switch models). Optional and default nil,
+    /// so the legacy composer and `UserAskCardView` are untouched.
+    var onCompactStop: (() -> Void)? = nil
     /// The hint currently on the status line, or nil for the normal label.
     @State private var voiceUsageHint: ContextUsageHint? = nil
     /// Last hint generation this panel acted on, so re-renders carrying the
     /// same request are no-ops.
     @State private var voiceUsageHintGeneration = 0
+    /// [T-composer-hint-carousel] Which page of the current hint the thin-shell
+    /// label is showing: 0 = the context figures, 1 = the quota.
+    @State private var compactUsagePageIndex = 0
     /// Tear down voice mode (X button / done).
 
     @FocusState private var editFocused: Bool
@@ -142,7 +184,26 @@ struct InlineVoiceInputView: View {
     /// the Spacer is already at 0, far below this cap.
     private static let expandedStatusSlack: CGFloat = 4
 
-    private var micDiameter: CGFloat { expanded ? Self.expandedMic : Self.compactMic }
+    /// [T-ios-compact-voice-shell] Mic diameter in the thin shell. One size
+    /// below the legacy 60pt compact disc: the caller's bar is sized around its
+    /// own 34–42pt edge controls, and a 60pt disc would overflow it.
+    private static let compactShellMic: CGFloat = 48
+    /// [T-composer-hint-carousel] Dwell time per page in the thin-shell label.
+    private static let compactUsagePageInterval: TimeInterval = 1.7
+
+    /// Whether the EXPANDED layout is the one actually on screen. In the thin
+    /// compact shell it never is — a remembered `expanded` preference belongs to
+    /// the standalone panel and must not leak into the caller's bar.
+    private var renderedExpanded: Bool { compactComposer ? false : expanded }
+
+    private var micDiameter: CGFloat {
+        if compactComposer { return Self.compactShellMic }
+        return expanded ? Self.expandedMic : Self.compactMic
+    }
+
+    /// Fixed panel height, or nil for the thin shell: there the caller's own bar
+    /// decides the height and the mic centers inside whatever it is given.
+    private var panelHeight: CGFloat? { compactComposer ? nil : effectiveHeight }
 
     /// [T-voice-panel-gap-after-edit] Force the current first responder down.
     ///
@@ -250,7 +311,12 @@ struct InlineVoiceInputView: View {
 
     var body: some View {
         Group {
-            if expanded {
+            if compactComposer {
+                // [T-ios-compact-voice-shell] Thin shell — the only presentation
+                // in a compact composer (no 148pt expanded panel, no chrome).
+                compactComposerBody
+                    .transition(.identity)
+            } else if expanded {
                 expandedBody
                     .transition(.identity)
             } else {
@@ -258,10 +324,12 @@ struct InlineVoiceInputView: View {
                     .transition(.identity)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        // The thin shell carries no padding of its own: the caller places it in
+        // a bar it already insets (its `+` / keyboard sit at the bar's edges).
+        .padding(.horizontal, compactComposer ? 0 : 16)
+        .padding(.vertical, compactComposer ? 0 : 8)
         .frame(maxWidth: .infinity)
-        .frame(height: effectiveHeight)
+        .frame(height: panelHeight)
         .background(
             // Long-press a blank area → Paste. Placed on a background
             // layer so it doesn't compete with interactive child views
@@ -321,21 +389,25 @@ struct InlineVoiceInputView: View {
         // circles stay concentric with the composer's Dock outer corners and
         // share the exact horizontal center axis with the bottom `+` and send buttons.
         .overlay(alignment: .topLeading) {
-            expandCollapseButton
-                .padding(.top, ComposerGeometry.voiceTopButtonTopInset)
-                .padding(.leading, ComposerGeometry.voiceTopButtonHorizontalInset)
+            if !compactComposer {
+                expandCollapseButton
+                    .padding(.top, ComposerGeometry.voiceTopButtonTopInset)
+                    .padding(.leading, ComposerGeometry.voiceTopButtonHorizontalInset)
+            }
         }
         .overlay(alignment: .topTrailing) {
-            // [voice-correction, experimental] In DEBUG, this corner doubles as the
-            // correction-suggestion affordance (design §15.3.2): once the transcript has
-            // landed, switching the RECOGNITION language is meaningless (the audio is
-            // already transcribed), so the slot is free — and reusing it costs zero new
-            // screen space and no layout reflow, since the sparkles button matches the
-            // globe's circular pill geometry.
-            //
-            voiceCorrectionOrLanguageMenu
-                .padding(.top, ComposerGeometry.voiceTopButtonTopInset)
-                .padding(.trailing, ComposerGeometry.voiceTopButtonHorizontalInset)
+            if !compactComposer {
+                // [voice-correction, experimental] In DEBUG, this corner doubles as the
+                // correction-suggestion affordance (design §15.3.2): once the transcript has
+                // landed, switching the RECOGNITION language is meaningless (the audio is
+                // already transcribed), so the slot is free — and reusing it costs zero new
+                // screen space and no layout reflow, since the sparkles button matches the
+                // globe's circular pill geometry.
+                //
+                voiceCorrectionOrLanguageMenu
+                    .padding(.top, ComposerGeometry.voiceTopButtonTopInset)
+                    .padding(.trailing, ComposerGeometry.voiceTopButtonHorizontalInset)
+            }
         }
         // Vertical drag controls the panel:
         //  • while editing → drag down dismisses the keyboard / exits editing;
@@ -376,6 +448,10 @@ struct InlineVoiceInputView: View {
         // endEditing(resume:) at different thresholds is the likeliest source of
         // the isEditingTranscript flapping in earlier device logs.
         .modifier(PanelDragGestureModifier(
+            // [T-ios-compact-voice-shell] The thin shell installs NO panel drag:
+            // its height is the caller's bar and a vertical drag there would
+            // compete with the caller's own swipe/send handling.
+            enabled: !compactComposer,
             // [T-voice-edit-gesture-exclusive] In edit mode the modifier installs
             // NO gesture, so this whole handler only ever runs when NOT editing.
             // The exit-edit branch and the synthetic-onEnded (`panelDragInFlight`)
@@ -471,11 +547,7 @@ struct InlineVoiceInputView: View {
         // the debug server's `debug.voice.panel {action:"mic"}` instead.
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MinisDebugVoiceMicTap"))) { _ in
             VoiceLog.log("[debug-bridge] mic tap via debug.voice.panel")
-            if showCancelIcon {
-                viewModel.cancelTranscription()
-            } else {
-                viewModel.handleMainButtonTap()
-            }
+            handleMicTap()
         }
         #endif
         .onAppear {
@@ -496,10 +568,16 @@ struct InlineVoiceInputView: View {
             viewModel.setTranscript(inputText)
             // Open expanded ONLY when the user just switched text→voice; otherwise
             // resume the remembered expand/compact state (cross-session memory).
+            // [T-ios-compact-voice-shell] The thin shell has no expanded layout,
+            // so there we only consume the flag and leave the stored preference
+            // alone — the standalone composer resumes the choice the user made
+            // there.
             if voiceMode.enteredFromText {
                 voiceMode.enteredFromText = false
-                VoiceLog.log("enteredFromText → expand")
-                expanded = true
+                if !compactComposer {
+                    VoiceLog.log("enteredFromText → expand")
+                    expanded = true
+                }
             }
             // Don't auto-start: show "Tap to speak" and let the user tap the mic.
             viewModel.prepare()
@@ -564,7 +642,7 @@ struct InlineVoiceInputView: View {
             if viewModel.transcript != newValue {
                 viewModel.setTranscript(newValue)
                 VoiceLog.log("external input → transcript sync: \"\(newValue.prefix(40))\"")
-                if !expanded, !newValue.isEmpty {
+                if !compactComposer, !expanded, !newValue.isEmpty {
                     VoiceLog.log("external input → expand (text=\(newValue.count) chars)")
                     withAnimation(.easeInOut(duration: 0.28)) { expanded = true }
                 }
@@ -580,7 +658,10 @@ struct InlineVoiceInputView: View {
             // Recognized text while compact → expand immediately so the user sees
             // the transcript. (A send clears the transcript to "" first, so that
             // path won't re-expand.)
-            if !expanded, !newValue.isEmpty {
+            // [T-ios-compact-voice-shell] Not in the thin shell: it has no
+            // expanded layout, and flipping `expanded` there would overwrite the
+            // standalone panel's remembered choice for nothing.
+            if !compactComposer, !expanded, !newValue.isEmpty {
                 VoiceLog.log("transcript change → expand (text=\(newValue.count) chars)")
                 withAnimation(.easeInOut(duration: 0.28)) { expanded = true }
             }
@@ -627,6 +708,148 @@ struct InlineVoiceInputView: View {
         // so the model label omits the instance suffix to stay short.
         activeModelLabel = VoiceProviderResolver.inputModelLabel(includeInstance: false)
         activeGroupName = VoiceProviderResolver.inputGroupName()
+    }
+
+    // MARK: - Thin shell for a compact composer [T-ios-compact-voice-shell]
+
+    /// The whole thin-shell layout: ONE row, mic centered on both axes by the
+    /// ZStack, status label pinned to the leading side as an overlay.
+    ///
+    /// Why a ZStack and not an HStack/VStack: the label must never take part in
+    /// the mic's layout. In `compactBody` the buffered-text hint is a sibling in
+    /// a VStack, so the mic drops by half the hint's height exactly when a hint
+    /// appears. Here the label is an overlay layer — it can appear, change
+    /// width, or disappear without moving the disc by a point, and the caller's
+    /// `+` / keyboard controls at the edges stay where the caller put them.
+    private var compactComposerBody: some View {
+        ZStack {
+            micButtonWithSwitch
+                .contextMenu {
+                    Menu {
+                        ForEach(VoiceLanguages.options) { option in
+                            Button {
+                                viewModel.language = option.code
+                            } label: {
+                                if viewModel.language == option.code {
+                                    Label(option.label, systemImage: "checkmark")
+                                } else {
+                                    Text(option.label)
+                                }
+                            }
+                        }
+                    } label: {
+                        Label("Recognition Language", systemImage: "globe")
+                    }
+                    Button { showModelSelector = true } label: {
+                        Label("Recognition Model", systemImage: "mic")
+                    }
+                }
+        }
+        // Mic is the only laid-out child → dead center of whatever the caller
+        // gives this shell, horizontally AND vertically.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .leading) {
+            GeometryReader { proxy in
+                compactStatusLabel
+                    .frame(width: max(0, proxy.size.width / 2 - micDiameter / 2 - 62),
+                           height: proxy.size.height, alignment: .leading)
+                    .padding(.leading, 54)
+            }
+            .allowsHitTesting(false)
+        }
+        // [T-ios-compact-voice-shell] A transcript editor left open by the
+        // standalone panel would keep `isEditingTranscript` true here, where the
+        // editor cannot be reached: the label would stay on "Editing" and the VAD
+        // would keep ignoring speech. Close it on entry (no-op otherwise).
+        .onAppear {
+            if viewModel.isEditingTranscript {
+                VoiceLog.log("[compact-voice] closing stale transcript edit on shell entry")
+                viewModel.endEditing(resume: false)
+            }
+        }
+        // [T-composer-hint-carousel] Starting to record is the thin shell's
+        // "input began" analogue: cut a hint window short instead of letting it
+        // run over the live recording (the legacy status row does the same).
+        .onChange(of: viewModel.state) { newState in
+            if newState == .recording, voiceUsageHint != nil {
+                withAnimation(.easeInOut(duration: 0.2)) { voiceUsageHint = nil }
+            }
+        }
+    }
+
+    /// Status line of the thin shell. Overlay-aligned leading, and explicitly
+    /// stopped short of the mic's left rim, so the label can use every point the
+    /// caller left free on that side and can never sit under the disc.
+    private var compactStatusLabel: some View {
+        HStack(spacing: 6) {
+            compactStatusText
+                .font(.subheadline)
+                .foregroundStyle(ChatColors.secondaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if !viewModel.transcript.isEmpty, voiceUsageHint == nil {
+                Text("… \(viewModel.transcript.count) chars …", comment: "Compact voice buffered char count")
+                    .font(.caption2)
+                    .foregroundStyle(ChatColors.secondaryText)
+                    .lineLimit(1)
+                    .layoutPriority(-1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The label is decoration: never let its full-width layer eat a tap
+        // meant for the mic disc underneath it.
+        .allowsHitTesting(false)
+        .animation(.easeInOut(duration: 0.2), value: voiceUsageHint?.generation)
+        .animation(.easeInOut(duration: 0.2), value: compactUsagePageIndex)
+        .task(id: contextUsageHint?.generation) {
+            await runCompactUsageCarousel()
+        }
+    }
+
+    /// The label itself: the carousel page while a usage hint is up, else the
+    /// ordinary state label. Pages come from the existing `ContextUsageHint`
+    /// (`pages`: the context figures, then the quota) — no new wording, no new
+    /// formatting, only a different dwell.
+    @ViewBuilder
+    private var compactStatusText: some View {
+        if let hint = voiceUsageHint, !hint.pages.isEmpty {
+            let page = hint.pages[min(compactUsagePageIndex, hint.pages.count - 1)]
+            Text(Self.highlightedUsage(page))
+                .transition(.opacity)
+                .id("compact-usage-\(hint.generation)-\(compactUsagePageIndex)")
+        } else if let hint = voiceUsageHint {
+            Text(Self.highlightedUsageLine(hint))
+                .transition(.opacity)
+                .id("compact-usage-\(hint.generation)")
+        } else {
+            Text(stateLabel)
+                .transition(.opacity)
+        }
+    }
+
+    /// [T-composer-hint-carousel] Show the hint's pages in turn in the SAME
+    /// label — context first, then the quota — using the same debounce as the
+    /// composer and the same fixed window. The window starts at the legacy
+    /// length and only grows by the extra pages, so a single-page hint behaves
+    /// exactly like the legacy line and a two-page hint gives each page 1.7s.
+    @MainActor
+    private func runCompactUsageCarousel() async {
+        guard let hint = contextUsageHint,
+              hint.generation != voiceUsageHintGeneration else { return }
+        voiceUsageHintGeneration = hint.generation
+        compactUsagePageIndex = 0
+        try? await Task.sleep(nanoseconds: UInt64(Self.usageHintDebounce * 1_000_000_000))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeInOut(duration: 0.25)) { voiceUsageHint = hint }
+        let pages = max(1, hint.pages.count)
+        for index in 1..<pages {
+            try? await Task.sleep(nanoseconds: UInt64(Self.compactUsagePageInterval * 1_000_000_000))
+            guard !Task.isCancelled, voiceUsageHint?.generation == hint.generation else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { compactUsagePageIndex = index }
+        }
+        try? await Task.sleep(nanoseconds: UInt64(Self.usageHintDuration * 1_000_000_000))
+        guard !Task.isCancelled, voiceUsageHint?.generation == hint.generation else { return }
+        withAnimation(.easeInOut(duration: 0.25)) { voiceUsageHint = nil }
     }
 
     // MARK: - Compact mode (just the centered mic, no hints / no chip)
@@ -1185,20 +1408,40 @@ struct InlineVoiceInputView: View {
         .accessibilityLabel(Text("Retry with the next voice model", comment: "Voice ASR: skip a stalled model button"))
     }
 
+    /// [T-ios-compact-voice-shell] Single tap entry point for the mic disc.
+    ///
+    /// In the thin shell the caller may own the stop: a tap WHILE CAPTURE IS
+    /// ACTIVE is handed to `onCompactStop` BEFORE anything pauses, so the caller
+    /// can run the existing `finishCaptureForSend` flush against a still-live
+    /// capture. Every other tap — and every tap in the legacy presentations —
+    /// keeps the original behaviour verbatim.
+    private func handleMicTap() {
+        if showCancelIcon {
+            viewModel.cancelTranscription()
+            return
+        }
+        if compactComposer,
+           let onCompactStop,
+           viewModel.state == .recording || voiceMode.isCapturing {
+            // Not paused here on purpose: the flush must see the live capture,
+            // and the caller's completion is what returns to the keyboard.
+            VoiceLog.log("[compact-voice] center tap → onCompactStop (state=\(viewModel.state) capturing=\(voiceMode.isCapturing))")
+            onCompactStop()
+            return
+        }
+        viewModel.handleMainButtonTap()
+    }
+
     private var micButton: some View {
         Button {
-            if showCancelIcon {
-                viewModel.cancelTranscription()
-            } else {
-                viewModel.handleMainButtonTap()
-            }
+            handleMicTap()
         } label: {
             ZStack {
                 Circle()
                     .fill(voiceMicFocalFill)
                     .frame(width: micDiameter, height: micDiameter)
                     .overlay(Circle().strokeBorder(voiceIconBorder, lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.14), radius: expanded ? 7 : 5, y: expanded ? 3 : 2)
+                    .shadow(color: .black.opacity(0.14), radius: renderedExpanded ? 7 : 5, y: renderedExpanded ? 3 : 2)
 
                 if viewModel.isTranscribing {
                     TimelineView(.animation) { context in
@@ -1214,15 +1457,15 @@ struct InlineVoiceInputView: View {
                 switch viewModel.state {
                 case .recording:
                     InlineMiniWaveform(levels: viewModel.waveformLevels)
-                        .frame(width: expanded ? 38 : 26, height: expanded ? 24 : 18)
+                        .frame(width: renderedExpanded ? 38 : 26, height: renderedExpanded ? 24 : 18)
                 default:
                     if showCancelIcon {
                         Image(systemName: "xmark")
-                            .font(.system(size: expanded ? 22 : 16, weight: .semibold))
+                            .font(.system(size: renderedExpanded ? 22 : 16, weight: .semibold))
                             .foregroundStyle(.black)
                     } else {
                         Image(systemName: "mic.fill")
-                            .font(.system(size: expanded ? 24 : 18, weight: .medium))
+                            .font(.system(size: renderedExpanded ? 24 : 18, weight: .medium))
                             .foregroundStyle(.black)
                     }
                 }
@@ -1282,6 +1525,35 @@ struct InlineVoiceInputView: View {
         }
         // [T-quota-composer-hint] The quota figure, tinted by its own tier.
         if let segment = hint.quotaHighlight, let tone = usageTint(for: hint.quotaTier),
+           let range = attributed.range(of: segment, options: .backwards) {
+            attributed[range].foregroundColor = tone
+            attributed[range].font = .subheadline.weight(.medium)
+        }
+        return attributed
+    }
+
+    /// [T-composer-hint-carousel] One carousel page, tinted the same way.
+    static func highlightedUsage(_ page: ContextUsageHint.Page) -> AttributedString {
+        highlightedUsageLine(page.text, highlights: page.highlights, tier: page.tier)
+    }
+
+    /// Shared tinting for a (possibly whole-line) usage text. Identical runs to
+    /// the pre-carousel implementation when called with a hint's own fields.
+    static func highlightedUsageLine(_ text: String,
+                                     highlights: [String],
+                                     tier: ContextUsage.Tier,
+                                     quotaHighlight: String? = nil,
+                                     quotaTier: ContextUsage.Tier = .normal) -> AttributedString {
+        var attributed = AttributedString(text)
+        if let tone = usageTint(for: tier) {
+            for segment in highlights {
+                guard let range = attributed.range(of: segment) else { continue }
+                attributed[range].foregroundColor = tone
+                attributed[range].font = .subheadline.weight(.medium)
+            }
+        }
+        // [T-quota-composer-hint] The quota figure, tinted by its own tier.
+        if let segment = quotaHighlight, let tone = usageTint(for: quotaTier),
            let range = attributed.range(of: segment, options: .backwards) {
             attributed[range].foregroundColor = tone
             attributed[range].font = .subheadline.weight(.medium)
@@ -1712,6 +1984,10 @@ private struct TranscriptScrollProbe: UIViewRepresentable {
 /// (see the editing branch in transcriptArea), which is a gesture ON the text
 /// area, consistent with "only the text box's gestures respond while editing."
 private struct PanelDragGestureModifier: ViewModifier {
+    /// [T-ios-compact-voice-shell] `false` = install nothing at all (the thin
+    /// shell's height belongs to the caller's bar). Defaults to `true` so every
+    /// pre-existing use keeps its old behaviour.
+    var enabled: Bool = true
     let isEditing: Bool
     let absorbedByScroll: Bool
     let onDragChanged: () -> Void
@@ -1725,7 +2001,7 @@ private struct PanelDragGestureModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if isEditing {
+        if !enabled || isEditing {
             // Mutual exclusion: no panel-level gesture competes with the editor.
             content
         } else if absorbedByScroll {

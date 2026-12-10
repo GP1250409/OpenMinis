@@ -41,7 +41,11 @@ extension AIChatView {
     /// [T-voice-send-waits-for-asr] Voice mode has captured speech that is not
     /// text yet. Send must be tappable then — tapping it is how the user says
     /// "I'm done" — even though the composer may still be empty.
-    private var voiceOwesText: Bool {
+    ///
+    /// [MOD composer-compact-20261210] Internal (not private): the compact
+    /// card's trailing-slot gate asks the same question, so "there is something
+    /// to send" cannot mean two different things in two places.
+    var voiceOwesText: Bool {
         voiceInputActive && (voiceVM.hasUntranscribedAudio || voiceVM.isFinishingForSend)
     }
 

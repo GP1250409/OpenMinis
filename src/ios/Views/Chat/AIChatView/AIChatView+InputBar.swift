@@ -115,28 +115,36 @@ extension AIChatView {
                     .padding(.top, 8)
                 }
 
-                inputFieldOrWaveform
+                // [MOD composer-compact-20261210] iPhone: one 54pt row when
+                // idle, a 92pt two-row card while editing (see
+                // `composerCompactBody`). iPad / Mac keep the legacy pair —
+                // mic and send side by side, draggable height — byte for byte.
+                if composerCompactState.isEnabled {
+                    composerCompactBody
+                } else {
+                    inputFieldOrWaveform
 
-                inputBottomRow
-                    // [T-ios-de-voice-toolbar] Measure the row so the
-                    // read-aloud toggle can decide whether its label fits.
-                    // `onGeometryChange`, NOT a GeometryReader background —
-                    // [T-ios-geometry-observer-crash] traced an async-renderer
-                    // SIGTRAP to that scaffold, and this file already
-                    // standardised on the observer for exactly that reason.
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.width
-                    } action: { w in
-                        guard w > 0, abs(w - inputBottomRowWidth) > 0.5 else { return }
-                        inputBottomRowWidth = w
-                    }
-                    // Padding applied AFTER the observer, so the measured
-                    // width is the row's own usable space and needs no
-                    // constant subtracted back out of it.
-                    .padding(.horizontal, ComposerGeometry.edgeInset)
-                    .padding(.bottom, ComposerGeometry.edgeInset)
+                    inputBottomRow
+                        // [T-ios-de-voice-toolbar] Measure the row so the
+                        // read-aloud toggle can decide whether its label fits.
+                        // `onGeometryChange`, NOT a GeometryReader background —
+                        // [T-ios-geometry-observer-crash] traced an async-renderer
+                        // SIGTRAP to that scaffold, and this file already
+                        // standardised on the observer for exactly that reason.
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.width
+                        } action: { w in
+                            guard w > 0, abs(w - inputBottomRowWidth) > 0.5 else { return }
+                            inputBottomRowWidth = w
+                        }
+                        // Padding applied AFTER the observer, so the measured
+                        // width is the row's own usable space and needs no
+                        // constant subtracted back out of it.
+                        .padding(.horizontal, ComposerGeometry.edgeInset)
+                        .padding(.bottom, ComposerGeometry.edgeInset)
+                }
             })
-            .contentShape(RoundedRectangle(cornerRadius: ComposerGeometry.cornerRadius))
+            .contentShape(RoundedRectangle(cornerRadius: composerShapeRadius))
             .onTapGesture { inputFocused = true }
             .onReceive(speechManager.$recognizedText) { text in
                 guard speechManager.state == .recording || !text.isEmpty else { return }
@@ -168,13 +176,14 @@ extension AIChatView {
                     .padding(.trailing, 10)
                 }
             }
-            .modifier(ComposerSurface())
+            .modifier(ComposerSurface(cornerRadius: composerShapeRadius))
             // [T-ios-context-usage-hint] Inner glow along the glass wall.
             // An overlay ABOVE the material (so the Liquid Glass backdrop
             // sampler never sees it) that clips itself to the same shape, so
             // it cannot spill past the outline (see ComposerContextGlow).
             .overlay {
-                ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal)
+                ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal,
+                                    cornerRadius: composerShapeRadius)
             }
             .frame(maxWidth: maxContentWidth)
             .background(
