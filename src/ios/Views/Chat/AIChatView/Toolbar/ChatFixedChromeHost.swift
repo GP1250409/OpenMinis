@@ -172,6 +172,163 @@ enum NagramChatFixedChromeDecision {
     }
 }
 
+// MARK: - Home plain-title reveal (Chat -> Home pop only)
+
+/// Pure, UIKit-free geometry for the plain Home title revealed while a
+/// Chat -> Home pop runs. Nagram's `NavigationBarTransitionLayer.liftedLayout`
+/// (L136-159) lifts each bar's content onto its own sliding screen: the
+/// arriving (bottom) bar is clipped to the part of its screen the departing
+/// (top) screen does not cover, and its content is drawn at
+/// `content.offsetBy(dx: screen.minX - clip.minX, dy: screen.minY)` — the
+/// content rides the screen it belongs to. These functions are that rule on
+/// plain `CGRect`s, so the harness can execute it without UIKit.
+enum NagramHomePlainTitleRevealGeometry {
+    /// The revealed part of the arriving Home screen, in navigation-view
+    /// coordinates: `home` clipped to `container` and cut where `chat` covers
+    /// it. The cut follows Nagram `liftedLayout` L146-152: the departing
+    /// screen's range decides which end of the arriving screen is masked.
+    /// A zero-size result means "nothing revealed, draw nothing".
+    static func revealedRect(home: CGRect, chat: CGRect?, container: CGRect) -> CGRect {
+        guard home.width > 0.0, home.height > 0.0,
+              container.width > 0.0, container.height > 0.0 else { return .zero }
+        let visible = home.intersection(container)
+        guard !visible.isNull, visible.width > 0.0, visible.height > 0.0 else { return .zero }
+        guard let chat, chat.width > 0.0, !chat.isNull else { return visible }
+        var minX = visible.minX
+        var maxX = visible.maxX
+        if chat.minX >= visible.minX {
+            // The departing screen covers the arriving one from the right: the
+            // arriving screen is cut at the departing screen's leading edge.
+            maxX = min(maxX, chat.minX)
+        } else {
+            minX = max(minX, chat.maxX)
+        }
+        let width = maxX - minX
+        guard width > 0.0 else { return .zero }
+        return CGRect(x: minX, y: visible.minY, width: width, height: visible.height)
+    }
+
+    /// The title's frame while Home arrives: its resting rect rides Home's
+    /// screen origin (Nagram `content`, L156). At the end of the pop
+    /// `home.origin` is zero, so the title lands exactly on its native rect.
+    static func titleRect(restingTitle: CGRect, home: CGRect) -> CGRect {
+        CGRect(
+            x: restingTitle.minX + home.minX,
+            y: restingTitle.minY + home.minY,
+            width: restingTitle.width,
+            height: restingTitle.height
+        )
+    }
+
+    /// The same rect expressed inside the clip view that holds it.
+    static func titleRect(_ titleRect: CGRect, inClip clip: CGRect) -> CGRect {
+        CGRect(
+            x: titleRect.minX - clip.minX,
+            y: titleRect.minY - clip.minY,
+            width: titleRect.width,
+            height: titleRect.height
+        )
+    }
+
+    /// A zero-width clip reveals nothing: the title is hidden rather than
+    /// drawn at the container edge.
+    static func revealsAnything(_ clip: CGRect, minimumWidth: CGFloat = 0.5) -> Bool {
+        clip.width >= minimumWidth && clip.height >= 0.5
+    }
+}
+
+/// The plain Home title captured at rest: the string the native item publishes
+/// (or Home's display name) and the rect the native bar draws it in, in
+/// navigation-view coordinates.
+struct NagramHomePlainTitleSnapshot: Equatable {
+    let text: String
+    let rectInNav: CGRect
+}
+
+/// Metrics of the native inline title this reveal mirrors. Home's principal
+/// item is `ContentView+SidebarToolbar.swift`'s `Text(soulName)` with
+/// `.font(.system(size: 18.5, weight: .semibold))`, centred in the bar.
+enum NagramHomePlainTitleMetrics {
+    /// Home's principal title font size (see above).
+    static let titleFontSize: CGFloat = 18.5
+    /// The inline navigation-title band.
+    static let contentBandHeight: CGFloat = 44.0
+    /// Widest share of the bar the title may claim, kept clear of the capsule
+    /// buttons on either side.
+    static let maximumWidthRatio: CGFloat = 0.62
+
+    static var font: UIFont {
+        UIFont.systemFont(ofSize: titleFontSize, weight: .semibold)
+    }
+}
+
+/// A plain, non-interactive title surface for a Chat -> Home pop. `clipView`
+/// is the revealed part of Home in navigation-view coordinates; `label` is the
+/// title riding Home's screen inside it. Takes no touches, overrides no
+/// `hitTest`, and is never a sibling above the native bar: the fixed row and
+/// every reopened bar stay on top of it.
+@MainActor
+final class NagramHomePlainTitleRevealView: UIView {
+    /// The native title rect captured at rest, in navigation-view coordinates.
+    let restingTitleRect: CGRect
+    private let clipView = UIView()
+    private let label = UILabel()
+
+    init(snapshot: NagramHomePlainTitleSnapshot) {
+        self.restingTitleRect = snapshot.rectInNav
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        isOpaque = false
+        // Chrome only: the fixed Chat capsules and the pages own every touch.
+        isUserInteractionEnabled = false
+        clipsToBounds = false
+        // The transient surface is not a second accessibility title: the native
+        // bar keeps that role when it comes back.
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+
+        clipView.backgroundColor = .clear
+        clipView.isOpaque = false
+        clipView.clipsToBounds = true
+        clipView.isUserInteractionEnabled = false
+        addSubview(clipView)
+
+        label.text = snapshot.text
+        label.font = NagramHomePlainTitleMetrics.font
+        label.textColor = NagramOpticsThemeBridge.primaryTextColor()
+        label.textAlignment = .center
+        label.numberOfLines = 1
+        label.lineBreakMode = .byTruncatingTail
+        // Home's item is `.lineLimit(1).minimumScaleFactor(0.85)`: a long
+        // title shrinks before it ellipsizes there too.
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.85
+        label.backgroundColor = .clear
+        label.isOpaque = false
+        label.isUserInteractionEnabled = false
+        clipView.addSubview(label)
+
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Places the clip over the revealed Home range and the title on Home's
+    /// screen inside it. Called from the display-link tick; actions are
+    /// disabled so the host's transaction can never animate these frames on
+    /// top of the pages' own motion.
+    func apply(clip: CGRect, titleRect: CGRect) {
+        let shows = NagramHomePlainTitleRevealGeometry.revealsAnything(clip)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        clipView.frame = clip
+        label.frame = NagramHomePlainTitleRevealGeometry.titleRect(titleRect, inClip: clip)
+        isHidden = !shows
+        CATransaction.commit()
+    }
+}
+
 // MARK: - Fixed host view
 
 /// A full-width, row-tall window onto the chat capsules. It is a subview of

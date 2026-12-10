@@ -5319,6 +5319,35 @@ final class NagramMainNavPlatterCoordinator {
     private weak var fixedChromeReleaseMorphView: NagramSettingsPlatterTransitionView?
     /// Retains the title content hosting view for as long as the morph draws it.
     private var fixedChromeReleaseMorphTitleHosting: UIHostingController<AnyView>?
+    // [T-fixed-chat-chrome] Plain Home title reveal for an interactive
+    // Chat -> Home pop. Home's bar is suppressed for the whole drag, so without
+    // this the arriving page has no title until UIKit's completion. Scope: pop
+    // only, non-interactive surface, never unsuppresses the bar.
+    private var fixedChromeHomeTitleReveal: NagramHomePlainTitleRevealView?
+    private weak var fixedChromeHomeTitleHomeView: UIView?
+    private weak var fixedChromeHomeTitleChatView: UIView?
+    private var fixedChromeHomeTitleLink: CADisplayLink?
+    private var fixedChromeHomeTitleLinkTarget: FixedChromeHomeTitleLinkTarget?
+    private var fixedChromeHomeTitleToken: Int = 0
+    /// Home's plain title captured at rest (string + native rect in navigation
+    /// coordinates). Never re-captured while a Chat page is on top.
+    private var cachedHomePlainTitle: NagramHomePlainTitleSnapshot?
+
+    /// Display-link target holding the coordinator weakly: the link retains its
+    /// target, so a missing owner invalidates instead of keeping it alive.
+    @MainActor
+    private final class FixedChromeHomeTitleLinkTarget: NSObject {
+        weak var coordinator: NagramMainNavPlatterCoordinator?
+
+        @objc func step(_ link: CADisplayLink) {
+            guard let coordinator = coordinator else {
+                link.invalidate()
+                return
+            }
+            coordinator.fixedChromeHomeTitleStep()
+        }
+    }
+
 
     /// Set right before a Home -> Chat push begins so newly-mounted
     /// `isHeld = true` on frame 0 (zero flash of sliding edge capsules).
@@ -5386,6 +5415,9 @@ final class NagramMainNavPlatterCoordinator {
     }
 
     func teardown() {
+        // Nothing may outlive the container: the reveal's link and view go
+        // before the registry forgets this coordinator.
+        stopFixedChromeHomeTitleReveal()
         finishHandover()
         if let nav {
             NagramSettingsNavRegistry.unregisterMainPlatter(for: nav)
@@ -5821,6 +5853,8 @@ final class NagramMainNavPlatterCoordinator {
         keepHomeNavBarSuppressed = false
         didFadeHomeNavBarIn = false
         hasArmedSafetyCap = false
+        // This path restores Home's bar too: the plain title must leave first.
+        stopFixedChromeHomeTitleReveal()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         platterView.isHidden = true
@@ -5970,6 +6004,8 @@ final class NagramMainNavPlatterCoordinator {
         }
         // A leftover release morph belongs to the previous gesture session.
         stopFixedChromeReleaseMorph()
+        // …and so does a leftover plain Home title.
+        stopFixedChromeHomeTitleReveal()
         finishHandover()
 
         activeChatVC = chatVC
@@ -6002,6 +6038,13 @@ final class NagramMainNavPlatterCoordinator {
         // never duplicated.
 
         let isInteractive = coordinator.isInteractive || coordinator.initiallyInteractive
+
+        // Interactive Chat -> Home only: the arriving Home pane has no title
+        // while Home's bar is suppressed, so a plain one is revealed with it.
+        // A push, a programmatic pop and a resting page never build this.
+        if !isPush, isInteractive {
+            startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator)
+        }
 
         coordinator.animate(alongsideTransition: nil) { [weak self, weak nav] context in
             MainActor.assumeIsolated {
@@ -6170,6 +6213,11 @@ final class NagramMainNavPlatterCoordinator {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        // The plain Home title hands back to the native bar in this same frame:
+        // it never survives the boundary, so neither a commit nor a cancel can
+        // show two titles. Removal is synchronous in effect (the view is hidden
+        // here) even though its detach waits one main turn.
+        stopFixedChromeHomeTitleReveal()
         // Completion is the ownership boundary: the morph stops in the same
         // frame Home's real chrome returns, so the two never overlap and no
         // frame is blank. If UIKit finishes before the renderer settled, the
@@ -6305,6 +6353,313 @@ final class NagramMainNavPlatterCoordinator {
                 }
             }
         }
+    }
+
+    // MARK: - Home plain title reveal (Chat -> Home interactive pop only)
+
+    /// A lightweight, non-interactive plain "Minis" title that follows the
+    /// Home pane while a Chat -> Home swipe-back reveals it.
+    ///
+    /// Why: during a fixed-chrome pop Home's navigation bar is suppressed
+    /// (`alpha = 0`, items hidden) and the fixed Chat capsules stay anchored
+    /// above both pages, so the arriving Home page shows no title until UIKit's
+    /// completion draws it in one frame. Nagram does not switch bars mid-drag
+    /// either, but `NavigationBarTransitionLayer.liftedLayout` draws each bar's
+    /// content on its own sliding screen: the arriving Home bar is clipped to
+    /// the revealed part of Home and its content rides Home's origin. This
+    /// mirrors that for the one piece of chrome the fixed row does not own.
+    ///
+    /// Deliberately narrow:
+    ///   * interactive Chat -> Home pops only (`fixedChromeIsPopping` plus a
+    ///     real interactive coordinator) — never a push, never a resting page,
+    ///     never a programmatic pop where the bar returns at once anyway;
+    ///   * the native bar and its buttons are NOT unsuppressed: the reveal is a
+    ///     separate view inserted *below* `navigationBar` (and therefore below
+    ///     the fixed row, which stays frontmost), so a restored bar always
+    ///     draws over it;
+    ///   * no gesture, timing or morph is changed: it is read-only chrome
+    ///     driven by the endpoints' presentation frames;
+    ///   * conservative under Reduce Motion, where UIKit cross-fades pages
+    ///     instead of sliding them, so there is no revealed pane to clip
+    ///     against — the native hand-over stays;
+    ///   * RTL needs no special case: the clip comes from the actual endpoint
+    ///     frames and the captured rect is in navigation coordinates.
+    ///
+    /// Lifecycle: built when the interactive pop is adopted, retired in UIKit's
+    /// completion transaction (commit and cancel alike), by the next transition,
+    /// by `finishHandover`, and by one bounded cap. Every UIKit mutation is
+    /// ordinary main-actor layout work; the view takes no touches and overrides
+    /// no `hitTest`.
+    private func startFixedChromeHomeTitleReveal(
+        in nav: UINavigationController,
+        coordinator: UIViewControllerTransitionCoordinator
+    ) {
+        guard NagramChatFixedChromeSettings.isEnabledNow,
+              isFixedChromeTransition,
+              fixedChromeIsPopping,
+              fixedChromeHomeTitleReveal == nil else { return }
+        // Reduce Motion: the pages cross-fade, so "revealed Home" has no sliding
+        // pane to clip against. Keeping the native hand-over is the safe read.
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        guard let navView = nav.viewIfLoaded,
+              let homeVC = coordinator.viewController(forKey: .to),
+              let chatVC = coordinator.viewController(forKey: .from),
+              homeVC !== chatVC,
+              NagramChatFixedChromeRegistry.host(for: homeVC) == nil,
+              let homeView = homeVC.viewIfLoaded,
+              let chatView = chatVC.viewIfLoaded,
+              let snapshot = resolvedHomePlainTitleSnapshot(in: nav, navView: navView) else { return }
+
+        let reveal = NagramHomePlainTitleRevealView(snapshot: snapshot)
+        reveal.frame = navView.bounds
+        reveal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // Below the native bar (a restored bar always draws over it) and so
+        // below the fixed Chat row, which the coordinator keeps frontmost. The
+        // pages stay below it: they are what it follows.
+        if nav.navigationBar.superview === navView {
+            navView.insertSubview(reveal, belowSubview: nav.navigationBar)
+        } else {
+            navView.addSubview(reveal)
+        }
+        fixedChromeHomeTitleReveal = reveal
+        fixedChromeHomeTitleHomeView = homeView
+        fixedChromeHomeTitleChatView = chatView
+        // First frame now, so the reveal never trails the pages by a tick. A
+        // step that already retired it (no live transition) builds no link.
+        fixedChromeHomeTitleStep()
+        guard fixedChromeHomeTitleReveal === reveal else { return }
+
+        let target = FixedChromeHomeTitleLinkTarget()
+        target.coordinator = self
+        let link = CADisplayLink(target: target, selector: #selector(FixedChromeHomeTitleLinkTarget.step(_:)))
+        // `.common` includes UITrackingRunLoopMode: the link has to tick while
+        // the finger is down.
+        link.add(to: .main, forMode: .common)
+        fixedChromeHomeTitleLink = link
+        fixedChromeHomeTitleLinkTarget = target
+
+        // One bounded cap on top of the completion: a reveal never outlives the
+        // pop it belongs to. It only hides this view; chrome ownership stays
+        // with `finishFixedChromeHandover` and the existing bounded fallback.
+        fixedChromeHomeTitleToken &+= 1
+        let token = fixedChromeHomeTitleToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.fixedChromeHomeTitleToken == token else { return }
+                self.stopFixedChromeHomeTitleReveal()
+            }
+        }
+    }
+
+    /// One display-link tick: re-reads the two endpoints' presentation geometry
+    /// and moves the reveal with them. Forces no layout and touches no page.
+    private func fixedChromeHomeTitleStep() {
+        guard isFixedChromeTransition,
+              fixedChromeIsPopping,
+              let reveal = fixedChromeHomeTitleReveal,
+              let nav = nav,
+              let navView = nav.viewIfLoaded,
+              let homeView = fixedChromeHomeTitleHomeView else {
+            stopFixedChromeHomeTitleReveal()
+            return
+        }
+        // Self-defence: a reveal with no window, or with neither a drag nor a
+        // live transition (a completion that never arrived), is retired here
+        // rather than carried into a resting page.
+        guard navView.window != nil,
+              fixedChromeIsDragging || nav.transitionCoordinator != nil else {
+            stopFixedChromeHomeTitleReveal()
+            return
+        }
+        let home = presentationRect(of: homeView, in: navView)
+        let chat = fixedChromeHomeTitleChatView.map { presentationRect(of: $0, in: navView) }
+        let clip = NagramHomePlainTitleRevealGeometry.revealedRect(
+            home: home,
+            chat: chat,
+            container: navView.bounds
+        )
+        let title = NagramHomePlainTitleRevealGeometry.titleRect(
+            restingTitle: reveal.restingTitleRect,
+            home: home
+        )
+        reveal.apply(clip: clip, titleRect: title)
+    }
+
+    /// On-screen rect of a page in the container's coordinates. Presentation
+    /// geometry is what a drag has on screen right now; at a release UIKit
+    /// animates model values to the end, so the model frame would jump while
+    /// the pages are still settling.
+    private func presentationRect(of view: UIView, in container: UIView) -> CGRect {
+        if let presentation = view.layer.presentation() {
+            return presentation.convert(presentation.bounds, to: container.layer)
+        }
+        return view.convert(view.bounds, to: container)
+    }
+
+    /// Retires the reveal. Visibility and ownership change synchronously (so
+    /// the completion transaction hands over to the native bar in one frame);
+    /// only the detach of a plain, content-free `UIView` waits one main-queue
+    /// turn, so a completion callback never removes a view UIKit is still
+    /// drawing. No hosting controller, no SwiftUI content, no recognizer.
+    private func stopFixedChromeHomeTitleReveal() {
+        fixedChromeHomeTitleToken &+= 1
+        fixedChromeHomeTitleLink?.invalidate()
+        fixedChromeHomeTitleLink = nil
+        fixedChromeHomeTitleLinkTarget?.coordinator = nil
+        fixedChromeHomeTitleLinkTarget = nil
+        fixedChromeHomeTitleHomeView = nil
+        fixedChromeHomeTitleChatView = nil
+        guard let reveal = fixedChromeHomeTitleReveal else { return }
+        fixedChromeHomeTitleReveal = nil
+        reveal.isHidden = true
+        DispatchQueue.main.async { [weak reveal] in
+            MainActor.assumeIsolated { reveal?.removeFromSuperview() }
+        }
+    }
+
+    /// The title to draw: Home's own string and the rect its native bar uses,
+    /// both captured at rest. Falls back to the container's own geometry when
+    /// the app cold-launched straight into a chat and Home was never on top.
+    private func resolvedHomePlainTitleSnapshot(
+        in nav: UINavigationController,
+        navView: UIView
+    ) -> NagramHomePlainTitleSnapshot? {
+        if let cached = cachedHomePlainTitle {
+            let clamped = clampedHomePlainTitleRect(cached.rectInNav, in: navView)
+            if clamped.width >= 8.0, clamped.height >= 8.0 {
+                return NagramHomePlainTitleSnapshot(text: cached.text, rectInNav: clamped)
+            }
+        }
+        // Harmless when a chat page is on top (it returns early), and the only
+        // chance to read a native rect when Home never rested on top.
+        captureHomePlainTitle(in: nav)
+        if let cached = cachedHomePlainTitle {
+            let clamped = clampedHomePlainTitleRect(cached.rectInNav, in: navView)
+            if clamped.width >= 8.0, clamped.height >= 8.0 {
+                return NagramHomePlainTitleSnapshot(text: cached.text, rectInNav: clamped)
+            }
+        }
+        let text = homePlainTitleText(homeViewController: nav.viewControllers.first, preferBarItem: false)
+        guard !text.isEmpty else { return nil }
+        let rect = centredHomePlainTitleRect(text: text, in: nav, navView: navView)
+        guard rect.width >= 8.0 else { return nil }
+        let snapshot = NagramHomePlainTitleSnapshot(text: text, rectInNav: rect)
+        cachedHomePlainTitle = snapshot
+        return snapshot
+    }
+
+    /// Captures Home's plain title while Home itself is at rest on top. A Chat
+    /// page's item title must never be captured as Home's, so this returns
+    /// early whenever any other page is on top.
+    private func captureHomePlainTitle(in nav: UINavigationController) {
+        guard NagramChatFixedChromeSettings.isEnabledNow,
+              let navView = nav.viewIfLoaded,
+              let top = nav.topViewController,
+              top === nav.viewControllers.first,
+              NagramChatFixedChromeRegistry.host(for: top) == nil else { return }
+        let text = homePlainTitleText(homeViewController: top, preferBarItem: true)
+        guard !text.isEmpty else { return }
+        let bar = nav.navigationBar
+        let barWidth = bar.bounds.width > 1.0 ? bar.bounds.width : navView.bounds.width
+        guard barWidth > 1.0 else { return }
+        // The bar's own title view, read from its item — not a scan of the view
+        // tree. SwiftUI principal items may not publish one; the centred
+        // measurement below is then the native inline rect.
+        if let titleView = bar.topItem?.titleView,
+           !titleView.isHidden,
+           titleView.window != nil,
+           titleView.bounds.width > 8.0,
+           titleView.bounds.height > 8.0 {
+            let frameInBar = titleView.convert(titleView.bounds, to: bar)
+            let inNav = frameInBar.offsetBy(dx: bar.frame.minX, dy: bar.frame.minY)
+            if inNav.width <= barWidth,
+               inNav.height <= NagramHomePlainTitleMetrics.contentBandHeight + 8.0,
+               inNav.midY >= restingSafeTop(in: nav) - 1.0 {
+                cachedHomePlainTitle = NagramHomePlainTitleSnapshot(text: text, rectInNav: inNav)
+                return
+            }
+        }
+        let rect = centredHomePlainTitleRect(text: text, in: nav, navView: navView)
+        guard rect.width >= 8.0 else { return }
+        cachedHomePlainTitle = NagramHomePlainTitleSnapshot(text: text, rectInNav: rect)
+    }
+
+    /// Home's title string. The native item's own title wins (a plain
+    /// `navigationItem.title`, or the bar item's title / its title view's
+    /// accessibility label); otherwise the app's display name, which is what
+    /// Home's `.principal` label shows by default ("Minis"). Deliberately no
+    /// dependency on the session/agent modules: this chrome layer is compiled
+    /// by the standalone UIKit regression fixture, which does not include them.
+    private func homePlainTitleText(homeViewController vc: UIViewController?, preferBarItem: Bool) -> String {
+        if let title = vc?.navigationItem.title, !title.isEmpty { return title }
+        if preferBarItem, let nav = nav, nav.topViewController === nav.viewControllers.first {
+            if let title = nav.navigationBar.topItem?.title, !title.isEmpty {
+                return title
+            }
+            if let label = nav.navigationBar.topItem?.titleView?.accessibilityLabel, !label.isEmpty {
+                return label
+            }
+        }
+        for key in ["CFBundleDisplayName", "CFBundleName"] {
+            if let name = Bundle.main.object(forInfoDictionaryKey: key) as? String, !name.isEmpty {
+                return name
+            }
+        }
+        return "Minis"
+    }
+
+    /// The inline rect the native bar would use when no title view is
+    /// published: the bar's own content band, centred, measured with the font
+    /// Home's principal label renders in. Read-only geometry, no view scan.
+    private func centredHomePlainTitleRect(
+        text: String,
+        in nav: UINavigationController,
+        navView: UIView
+    ) -> CGRect {
+        let bar = nav.navigationBar
+        let barWidth = bar.bounds.width > 1.0 ? bar.bounds.width : navView.bounds.width
+        guard barWidth > 1.0 else { return .zero }
+        let font = NagramHomePlainTitleMetrics.font
+        let measured = (text as NSString).size(withAttributes: [.font: font])
+        let maxWidth = max(40.0, barWidth * NagramHomePlainTitleMetrics.maximumWidthRatio)
+        let titleWidth = min(maxWidth, max(8.0, ceil(measured.width) + 1.0))
+        let titleHeight = min(
+            NagramHomePlainTitleMetrics.contentBandHeight,
+            max(24.0, ceil(font.lineHeight) + 8.0)
+        )
+        // A bar taller than the inline band carries the status area on top, so
+        // the band starts at the difference; with no visible bar the
+        // container's own safe top is the band.
+        let barHeight = bar.bounds.height
+        let bandTop: CGFloat
+        if !nav.isNavigationBarHidden,
+           bar.window != nil,
+           !bar.isHidden,
+           barHeight > NagramHomePlainTitleMetrics.contentBandHeight + 1.0 {
+            bandTop = bar.frame.minY + (barHeight - NagramHomePlainTitleMetrics.contentBandHeight)
+        } else {
+            bandTop = restingSafeTop(in: nav)
+        }
+        let midY = bandTop + NagramHomePlainTitleMetrics.contentBandHeight * 0.5
+        let midX = bar.frame.minX + barWidth * 0.5
+        return CGRect(
+            x: round(midX - titleWidth * 0.5),
+            y: round(midY - titleHeight * 0.5),
+            width: titleWidth,
+            height: titleHeight
+        )
+    }
+
+    /// Keeps a captured rect inside the current container (rotation between the
+    /// capture and the pop must not put the title off screen).
+    private func clampedHomePlainTitleRect(_ rect: CGRect, in navView: UIView) -> CGRect {
+        let bounds = navView.bounds
+        var result = rect
+        result.size.width = min(max(1.0, rect.width), max(1.0, bounds.width))
+        result.size.height = min(max(1.0, rect.height), max(1.0, bounds.height))
+        result.origin.x = min(max(0.0, result.origin.x), max(0.0, bounds.width - result.width))
+        result.origin.y = min(max(0.0, result.origin.y), max(0.0, bounds.height - result.height))
+        return result
     }
 
     /// The fixed row's capsule band as renderer slots. Geometry comes from the
@@ -6556,6 +6911,9 @@ final class NagramMainNavPlatterCoordinator {
         if !result.isEmpty {
             cachedHomeSlots = result
         }
+        // The plain title is captured in the same at-rest pass as the capsule
+        // slots (it returns early unless Home itself is on top).
+        captureHomePlainTitle(in: nav)
     }
 
     private func resolveAccessibilityIdentifier(for view: UIView, stopAt root: UIView) -> String {

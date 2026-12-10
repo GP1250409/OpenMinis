@@ -365,5 +365,174 @@ check("the hosting-controller title is torn down only on the next main turn, ret
       && disposalSrc.contains("morph.stopAndClear()")
       && disposalSrc.contains("morph.removeFromSuperview()"))
 
+// G. Home plain title reveal on an interactive Chat -> Home pop.
+//
+// During a fixed-chrome pop Home's bar is suppressed for the whole drag, so the
+// arriving Home pane used to show no title until UIKit's completion drew it in
+// one frame. The reveal is Nagram's `NavigationBarTransitionLayer.liftedLayout`
+// rule (L136-159) for exactly one piece of chrome: a plain, non-touchable title
+// riding Home's screen, clipped to the revealed part of Home, started only for
+// an interactive pop and retired inside UIKit's completion transaction.
+print("\n▶️  G. Home plain-title reveal on an interactive pop")
+
+let hostSrc = source("Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift")
+let geometrySrc = slice(hostSrc, from: "enum NagramHomePlainTitleRevealGeometry {", maxLen: 2600)
+let revealViewSrc = slice(hostSrc, from: "final class NagramHomePlainTitleRevealView: UIView {", maxLen: 3200)
+let titleStartSrc = slice(chromeSrc, from: "private func startFixedChromeHomeTitleReveal(", maxLen: 4200)
+let titleStepSrc = slice(chromeSrc, from: "private func fixedChromeHomeTitleStep(", maxLen: 1500)
+let titleStopSrc = slice(chromeSrc, from: "private func stopFixedChromeHomeTitleReveal(", maxLen: 900)
+let titleCaptureSrc = slice(chromeSrc, from: "private func captureHomePlainTitle(", maxLen: 2200)
+let titleTextSrc = slice(chromeSrc, from: "private func homePlainTitleText(", maxLen: 1900)
+let titleRectSrc = slice(chromeSrc, from: "private func centredHomePlainTitleRect(", maxLen: 1800)
+let popStartSrc = slice(beginSrc, from: "if !isPush, isInteractive {", maxLen: 420)
+
+check("the reveal starts only for an interactive pop (never a push)",
+      popStartSrc.contains("if !isPush, isInteractive {")
+      && popStartSrc.contains("startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator)"))
+check("…and the starter itself is gated to a live pop",
+      titleStartSrc.contains("isFixedChromeTransition,")
+      && titleStartSrc.contains("fixedChromeIsPopping,")
+      && titleStartSrc.contains("NagramChatFixedChromeSettings.isEnabledNow"))
+check("Reduce Motion keeps the native hand-over (no pane to clip against)",
+      titleStartSrc.contains("UIAccessibility.isReduceMotionEnabled"))
+check("the native bar and its buttons are never unsuppressed by the reveal",
+      titleStartSrc.contains("insertSubview(reveal, belowSubview: nav.navigationBar)")
+      && !titleStartSrc.contains("navigationBar.alpha")
+      && !titleStartSrc.contains("restoreHomeBarButtons")
+      && !titleStepSrc.contains("navigationBar.alpha"))
+check("the surface takes no touches and overrides no hitTest",
+      revealViewSrc.contains("isUserInteractionEnabled = false")
+      && !revealViewSrc.contains("hitTest")
+      && !titleStepSrc.contains("hitTest"))
+check("it is chrome only: not a second accessibility title",
+      revealViewSrc.contains("isAccessibilityElement = false")
+      && revealViewSrc.contains("accessibilityElementsHidden = true"))
+check("geometry is Nagram's liftedLayout bottom-range rule, on real rects",
+      geometrySrc.contains("if chat.minX >= visible.minX {")
+      && geometrySrc.contains("maxX = min(maxX, chat.minX)")
+      && geometrySrc.contains("minX = max(minX, chat.maxX)")
+      && geometrySrc.contains("home.intersection(container)"))
+check("the title rides Home's screen origin and lands on its native rect",
+      geometrySrc.contains("restingTitle.minX + home.minX")
+      && geometrySrc.contains("restingTitle.minY + home.minY"))
+check("the title is clipped to the revealed Home pane",
+      revealViewSrc.contains("clipView.clipsToBounds = true")
+      && revealViewSrc.contains("NagramHomePlainTitleRevealGeometry.titleRect(titleRect, inClip: clip)")
+      && revealViewSrc.contains("isHidden = !shows"))
+check("its frames never animate on top of the pages' own motion",
+      revealViewSrc.contains("CATransaction.setDisableActions(true)"))
+check("the home title is captured from Home only, never from a Chat item",
+      titleCaptureSrc.contains("top === nav.viewControllers.first")
+      && titleCaptureSrc.contains("NagramChatFixedChromeRegistry.host(for: top) == nil"))
+check("the native title rect comes from the bar's own item, no view-tree scan",
+      titleCaptureSrc.contains("bar.topItem?.titleView")
+      && titleCaptureSrc.contains("titleView.convert(titleView.bounds, to: bar)")
+      && !titleCaptureSrc.contains("subviews"))
+check("the string is the native item's title, else the app display name (default \"Minis\")",
+      titleTextSrc.contains("CFBundleDisplayName")
+      && titleTextSrc.contains("topItem?.titleView?.accessibilityLabel")
+      && titleTextSrc.contains("\"Minis\""))
+check("…with no session/agent dependency (the UIKit fixture compiles this layer alone)",
+      !titleTextSrc.contains("SoulStore")
+      && !chromeSrc.contains("SoulStore.cachedMetadata"))
+check("a cold launch straight into Chat still gets the bar's own inline rect",
+      titleRectSrc.contains("NagramHomePlainTitleMetrics.contentBandHeight")
+      && titleRectSrc.contains("restingSafeTop(in: nav)"))
+check("presentation geometry follows a release settle too",
+      chromeSrc.contains("private func presentationRect(of view: UIView, in container: UIView) -> CGRect")
+      && chromeSrc.contains("presentation.convert(presentation.bounds, to: container.layer)"))
+check("the display link ticks only while the pop is live, in tracking mode",
+      titleStartSrc.contains("CADisplayLink(target: target, selector:")
+      && titleStartSrc.contains("link.add(to: .main, forMode: .common)")
+      && titleStepSrc.contains("stopFixedChromeHomeTitleReveal()"))
+check("cleanup invalidates the link and clears ownership",
+      titleStopSrc.contains("fixedChromeHomeTitleLink?.invalidate()")
+      && titleStopSrc.contains("fixedChromeHomeTitleLink = nil")
+      && titleStopSrc.contains("fixedChromeHomeTitleReveal = nil"))
+check("a reveal has one bounded cap and dies with the coordinator",
+      titleStartSrc.contains("deadline: .now() + 4.0")
+      && chromeSrc.contains("stopFixedChromeHomeTitleReveal()\n        finishHandover()"))
+check("completion retires the title BEFORE Home's bar returns (no double title)",
+      finishSrc.contains("stopFixedChromeHomeTitleReveal()")
+      && (finishSrc.range(of: "stopFixedChromeHomeTitleReveal()")?.lowerBound ?? finishSrc.endIndex)
+          < (finishSrc.range(of: "nav.navigationBar.alpha = 1.0")?.lowerBound ?? finishSrc.startIndex))
+check("cancellation takes the same path (one stop, no branch of its own)",
+      !finishSrc.contains("if committed { stopFixedChromeHomeTitleReveal()"))
+check("a leftover reveal is retired by the next transition",
+      beginSrc.contains("stopFixedChromeHomeTitleReveal()\n        finishHandover()"))
+check("the platter hand-over retires it too (Home's bar returns there)",
+      chromeSrc.contains("// This path restores Home's bar too: the plain title must leave first.\n        stopFixedChromeHomeTitleReveal()"))
+
+// The same rule, executed: a mirrored model (the app code is the source of
+// truth; the pins above keep the two from drifting apart).
+enum HomeTitleGeometryModel {
+    static let screen = CGRect(x: 0, y: 0, width: 390, height: 844)
+
+    static func revealedRect(home: CGRect, chat: CGRect?) -> CGRect {
+        let container = screen
+        guard home.width > 0, home.height > 0, container.width > 0, container.height > 0 else { return .zero }
+        let visible = home.intersection(container)
+        guard !visible.isNull, visible.width > 0, visible.height > 0 else { return .zero }
+        guard let chat, chat.width > 0, !chat.isNull else { return visible }
+        var minX = visible.minX
+        var maxX = visible.maxX
+        if chat.minX >= visible.minX {
+            maxX = min(maxX, chat.minX)
+        } else {
+            minX = max(minX, chat.maxX)
+        }
+        let width = maxX - minX
+        guard width > 0 else { return .zero }
+        return CGRect(x: minX, y: visible.minY, width: width, height: visible.height)
+    }
+
+    static func titleRect(resting: CGRect, home: CGRect) -> CGRect {
+        CGRect(x: resting.minX + home.minX, y: resting.minY + home.minY,
+               width: resting.width, height: resting.height)
+    }
+}
+
+// Native inline rect for a 44pt band under a 47pt status area.
+let nativeTitle = CGRect(x: 195 - 40, y: 47 + 22 - 12, width: 80, height: 24)
+let homeAtRest = CGRect(x: 0, y: 0, width: 390, height: 844)
+let chatAtRest = CGRect(x: 0, y: 0, width: 390, height: 844)
+let homeMid = CGRect(x: -137, y: 0, width: 390, height: 844)
+let chatMid = CGRect(x: 253, y: 0, width: 390, height: 844)
+
+check("before the drag nothing is revealed (the Chat page still covers Home)",
+      HomeTitleGeometryModel.revealedRect(home: CGRect(x: -390, y: 0, width: 390, height: 844), chat: chatAtRest) == .zero)
+check("at rest (a stray tick) the clip is Home itself, title on its native rect",
+      HomeTitleGeometryModel.revealedRect(home: homeAtRest, chat: nil) == homeAtRest
+      && HomeTitleGeometryModel.titleRect(resting: nativeTitle, home: homeAtRest) == nativeTitle)
+check("mid-drag the clip is the revealed Home pane, cut at the Chat edge",
+      HomeTitleGeometryModel.revealedRect(home: homeMid, chat: chatMid)
+        == CGRect(x: 0, y: 0, width: 253, height: 844))
+let titleMid = HomeTitleGeometryModel.titleRect(resting: nativeTitle, home: homeMid)
+check("…and the title rides Home's origin (it slides in with the page)",
+      titleMid.minX == nativeTitle.minX - 137 && titleMid.minY == nativeTitle.minY)
+check("…so it is inside the revealed pane, never ahead of Home",
+      titleMid.minX >= 0 && titleMid.maxX <= 253)
+check("a partially revealed pane clips the title instead of moving it",
+      HomeTitleGeometryModel.revealedRect(home: homeMid, chat: CGRect(x: 100, y: 0, width: 390, height: 844))
+        == CGRect(x: 0, y: 0, width: 100, height: 844))
+check("the settled end is the native rect, frame for frame",
+      HomeTitleGeometryModel.revealedRect(home: homeAtRest, chat: CGRect(x: 390, y: 0, width: 390, height: 844)) == homeAtRest
+      && HomeTitleGeometryModel.titleRect(resting: nativeTitle, home: homeAtRest) == nativeTitle)
+check("RTL mirrors through the same rule (Home arrives from the right)",
+      HomeTitleGeometryModel.revealedRect(home: CGRect(x: 137, y: 0, width: 390, height: 844),
+                                          chat: CGRect(x: -253, y: 0, width: 390, height: 844))
+        == CGRect(x: 137, y: 0, width: 253, height: 844))
+check("a cross-fade (both pages at rest, no slide) reveals nothing",
+      HomeTitleGeometryModel.revealedRect(home: homeAtRest, chat: chatAtRest) == .zero)
+check("zero-width clips draw nothing, not a title at the edge",
+      !NagramHomePlainTitleRevealGeometryMirror.revealsAnything(.zero)
+      && NagramHomePlainTitleRevealGeometryMirror.revealsAnything(CGRect(x: 0, y: 0, width: 2, height: 844)))
+
+enum NagramHomePlainTitleRevealGeometryMirror {
+    static func revealsAnything(_ clip: CGRect, minimumWidth: CGFloat = 0.5) -> Bool {
+        clip.width >= minimumWidth && clip.height >= 0.5
+    }
+}
+
 print(failures == 0 ? "\n✅ ALL PASS" : "\n❌ \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -119,6 +119,17 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-10｜首页纯文本标题随侧滑露出（父提交 `11856ff`）
+- 问题：固定会话顶栏把聊天胶囊挂在导航容器上后，Chat → Home 弹栈期间首页导航栏被整体压隐（`alpha = 0` + 按钮隐去），拖出的首页**没有标题**，直到 UIKit 完成才一帧内出现。本提交只补这一块：首页纯文本标题（原生 item 标题，否则应用显示名 `Minis`）随首页一起滑入、被已露出的首页区域裁切，落地即原生矩形。
+- 参考 Nagram `NavigationBarTransitionLayer.liftedLayout`（L136-159）：到达侧栏内容抬到自己屏幕上、裁剪取「自己屏幕未被离开侧覆盖的一段」、内容按 `screen.minX` 平移（L146-152 / L156）。纯几何 `NagramHomePlainTitleRevealGeometry` 与该规则逐行对应，并可在 Linux 上用真实 `CGRect` 编译执行。
+- 轻量非交互视图 `NagramHomePlainTitleRevealView`（`clipView` + `UILabel`）：`isUserInteractionEnabled = false`、**不重写 `hitTest`**、不装识别器、`isAccessibilityElement = false`，每帧动作在 `CATransaction.setDisableActions(true)` 内，不叠加任何自己的动画。
+- 启动范围严格限定：仅 `!isPush && isInteractive`（真实交互式 coordinator）；push、静止页、程序化 pop 一律不建；Reduce Motion 下不建（系统此时交叉淡入，没有可裁的「已露出页面」）。视图插在 `navigationBar` **之下**，因此永远在恢复的原生栏与始终置顶的固定 Chat 行之下——**不解压整条导航栏、不动按钮 alpha**。
+- 几何：每帧读 `.to`（Home）/ `.from`（Chat）两页面的 presentation 几何（`CALayer.presentation()` + `convert(_:to:)`，无动画回退 model），转到导航容器坐标；`CADisplayLink` 用 `.main` + `.common`（拖动时 `UITrackingRunLoopMode` 也跑），目标对象弱持有协调器。原生标题矩形优先取 `navigationBar.topItem?.titleView`（只读栏自身 item，**不扫描视图树**），SwiftUI `.principal` 未发布时用同字体、同 44pt 带、`restingSafeTop` 的居中度量为兜底；字符串优先原生 item 标题（`navigationItem.title` / bar item title / title view 的无障碍标签），否则应用显示名（默认 `Minis`，与首页 `.principal` 的默认值一致）；**不引入会话模块依赖**（UIKit 回归夹具单独编译该层）。
+- 收尾同一事务、先于栏恢复：`finishFixedChromeHandover` 在 `nav.navigationBar.alpha = 1.0` 之前 `stopFixedChromeHomeTitleReveal()`（提交/取消同一路径，杜绝双标题）；`beginFixedChromeTransition` 开头回收上一轮残留；`finishHandover`、`teardown` 同样回收；另有 4.0s 上限与逐帧自检（无 window / 无拖动且无 `transitionCoordinator` 即退休）。`invalidate` + 所有权清空同步完成，只有「移除一个无内容普通 UIView」延后一个主线程 turn。
+- 未改：手势识别与优先级、转场时长/弹簧、松手形变（`startFixedChromeReleaseMorph` 路径）、Home 胶囊几何、输入栏（composer 另开 worktree）。
+- 真机核对：①慢拖侧滑，标题随首页从左侧滑入并被聊天页边缘裁切；②松手提交，标题随页面落位、完成瞬间由原生栏接替（不闪、不双）；③松手取消，标题随首页退回左侧消失，聊天胶囊不动；④打开「减弱动态效果」重复 ①–③，应保持旧行为（无额外标题）；⑤iPad / 关闭液态玻璃 / iOS 26 行为不变。
+- 验证：`swiftc -parse -swift-version 5` 三个文件通过；几何枚举在 Linux 上用真实 `CGRect` 编译执行 10 组断言通过（起点/静止/拖动中/部分露出/终点/RTL/交叉淡入/零宽）；`ChatChromeRecurringInvariantsTests` 新增 **G 段 33 条全通过**，全文件失败集合与父提交 `11856ff` 完全一致（A/C 与 F 段 2 条既存失败，非本改动引入）。
+
 ### 2026-12-10｜固定会话顶栏「松手后单层胶囊动画」（父提交 `eac72d8`）
 - 按 Nagram `NavigationBarPlatterTransitionView.endInteraction`（L662-679）与 `switchTo`（L682-803）的分段：拖动期间胶囊静止，**确认提交的松手**才在原地形变。上一版在 UIKit 完成时硬切，现补充这一次释放的视觉。
 - 只在 `notifyWhenInteractionChanges` 的 `!isCancelled` 分支启动（取消的侧滑不建任何视图，固定行原样不动）；方向固定为 Chat → Home：渲染器 `bottom = Home`、`top = Chat`、`beginTransition(isInteractive: true, toTop: false)`，随后 `endInteraction(towardTop: false)`，绝不反向。复用既有 `NagramSettingsPlatterTransitionView`（同一套弹簧、原地 bloom/blur 消隐、materialize、reduce-motion），未新增依赖。
