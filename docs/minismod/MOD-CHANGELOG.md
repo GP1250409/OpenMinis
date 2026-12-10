@@ -119,6 +119,11 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-10｜`mod-glass-handoff-d45c3c4-compare-20261210`（父提交 `d45c3c4`）
+- 独立 A/B 构建候选。Home ↔ Chat 的浮层和实时按钮在 UIKit 完成（含取消侧滑）时交棒；不等玻璃回弹，不从 `hitTest` 临时补救。视觉尾段可早于旧版截断；真正的 UIKit 转场仍不合成点击。
+- Chat 探针只在下一主队列批量发布边缘和中心可见性，旧探针拆卸不得释放新探针。浮层立即隐去、下一主队列移除其 SwiftUI 内容；临时压隐只还原实际记录的 alpha，探针未到时只压隐明确标记的 Chat 实按钮。
+- 涉及 `NagramSettingsChrome.swift`、`ChatToolbarHost.swift`、`nagram_optics_menu_regression.py`；iOS/UIKit 运行态须用独立构建真机验收。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-10 · 转场只保留一套顶栏胶囊
 - **实机问题**：进入会话的转场中出现两套胶囊（两个 `‹`、两份标题胶囊、两个右侧胶囊），其中叠加的一套不应出现。
 - **改动**：共享浮层存在期间，每次导航布局都重新确认“真实顶栏持隐”。探针已挂载时由其统一隐藏；尚未挂载时，只在顶栏高度带内直接隐藏真实玻璃胶囊与两侧按钮，并记录原始透明度，交接时精确还原。标题只在浮层真正拥有中间槽位时隐藏，避免浮层无标题时留下空白。

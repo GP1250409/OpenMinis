@@ -358,7 +358,7 @@ private struct NagramChatBackCapsuleButton: UIViewRepresentable {
     let accessibilityLabel: String
     let onTap: () -> Void
 
-    final class BackButton: UIButton {
+    final class BackButton: UIButton, NagramChatLegacyEdgeCapsule {
         private let glassView = NagramGlassUIView()
         private let chevronView = UIImageView()
         private var highlightRecognizer: NagramHighlightGestureRecognizer?
@@ -818,7 +818,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     ///
     /// Overriding `point(inside:)` grows only the hit test. Nothing about
     /// layout, the glass chrome, or the menu anchor changes.
-    final class HitPaddedButton: UIButton {
+    final class HitPaddedButton: UIButton, NagramChatLegacyEdgeCapsule {
         static let minimumTouchSize: CGFloat = 44
         static let glassDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
         private var glassDisc: LiquidGlassUIKitDiscView?

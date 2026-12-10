@@ -826,7 +826,7 @@ def check_wiring_contracts():
         ('private func restoreInitialOffsetIfNeeded()' in accordion
          and 'private var userHasInteractedWithScroll = false' in accordion
          and 'let hasOldInset = oldTop > 1.0' in accordion
-         and '@Published var isCenterHeld: Bool = false' in settings_chrome
+         and 'var isCenterHeld: Bool { visibility.center }' in settings_chrome
          and 'includeCenter: true' in settings_chrome
          and '.opacity(barHoldState.isCenterHeld ? 0.0 : 1.0)' in toolbar_host
          and 'struct NagramNavBarIconCapsuleButton: UIViewRepresentable' in surface
@@ -875,7 +875,7 @@ def check_wiring_contracts():
          and 'func syncDuringTransition(in nav: UINavigationController)' in settings_chrome
          and 'func syncNavBarDuringTransition(_ bar: UINavigationBar)' in settings_chrome
          and 'private func scheduleSafetyCap(token: Int)' in settings_chrome
-         and 'private func applyDirectEdgeButtonHold(_ held: Bool)' in settings_chrome
+         and 'applyDirectBarChromeHold(held: held, centerHeld: effectiveCenter)' in settings_chrome
          and 'static func ensureInstalled(on nav: UINavigationController) -> NagramMainNavPlatterCoordinator' in settings_chrome
          and 'var suppressesShadowInLightMode: Bool = true' in settings_chrome
          and '.environment(\\.horizontalSizeClass, horizontalSizeClass)' in toolbar_host
@@ -947,17 +947,12 @@ def check_wiring_contracts():
          and 'cornerMode == .capsule || allowsIridescentGlow' in optics
          and 'rimMask.cornerCurve = curve' in optics,
          'The rounded chat composer uses the existing iridescent switch on both render paths, keeping its continuous outline'),
-        # 48. The first real touch after a completed Chat -> Home pop can end the visual hold.
-        (re.search(r'nagramSettings_hitTest\(_ point:[\s\S]*?if event\?\.type == \.touches[\s\S]*?\.releaseHomeHoldForTouch\(at: point[\s\S]*?let hit = self\.nagramSettings_hitTest\(point', settings_chrome) is not None
-         and 'let returnedToHome = isPopChatToHome && !isCancelled' in settings_chrome
-         and 'if !platterView.isAnimating || !returnedToHome {' in settings_chrome
-         and 'self.didCompleteHomePop = true' in settings_chrome
-         and 'guard didCompleteHomePop, isPopping, !isInteractiveTransition,' in settings_chrome
-         and 'button.accessibilityIdentifier?.hasPrefix("home.nav.") == true' in settings_chrome
-         and 'button.point(inside: bar.convert(point, to: button), with: event)' in settings_chrome
-         and 'finishHandover(deferPlatterRemoval: true)' in settings_chrome
-         and re.search(r'restoreHomeBarButtons\(\)\n        restoreFallbackChatChrome\(\)\n        if let platterView = activePlatterView[\s\S]*?platterView\.isHidden = true\n                DispatchQueue\.main\.async', settings_chrome) is not None,
-         'After a committed return to Home, the real capsule is restored before UIKit resolves the same touch; the abandoned visual overlay detaches out of hit-testing'),
+        # 48. UIKit completion releases real controls; hit-testing is read-only.
+        ('releaseHomeHoldForTouch' not in settings_chrome
+         and 'didCompleteHomePop' not in settings_chrome
+         and re.search(r'coordinator\.animate\(alongsideTransition: nil\) \{ \[weak self, weak platterView\] _ in[\s\S]*?self\.activePlatterView === platterView[\s\S]*?self\.finishHandover\(\)', settings_chrome) is not None
+         and re.search(r'private func finishHandover\(\) \{[\s\S]*?activePlatterView = nil[\s\S]*?platterView\.isHidden = true[\s\S]*?restoreHomeBarButtons\(\)[\s\S]*?DispatchQueue\.main\.async \{\s*platterView\.stopAndClear\(\)', settings_chrome) is not None,
+         'UIKit completion, not hit-testing or cosmetic spring, restores live controls; hosted content detaches later'),
         # 49. Settings back and trailing hosts restore the real controls without relayout in hitTest.
         (settings_chrome.count('if event?.type == .touches, isHeldByTransition, !isHidden,') == 2
          and settings_chrome.count('self?.interrupt(fromHitTest: true)') == 2
@@ -979,14 +974,21 @@ def check_wiring_contracts():
          and 'guard !cancelled, enabled, let nav, self.nav === nav, let target,' in settings_chrome
          and 'nav.topViewController === target, nav.viewControllers.count > 1' in settings_chrome,
          'An overlapping back tap is consumed once only if UIKit commits the exact destination and the destination remains in the foreground'),
-        # 51. One visible chrome set during Home <-> Chat: re-assert the hold each layout pass.
-        (settings_chrome.count('guard activePlatterView != nil,') >= 1
-         and 'syncNavBarDuringTransition(nav.navigationBar)\n        enforceChatBarSuppression(in: nav)' in settings_chrome
-         and 'probe.setHeldByTransition(true, centerHeld: ownsChatCenter)' in settings_chrome
-         and 'restoreFallbackChatChrome()' in settings_chrome
-         and 'guard frame.minY < 110.0, frame.maxY <= 120.0,' in settings_chrome
-         and 'fallbackHeldChatViews.append(WeakAlphaBox(current, originalAlpha: current.alpha))' in settings_chrome,
-         'While the stationary platter owns the visible capsules, remounted real bar chrome is hidden again instead of drawing a second title/back row'),
+        # 51. Suppression owns only captured alpha, and one owner at a time.
+        ('syncNavBarDuringTransition(nav.navigationBar)\n        enforceChatBarSuppression(in: nav)' in settings_chrome
+         and 'if current is NagramChatLegacyEdgeCapsule {' in settings_chrome
+         and toolbar_host.count('UIButton, NagramChatLegacyEdgeCapsule {') == 2
+         and 'fallbackHeldChatViews.append(WeakAlphaBox(current, originalAlpha: current.alpha))' in settings_chrome
+         and 'heldHomeButtons.append(WeakAlphaBox(current, originalAlpha: current.alpha))' in settings_chrome
+         and 'restoreFallbackChatChrome()\n            heldChatProbe = probe' in settings_chrome
+         and 'probe.setHeldByTransition(true, centerHeld: ownsChatCenter)' in settings_chrome,
+         'Layout reasserts single visible chrome and transfers typed fallback alphas to the probe before capture'),
+        # 52. Only the deferred flush mutates published visibility.
+        ('@Published private var visibility: Visibility' in settings_chrome
+         and '@Published var isCenterHeld' not in settings_chrome
+         and 'holdState?.requestVisibility(held: held, centerHeld: effectiveCenter, from: self)' in settings_chrome
+         and re.search(r'func requestVisibility\([\s\S]*?DispatchQueue\.main\.async \{[\s\S]*?withTransaction\(tx\) \{ self\.visibility = next \}', settings_chrome) is not None,
+         'Layout, navigation callbacks and probe disposal cannot publish synchronously into the SwiftUI graph'),
     ]
 
     for ok, msg in checks:
@@ -1345,9 +1347,68 @@ print("NAGRAM_OPTICS_MENU_LOGIC_OK checks=\\(passed)")
             raise SystemExit(f'nagram_test failed ({run.returncode})')
 
 
+def run_handoff_visibility_tests():
+    chrome = read('Views/ContentView/Support/NagramSettingsChrome.swift')
+    start = '@MainActor\nfinal class NagramChatLegacyBarHoldState'
+    state = start + slice_between(chrome, start, '\n/// Marker for real chat bar controls.', 'Chat hold state')
+    harness = r'''import Foundation
+#if canImport(SwiftUI)
+import SwiftUI
+#else
+protocol ObservableObject {}
+@propertyWrapper struct Published<Value> { var wrappedValue: Value }
+struct Transaction { var disablesAnimations = false }
+func withTransaction(_ tx: Transaction, _ body: () -> Void) { body() }
+#endif
+@MainActor enum NagramMainNavPlatterCoordinator { static var shouldStartNewChatBarHeld = false }
+''' + state + r'''
+@MainActor func verify() async {
+    func drain() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async { c.resume() }
+        }
+    }
+    let current = NSObject(), replacement = NSObject()
+    let state = NagramChatLegacyBarHoldState()
+    state.requestVisibility(held: true, centerHeld: true, from: current)
+    precondition(!state.isHeld && !state.isCenterHeld, "request must not publish inside caller")
+    await drain()
+    precondition(state.isHeld && state.isCenterHeld, "both slots published at once")
+    state.requestVisibility(held: false, centerHeld: true, from: current)
+    state.requestVisibility(held: true, centerHeld: false, from: replacement)
+    state.requestVisibility(held: false, centerHeld: false, from: current)
+    await drain()
+    precondition(state.isHeld && !state.isCenterHeld, "new owner survives stale detach")
+    state.requestVisibility(held: false, centerHeld: true, from: replacement)
+    precondition(state.isHeld, "detach request must also be deferred")
+    await drain()
+    precondition(!state.isHeld && !state.isCenterHeld, "center cannot outlive edges")
+    state.requestVisibility(held: true, centerHeld: true, from: current)
+    state.requestVisibility(held: false, centerHeld: false, from: current)
+    await drain()
+    precondition(!state.isHeld && !state.isCenterHeld, "retired request must not be replayed")
+    NagramMainNavPlatterCoordinator.shouldStartNewChatBarHeld = true
+    let prearmed = NagramChatLegacyBarHoldState()
+    precondition(prearmed.isHeld && !prearmed.isCenterHeld, "first frame only pre-holds edges")
+    prearmed.requestVisibility(held: false, centerHeld: false, from: current)
+    await drain()
+    precondition(!prearmed.isHeld && !prearmed.isCenterHeld, "prearmed probe without an overlay self-heals")
+    print("NAGRAM_HANDOFF_VISIBILITY_OK checks=8")
+}
+await verify()
+'''
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / 'main.swift'
+        exe = Path(td) / 'handoff_visibility'
+        src.write_text(harness, encoding='utf-8')
+        subprocess.run(['swiftc', '-swift-version', '6', str(src), '-o', str(exe)], cwd='/tmp', check=True)
+        subprocess.run([str(exe)], cwd='/tmp', check=True)
+
+
 def main():
     check_wiring_contracts()
     run_executable_swift_tests()
+    run_handoff_visibility_tests()
 
 
 if __name__ == '__main__':
