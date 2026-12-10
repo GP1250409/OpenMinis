@@ -315,5 +315,55 @@ check("a new gesture discards the older session's fallback",
 check("…and the current session resolves it once, from the actual top",
       model.fallbackFires(session: model.session, transitionLive: false, topIsChat: true) == false)
 
+// F. Fixed-row confirmed-release morph (Chat -> Home, eac72d8 follow-up).
+//    The bar must stay stationary while the finger drags and morph in place
+//    only on a confirmed release (Nagram `endInteraction`, L662-679), with one
+//    visual owner throughout: the row hidden exactly while the renderer draws.
+let morphSrc = slice(chromeSrc, from: "private func startFixedChromeReleaseMorph(", maxLen: 3000)
+let fixedSideSrc = slice(chromeSrc, from: "private func buildFixedChatSide(", maxLen: 4600)
+let stopSrc = slice(chromeSrc, from: "private func stopFixedChromeReleaseMorph(", maxLen: 600)
+let releaseBranch = slice(beginSrc, from: "if !context.isCancelled {", maxLen: 900)
+let rendererOrder = slice(chromeSrc, from: "func beginTransition(isInteractive: Bool, toTop: Bool) {", maxLen: 900)
+
+check("the morph starts only from the confirmed release, never on cancel",
+      releaseBranch.contains("self.startFixedChromeReleaseMorph(in: nav)")
+      && !slice(beginSrc, from: "coordinator.animate(alongsideTransition: nil)", maxLen: 500)
+            .contains("startFixedChromeReleaseMorph"))
+check("the renderer's from-side is the top side when toTop is false",
+      rendererOrder.contains("fromSideKind = toTop ? .bottom : .top"))
+check("sides are bottom = Home, top = Chat (never reversed)",
+      morphSrc.contains("morph.setSides(bottom: homeSide, top: chatSide)")
+      && morphSrc.contains("beginTransition(isInteractive: true, toTop: false)")
+      && morphSrc.contains("endInteraction(towardTop: false)"))
+check("only a pop release morphs (a push keeps its row)",
+      morphSrc.contains("isFixedChromeTransition, fixedChromeIsPopping"))
+check("title geometry is the public measurement, and ambiguous shapes are refused",
+      fixedSideSrc.contains("hosting.sizeThatFits(in: CGSize(width: maxTitleWidth, height: diameter))")
+      && fixedSideSrc.contains("guard fitted.width < maxTitleWidth - 1.0 else { return nil }")
+      && fixedSideSrc.contains("APPROXIMATE"))
+check("no animation without real title content: it falls back, never two layers",
+      morphSrc.contains("guard let chatSide = buildFixedChatSide(from: host, in: nav) else { return }")
+      && fixedSideSrc.contains("guard let titleBuilder = host.titleContentBuilder else { return nil }"))
+check("the outgoing title pill carries the page's own content, glass suppressed",
+      source("Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift")
+        .contains("nagramSuppressGlassSurface, true"))
+check("the row is hidden in the same transaction the morph becomes visible",
+      morphSrc.contains("host.isHidden = true") && morphSrc.contains("CATransaction.setDisableActions(true)"))
+check("suppression can never un-hide the row under a live morph",
+      chromeSrc.contains("host.isHidden = fixedChromeReleaseMorphView != nil"))
+check("completion stops the morph inside the ownership transaction",
+      finishSrc.contains("stopFixedChromeReleaseMorph()")
+      && finishSrc.contains("CATransaction.begin()\n        CATransaction.setDisableActions(true)\n        // Completion is the ownership boundary"))
+check("a leftover morph is retired by the next transition",
+      beginSrc.contains("stopFixedChromeReleaseMorph()\n        finishHandover()"))
+let disposalSrc = slice(chromeSrc, from: "private func scheduleFixedChromeReleaseMorphDisposal(", maxLen: 900)
+check("retirement clears visibility/ownership now and hides the morph",
+      stopSrc.contains("morph.isHidden = true") && stopSrc.contains("fixedChromeReleaseMorphView = nil"))
+check("the hosting-controller title is torn down only on the next main turn, retained until then",
+      disposalSrc.contains("DispatchQueue.main.async")
+      && disposalSrc.contains("withExtendedLifetime(titleHosting)")
+      && disposalSrc.contains("morph.stopAndClear()")
+      && disposalSrc.contains("morph.removeFromSuperview()"))
+
 print(failures == 0 ? "\n✅ ALL PASS" : "\n❌ \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

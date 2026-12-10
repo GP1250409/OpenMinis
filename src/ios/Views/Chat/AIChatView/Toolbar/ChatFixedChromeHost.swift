@@ -186,6 +186,11 @@ final class NagramChatFixedChromeHost: UIView {
     /// streaming ticks out of the hosted SwiftUI graph.
     var displayedKey: ChatToolbarKey?
     var displaysTrailing: Bool = true
+    /// Content-only title builder for the release morph: the page's real title
+    /// subtree, evaluated with the glass surface suppressed, so the outgoing
+    /// title pill can dematerialize in place with its own content instead of a
+    /// second glass capsule drawn over the live one.
+    var titleContentBuilder: (() -> AnyView)?
     private(set) var isAttachedToNavigation: Bool = false
 
     init(rootView: AnyView, chatVC: UIViewController, nav: UINavigationController) {
@@ -339,6 +344,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
         private var isAbandoned: Bool = false
         var displaysTrailing: Bool = true
         private var rootBuilder: (() -> AnyView)?
+        private var titleContentBuilder: (() -> AnyView)?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -378,8 +384,9 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
         /// and only after the host was never installed.
         var onUnavailable: (() -> Void)?
 
-        func configure(rootBuilder: @escaping () -> AnyView, showsTrailing: Bool, force: Bool) {
+        func configure(rootBuilder: @escaping () -> AnyView, titleContentBuilder: (() -> AnyView)?, showsTrailing: Bool, force: Bool) {
             self.rootBuilder = rootBuilder
+            self.titleContentBuilder = titleContentBuilder
             self.displaysTrailing = showsTrailing
             applyRoot(force: force)
         }
@@ -391,6 +398,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
         }
 
         private func applyRoot(force: Bool) {
+            host?.titleContentBuilder = titleContentBuilder
             guard let host, let rootBuilder else { return }
             host.updateRootView(
                 rootBuilder(),
@@ -460,6 +468,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
                 }
                 guard let rootBuilder else { return }
                 let host = NagramChatFixedChromeHost(rootView: rootBuilder(), chatVC: ownerVC, nav: nav)
+                host.titleContentBuilder = titleContentBuilder
                 self.ownerVC = ownerVC
                 self.host = host
                 host.attach(to: nav)
@@ -571,7 +580,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
         let view = ProbeView()
         view.currentKey = key
         view.onUnavailable = onUnavailable
-        view.configure(rootBuilder: { makeRoot() }, showsTrailing: showsTrailing, force: true)
+        view.configure(rootBuilder: { makeRoot() }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: true)
         return view
     }
 
@@ -581,12 +590,30 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
             return
         }
         uiView.currentKey = key
-        uiView.configure(rootBuilder: { makeRoot() }, showsTrailing: showsTrailing, force: false)
+        uiView.configure(rootBuilder: { makeRoot() }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: false)
         if uiView.window != nil, uiView.host == nil { uiView.setNeedsLayout() }
     }
 
     static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
         uiView.scheduleRetire()
+    }
+
+    /// The page's real title content, with the glass surface suppressed: the
+    /// release morph draws the shape itself and only carries the content, so
+    /// no second glass capsule is layered over the live one. Same explicit
+    /// environment as the row for the same reason.
+    private func makeTitleContent() -> AnyView {
+        AnyView(
+            title
+                .environment(\.appTheme, appTheme)
+                .environment(\.colorScheme, colorScheme)
+                .environment(\.locale, locale)
+                .environment(\.layoutDirection, layoutDirection)
+                .environment(\.dynamicTypeSize, dynamicTypeSize)
+                .environment(\.horizontalSizeClass, horizontalSizeClass)
+                .environment(\.nagramSuppressGlassSurface, true)
+                .environment(\.chatWallpaperTintEnabled, true)
+        )
     }
 
     /// The page's real row, evaluated inside the host. Environment is injected

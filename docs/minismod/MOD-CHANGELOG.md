@@ -119,6 +119,14 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-10｜固定会话顶栏「松手后单层胶囊动画」（父提交 `eac72d8`）
+- 按 Nagram `NavigationBarPlatterTransitionView.endInteraction`（L662-679）与 `switchTo`（L682-803）的分段：拖动期间胶囊静止，**确认提交的松手**才在原地形变。上一版在 UIKit 完成时硬切，现补充这一次释放的视觉。
+- 只在 `notifyWhenInteractionChanges` 的 `!isCancelled` 分支启动（取消的侧滑不建任何视图，固定行原样不动）；方向固定为 Chat → Home：渲染器 `bottom = Home`、`top = Chat`、`beginTransition(isInteractive: true, toTop: false)`，随后 `endInteraction(towardTop: false)`，绝不反向。复用既有 `NagramSettingsPlatterTransitionView`（同一套弹簧、原地 bloom/blur 消隐、materialize、reduce-motion），未新增依赖。
+- 出站槽位取自固定行自身的度量与宿主自身 frame（`NagramChatFixedChromeMetrics` + host.frame，无页面树扫描）：返回/省略号沿用既有 glyph 助手，标题胶囊用桥接传入的**真实标题内容**并 `nagramSuppressGlassSurface = true`（只渲染内容，不叠加第二层玻璃）。Home 槽位走既有 `buildHomeSide`（真实缓存胶囊 ID/几何/染色）。
+- 单一视觉所有者：同一 `CATransaction` 内隐藏固定行、显示渲染层；`refreshFixedChromeSuppression` 与 `takeFixedChromeOwnership` 在形变存续期间都不会把行恢复可见（重挂载/重试同样）。UIKit 完成（或既有有界兜底）时在同一事务内**同步**只做「隐藏渲染层 + 清所有权」，`stopAndClear()`/`removeFromSuperview()` 与临时 `UIHostingController` 标题的释放延后到下一次主线程 turn 并 `withExtendedLifetime` 持有，避免在转场回调内拆 SwiftUI 承载视图（d45 族崩溃/悬挂视图路径）；完成早于渲染器时只裁掉尾部，不留双面或空白；下一次转场先回收残留。
+- 标题胶囊几何用公开 `UIHostingController.sizeThatFits(in:)`（iOS 16+）测量，并**明确标注为近似**：固定行未发布逐胶囊锚点，因此只在行自身的中段带宽内使用；若提案尺寸被撑满（内容自适应到给定宽度）即视为形状未知，**不启动形变**、退回原有一次交接，绝不猜形状或叠两层。
+- 验证：`swiftc -parse` 两个改动文件通过；`ChatChromeRecurringInvariantsTests` 新增 F 段 11 条全部通过（A/C 两条既有失败与 `e727b28` 一致，与本改动无关）。CI 增量基线 `eac72d8`，改动文件均在 `ALLOWED_FIXED_CHROME_EXACT_FILES` 内，无需调整作用域脚本。
+
 ### 2026-12-10｜固定会话顶栏系统侧滑归属（`65ce826`，基线 `e727b28`）
 - 按 Nagram 的拖动/松手分段，观察系统侧滑及真实转场端点，拖动和结算时保持会话固定行、压住首页工具胶囊。UIKit 完成才按取消/提交交接；缺回调的兜底只在系统无手势、无转场时生效。未改手势热区、设置栈或首击逻辑。
 - CI 以上次成功的 `e727b28` 为增量基线，导航相关精确路径不回退全量渲染回归；保留真实 UIKit 门禁、App 编译及包标识校验。

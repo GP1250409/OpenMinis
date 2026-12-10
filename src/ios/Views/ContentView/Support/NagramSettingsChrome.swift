@@ -5313,6 +5313,12 @@ final class NagramMainNavPlatterCoordinator {
     /// so the known endpoints are remembered instead of re-derived.
     private weak var fixedChromeLastChatVC: UIViewController?
     private weak var fixedChromeLastHomeVC: UIViewController?
+    /// Release-only visual (Chat -> Home). Built at the confirmed commit, never
+    /// during a drag; while it is set it is the single visible capsule surface
+    /// and the fixed row stays hidden.
+    private weak var fixedChromeReleaseMorphView: NagramSettingsPlatterTransitionView?
+    /// Retains the title content hosting view for as long as the morph draws it.
+    private var fixedChromeReleaseMorphTitleHosting: UIHostingController<AnyView>?
 
     /// Set right before a Home -> Chat push begins so newly-mounted
     /// `isHeld = true` on frame 0 (zero flash of sliding edge capsules).
@@ -5962,6 +5968,8 @@ final class NagramMainNavPlatterCoordinator {
             refreshFixedChromeSuppression(in: nav)
             return
         }
+        // A leftover release morph belongs to the previous gesture session.
+        stopFixedChromeReleaseMorph()
         finishHandover()
 
         activeChatVC = chatVC
@@ -6017,6 +6025,10 @@ final class NagramMainNavPlatterCoordinator {
                         // The pop is committed: keep the Chat row until the
                         // completion hands over, Home stays suppressed.
                         self.keepHomeNavBarSuppressed = true
+                        // Confirmed release, on the page settle: the row's real
+                        // capsules morph to Home's in place. A cancelled swipe
+                        // never reaches this line and leaves the row untouched.
+                        self.startFixedChromeReleaseMorph(in: nav)
                     }
                     self.armFixedChromeFallback(for: nav, delay: 0.65)
                 }
@@ -6038,9 +6050,19 @@ final class NagramMainNavPlatterCoordinator {
         CATransaction.setDisableActions(true)
         if let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC) {
             host.layoutChrome(in: nav)
-            host.isHidden = false
-            if nav.view.subviews.last !== host {
-                nav.view.bringSubviewToFront(host)
+            // While the release morph owns the capsules the row stays hidden:
+            // the two surfaces are never visible together.
+            host.isHidden = fixedChromeReleaseMorphView != nil
+            // Distinct subclasses: pick the surface explicitly instead of
+            // relying on a mixed-type nil-coalescing upcast.
+            let front: UIView
+            if let morph = fixedChromeReleaseMorphView {
+                front = morph
+            } else {
+                front = host
+            }
+            if nav.view.subviews.last !== front {
+                nav.view.bringSubviewToFront(front)
             }
         }
         hideHomeBarButtons(in: nav.navigationBar)
@@ -6118,7 +6140,9 @@ final class NagramMainNavPlatterCoordinator {
         CATransaction.setDisableActions(true)
         hideHomeBarButtons(in: nav.navigationBar)
         host.layoutChrome(in: nav)
-        host.isHidden = false
+        // A live release morph owns the capsules: adopting ownership in the
+        // same window (remount, retry) must not reveal the row underneath it.
+        host.isHidden = fixedChromeReleaseMorphView != nil
         if nav.view.subviews.last !== host {
             nav.view.bringSubviewToFront(host)
         }
@@ -6146,6 +6170,11 @@ final class NagramMainNavPlatterCoordinator {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        // Completion is the ownership boundary: the morph stops in the same
+        // frame Home's real chrome returns, so the two never overlap and no
+        // frame is blank. If UIKit finishes before the renderer settled, the
+        // remaining tail is cut here rather than left on screen.
+        stopFixedChromeReleaseMorph()
         nav.navigationBar.layer.removeAnimation(forKey: "opacity")
         if leavesChat {
             restoreHomeBarButtons()
@@ -6186,6 +6215,207 @@ final class NagramMainNavPlatterCoordinator {
                 }
             }
         }
+    }
+
+    // MARK: - Release morph (Chat -> Home, confirmed commit only)
+
+    /// One stationary visual for a **confirmed** pop release. UIKit's own
+    /// interactive pop never switches the bar mid-drag (Nagram
+    /// `NavigationBarPlatterTransitionView.endInteraction`, L662-679: the finger
+    /// moving does not move the capsules, the release does), so nothing is built
+    /// until `notifyWhenInteractionChanges` reports a commit. Then the house
+    /// renderer takes over the fixed row's real slot frames: the chat capsules,
+    /// title pill included, dematerialize in place while Home's real capsule
+    /// slots materialize, on the same springs and concurrently with the page
+    /// settle. A cancelled swipe never reaches this code — the row is untouched.
+    private func startFixedChromeReleaseMorph(in nav: UINavigationController) {
+        // Chat -> Home only. A push has no release morph: the row stays.
+        guard NagramChatFixedChromeSettings.isEnabledNow,
+              isFixedChromeTransition, fixedChromeIsPopping else { return }
+        guard fixedChromeReleaseMorphView == nil else { return }
+        guard let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC),
+              !host.isHidden,
+              host.bounds.width > 100.0,
+              host.frame.width > 100.0 else { return }
+        // Real content and real geometry or no animation at all: a morph that
+        // lost the outgoing title would pop it out of existence, so the plain
+        // hand-over at completion stays the fallback (never two layers).
+        guard let chatSide = buildFixedChatSide(from: host, in: nav) else { return }
+        let homeSide = buildHomeSide(in: nav)
+        guard !homeSide.slots.isEmpty, homeSide.rowFrame.width > 100.0 else { return }
+
+        let morph = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
+        morph.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // Chat is the outgoing bar, Home the arriving one: the renderer's top
+        // side is the from-bar and its bottom side the to-bar
+        // (`beginTransition(isInteractive:toTop:)` reads `toTop ? .bottom : .top`),
+        // so bottom = Home, top = Chat, toTop = false. Never the reverse.
+        morph.setSides(bottom: homeSide, top: chatSide)
+        nav.view.addSubview(morph)
+        fixedChromeReleaseMorphView = morph
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        // Exactly one surface from this frame on: the row leaves while its own
+        // frames start morphing, so no frame shows both and none is blank.
+        host.isHidden = true
+        CATransaction.commit()
+        // Hold while the finger lifted, then release into Home, exactly as the
+        // framework's interactive path does.
+        morph.beginTransition(isInteractive: true, toTop: false)
+        morph.endInteraction(towardTop: false)
+        if fixedChromeReleaseMorphTitleHosting == nil {
+            // The side could not carry real title content: leave the row as the
+            // owner of this frame instead of running a half morph.
+            stopFixedChromeReleaseMorph()
+            host.isHidden = false
+        }
+    }
+
+    /// Retires the release morph. Ownership and visibility are cleared
+    /// synchronously (so the completion transaction can hand the surfaces over
+    /// in one frame), but the teardown itself — `stopAndClear` plus removal of
+    /// the view that carries the transient `UIHostingController` title — is
+    /// deferred to the next main-queue turn and the title host is retained
+    /// until then. Removing hosting-controller content from inside a UIKit
+    /// transition callback is the crash/dangling-view path this project already
+    /// guards elsewhere (d45 family); the extra turn costs one runloop and
+    /// happens after the boundary, never during a gesture.
+    private func stopFixedChromeReleaseMorph() {
+        guard let morph = fixedChromeReleaseMorphView else { return }
+        fixedChromeReleaseMorphView = nil
+        morph.isUserInteractionEnabled = false
+        morph.isHidden = true
+        scheduleFixedChromeReleaseMorphDisposal(morph, titleHosting: fixedChromeReleaseMorphTitleHosting)
+        fixedChromeReleaseMorphTitleHosting = nil
+    }
+
+    /// The deferred half of `stopFixedChromeReleaseMorph`. Retains the hosting
+    /// controller through the removal and drops the view only when nothing can
+    /// be drawing it any more.
+    private func scheduleFixedChromeReleaseMorphDisposal(
+        _ morph: NagramSettingsPlatterTransitionView?,
+        titleHosting: UIHostingController<AnyView>?
+    ) {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                withExtendedLifetime(titleHosting) {
+                    guard let morph else { return }
+                    morph.stopAndClear()
+                    morph.removeFromSuperview()
+                }
+            }
+        }
+    }
+
+    /// The fixed row's capsule band as renderer slots. Geometry comes from the
+    /// row's own metrics and the host's own frame — never from a scan of the
+    /// page or of the navigation hierarchy. Content is rendered, not
+    /// snapshotted whole: the back chevron and the ellipsis use the existing
+    /// glyph helpers, and the title pill carries the page's real title content
+    /// with its glass suppressed by the bridge.
+    private func buildFixedChatSide(
+        from host: NagramChatFixedChromeHost,
+        in nav: UINavigationController
+    ) -> NagramSettingsPlatterTransitionView.Side? {
+        let diameter = NagramChatFixedChromeMetrics.capsuleDiameter
+        let padding = NagramChatFixedChromeMetrics.horizontalPadding
+        let width = host.bounds.width
+        guard width > 100.0, host.bounds.height >= diameter else { return nil }
+        guard let titleBuilder = host.titleContentBuilder else { return nil }
+
+        let isRTL = nav.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let useWallpaperTint = NagramOpticsThemeBridge.hasActiveWallpaper()
+        let y = host.frame.minY + NagramChatFixedChromeMetrics.verticalPadding
+        var slots: [NagramSettingsPlatterTransitionView.Role: NagramSettingsPlatterTransitionView.SideSlot] = [:]
+
+        let leadingFrame = CGRect(
+            x: isRTL ? width - padding - diameter : padding,
+            y: y,
+            width: diameter,
+            height: diameter
+        )
+        slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(
+            role: .leading,
+            frame: leadingFrame,
+            contentView: NagramSettingsBackCapsuleButton.makeBackChevronContentView(size: leadingFrame.size),
+            tintColor: nil,
+            pressScale: 1.0,
+            pressGlow: 0.0,
+            signature: "fixed.chat.back",
+            usesWallpaperTint: useWallpaperTint,
+            suppressesShadowInLightMode: false
+        )
+
+        if host.displaysTrailing {
+            let trailingFrame = CGRect(
+                x: isRTL ? padding : width - padding - diameter,
+                y: y,
+                width: diameter,
+                height: diameter
+            )
+            slots[.trailing(0)] = NagramSettingsPlatterTransitionView.SideSlot(
+                role: .trailing(0),
+                frame: trailingFrame,
+                contentView: makeSymbolContentView(
+                    systemName: "ellipsis",
+                    pointSize: 14,
+                    weight: .medium,
+                    size: trailingFrame.size
+                ),
+                tintColor: nil,
+                pressScale: 1.0,
+                pressGlow: 0.0,
+                signature: "fixed.chat.more",
+                usesWallpaperTint: useWallpaperTint,
+                suppressesShadowInLightMode: false
+            )
+        }
+
+        // The outgoing title pill: the page's own title subtree, measured with
+        // the public `UIHostingController.sizeThatFits(in:)` (the only
+        // supported way to ask SwiftUI for its ideal size). The fixed row
+        // publishes no per-pill anchor, so this size is APPROXIMATE: it is the
+        // content's ideal size, not a read-back of the row's laid-out pill. It
+        // is therefore only used inside the row's real middle band, and a
+        // proposal that comes back fully filled means the content expands to
+        // whatever it is given — the real pill shape is then unknown, so no
+        // morph runs and the plain hand-over stays (never a guessed shape).
+        guard #available(iOS 16.0, *) else { return nil }
+        let hosting = UIHostingController(rootView: titleBuilder())
+        hosting.view.backgroundColor = .clear
+        hosting.view.isOpaque = false
+        hosting.view.clipsToBounds = false
+        let maxTitleWidth = max(diameter, width - 2.0 * (padding + diameter + 8.0))
+        let fitted = hosting.sizeThatFits(in: CGSize(width: maxTitleWidth, height: diameter))
+        guard fitted.width > 4.0, fitted.height > 4.0 else { return nil }
+        guard fitted.width < maxTitleWidth - 1.0 else { return nil }
+        let titleWidth = min(maxTitleWidth, max(diameter, fitted.width))
+        let titleHeight = min(diameter, max(8.0, fitted.height))
+        let titleFrame = CGRect(
+            x: ((width - titleWidth) * 0.5).rounded(),
+            y: y + ((diameter - titleHeight) * 0.5).rounded(),
+            width: titleWidth,
+            height: titleHeight
+        )
+        hosting.view.frame = CGRect(origin: .zero, size: titleFrame.size)
+        slots[.center] = NagramSettingsPlatterTransitionView.SideSlot(
+            role: .center,
+            frame: titleFrame,
+            contentView: hosting.view,
+            tintColor: nil,
+            pressScale: 1.0,
+            pressGlow: 0.0,
+            signature: "fixed.chat.title.\(Int(titleWidth.rounded()))",
+            usesWallpaperTint: useWallpaperTint,
+            suppressesShadowInLightMode: false
+        )
+        fixedChromeReleaseMorphTitleHosting = hosting
+
+        return NagramSettingsPlatterTransitionView.Side(
+            slots: slots,
+            rowFrame: CGRect(x: 0, y: host.frame.minY, width: width, height: host.frame.height),
+            isDark: nav.traitCollection.userInterfaceStyle == .dark
+        )
     }
 
     private func isHomeBarCapsuleChrome(_ view: UIView, in bar: UINavigationBar) -> Bool {
