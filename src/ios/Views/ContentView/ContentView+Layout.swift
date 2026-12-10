@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 private let shareLog = AppLogger(category: "Share")
 private let draftLog = AppLogger(category: "DraftSession")
@@ -96,11 +97,29 @@ extension ContentView {
                     }
                 }
         }
+        .background {
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                HomeSettingsEdgeSwipe(
+                    canOpen: { canOpenHomeSettingsBySwipe },
+                    open: {
+                        guard canOpenHomeSettingsBySwipe else { return }
+                        activeToolSheet = .settings
+                    }
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
         .background(
             NagramMainNavPlatterInstaller()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         )
+    }
+
+    private var canOpenHomeSettingsBySwipe: Bool {
+        navigationPath.isEmpty && activeToolSheet == nil && !isSelecting
+            && !searchFocused && !showSearchBar
     }
 
     // MARK: - Detail View
