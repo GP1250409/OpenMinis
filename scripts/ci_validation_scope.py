@@ -86,6 +86,17 @@ ALLOWED_RESUME_EXACT_FILES = frozenset({
     'scripts/streaming_resume_regression.py',
 })
 
+# The navigation chrome sources are compiled by the mandatory MOD UIKit
+# fixture. The ownership harness and changelog do not feed any of the five
+# hash-gated rendering suites. Keep this list exact.
+ALLOWED_FIXED_CHROME_EXACT_FILES = frozenset({
+    'src/ios/Views/ContentView/Support/NagramSettingsChrome.swift',
+    'src/ios/Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift',
+    'scripts/nagram_optics_menu_regression.py',
+    'src/ios/MinisTests/Standalone/ChatChromeRecurringInvariantsTests.swift',
+    'docs/minismod/MOD-CHANGELOG.md',
+})
+
 ALLOWED_INCREMENTAL_PREFIXES = (
     'scripts/streaming-resume-tests/',
     '.github/workflows/build-ios.yml',
@@ -234,6 +245,7 @@ def module_tree_hash(repo: pathlib.Path, commit: str, specs: list[str]) -> tuple
 
 def path_is_allowed_incremental(path: str) -> bool:
     return (path in ALLOWED_RESUME_EXACT_FILES
+            or path in ALLOWED_FIXED_CHROME_EXACT_FILES
             or any(path == p or path.startswith(p) for p in ALLOWED_INCREMENTAL_PREFIXES))
 
 
