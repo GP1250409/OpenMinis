@@ -119,6 +119,12 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-11｜首页与 WebApp 左缘手势（基线 `678bc42`，前序 `f1ff2c8`）
+
+- 紧凑 iPhone 首页左缘右滑打开现有设置，搜索、多选、会话页及导航转场期间禁用；原入口保留。
+- `MinisLeftEdgePan` 统一首页设置与沉浸式 WebApp 关闭的 24pt 起手区；单指、方向门禁，松手 48pt，或 18pt 以上且速度至少 420pt/s。系统交互式返回不替换。
+- 参考 `NextAlone/Nagram-iOS@4680227` 的 Display 识别器默认 16pt 边缘区与 `NavigationContainer` 的逐帧返回进度；24pt 是 MinisMod 试用值，不是 Nagram 参数。Swift 5/6 语法检查；真机手势仲裁与跟手效果待验。
+
 ### 2026-12-11｜统一会话输入框（父提交 `f4fd8c5`）
 
 - iPhone 待机/语音 54pt，聚焦 92pt 起；统一外壳正圆弧，模型胶囊与加号同为 34pt 高，主按钮原位切换。键入 `/` 保留命令，移除紧凑编辑态的斜杠按钮。

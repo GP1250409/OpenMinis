@@ -26,11 +26,11 @@ struct HomeSettingsEdgeSwipe: UIViewRepresentable {
         view.open = nil
     }
 
-    final class Probe: UIView, UIGestureRecognizerDelegate {
+    final class Probe: UIView {
         var canOpen: (() -> Bool)?
         var open: (() -> Void)?
         private weak var navigation: UINavigationController?
-        private var edgePan: UIScreenEdgePanGestureRecognizer?
+        private var edgePan: MinisLeftEdgePan?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -45,9 +45,10 @@ struct HomeSettingsEdgeSwipe: UIViewRepresentable {
         func attachIfNeeded() {
             guard edgePan == nil, window != nil, let nav = findNavigation(),
                   let container = nav.viewIfLoaded, container.window === window else { return }
-            let pan = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgePan(_:)))
-            pan.edges = .left
-            pan.delegate = self
+            let pan = MinisLeftEdgePan(
+                canStart: { [weak self] in self?.isAtHome == true },
+                onCommit: { [weak self] in self?.open?() }
+            )
             container.addGestureRecognizer(pan)
             navigation = nav
             edgePan = pan
@@ -87,20 +88,6 @@ struct HomeSettingsEdgeSwipe: UIViewRepresentable {
                 controller = current.parent
             }
             return true
-        }
-
-        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIScreenEdgePanGestureRecognizer,
-                  isAtHome else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            return velocity.x > 0 && velocity.x > abs(velocity.y) * 1.25
-        }
-
-        @objc private func handleEdgePan(_ pan: UIScreenEdgePanGestureRecognizer) {
-            guard pan.state == .ended, isAtHome else { return }
-            let movement = pan.translation(in: pan.view)
-            guard movement.x >= 48, movement.x > abs(movement.y) * 1.25 else { return }
-            open?()
         }
     }
 }

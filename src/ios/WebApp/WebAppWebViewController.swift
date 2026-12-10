@@ -25,7 +25,6 @@ final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKU
     private let shortcut: WebAppShortcut
     private let resolved: WebAppPathResolver.Resolved
     private var webView: WKWebView!
-    private var dismissEdgeRecognizer: UIScreenEdgePanGestureRecognizer!
 
     init(shortcut: WebAppShortcut, resolved: WebAppPathResolver.Resolved) {
         self.shortcut = shortcut
@@ -91,10 +90,15 @@ final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKU
         // Left-edge swipe — iOS-canonical "go back" gesture. Kept as a
         // belt-and-braces escape hatch in case the user dismisses the
         // floating menu without picking Close.
-        let r = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgePanned(_:)))
-        r.edges = .left
-        view.addGestureRecognizer(r)
-        dismissEdgeRecognizer = r
+        let edgePan = MinisLeftEdgePan(
+            canStart: { [weak self] in
+                guard let self else { return false }
+                return self.presentedViewController == nil && !self.isBeingDismissed
+                    && self.transitionCoordinator == nil
+            },
+            onCommit: { [weak self] in self?.dismiss(animated: true) }
+        )
+        view.addGestureRecognizer(edgePan)
 
         // Always-on "…" floating menu in the bottom-right. Mirrors
         // MinisSafariView's bottom-right dot menu so the two immersive
@@ -104,11 +108,6 @@ final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKU
 
         webAppWebLogger.info("loading shortcut id=\(shortcut.id.prefix(8)) scope=\(shortcut.pathScope.rawValue) htmlURL=\(resolved.htmlURL.lastPathComponent) readRoot=\(resolved.readAccessRoot.lastPathComponent)")
         webView.loadFileURL(resolved.htmlURL, allowingReadAccessTo: resolved.readAccessRoot)
-    }
-
-    @objc private func edgePanned(_ r: UIScreenEdgePanGestureRecognizer) {
-        guard r.state == .recognized else { return }
-        dismiss(animated: true)
     }
 
     // MARK: - Floating menu
