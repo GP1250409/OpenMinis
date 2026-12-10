@@ -221,7 +221,7 @@ final class NagramChatFixedChromeHost: UIView {
     /// Places the row at the navigation container's safe-area top. No scan of
     /// the page hierarchy: the geometry is the container's own safe area.
     func layoutChrome(in nav: UINavigationController) {
-        let navView = nav.view
+        guard let navView = nav.viewIfLoaded else { return }
         // The page's own top safe area is exactly where the old in-page
         // `.safeAreaInset` row sat, so the fixed row lands on the same pixel
         // and every downstream inset stays put. It does not move while the

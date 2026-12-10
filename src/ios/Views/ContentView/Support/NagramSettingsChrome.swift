@@ -4174,10 +4174,10 @@ private final class NagramSettingsPlatterTransitionView: UIView {
 // MARK: - Horizontal Left-to-Right Settings Cover & Interactive Root Swipe-Back
 
 /// Finds the first descendant `UINavigationController` inside a presented view
-/// controller hierarchy (used by `NagramHorizontalSlideTransitionDelegate` to
-/// gate interactive root-page swipe-back on `nav.viewControllers.count <= 1`).
+/// controller hierarchy for the Settings dismissal gate and the fixed Chat
+/// chrome probe's responder-chain fallback.
 @MainActor
-private func nagramFindFirstNavigationController(in root: UIViewController) -> UINavigationController? {
+func nagramFindFirstNavigationController(in root: UIViewController) -> UINavigationController? {
     if let nav = root as? UINavigationController {
         return nav
     }

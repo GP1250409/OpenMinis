@@ -119,6 +119,9 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-10｜固定会话顶栏 Swift 编译修复（父提交 `882e52d`）
+- CI `#48470437207` 的模拟器编译开始检查真实宿主后，发现导航容器 view 的隐式解包丢失、跨文件调用了 `private` 查找函数。布局现在只读已加载并解包的容器 view；同模块共享导航查找函数。转场归属及门禁不变。
+
 ### 2026-12-10｜固定会话顶栏 UIKit 回归编译接线修复（父提交 `2cafeaa`）
 - CI `#48468231960` 在 `MOD UIKit regression tests` 停止：独立模拟器夹具显式编译导航协调器，却未包含新增固定顶栏宿主。补入真实 `ChatFixedChromeHost.swift`、现有 `SpeedTier.swift` 和从生产文件原样抽取的标题键、返回胶囊声明。未跳过门禁，未修改 App 运行代码。
 
