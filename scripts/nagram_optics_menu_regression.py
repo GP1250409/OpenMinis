@@ -803,7 +803,7 @@ def check_wiring_contracts():
          and 'var searchClearanceMinHeight: CGFloat = 0' in accordion_layout
          and 'func defaultRestOffsetY() -> CGFloat' in accordion
          and 'updateSearchClearanceMinHeight(navTop:' in accordion
-         and 'private struct NagramChatBackCapsuleButton: UIViewRepresentable' in toolbar_host
+         and 'struct NagramChatBackCapsuleButton: UIViewRepresentable' in toolbar_host
          and 'NagramChatBackCapsuleButton(' in toolbar_host
          and 'private var directHighlightRecognizer: NagramHighlightGestureRecognizer?' in optics
          and 'if let navBar = foundNavBar {' in optics
@@ -975,7 +975,7 @@ def check_wiring_contracts():
          and 'nav.topViewController === target, nav.viewControllers.count > 1' in settings_chrome,
          'An overlapping back tap is consumed once only if UIKit commits the exact destination and the destination remains in the foreground'),
         # 51. Suppression owns only captured alpha, and one owner at a time.
-        ('syncNavBarDuringTransition(nav.navigationBar)\n        enforceChatBarSuppression(in: nav)' in settings_chrome
+        (re.search(r'syncNavBarDuringTransition\(nav\.navigationBar\)\s*\n\s*enforceChatBarSuppression\(in: nav\)', settings_chrome) is not None
          and 'if current is NagramChatLegacyEdgeCapsule {' in settings_chrome
          and toolbar_host.count('UIButton, NagramChatLegacyEdgeCapsule {') == 2
          and 'fallbackHeldChatViews.append(WeakAlphaBox(current, originalAlpha: current.alpha))' in settings_chrome
@@ -1405,10 +1405,131 @@ await verify()
         subprocess.run([str(exe)], cwd='/tmp', check=True)
 
 
+def check_fixed_chrome_contracts():
+    fixed = read('Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift')
+    ai_chat = read('Views/Chat/AIChatView/AIChatView.swift')
+    settings_chrome = read('Views/ContentView/Support/NagramSettingsChrome.swift')
+    checks = [
+        # One dedicated, real, interactive row outside the page.
+        ('final class NagramChatFixedChromeHost: UIView' in fixed
+         and 'enum NagramChatFixedChromeRegistry' in fixed
+         and 'struct NagramChatFixedChromeBridge: UIViewRepresentable' in fixed
+         and 'let hostingController: UIHostingController<AnyView>' in fixed
+         and 'nav.view.addSubview(self)' in fixed
+         and 'func fixedChromeDidMount(_ host: NagramChatFixedChromeHost, in nav: UINavigationController)' in settings_chrome,
+         'Chat capsules are hosted once, on the navigation container, by a dedicated UIView + independent UIHostingController'),
+        # Page keeps layout + banners, and no longer renders the capsules.
+        ('NagramChatFixedChromeMetrics.rowHeight' in ai_chat
+         and 'NagramChatFixedChromeBridge(' in ai_chat
+         and '.allowsHitTesting(false)' in ai_chat
+         and 'fixedChromeUnavailable' in ai_chat
+         and 'onUnavailable' in ai_chat,
+         'AIChatView keeps only a non-interactive layout placeholder (plus banners) while the fixed host owns the row'),
+        # Explicit back action: the hosted row never reads dismiss itself.
+        ('onBack: { dismiss() }' in ai_chat
+         and 'let onBack: () -> Void' in fixed
+         and 'NagramChatBackCapsuleButton(' in fixed
+         and '@Environment(\\.dismiss)' not in fixed
+         and 'dismiss()' not in fixed,
+         'The fixed row uses AIChatView\'s explicit back callback, never a dismiss environment read inside the host'),
+        # Transactional exclusivity, commit and cancel.
+        ('handleFixedChromeTransition(on: nav' in settings_chrome
+         and 'takeFixedChromeOwnership' in settings_chrome
+         and 'finishFixedChromeHandover' in settings_chrome
+         and 'NagramChatFixedChromeDecision.chatRowRemainsVisible' in settings_chrome
+         and 'hosted?.isHidden = leavesChat' in settings_chrome
+         and 'restoreHomeBarButtons()' in settings_chrome
+         and 'DispatchQueue.main.asyncAfter(deadline: .now() + 1.6)' in settings_chrome,
+         'Home <-> Chat handover is one transaction on UIKit completion (commit and cancel), with the 1.6s cap as a fallback only'),
+        ('CATransaction.setDisableActions(true)\n        hideHomeBarButtons(in: nav.navigationBar)\n        host.layoutChrome(in: nav)\n        host.isHidden = false' in settings_chrome,
+         'Home chrome leaves and the fixed Chat row arrives inside a single CATransaction'),
+        # No new geometry/alpha scanning for the chat row.
+        ('convert(' not in fixed
+         and '.subviews' not in fixed
+         and 'NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC)' in settings_chrome
+         and 'if isFixedChromeTransition, let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host' in settings_chrome,
+         'Fixed chat chrome resolves its owner by registry lookup, never by scanning view geometry or alpha'),
+        # Terminal fallback can never co-exist with the host.
+        ('if !fixedChromeUnavailable { fixedChromeUnavailable = true }' in ai_chat
+         and 'self.isAbandoned = true' in fixed
+         and 'pageRowIsVisible(fixedHostInstalled: Bool, abandoned: Bool)' in fixed,
+         'The in-page legacy row is a terminal fallback: a failed host is abandoned before the page row may render'),
+    ]
+    for ok, msg in checks:
+        assert ok, f'CONTRACT_FAIL: {msg}'
+    print(f'FIXED_CHAT_CHROME_CONTRACTS_OK checks={len(checks)}')
+
+
+def run_fixed_chrome_ownership_tests():
+    fixed = read('Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift')
+    start = 'enum NagramChatFixedChromeDecision {'
+    i = fixed.index(start)
+    depth = 0
+    j = i
+    while j < len(fixed):
+        if fixed[j] == '{':
+            depth += 1
+        elif fixed[j] == '}':
+            depth -= 1
+            if depth == 0:
+                j += 1
+                break
+        j += 1
+    decl = fixed[i:j]
+    harness = 'import Foundation\n\n' + decl + r'''
+var passed = 0
+@MainActor func check(_ condition: Bool, _ message: String) {
+    precondition(condition, message)
+    passed += 1
+}
+// Push: Home owns the row until the host mounts, then the fixed row does.
+check(NagramChatFixedChromeDecision.owner(isPush: true, fixedHostInstalled: false) == .homeBar,
+      "push starts on Home's own row")
+check(NagramChatFixedChromeDecision.owner(isPush: true, fixedHostInstalled: true) == .fixedChatRow,
+      "push hands over in place once the host mounts")
+// Pop always starts from the fixed row (the chat page at rest owns it).
+check(NagramChatFixedChromeDecision.owner(isPush: false, fixedHostInstalled: true) == .fixedChatRow,
+      "pop starts from the fixed chat row")
+check(NagramChatFixedChromeDecision.owner(isPush: false, fixedHostInstalled: false) == .fixedChatRow,
+      "a pop without a live host still never shows Home's row under it")
+// Completion: push keeps the row, pop commit removes it, pop cancel keeps it.
+check(NagramChatFixedChromeDecision.chatRowRemainsVisible(isPush: true, committed: true),
+      "push completion keeps the fixed row")
+check(!NagramChatFixedChromeDecision.chatRowRemainsVisible(isPush: false, committed: true),
+      "pop commit hands back Home")
+check(NagramChatFixedChromeDecision.chatRowRemainsVisible(isPush: false, committed: false),
+      "pop cancel keeps the fixed row")
+// Fallback exclusivity: a page row may only appear when no host was installed.
+check(!NagramChatFixedChromeDecision.pageRowIsVisible(fixedHostInstalled: true, abandoned: false),
+      "page row hidden while the host is live")
+check(!NagramChatFixedChromeDecision.pageRowIsVisible(fixedHostInstalled: true, abandoned: true),
+      "a mounted host outranks a stale abandon flag")
+check(NagramChatFixedChromeDecision.pageRowIsVisible(fixedHostInstalled: false, abandoned: true),
+      "terminal fallback renders the page row only after abandonment")
+check(!NagramChatFixedChromeDecision.pageRowIsVisible(fixedHostInstalled: false, abandoned: false),
+      "no competing row while the host is still being installed")
+print("NAGRAM_FIXED_CHROME_OWNERSHIP_OK checks=\(passed)")
+'''
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / 'main.swift'
+        exe = Path(td) / 'fixed_chrome_ownership'
+        src.write_text(harness, encoding='utf-8')
+        comp = subprocess.run(['swiftc', '-swift-version', '6', str(src), '-o', str(exe)], cwd='/tmp', text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if comp.returncode != 0:
+            print(comp.stdout, file=sys.stderr)
+            raise SystemExit(f'fixed chrome harness compile failed ({comp.returncode})')
+        run = subprocess.run([str(exe)], cwd='/tmp', text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        print(run.stdout, end='')
+        if run.returncode != 0:
+            raise SystemExit(f'fixed chrome harness failed ({run.returncode})')
+
+
 def main():
     check_wiring_contracts()
+    check_fixed_chrome_contracts()
     run_executable_swift_tests()
     run_handoff_visibility_tests()
+    run_fixed_chrome_ownership_tests()
 
 
 if __name__ == '__main__':

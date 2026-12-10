@@ -1,0 +1,619 @@
+//
+//  ChatFixedChromeHost.swift
+//  Minis - chat page (AIChatView)
+//
+//  [T-fixed-chat-chrome] STRUCTURAL single top-capsule layer for the legacy
+//  Liquid-Glass chat bar (iOS 16–25, compact width).
+//
+//  Before this file the chat's real capsules lived inside `AIChatView`'s
+//  `.safeAreaInset(edge: .top)` and therefore slid with the page during a
+//  system interactive pop, while `NagramMainNavPlatterCoordinator` drew a
+//  transient copy of the same capsules on the navigation container. That is
+//  two surfaces by construction: the page's real row (hidden by probe/alpha
+//  scans) plus the platter's snapshot slices.
+//
+//  This file gives the chat row ONE owner: a dedicated host view mounted on
+//  the navigation controller's view, above the sliding page and the
+//  navigation bar. It hosts the REAL interactive capsules (back button, title
+//  content, "..." menu) through an independent `UIHostingController` whose
+//  environment is injected explicitly (a hosting controller outside the page
+//  cannot inherit it), and whose back action is an explicit callback supplied
+//  by `AIChatView` — never `\.dismiss` read inside the host.
+//
+//  Ownership rules:
+//    * The page keeps only a layout placeholder (`.safeAreaInset` height) and
+//      its banners, so the scroll/input geometry does not change.
+//    * `NagramChatFixedChromeRegistry` records the host on the chat view
+//      controller. `NagramMainNavPlatterCoordinator` consults it and, when a
+//      host is (or becomes) available, hands the whole row over in ONE
+//      CATransaction — no simultaneous originals + copies.
+//    * If the host cannot be installed (no navigation controller in the
+//      responder chain) the bridge reports failure ONCE and is abandoned; the
+//      page then falls back to its own legacy row. A failed host never
+//      co-exists with the fallback row.
+//
+//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//
+
+import SwiftUI
+import UIKit
+
+// MARK: - Metrics & activation
+
+enum NagramChatFixedChromeMetrics {
+    /// Same 44pt capsule row + 2pt vertical breathing room the in-page
+    /// `ChatLegacyGlassNavBar` used, so the `.safeAreaInset` placeholder keeps
+    /// every downstream inset (messages list, composer) byte-for-byte stable.
+    static let capsuleDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
+    static let verticalPadding: CGFloat = 2.0
+    static let rowHeight: CGFloat = capsuleDiameter + verticalPadding * 2.0
+    static let horizontalPadding: CGFloat = 12.0
+    /// Vertical band, measured from the safe-area top, that the fixed host
+    /// owns. Points outside it pass straight through to the page.
+    static let hitBandHeight: CGFloat = rowHeight + 8.0
+}
+
+enum NagramChatFixedChromeSettings {
+    /// iOS 26+ keeps the native Liquid Glass toolbar; the fixed host is only
+    /// for the legacy glass row.
+    static var isSupported: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return true
+    }
+
+    /// Exactly the activation condition `ChatLegacyGlassNavBar.isActive` used:
+    /// legacy glass switch on, compact width. iPad/split keeps the system bar.
+    static func isActive(liquidGlassEnabled: Bool, isCompact: Bool) -> Bool {
+        guard isSupported, liquidGlassEnabled, isCompact else { return false }
+        return true
+    }
+
+    /// Coordinator-side gate: the row exists whenever legacy glass is on and
+    /// the OS predates the native glass toolbar. Width class is the page's
+    /// business (iPad never mounts the legacy row, so there is nothing to
+    /// duplicate there either).
+    static var isEnabledNow: Bool {
+        guard isSupported else { return false }
+        return LiquidGlassLegacySettings.isEnabledNow
+    }
+}
+
+// MARK: - The row (real, interactive capsules)
+
+/// The one visible chat top row. Deliberately contains no probe, no hold state
+/// and no snapshot hook: those existed to coordinate a second (sliding) copy,
+/// which no longer exists.
+struct NagramChatFixedChromeRow<Title: View, Trailing: View>: View {
+    let showsTrailing: Bool
+    /// Explicit back action from `AIChatView`'s own navigation environment.
+    let onBack: () -> Void
+    @ViewBuilder let title: () -> Title
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        ZStack(alignment: .center) {
+            HStack(spacing: 0) {
+                NagramChatBackCapsuleButton(
+                    diameter: NagramChatFixedChromeMetrics.capsuleDiameter,
+                    accessibilityLabel: AppLocalized("Back"),
+                    onTap: onBack
+                )
+                .frame(
+                    width: NagramChatFixedChromeMetrics.capsuleDiameter,
+                    height: NagramChatFixedChromeMetrics.capsuleDiameter
+                )
+
+                Spacer(minLength: 8)
+
+                if showsTrailing {
+                    trailing()
+                } else {
+                    Color.clear.frame(
+                        width: NagramChatFixedChromeMetrics.capsuleDiameter,
+                        height: NagramChatFixedChromeMetrics.capsuleDiameter
+                    )
+                }
+            }
+            title()
+        }
+        .frame(height: NagramChatFixedChromeMetrics.capsuleDiameter)
+        .padding(.horizontal, NagramChatFixedChromeMetrics.horizontalPadding)
+        .padding(.vertical, NagramChatFixedChromeMetrics.verticalPadding)
+        .environment(\.nagramSuppressGlassSurface, false)
+        .environment(\.chatWallpaperTintEnabled, true)
+    }
+}
+
+/// Streaming gate for the fixed host. The page body re-evaluates on every
+/// streaming tick; re-assigning `rootView` is harmless, but re-evaluating the
+/// title subtree is not (it is the same "open menu / live pill reload"
+/// problem `ChatToolbarHost` documents). Comparing the displayed inputs keeps
+/// the host's SwiftUI body untouched while a reply streams.
+struct NagramChatFixedChromeGate: View, Equatable {
+    let key: ChatToolbarKey
+    let showsTrailing: Bool
+    let content: AnyView
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.key == rhs.key && lhs.showsTrailing == rhs.showsTrailing
+    }
+
+    var body: some View { content }
+}
+
+/// Pure, UIKit-free ownership decisions. Extracted so the regression harness
+/// can EXECUTE the exclusivity rules instead of regex-matching prose: at every
+/// point exactly one of {Home's bar chrome, the fixed Chat row} is visible.
+enum NagramChatFixedChromeDecision {
+    /// Does the fixed chat row stay visible once UIKit finishes a Home<->Chat
+    /// transition? Push (Chat arrives): yes. Pop commit: no. Pop cancel: yes.
+    static func chatRowRemainsVisible(isPush: Bool, committed: Bool) -> Bool {
+        isPush ? true : !committed
+    }
+
+    /// The page may show its own legacy row ONLY when it never installed a
+    /// host (terminal fallback). A live host and the page row are mutually
+    /// exclusive by construction.
+    static func pageRowIsVisible(fixedHostInstalled: Bool, abandoned: Bool) -> Bool {
+        abandoned && !fixedHostInstalled
+    }
+
+    /// Which surface owns the top row while the transition is in flight.
+    enum Owner: Equatable {
+        case homeBar
+        case fixedChatRow
+    }
+
+    static func owner(isPush: Bool, fixedHostInstalled: Bool) -> Owner {
+        // A push starts on Home's real row and swaps to the fixed row the
+        // instant the host mounts. A pop always starts with the fixed row
+        // already on screen, because the chat page at rest owns it.
+        (fixedHostInstalled || !isPush) ? .fixedChatRow : .homeBar
+    }
+}
+
+// MARK: - Fixed host view
+
+/// A full-width, row-tall window onto the chat capsules. It is a subview of
+/// `UINavigationController.view` above both the page and `navigationBar`, so
+/// an interactive pop slides the page underneath an anchored row.
+@MainActor
+final class NagramChatFixedChromeHost: UIView {
+    let hostingController: UIHostingController<AnyView>
+    weak var chatViewController: UIViewController?
+    weak var installedNavigationController: UINavigationController?
+    /// Last displayed key; re-assigning `rootView` only when it changes keeps
+    /// streaming ticks out of the hosted SwiftUI graph.
+    var displayedKey: ChatToolbarKey?
+    var displaysTrailing: Bool = true
+    private(set) var isAttachedToNavigation: Bool = false
+
+    init(rootView: AnyView, chatVC: UIViewController, nav: UINavigationController) {
+        let hc = UIHostingController(rootView: rootView)
+        hc.view.backgroundColor = .clear
+        hc.view.isOpaque = false
+        hc.view.clipsToBounds = false
+        if #available(iOS 16.4, *) {
+            // The row sits at a fixed safe-area top computed by us; letting the
+            // hosting controller add another inset would move it.
+            hc.safeAreaRegions = []
+        }
+        self.hostingController = hc
+        self.chatViewController = chatVC
+        self.installedNavigationController = nav
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        isOpaque = false
+        clipsToBounds = false
+        isUserInteractionEnabled = true
+        // Unparented on purpose: `nav.view` is not a legal parent for a child
+        // hosting controller (UIViewControllerHierarchyInconsistency), and
+        // `nav.addChild` would mutate `nav.viewControllers`. The environment
+        // the row needs is injected explicitly by the bridge.
+        addSubview(hc.view)
+        hc.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Places the row at the navigation container's safe-area top. No scan of
+    /// the page hierarchy: the geometry is the container's own safe area.
+    func layoutChrome(in nav: UINavigationController) {
+        let navView = nav.view
+        // The page's own top safe area is exactly where the old in-page
+        // `.safeAreaInset` row sat, so the fixed row lands on the same pixel
+        // and every downstream inset stays put. It does not move while the
+        // page slides, which is the point.
+        let pageTop = chatViewController?.viewIfLoaded?.safeAreaInsets.top ?? 0.0
+        let safeTop: CGFloat = {
+            if pageTop > 1.0 { return pageTop }
+            if navView.safeAreaInsets.top > 1.0 { return navView.safeAreaInsets.top }
+            if let windowTop = navView.window?.safeAreaInsets.top, windowTop > 1.0 { return windowTop }
+            return 47.0
+        }()
+        let target = CGRect(
+            x: 0,
+            y: safeTop,
+            width: navView.bounds.width,
+            height: NagramChatFixedChromeMetrics.rowHeight
+        )
+        if frame != target {
+            frame = target
+        }
+        if hostingController.view.frame != bounds {
+            hostingController.view.frame = bounds
+        }
+    }
+
+    func updateRootView(_ rootView: AnyView, key: ChatToolbarKey, showsTrailing: Bool, force: Bool) {
+        guard force || displayedKey != key || displaysTrailing != showsTrailing else { return }
+        displayedKey = key
+        displaysTrailing = showsTrailing
+        hostingController.rootView = rootView
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // Non-interactive passthrough outside the row: the host exists only for
+        // the capsule band, so status bar / page taps must never be swallowed.
+        guard !isHidden, alpha > 0.01, isAttachedToNavigation, bounds.contains(point) else { return nil }
+        return super.hitTest(point, with: event)
+    }
+
+    func attach(to nav: UINavigationController) {
+        installedNavigationController = nav
+        if superview !== nav.view {
+            nav.view.addSubview(self)
+        }
+        isAttachedToNavigation = true
+        layoutChrome(in: nav)
+    }
+
+    func detachFromNavigation() {
+        isAttachedToNavigation = false
+        removeFromSuperview()
+    }
+}
+
+// MARK: - Registry (ownership record)
+
+/// Scoped, O(1) record of "which view controller currently owns a fixed chat
+/// row". Only chat pages that mount the bridge are ever recorded, so Home,
+/// Settings and the system toolbar pay a single associated-object lookup.
+@MainActor
+enum NagramChatFixedChromeRegistry {
+    private final class WeakHostBox: NSObject {
+        weak var host: NagramChatFixedChromeHost?
+        init(_ host: NagramChatFixedChromeHost) { self.host = host }
+    }
+
+    nonisolated(unsafe) private static var hostKey: UInt8 = 0
+
+    static func register(_ host: NagramChatFixedChromeHost, for vc: UIViewController) {
+        objc_setAssociatedObject(vc, &hostKey, WeakHostBox(host), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func unregister(_ host: NagramChatFixedChromeHost, for vc: UIViewController) {
+        if let box = objc_getAssociatedObject(vc, &hostKey) as? WeakHostBox, box.host === host {
+            objc_setAssociatedObject(vc, &hostKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+
+    static func host(for vc: UIViewController?) -> NagramChatFixedChromeHost? {
+        guard let vc else { return nil }
+        return (objc_getAssociatedObject(vc, &hostKey) as? WeakHostBox)?.host
+    }
+}
+
+// MARK: - Bridge (page ⇄ host)
+
+/// Lives inside `AIChatView`'s top placeholder. It installs exactly one host
+/// on the enclosing navigation controller and keeps it fed with the page's
+/// real title/menu content and its explicit back callback. It contributes no
+/// layout: the placeholder above it owns the height.
+struct NagramChatFixedChromeBridge: UIViewRepresentable {
+    /// False (glass off / iOS 26 / non-compact) means no host at all.
+    let isEnabled: Bool
+    let key: ChatToolbarKey
+    let showsTrailing: Bool
+    let onBack: () -> Void
+    let title: AnyView
+    let trailing: AnyView
+    /// Called at most once, after installation has definitively failed.
+    let onUnavailable: () -> Void
+
+    @Environment(\.appTheme) private var appTheme
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    final class ProbeView: UIView {
+        weak var host: NagramChatFixedChromeHost?
+        weak var coordinator: NagramMainNavPlatterCoordinator?
+        weak var ownerVC: UIViewController?
+        private weak var attachedNav: UINavigationController?
+        private var retryToken: Int = 0
+        private var isAbandoned: Bool = false
+        var displaysTrailing: Bool = true
+        private var rootBuilder: (() -> AnyView)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { attachIfNeeded() } else { scheduleRetire() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard window != nil, !isAbandoned else { return }
+            if host == nil {
+                attachIfNeeded()
+            } else {
+                revealIfTop()
+            }
+        }
+
+        /// Self-heal for the case where the page's view entered the window
+        /// before its view controller was top of the stack (preloaded
+        /// destination). Idempotent and only runs while the row is hidden.
+        func revealIfTop() {
+            guard let host, host.isHidden, let nav = attachedNav, let owner = ownerVC else { return }
+            guard nav.topViewController === owner,
+                  nav.viewControllers.contains(where: { $0 === owner }) else { return }
+            coordinator?.fixedChromeDidMount(host, in: nav)
+        }
+
+        /// Terminal fallback contract: at most one report per page lifetime,
+        /// and only after the host was never installed.
+        var onUnavailable: (() -> Void)?
+
+        func configure(rootBuilder: @escaping () -> AnyView, showsTrailing: Bool, force: Bool) {
+            self.rootBuilder = rootBuilder
+            self.displaysTrailing = showsTrailing
+            applyRoot(force: force)
+        }
+
+        /// Rebuilds the hosted root only when the displayed inputs changed;
+        /// streaming ticks are a no-op.
+        func refreshKey() {
+            applyRoot(force: false)
+        }
+
+        private func applyRoot(force: Bool) {
+            guard let host, let rootBuilder else { return }
+            host.updateRootView(
+                rootBuilder(),
+                key: currentKey ?? placeholderKey,
+                showsTrailing: displaysTrailing,
+                force: force
+            )
+        }
+
+        var currentKey: ChatToolbarKey?
+        private let placeholderKey = ChatToolbarKey(
+            navTitle: NavTitleKey(
+                sessionTitle: nil,
+                canEditTitle: false,
+                soulName: "",
+                modelName: "",
+                isGroupBound: false,
+                speedBadge: .standard,
+                resolvedText: nil,
+                hasBinding: false,
+                hasProviders: false,
+                showThinkingBadge: false,
+                thinkingLevelName: "",
+                fallbackTrigger: 0,
+                fallbackPulse: 0,
+                titleLocked: false,
+                usesCompactGlassTitle: false
+            ),
+            messagesEmpty: true,
+            hasSession: false,
+            isForcePulling: false,
+            iCloudSyncEnabled: false,
+            memoryEnabled: false,
+            speakEnabled: false,
+            showEnhancedCacheToggle: false,
+            enhancedCacheEnabled: false,
+            showFastModeToggle: false,
+            speedTier: .standard,
+            showUltrafast: false,
+            keepAwakeEnabled: false,
+            screenSaverNowEnabled: false
+        )
+
+        private func attachIfNeeded() {
+            guard !isAbandoned, window != nil else { return }
+            guard let nav = findNavigationController() else {
+                scheduleRetries()
+                return
+            }
+            guard let ownerVC = nearestViewController() else {
+                scheduleRetries()
+                return
+            }
+            retryToken &+= 1
+            if attachedNav !== nav || host == nil {
+                detachHost()
+                attachedNav = nav
+                // A re-created page (session `.id` swap) can be hosted in the
+                // same UIViewController. Retire the previous row before the new
+                // one appears so two fixed rows can never stack.
+                if let existing = NagramChatFixedChromeRegistry.host(for: ownerVC) {
+                    existing.isHidden = true
+                    NagramChatFixedChromeRegistry.unregister(existing, for: ownerVC)
+                    DispatchQueue.main.async { [weak existing] in
+                        MainActor.assumeIsolated { existing?.detachFromNavigation() }
+                    }
+                }
+                guard let rootBuilder else { return }
+                let host = NagramChatFixedChromeHost(rootView: rootBuilder(), chatVC: ownerVC, nav: nav)
+                self.ownerVC = ownerVC
+                self.host = host
+                host.attach(to: nav)
+                host.updateRootView(
+                    rootBuilder(),
+                    key: currentKey ?? placeholderKey,
+                    showsTrailing: displaysTrailing,
+                    force: true
+                )
+                NagramChatFixedChromeRegistry.register(host, for: ownerVC)
+                let coordinator = NagramMainNavPlatterCoordinator.ensureInstalled(on: nav)
+                self.coordinator = coordinator
+                coordinator.fixedChromeDidMount(host, in: nav)
+            } else {
+                host?.layoutChrome(in: nav)
+            }
+        }
+
+        private func scheduleRetries() {
+            retryToken &+= 1
+            let token = retryToken
+            for delay in [0.0, 0.05, 0.2, 0.5] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, self.retryToken == token, self.window != nil, !self.isAbandoned else { return }
+                        if self.host == nil { self.attachIfNeeded() }
+                    }
+                }
+            }
+            // Terminal fallback: after the last retry the page shows its own
+            // legacy row instead. The host is removed first so the two can
+            // never be visible together.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.retryToken == token, self.window != nil, self.host == nil, !self.isAbandoned else { return }
+                    self.isAbandoned = true
+                    self.onUnavailable?()
+                }
+            }
+        }
+
+        /// Never removes the hosted SwiftUI content inside `dismantleUIView`:
+        /// the page can be dismantled during a UIKit transition. The host is
+        /// only released once no transition owns it AND no replacement host has
+        /// taken its registry slot (session `.id` swap / glass toggle off).
+        func scheduleRetire() {
+            retryToken &+= 1
+            let token = retryToken
+            guard let host else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak host] in
+                guard let self, let host, self.retryToken == token else { return }
+                if let coordinator = self.coordinator,
+                   coordinator.isFixedChromeTransitionActive(for: host) {
+                    self.scheduleRetire()
+                    return
+                }
+                if NagramChatFixedChromeRegistry.host(for: self.ownerVC) === host {
+                    self.unregisterAndDetach(host: host, owner: self.ownerVC)
+                }
+            }
+        }
+
+        func detachNow() {
+            retryToken &+= 1
+            unregisterAndDetach(host: host, owner: ownerVC)
+        }
+
+        private func unregisterAndDetach(host: NagramChatFixedChromeHost?, owner: UIViewController?) {
+            guard let host else { return }
+            if let owner { NagramChatFixedChromeRegistry.unregister(host, for: owner) }
+            host.detachFromNavigation()
+            if self.host === host { self.host = nil }
+            attachedNav = nil
+        }
+
+        private func detachHost() {
+            if let host { unregisterAndDetach(host: host, owner: ownerVC) }
+        }
+
+        private func nearestViewController() -> UIViewController? {
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let vc = current as? UIViewController { return vc }
+                responder = current.next
+            }
+            return nil
+        }
+
+        private func findNavigationController() -> UINavigationController? {
+            var firstHostVC: UIViewController?
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let nav = current as? UINavigationController { return nav }
+                if let vc = current as? UIViewController {
+                    if let nav = vc.navigationController { return nav }
+                    if firstHostVC == nil { firstHostVC = vc }
+                    if vc.presentingViewController != nil { break }
+                }
+                responder = current.next
+            }
+            if let host = firstHostVC {
+                return nagramFindFirstNavigationController(in: host)
+            }
+            return nil
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.currentKey = key
+        view.onUnavailable = onUnavailable
+        view.configure(rootBuilder: { makeRoot() }, showsTrailing: showsTrailing, force: true)
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        guard isEnabled else {
+            uiView.detachNow()
+            return
+        }
+        uiView.currentKey = key
+        uiView.configure(rootBuilder: { makeRoot() }, showsTrailing: showsTrailing, force: false)
+        if uiView.window != nil, uiView.host == nil { uiView.setNeedsLayout() }
+    }
+
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
+        uiView.scheduleRetire()
+    }
+
+    /// The page's real row, evaluated inside the host. Environment is injected
+    /// explicitly because a hosting controller outside the page's SwiftUI tree
+    /// does not inherit any of it.
+    private func makeRoot() -> AnyView {
+        let row = NagramChatFixedChromeGate(
+            key: key,
+            showsTrailing: showsTrailing,
+            content: AnyView(
+                NagramChatFixedChromeRow(
+                    showsTrailing: showsTrailing,
+                    onBack: onBack,
+                    title: { title },
+                    trailing: { trailing }
+                )
+            )
+        )
+        return AnyView(
+            row
+                .environment(\.appTheme, appTheme)
+                .environment(\.colorScheme, colorScheme)
+                .environment(\.locale, locale)
+                .environment(\.layoutDirection, layoutDirection)
+                .environment(\.dynamicTypeSize, dynamicTypeSize)
+                .environment(\.horizontalSizeClass, horizontalSizeClass)
+                .environment(\.chatWallpaperTintEnabled, true)
+        )
+    }
+}

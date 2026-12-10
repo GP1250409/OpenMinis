@@ -119,6 +119,14 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-10｜`mod-fixed-chat-chrome-20261210`（父提交 `815faa4`）
+- 独立 A/B 候选：把聊天顶栏胶囊改为「独立固定层」，不再由页面内的行 + 转场浮层两份存在。新增 `NagramChatFixedChromeHost` 挂在导航容器 `UINavigationController.view` 上（页面与 `navigationBar` 之上），用独立 `UIHostingController` 承载真实可交互的返回、标题、`...` 菜单；页面 `.safeAreaInset` 只保留 48pt 占位与 banners。
+- 归属：`NagramChatFixedChromeRegistry` 在聊天 VC 上记录 host；`NagramMainNavPlatterCoordinator` 改为固定层路径（不再对 Home↔Chat 建浮层）。Home 顶栏隐去与固定 Chat 行出现放在同一个 `CATransaction`；UIKit 完成（含取消侧滑）为唯一交棒点：Pop 提交隐藏固定行并恢复 Home 顶栏，取消则保留固定行。1.6s 仅作兜底，不再依据几何/透明度扫描。
+- 返回路径：固定行使用 `AIChatView` 显式传入的 `onBack`（原 `dismiss` 动作），host 内不读取 `\.dismiss`。环境（appTheme/colorScheme/locale/layoutDirection/dynamicTypeSize/sizeClass/壁纸着色）显式注入，菜单与键盘行为不变；iOS 26+ 与设置页路径未改。
+- 失败兜底为终态：host 安装失败（响应链无导航控制器）后该页放弃固定层并显示原页面行，二者不会同框；页面内行的挂载只发生在放弃之后。
+- 权衡：Home→Chat 的 `⚙️↔‹` 原位形变动画不再经过浮层（改为 host 挂载瞬间的单帧交接，必要时保留 Home 行直至交接），换来「任意时刻只有一层」的结构性保证；真机需确认交接瞬间与侧滑中返回热区的观感。
+- 验证：`swiftc -parse -swift-version 5/6`（4 个 Swift 文件）；`scripts/nagram_optics_menu_regression.py` 新增 7 条结构性契约 + 11 条可执行归属/取消/兜底断言（`NAGRAM_FIXED_CHROME_OWNERSHIP_OK`）。真机 iOS 16–25 与 iOS 26 需独立构建验收。
+
 ### 2026-12-10｜`mod-glass-handoff-d45c3c4-compare-20261210`（父提交 `d45c3c4`）
 - 独立 A/B 构建候选。Home ↔ Chat 的浮层和实时按钮在 UIKit 完成（含取消侧滑）时交棒；不等玻璃回弹，不从 `hitTest` 临时补救。视觉尾段可早于旧版截断；真正的 UIKit 转场仍不合成点击。
 - Chat 探针只在下一主队列批量发布边缘和中心可见性，旧探针拆卸不得释放新探针。浮层立即隐去、下一主队列移除其 SwiftUI 内容；临时压隐只还原实际记录的 alpha，探针未到时只压隐明确标记的 Chat 实按钮。

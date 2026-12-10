@@ -5270,6 +5270,17 @@ final class NagramMainNavPlatterCoordinator {
     private var didFadeHomeNavBarIn: Bool = false
     private var hasArmedSafetyCap: Bool = false
 
+    // [T-fixed-chat-chrome] Ownership of the dedicated, page-independent chat
+    // row. While `isFixedChromeTransition` is set, this coordinator is the only
+    // thing that may change which surface is visible, and it always does so in
+    // a single CATransaction: Home's bar chrome off + fixed Chat row on (push),
+    // or fixed Chat row off + Home's bar chrome restored (pop commit).
+    private weak var fixedChromeHost: NagramChatFixedChromeHost?
+    private var fixedChromeToken: Int = 0
+    private var fixedChromeIsPopping: Bool = false
+    private var isFixedChromeTransition: Bool = false
+    private weak var fixedChromeTransitionVC: UIViewController?
+
     /// Set right before a Home -> Chat push begins so newly-mounted
     /// `isHeld = true` on frame 0 (zero flash of sliding edge capsules).
     /// Center visibility is negotiated separately against the actual slot.
@@ -5348,15 +5359,45 @@ final class NagramMainNavPlatterCoordinator {
     /// interactive swipe-back is in flight (UIKit's `viewWillLayoutSubviews`
     /// otherwise re-orders `navigationBar` to the front and resets bar button alpha).
     func syncDuringTransition(in nav: UINavigationController) {
-        guard let platterView = activePlatterView else { return }
-        if platterView.frame != nav.view.bounds {
-            platterView.frame = nav.view.bounds
+        if let platterView = activePlatterView {
+            if platterView.frame != nav.view.bounds {
+                platterView.frame = nav.view.bounds
+            }
+            if nav.view.subviews.last !== platterView {
+                nav.view.bringSubviewToFront(platterView)
+            }
+            syncNavBarDuringTransition(nav.navigationBar)
+            enforceChatBarSuppression(in: nav)
+            return
         }
-        if nav.view.subviews.last !== platterView {
-            nav.view.bringSubviewToFront(platterView)
+        // [T-fixed-chat-chrome] No platter in fixed mode: the dedicated host has
+        // to stay above the navigation bar (UIKit re-orders `navigationBar` to
+        // the front on every layout) and keep the Home chrome suppressed while
+        // a pop is dragging. Geometry comes from the container's safe area —
+        // there is no page scan here.
+        if isFixedChromeTransition, let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC) {
+            host.layoutChrome(in: nav)
+            if nav.view.subviews.last !== host {
+                nav.view.bringSubviewToFront(host)
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if isHoldingHomeBarChrome { hideHomeBarButtons(in: nav.navigationBar) }
+            if fixedChromeIsPopping, nav.navigationBar.alpha > 0.001 {
+                nav.navigationBar.layer.removeAnimation(forKey: "opacity")
+                nav.navigationBar.alpha = 0.0
+            }
+            CATransaction.commit()
+            return
         }
-        syncNavBarDuringTransition(nav.navigationBar)
-        enforceChatBarSuppression(in: nav)
+        // Resting chat: UIKit re-orders `navigationBar` above our host on every
+        // layout pass, so re-assert the fixed row as the topmost nav subview.
+        if let restingHost = NagramChatFixedChromeRegistry.host(for: nav.topViewController) {
+            restingHost.layoutChrome(in: nav)
+            if nav.view.subviews.last !== restingHost {
+                nav.view.bringSubviewToFront(restingHost)
+            }
+        }
     }
 
     /// The stationary platter is the only visible chrome while Chat animates in.
@@ -5536,6 +5577,7 @@ final class NagramMainNavPlatterCoordinator {
               animated,
               let coordinator = nav.transitionCoordinator else {
             Self.clearPendingPushChatBarHold()
+            retireFixedChromeExceptTop(in: nav)
             finishHandover()
             return
         }
@@ -5544,17 +5586,29 @@ final class NagramMainNavPlatterCoordinator {
         let isPopChatToHome = (previousCount == 2 && newCount == 1)
         guard isPushHomeToChat || isPopChatToHome else {
             Self.clearPendingPushChatBarHold()
+            retireFixedChromeExceptTop(in: nav)
             finishHandover()
             return
         }
         guard let fromVC = coordinator.viewController(forKey: .from),
               let toVC = coordinator.viewController(forKey: .to) else {
             Self.clearPendingPushChatBarHold()
+            retireFixedChromeExceptTop(in: nav)
             finishHandover()
             return
         }
 
         let chatVC = isPushHomeToChat ? toVC : fromVC
+
+        // [T-fixed-chat-chrome] The chat row is now hosted OUTSIDE the page, so
+        // there is exactly one surface to hand over. The platter (which copied
+        // the page's row and then had to hide the original) is not used for
+        // Home <-> Chat at all on legacy glass.
+        if NagramChatFixedChromeSettings.isEnabledNow {
+            handleFixedChromeTransition(on: nav, chatVC: chatVC, isPush: isPushHomeToChat, coordinator: coordinator)
+            return
+        }
+
         if cachedHomeSlots.isEmpty {
             captureHomeSlots(in: nav)
         }
@@ -5694,6 +5748,175 @@ final class NagramMainNavPlatterCoordinator {
         DispatchQueue.main.async {
             platterView.stopAndClear()
             platterView.removeFromSuperview()
+        }
+    }
+
+    /// Any registered chat row that is no longer the top view controller must
+    /// leave. Covers non-animated pops and `setViewControllers` replacements,
+    /// which never produce a transition completion to hand over on.
+    private func retireFixedChromeExceptTop(in nav: UINavigationController) {
+        let top = nav.topViewController
+        for vc in nav.viewControllers where vc !== top {
+            guard let host = NagramChatFixedChromeRegistry.host(for: vc) else { continue }
+            NagramChatFixedChromeRegistry.unregister(host, for: vc)
+            host.isHidden = true
+            DispatchQueue.main.async { [weak host] in
+                MainActor.assumeIsolated { host?.detachFromNavigation() }
+            }
+        }
+    }
+
+    // MARK: - Fixed chat chrome ownership [T-fixed-chat-chrome]
+
+    /// Called by the page's bridge the moment its dedicated row is mounted on
+    /// `nav.view`. This is the only place that hands the row over while a
+    /// Home <-> Chat transition is still in flight.
+    func fixedChromeDidMount(_ host: NagramChatFixedChromeHost, in nav: UINavigationController) {
+        guard NagramChatFixedChromeSettings.isEnabledNow else { return }
+        host.layoutChrome(in: nav)
+        guard let vc = host.chatViewController,
+              nav.viewControllers.contains(where: { $0 === vc }) else { return }
+        if isFixedChromeTransition, fixedChromeTransitionVC === vc {
+            takeFixedChromeOwnership(host, in: nav)
+            return
+        }
+        guard nav.topViewController === vc else { return }
+        // Resting chat: the host is the only row. Ensure UIKit has not left a
+        // Home capsule visible under it after a completed push.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        hideHomeBarButtons(in: nav.navigationBar)
+        host.isHidden = false
+        if nav.view.subviews.last !== host {
+            nav.view.bringSubviewToFront(host)
+        }
+        CATransaction.commit()
+    }
+
+    /// True while this host's row is the surface an in-flight Home<->Chat
+    /// transition owns. The bridge will not detach it during that window.
+    func isFixedChromeTransitionActive(for host: NagramChatFixedChromeHost) -> Bool {
+        guard isFixedChromeTransition else { return false }
+        if fixedChromeHost === host { return true }
+        return fixedChromeTransitionVC === host.chatViewController
+    }
+
+    private func handleFixedChromeTransition(
+        on nav: UINavigationController,
+        chatVC: UIViewController,
+        isPush: Bool,
+        coordinator: UIViewControllerTransitionCoordinator
+    ) {
+        finishHandover()
+
+        activeChatVC = chatVC
+        fixedChromeTransitionVC = chatVC
+        fixedChromeIsPopping = !isPush
+        isPopping = !isPush
+        isHoldingHomeBarChrome = true
+        isFixedChromeTransition = true
+        fixedChromeToken &+= 1
+        let token = fixedChromeToken
+
+        if !isPush {
+            // Pop: Home's item must not ride in under the fixed Chat row.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            nav.navigationBar.layer.removeAnimation(forKey: "opacity")
+            nav.navigationBar.alpha = 0.0
+            hideHomeBarButtons(in: nav.navigationBar)
+            CATransaction.commit()
+        }
+
+        if let host = NagramChatFixedChromeRegistry.host(for: chatVC) {
+            takeFixedChromeOwnership(host, in: nav)
+        }
+        // Push without a mounted host yet: Home's real row is deliberately left
+        // untouched until `fixedChromeDidMount`. The region stays anchored with
+        // one surface (Home's), then swaps in place — never hidden to blank and
+        // never duplicated.
+
+        coordinator.animate(alongsideTransition: nil) { [weak self, weak nav] context in
+            MainActor.assumeIsolated {
+                guard let self, let nav, self.fixedChromeToken == token else { return }
+                self.finishFixedChromeHandover(committed: !context.isCancelled, in: nav, chatVC: chatVC)
+            }
+        }
+
+        // Same 1.6s linger cap the platter path uses. A missing completion is
+        // resolved by what UIKit actually shows, never by a timer guess.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self, weak nav, weak chatVC] in
+            MainActor.assumeIsolated {
+                guard let self, let nav, let chatVC, self.fixedChromeToken == token,
+                      self.isFixedChromeTransition else { return }
+                self.finishFixedChromeHandover(committed: nav.topViewController !== chatVC, in: nav, chatVC: chatVC)
+            }
+        }
+    }
+
+    /// One transaction: Home's bar chrome leaves, the fixed Chat row arrives.
+    private func takeFixedChromeOwnership(_ host: NagramChatFixedChromeHost, in nav: UINavigationController) {
+        fixedChromeHost = host
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        hideHomeBarButtons(in: nav.navigationBar)
+        host.layoutChrome(in: nav)
+        host.isHidden = false
+        if nav.view.subviews.last !== host {
+            nav.view.bringSubviewToFront(host)
+        }
+        CATransaction.commit()
+    }
+
+    /// UIKit completion is the ownership boundary for both commit and cancel.
+    /// One transaction: either the fixed Chat row goes and Home's chrome comes
+    /// back, or the Chat row stays and Home's chrome stays suppressed. The two
+    /// are never visible together.
+    private func finishFixedChromeHandover(
+        committed: Bool,
+        in nav: UINavigationController,
+        chatVC: UIViewController
+    ) {
+        guard isFixedChromeTransition else { return }
+        isFixedChromeTransition = false
+        fixedChromeToken &+= 1
+        let wasPopping = fixedChromeIsPopping
+        let leavesChat = !NagramChatFixedChromeDecision.chatRowRemainsVisible(
+            isPush: !wasPopping,
+            committed: committed
+        )
+        let hosted = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: chatVC)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        nav.navigationBar.layer.removeAnimation(forKey: "opacity")
+        restoreHomeBarButtons()
+        nav.navigationBar.alpha = 1.0
+        hosted?.isHidden = leavesChat
+        CATransaction.commit()
+
+        fixedChromeHost = nil
+        activeChatVC = nil
+        fixedChromeIsPopping = false
+        isPopping = false
+        isHoldingHomeBarChrome = false
+        fixedChromeTransitionVC = nil
+
+        if leavesChat, let hosted {
+            // Never remove hosted SwiftUI content inside the transition
+            // callback; the bridge's own retire path also waits a turn.
+            DispatchQueue.main.async { [weak hosted] in
+                MainActor.assumeIsolated {
+                    guard let hosted else { return }
+                    if let vc = hosted.chatViewController,
+                       let nav = vc.navigationController,
+                       nav.viewControllers.contains(where: { $0 === vc }) {
+                        return
+                    }
+                    NagramChatFixedChromeRegistry.unregister(hosted, for: hosted.chatViewController ?? chatVC)
+                    hosted.detachFromNavigation()
+                }
+            }
         }
     }
 

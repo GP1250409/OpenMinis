@@ -353,7 +353,7 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
 /// driving 120fps CoreAnimation `CASpringAnimation(keyPath: "sublayerTransform")`
 /// with `+20pt` liquid swell, rubber stretch, radial highlight, and live press
 /// state handoff to `NagramMainNavPlatterCoordinator`.
-private struct NagramChatBackCapsuleButton: UIViewRepresentable {
+struct NagramChatBackCapsuleButton: UIViewRepresentable {
     let diameter: CGFloat
     let accessibilityLabel: String
     let onTap: () -> Void

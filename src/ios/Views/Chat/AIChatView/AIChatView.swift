@@ -457,7 +457,23 @@ struct AIChatView: View {
     /// [T-scheduled-banner] [T-error-banner-under-navbar] Measured height of
     /// everything in `topBanners` together — what the list must start below.
     @State var topBannersHeight: CGFloat = 0
+    /// [T-fixed-chat-chrome] True once the fixed host definitively failed to
+    /// install (no navigation controller in the page's responder chain). The
+    /// inset then falls back to the page's own legacy row — terminal, so the
+    /// fallback row can never appear next to a late host.
+    @State var fixedChromeUnavailable = false
     @Environment(\.horizontalSizeClass) var hSizeClass
+
+    /// [T-fixed-chat-chrome] Same activation the legacy glass row always had
+    /// (iOS 16–25, compact width, glass switch on). When true the page keeps
+    /// only the row's layout slot; the capsules are hosted on the navigation
+    /// container.
+    var usesFixedChatChrome: Bool {
+        NagramChatFixedChromeSettings.isActive(
+            liquidGlassEnabled: liquidGlassEnabled,
+            isCompact: hSizeClass == .compact
+        )
+    }
 
     /// [T-ios-de-voice-toolbar] Measured width of the composer's bottom row,
     /// used to decide whether the read-aloud toggle can afford its text label.
@@ -819,12 +835,40 @@ struct AIChatView: View {
         // view, so this body re-renders only when its height changes.
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
-                ChatLegacyGlassNavBar(key: chatToolbarKey, showsTrailing: !ChatNavMenuBarItem.isEnabled, title: {
-                    chatNavPrincipalContent
-                }, trailing: {
-                    trailingMenu
-                })
-                .equatable()
+                // [T-fixed-chat-chrome] The real capsules are no longer in this
+                // page. They live in `NagramChatFixedChromeHost` on the
+                // navigation container, so an interactive pop can slide this
+                // page underneath an anchored row instead of dragging a second
+                // original along with it. What stays here is exactly the
+                // layout slot the row used to occupy (same 44pt + 4pt) plus
+                // the banners, which are page content.
+                if usesFixedChatChrome, !fixedChromeUnavailable {
+                    Color.clear
+                        .frame(height: NagramChatFixedChromeMetrics.rowHeight)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .background(
+                            NagramChatFixedChromeBridge(
+                                isEnabled: true,
+                                key: chatToolbarKey,
+                                showsTrailing: !ChatNavMenuBarItem.isEnabled,
+                                onBack: { dismiss() },
+                                title: AnyView(chatNavPrincipalContent),
+                                trailing: AnyView(trailingMenu),
+                                onUnavailable: {
+                                    if !fixedChromeUnavailable { fixedChromeUnavailable = true }
+                                }
+                            )
+                            .allowsHitTesting(false)
+                        )
+                } else {
+                    ChatLegacyGlassNavBar(key: chatToolbarKey, showsTrailing: !ChatNavMenuBarItem.isEnabled, title: {
+                        chatNavPrincipalContent
+                    }, trailing: {
+                        trailingMenu
+                    })
+                    .equatable()
+                }
                 topBanners
             }
             .environment(\.chatWallpaperTintEnabled, true)
