@@ -768,8 +768,7 @@ private struct NagramSettingsTrailingHostProbe: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
-        // Never mutate `@Published` holdState while SwiftUI AttributeGraph tears down the view.
-        uiView.detach(updatingHoldState: false)
+        uiView.detach()
     }
 }
 
@@ -797,8 +796,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
-        // Never mutate `@Published` holdState while SwiftUI AttributeGraph tears down the view.
-        uiView.detach(updatingHoldState: false)
+        uiView.detach()
     }
 
     final class ProbeView: UIView {
@@ -1958,7 +1956,13 @@ private final class NagramSettingsNavBackdropAttachment {
             viewController.navigationItem.title = preseeded
         }
         ensureBackCapsule(on: viewController, in: nav)
-        syncPerVCChrome(for: viewController, in: nav, isTop: true, searchActive: false)
+        syncPerVCChrome(
+            for: viewController,
+            in: nav,
+            stackIndex: nav.viewControllers.count,
+            isTop: true,
+            searchActive: false
+        )
     }
 
     func prepareBeforeSetViewControllers(_ viewControllers: [UIViewController], in nav: UINavigationController) {
@@ -2374,8 +2378,20 @@ private final class NagramSettingsNavBackdropAttachment {
         // the slide begins. If `toVC`'s trailing host mounts on the first
         // transition tick, `handleTrailingHostUpdate` retargets `platterView`
         // seamlessly on `Spring(0.416, bounce: 0.25)`.
-        syncPerVCChrome(for: fromVC, in: nav, isTop: false, searchActive: false)
-        syncPerVCChrome(for: toVC, in: nav, isTop: true, searchActive: false)
+        syncPerVCChrome(
+            for: fromVC,
+            in: nav,
+            stackIndex: nav.viewControllers.firstIndex(of: fromVC) ?? (previousCount > newCount ? 1 : 0),
+            isTop: false,
+            searchActive: false
+        )
+        syncPerVCChrome(
+            for: toVC,
+            in: nav,
+            stackIndex: nav.viewControllers.firstIndex(of: toVC) ?? max(0, newCount - 1),
+            isTop: true,
+            searchActive: false
+        )
 
         let button = ensurePersistentBackButton(on: bar, in: nav)
         let d = NagramSettingsIconMetrics.backCapsuleDiameter
@@ -5193,8 +5209,7 @@ struct NagramMainNavPlatterInstaller: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {
-        // Never mutate `@Published` holdState while SwiftUI AttributeGraph tears down the view.
-        uiView.detach(updatingHoldState: false)
+        uiView.detach()
     }
 }
 
