@@ -380,7 +380,7 @@ let geometrySrc = slice(hostSrc, from: "enum NagramHomePlainTitleRevealGeometry 
 let revealViewSrc = slice(hostSrc, from: "final class NagramHomePlainTitleRevealView: UIView {", maxLen: 3200)
 let titleStartSrc = slice(chromeSrc, from: "private func startFixedChromeHomeTitleReveal(", maxLen: 4200)
 let titleStepSrc = slice(chromeSrc, from: "private func fixedChromeHomeTitleStep(", maxLen: 1500)
-let titleStopSrc = slice(chromeSrc, from: "private func stopFixedChromeHomeTitleReveal(", maxLen: 900)
+let titleStopSrc = slice(chromeSrc, from: "private func stopFixedChromeHomeTitleReveal(", maxLen: 1250)
 let titleCaptureSrc = slice(chromeSrc, from: "private func captureHomePlainTitle(", maxLen: 2200)
 let titleTextSrc = slice(chromeSrc, from: "private func homePlainTitleText(", maxLen: 1900)
 let titleRectSrc = slice(chromeSrc, from: "private func centredHomePlainTitleRect(", maxLen: 1800)
@@ -449,9 +449,16 @@ check("cleanup invalidates the link and clears ownership",
       titleStopSrc.contains("fixedChromeHomeTitleLink?.invalidate()")
       && titleStopSrc.contains("fixedChromeHomeTitleLink = nil")
       && titleStopSrc.contains("fixedChromeHomeTitleReveal = nil"))
-check("a reveal has one bounded cap and dies with the coordinator",
-      titleStartSrc.contains("deadline: .now() + 4.0")
+check("a paused drag does not expire by wall time and a new transition clears it",
+      !titleStartSrc.contains("deadline:")
       && chromeSrc.contains("stopFixedChromeHomeTitleReveal()\n        finishHandover()"))
+check("only committed release starts the center fade; the same display link drives both titles",
+      chromeSrc.contains("self.beginFixedChromeCenterExit(in: nav)\n                        self.startFixedChromeReleaseMorph(in: nav)\n                        self.fixedChromeHomeTitleStep()")
+      && chromeSrc.contains("morph.setOutgoingCenterOpacity(handoff.chat)")
+      && chromeSrc.contains("host.setTitleExitOpacity(handoff.chat)")
+      && chromeSrc.contains("reveal: handoff.home"))
+check("fixed host mask is restored with the title cleanup",
+      titleStopSrc.contains("fixedChromeMaskedTitleHost?.setTitleExitOpacity(1)"))
 check("completion retires the title BEFORE Home's bar returns (no double title)",
       finishSrc.contains("stopFixedChromeHomeTitleReveal()")
       && (finishSrc.range(of: "stopFixedChromeHomeTitleReveal()")?.lowerBound ?? finishSrc.endIndex)

@@ -230,6 +230,36 @@ enum NagramHomePlainTitleRevealGeometry {
         )
     }
 
+    /// Opacity of the outgoing center and reveal of the reserved Home center.
+    /// Use the remaining on-screen distance at release, not a fixed duration.
+    /// The curves do not overlap: the Home title never draws under a readable
+    /// Chat title, and the final part of UIKit's settle has no outgoing center.
+    static func titleHandoff(visibleChatWidth: CGFloat, releaseChatWidth: CGFloat?) -> (chat: CGFloat, home: CGFloat) {
+        guard let releaseChatWidth else { return (1, 0) }
+        guard releaseChatWidth > 1 else { return (0, 1) }
+        let progress = 1 - min(1, max(0, visibleChatWidth / releaseChatWidth))
+        func ease(_ value: CGFloat) -> CGFloat {
+            let v = min(1, max(0, value))
+            return v * v * (3 - 2 * v)
+        }
+        return (1 - ease(progress / 0.55), ease((progress - 0.55) / 0.30))
+    }
+
+    /// Only reserve the overlapping region; visible title to either side can
+    /// still ride its Home page. RTL reserves the opposite edge.
+    static func clipTitle(_ clip: CGRect, avoiding center: CGRect, reveal: CGFloat, towardRight: Bool) -> CGRect {
+        guard clip.intersects(center), reveal < 1 else { return clip }
+        if towardRight {
+            let edge = max(clip.minX, min(clip.maxX, center.minX))
+            return CGRect(x: clip.minX, y: clip.minY,
+                          width: edge - clip.minX + (clip.maxX - edge) * reveal, height: clip.height)
+        } else {
+            let edge = max(clip.minX, min(clip.maxX, center.maxX))
+            let x = edge + (clip.minX - edge) * reveal
+            return CGRect(x: x, y: clip.minY, width: clip.maxX - x, height: clip.height)
+        }
+    }
+
     /// A zero-width clip reveals nothing: the title is hidden rather than
     /// drawn at the container edge.
     static func revealsAnything(_ clip: CGRect, minimumWidth: CGFloat = 0.5) -> Bool {
@@ -348,6 +378,46 @@ final class NagramChatFixedChromeHost: UIView {
     /// title pill can dematerialize in place with its own content instead of a
     /// second glass capsule drawn over the live one.
     var titleContentBuilder: (() -> AnyView)?
+    private var titleExitMask: CALayer?
+
+    /// Reserve the side buttons (including their glass) when the live row has
+    /// to supply the outgoing title because a morph could not be built.
+    var titleExitBand: CGRect {
+        let inset = NagramChatFixedChromeMetrics.horizontalPadding
+            + NagramChatFixedChromeMetrics.capsuleDiameter + 4.0
+        return bounds.insetBy(dx: min(inset, bounds.width * 0.5), dy: 0)
+    }
+
+    func setTitleExitOpacity(_ opacity: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard opacity < 1 else {
+            if let titleExitMask, layer.mask === titleExitMask { layer.mask = nil }
+            titleExitMask = nil
+            return
+        }
+        let band = titleExitBand
+        guard band.width > 0 else { return }
+        let mask = titleExitMask ?? CALayer()
+        if titleExitMask == nil {
+            for _ in 0..<3 {
+                let strip = CALayer()
+                strip.backgroundColor = UIColor.black.cgColor
+                mask.addSublayer(strip)
+            }
+            titleExitMask = mask
+            layer.mask = mask
+        }
+        guard let strips = mask.sublayers, strips.count == 3 else { return }
+        mask.frame = bounds
+        strips[0].frame = CGRect(x: 0, y: 0, width: band.minX - bounds.minX, height: bounds.height)
+        strips[1].frame = band.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+        strips[1].opacity = Float(opacity)
+        strips[2].frame = CGRect(x: band.maxX - bounds.minX, y: 0,
+                                 width: bounds.maxX - band.maxX, height: bounds.height)
+    }
+
     private(set) var isAttachedToNavigation: Bool = false
 
     init(rootView: AnyView, chatVC: UIViewController, nav: UINavigationController) {

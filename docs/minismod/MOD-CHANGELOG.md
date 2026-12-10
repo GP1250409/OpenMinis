@@ -119,6 +119,12 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-10｜会话标题胶囊在侧滑返回时提前交接（父提交 `bfbd20c`）
+
+- 录屏中首页已到位、两侧按钮已变形，旧会话标题仍和「Minis」重叠。只调整中央槽：拖动保持会话胶囊固定，首页标题裁切在露出区域且避开中央；确认返回后，以会话页剩余可见宽度为同一时钟，前 55% 淡完旧中央槽，随后 30% 打开首页中央裁切。取消不启退场。
+- `NagramSettingsChrome.swift`、`ChatFixedChromeHost.swift`：形变层中央单独衰减；形变未能建立时只遮罩真实行中央，保留两侧；UIKit completion 同事务还原所有权，延后拆托管视图，不改手势、设置、iOS 26 原生玻璃或输入框。
+- 验证：Swift 5/6 解析与侧滑标题几何回归；后续以 CI 产物检查慢拖取消、快速甩出、接近终点才松手，以及形变回退。
+
 ### 2026-12-10｜首页纯文本标题随侧滑露出（父提交 `11856ff`）
 - 问题：固定会话顶栏把聊天胶囊挂在导航容器上后，Chat → Home 弹栈期间首页导航栏被整体压隐（`alpha = 0` + 按钮隐去），拖出的首页**没有标题**，直到 UIKit 完成才一帧内出现。本提交只补这一块：首页纯文本标题（原生 item 标题，否则应用显示名 `Minis`）随首页一起滑入、被已露出的首页区域裁切，落地即原生矩形。
 - 参考 Nagram `NavigationBarTransitionLayer.liftedLayout`（L136-159）：到达侧栏内容抬到自己屏幕上、裁剪取「自己屏幕未被离开侧覆盖的一段」、内容按 `screen.minX` 平移（L146-152 / L156）。纯几何 `NagramHomePlainTitleRevealGeometry` 与该规则逐行对应，并可在 Linux 上用真实 `CGRect` 编译执行。

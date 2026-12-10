@@ -1441,13 +1441,14 @@ def check_fixed_chrome_contracts():
          and 'restoreHomeBarButtons()' in settings_chrome
          and 'DispatchQueue.main.asyncAfter(deadline: .now() + 1.6)' in settings_chrome,
          'Home <-> Chat handover is one transaction on UIKit completion (commit and cancel), with the 1.6s cap as a fallback only'),
-        ('CATransaction.setDisableActions(true)\n        hideHomeBarButtons(in: nav.navigationBar)\n        host.layoutChrome(in: nav)\n        host.isHidden = false' in settings_chrome,
+        ('CATransaction.setDisableActions(true)\n        hideHomeBarButtons(in: nav.navigationBar)\n        host.layoutChrome(in: nav)\n' in settings_chrome
+         and 'host.isHidden = fixedChromeReleaseMorphView != nil' in settings_chrome,
          'Home chrome leaves and the fixed Chat row arrives inside a single CATransaction'),
         # No new geometry/alpha scanning for the chat row.
         ('convert(' not in fixed
          and '.subviews' not in fixed
          and 'NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC)' in settings_chrome
-         and 'if isFixedChromeTransition, let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host' in settings_chrome,
+         and 'guard isFixedChromeTransition else { return }\n        CATransaction.begin()\n        CATransaction.setDisableActions(true)\n        if let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC)' in settings_chrome,
          'Fixed chat chrome resolves its owner by registry lookup, never by scanning view geometry or alpha'),
         # Terminal fallback can never co-exist with the host.
         ('if !fixedChromeUnavailable { fixedChromeUnavailable = true }' in ai_chat
@@ -1462,21 +1463,21 @@ def check_fixed_chrome_contracts():
 
 def run_fixed_chrome_ownership_tests():
     fixed = read('Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift')
-    start = 'enum NagramChatFixedChromeDecision {'
-    i = fixed.index(start)
-    depth = 0
-    j = i
-    while j < len(fixed):
-        if fixed[j] == '{':
-            depth += 1
-        elif fixed[j] == '}':
-            depth -= 1
-            if depth == 0:
-                j += 1
-                break
-        j += 1
-    decl = fixed[i:j]
-    harness = 'import Foundation\n\n' + decl + r'''
+    def extract_enum(name):
+        i = fixed.index(f'enum {name} {{')
+        depth = 0
+        for j in range(i, len(fixed)):
+            if fixed[j] == '{':
+                depth += 1
+            elif fixed[j] == '}':
+                depth -= 1
+                if depth == 0:
+                    return fixed[i:j + 1]
+        raise AssertionError(f'unclosed enum: {name}')
+    declarations = '\n\n'.join(map(extract_enum, (
+        'NagramChatFixedChromeDecision', 'NagramHomePlainTitleRevealGeometry',
+    )))
+    harness = 'import Foundation\n\n' + declarations + r'''
 var passed = 0
 @MainActor func check(_ condition: Bool, _ message: String) {
     precondition(condition, message)
@@ -1508,6 +1509,45 @@ check(NagramChatFixedChromeDecision.pageRowIsVisible(fixedHostInstalled: false, 
       "terminal fallback renders the page row only after abandonment")
 check(!NagramChatFixedChromeDecision.pageRowIsVisible(fixedHostInstalled: false, abandoned: false),
       "no competing row while the host is still being installed")
+typealias Title = NagramHomePlainTitleRevealGeometry
+let full = CGRect(x: 0, y: 0, width: 390, height: 70)
+let center = CGRect(x: 64, y: 0, width: 262, height: 70)
+let left = CGRect(x: 0, y: 0, width: 52, height: 70)
+let right = CGRect(x: 338, y: 0, width: 52, height: 70)
+check(Title.clipTitle(full, avoiding: center, reveal: 0, towardRight: true).maxX == 64,
+      "LTR drag reserves the center without suppressing exposed left title")
+check(Title.clipTitle(full, avoiding: center, reveal: 0, towardRight: false).minX == 326,
+      "RTL drag reserves the center without suppressing exposed right title")
+check(Title.clipTitle(left, avoiding: center, reveal: 0, towardRight: true) == left,
+      "a wholly safe exposed pane is unchanged")
+check(Title.clipTitle(right, avoiding: center, reveal: 0, towardRight: false) == right,
+      "a wholly safe mirrored pane is unchanged")
+check(Title.clipTitle(full, avoiding: center, reveal: 0.5, towardRight: true).maxX == 227,
+      "uncover the title progressively after old center has gone")
+check(Title.clipTitle(full, avoiding: center, reveal: 0.5, towardRight: false).minX == 163,
+      "uncover the title progressively in RTL too")
+check(Title.clipTitle(full, avoiding: center, reveal: 1, towardRight: false) == full,
+      "full reveal has no residual clipping")
+for width: CGFloat in [0, 20, 390] {
+    let drag = Title.titleHandoff(visibleChatWidth: width, releaseChatWidth: nil)
+    check(drag.chat == 1 && drag.home == 0, "uncommitted drag/cancel leaves old center intact")
+}
+for releasedWidth: CGFloat in [2, 25, 100, 390] {
+    let start = Title.titleHandoff(visibleChatWidth: releasedWidth, releaseChatWidth: releasedWidth)
+    check(start.chat == 1 && start.home == 0, "release begins without an opacity jump")
+    let atRest = Title.titleHandoff(visibleChatWidth: 0, releaseChatWidth: releasedWidth)
+    check(atRest.chat == 0 && atRest.home == 1, "Chat never remains once the page exits")
+    var previous: (chat: CGFloat, home: CGFloat) = (1, 0)
+    for sample in 0...100 {
+        let current = Title.titleHandoff(visibleChatWidth: releasedWidth * (1 - CGFloat(sample) / 100),
+                                        releaseChatWidth: releasedWidth)
+        check(current.chat <= previous.chat && current.home >= previous.home, "monotonic center handoff")
+        check(current.chat == 0 || current.home == 0, "both titles must not draw in the reserved center")
+        previous = current
+    }
+}
+let atEdge = Title.titleHandoff(visibleChatWidth: 0, releaseChatWidth: 0.5)
+check(atEdge.chat == 0 && atEdge.home == 1, "release at the screen edge is already complete")
 print("NAGRAM_FIXED_CHROME_OWNERSHIP_OK checks=\(passed)")
 '''
     with tempfile.TemporaryDirectory() as td:
