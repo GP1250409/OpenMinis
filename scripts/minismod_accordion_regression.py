@@ -98,11 +98,22 @@ assert 'completedAtText' not in footer,'old single-line stamp formatter must be 
 cap=footer[footer.index('    @ViewBuilder\n    private func usageCapsule('):footer.rindex('}')]
 usage_source=out/'ProductionUsageCapsule.swift'
 usage_source.write_text('import SwiftUI\nstruct ProductionUsageCapsule: View {\n let usage: TokenUsage\n var body: some View { usageCapsule(usage) }\n'+cap+'}\n')
+# The production navigation coordinator references the fixed Chat chrome host.
+# Compile that host verbatim and include only its leaf toolbar declarations,
+# not the full chat menu (which pulls in unrelated application services).
+chat_toolbar=ios.parent.parent/'Chat/AIChatView/Toolbar'
+chat_toolbar_text=(chat_toolbar/'ChatToolbarHost.swift').read_text()
+chat_chrome_leaves=out/'ProductionChatChromeLeaves.swift'
+chat_chrome_leaves.write_text('import SwiftUI\nimport UIKit\n'+
+    chat_toolbar_text[chat_toolbar_text.index('struct NavTitleKey:'):chat_toolbar_text.index('/// [T-ios-navbar-toolbar-host] Zero-footprint host')]+
+    chat_toolbar_text[chat_toolbar_text.index('struct NagramChatBackCapsuleButton:'):chat_toolbar_text.index('/// [T-ios-navbar-uikit-menu] UIKit-owned replacement')])
 subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5','-O','-sdk',sdk,
  '-target',arch+'-apple-ios16.0-simulator',str(ios/'AccordionCollectionLayout.swift'),str(ios/'NativeAccordionList.swift'),
  str(ios/'FloatingSidebarSurface.swift'), str(ios/'SidebarNavigationChrome.swift'),
  str(ios.parent/'Support/NagramOptics.swift'), str(ios.parent/'Support/LiquidGlassSurface.swift'), str(ios.parent/'Support/LiquidGlassPopoverMenu.swift'),
  str(ios.parent/'Support/NagramGroupedListStyle.swift'), str(ios.parent/'Support/NagramSettingsChrome.swift'),
+ str(chat_toolbar/'ChatFixedChromeHost.swift'), str(chat_chrome_leaves),
+ str(root/'src/ios/Providers/OpenAI/SpeedTier.swift'),
  str(paint_source), str(row_source), str(header_source), str(wrapped_source),
  str(root/'scripts/accordion-tests/WrappedRowGeometryTests.swift'),
  str(root/'scripts/accordion-tests/RowClippingTests.swift'), str(root/'scripts/accordion-tests/SidebarChromeTests.swift'),

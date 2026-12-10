@@ -119,6 +119,9 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-10｜固定会话顶栏 UIKit 回归编译接线修复（父提交 `2cafeaa`）
+- CI `#48468231960` 在 `MOD UIKit regression tests` 停止：独立模拟器夹具显式编译导航协调器，却未包含新增固定顶栏宿主。补入真实 `ChatFixedChromeHost.swift`、现有 `SpeedTier.swift` 和从生产文件原样抽取的标题键、返回胶囊声明。未跳过门禁，未修改 App 运行代码。
+
 ### 2026-12-10｜`mod-fixed-chat-chrome-20261210`（父提交 `815faa4`）
 - 独立 A/B 候选：把聊天顶栏胶囊改为「独立固定层」，不再由页面内的行 + 转场浮层两份存在。新增 `NagramChatFixedChromeHost` 挂在导航容器 `UINavigationController.view` 上（页面与 `navigationBar` 之上），用独立 `UIHostingController` 承载真实可交互的返回、标题、`...` 菜单；页面 `.safeAreaInset` 只保留 48pt 占位与 banners。
 - 归属：`NagramChatFixedChromeRegistry` 在聊天 VC 上记录 host；`NagramMainNavPlatterCoordinator` 改为固定层路径（不再对 Home↔Chat 建浮层）。Home 顶栏隐去与固定 Chat 行出现放在同一个 `CATransaction`；UIKit 完成（含取消侧滑）为唯一交棒点：Pop 提交隐藏固定行并恢复 Home 顶栏，取消则保留固定行。1.6s 仅作兜底，不再依据几何/透明度扫描。
