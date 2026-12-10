@@ -96,7 +96,8 @@
   - `src/ios/Views/Providers/ModelGroupsView.swift`
   - `src/ios/Views/Settings/MemoryManagementView.swift`、`SoulSettingsView.swift`、`LogManagementView.swift`、`BackupSettingsView.swift` 等
 - **关键机制与防回归红线**：
-  - `SettingsSheet` 通过 `.fullScreenCover` 全屏展示；`NagramSettingsChrome` 统一安装透明羽化顶栏、`29×29pt`（`cornerRadius = 7.5pt`）系统级图标、返回胶囊及 `.nagramSettingsTrailingBar` 跨页胶囊变形（`PlatterTransition`），支持交互式右滑返回。
+  - `SettingsSheet` 通过 `.fullScreenCover` 全屏展示；`NagramSettingsChrome` 统一安装透明羽化顶栏、`29×29pt`（`cornerRadius = 7.5pt`）系统级图标、逐页 `<` 返回胶囊与 `.nagramSettingsTrailingBar` 右侧胶囊，支持交互式右滑返回。
+  - **随页面滑动（单层真实胶囊，无顶部固定浮层）**：每个设置页的 `NagramEdgeEffectUIView` 羽化层、`<` 返回胶囊（非根页）与 `NagramSettingsTrailingHostView` 右侧胶囊全部挂载在各自的 `vc.view` 内，push/pop 或右滑推走页面时 1:1 跟随各自页面平滑滑动，杜绝两层胶囊重影；`UINavigationBar.nagramSettings_hitTest` 通过 `shouldPassThroughNavBarHit` 将顶栏空白触摸穿透至当前顶层页面的 `<` 与右侧胶囊。
   - **Push 零延迟铁律**：
     1. `NagramSettingsChrome` 在 `prepareBeforePush` 与 `startPlatterTransition` 中**严禁对目标 VC 调用整页同步 `view.layoutIfNeeded()`**（否则会把 push 同步布局放大到 3×，令重表单页明显卡顿）。
     2. `ProviderInstancesView` 使用 `ProviderConfigStore.visibleEntryCountsByInstance()` 单次 O(M) 计数（严禁逐行调用带排序的 `visibleEntries(for:)`），凭据缓存 `ProviderRowCredentialCache` 在 `SettingsSheet.task` 后台预热。
@@ -114,10 +115,8 @@
   - `src/ios/Views/Chat/ChatMessageViews.swift`
 - **关键机制**：
   - 聊天顶栏采用 44pt 悬浮胶囊 + Nagram 方案 A 羽化渐隐（`veilHeight = topSafeArea + 84`，`maxBlurRadius = 1.0`，壁纸 `0.75` / 纯色 `0.85`）；标题胶囊带阅读进度填充。
-  - `Home <-> Chat` 主导航栈挂载 `NagramMainNavPlatterCoordinator`，与设置页（`NagramSettingsNavBackdropAttachment` + `NagramSettingsGlassHold`）**共用** `NagramSettingsChrome.swift` 内的运行时 swizzle 调度中心（`NagramSettingsNavRegistry`）、悬浮变形浮层（`NagramSettingsPlatterTransitionView`）及 `UINavigationBar.nagramSettings_hitTest` 触摸交接机制：
-    - `isHeld` 与 `isCenterHeld` 独立，Push 预持隐两侧，只有共享浮层拿到 `.center` 才隐藏真实标题；迟到的槽位由标题布局探针通知并无淡入交接，已加载的历史标题由列表快照预填；`enforceChatBarSuppression` 在每一轮布局复检，确保转场中仅存在一套胶囊。
-    - **可命中持隐与未停稳首击交接**：持隐期间仅隐藏边缘 `UIButton` 的视觉子视图（保持按钮自身 `alpha = 1.0`），确保在转场动画未停稳、但非交互或交互手势已松手确认后，点击首页 `home.nav.*`（`releaseHomeHoldForTouch`）、聊天 `<` / `...`（`releaseChatHoldForTouch`）或设置页胶囊（`NagramSettingsGlassHold.interrupt(fromHitTest: true)`）时，直接在 `hitTest` 阶段异步撤下浮层并立即响应本次点击。
-    - **防闪退红线**：`NagramChatLegacyBarProbe` 在 `dismantleUIView` 或 `didMoveToWindow`（`window == nil`）卸载时必须传入 `detach(updatingHoldState: false)`，**严禁在 SwiftUI `AttributeGraph` 拆除节点期间同步修改 `@Published` 状态**（否则 iOS 16 会因 `Combine` `objectWillChange` 触发 `Signal 6` 闪退）。
+  - `Home <-> Chat` 主导航栈上的 `NagramMainNavPlatterCoordinator` 停用顶部固定悬浮变形浮层（`NagramSettingsPlatterTransitionView`）与真实胶囊持隐：Home 的 `⚙️`/`>_`/`alarm` 随 Home 导航栏退出/露出，Chat 的 `<`/标题/`...` 从第 0 帧起直接随 `ChatVC.view` 滑入与推走，全程仅保留各页面自身的单层真实胶囊。
+    - **防闪退红线**：`NagramChatLegacyBarProbe` 在 `dismantleUIView` 或 `didMoveToWindow`（`window == nil`）卸载时必须传入 `detach(updatingHoldState: false)`，**严禁在 SwiftUI `AttributeGraph` 拆除节点期间同步修改 `@Published` 状态**。
     - 关闭预览 Sheet 后由 `LiquidGlassInteractivePopRestorer.enforceHiddenNavBarIfRestingTop()` 确保系统导航栏不复活遮挡 `<` 与 `...`。
   - **点击显示发送时间（1A）**：从 `RawMessage.createdAt` 恢复 `timestamp`，点击用户气泡切换显隐，通过 `withoutAnimation` + 锚点保持消除页面抖动。
   - **回复端到端耗时（Plan B）**：`responseDurationSeconds` 随消息持久化，在助手用量胶囊中以单空格紧凑前置显示（`3.4s ctx:56k in:56k out:29 cache:256`，超过 60s 为 `1m12s` / `1h5m`）。

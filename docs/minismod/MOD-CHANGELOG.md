@@ -119,6 +119,17 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-10 · 取消顶部固定浮层，全站胶囊改为随页面 1:1 滑动（彻底消除两层胶囊）
+- **实机问题**：使用顶部固定 `NagramSettingsPlatterTransitionView` 浮层 + 隐藏真实胶囊时，被推走/滑入的页面若发生重排或重建仍会出现两层胶囊重影，且推走页面时胶囊固定在顶部不随页面移动，不符合原生推走手感。
+- **改动方案（`NagramSettingsChrome.swift` + `scripts/nagram_optics_menu_regression.py`）**：
+  1. **`Home ↔ Chat`（`NagramMainNavPlatterCoordinator`）**：停用 `NagramSettingsPlatterTransitionView` 固定浮层与首页/聊天胶囊持隐（`shouldStartNewChatBarHeld` 恒为 `false`、`handleStackTransition` 直接释放）。Home 的 `⚙️`/`>_`/`alarm` 随 Home 导航栏退出/露出，Chat 的 `<`/标题/`...` 从第 0 帧起直接随 `ChatVC.view` 滑入和被推走，全程单层真实胶囊、零持隐延迟。
+  2. **设置页栈（`NagramSettingsNavBackdropAttachment`）**：
+     - 停用 `startPlatterTransition` 与全局固定 `persistentBackButton` / 全局 `stationaryEdgeEffect`；
+     - 新增 `PerVCChromeBox`，在 `syncPerVCChrome` 中将每页的 `NagramEdgeEffectUIView` 羽化层、非根页 `<` 返回胶囊（`perVCChrome[id].backButton`）与 `NagramSettingsTrailingHostView` 右侧胶囊**全部挂载在各自的 `vc.view` 内**，并保持非顶层页面可见，使推走页面时 `<`、右侧胶囊与羽化顶栏全部 1:1 跟着页面滑走；
+     - `layoutBackdrop()` 在转场进行中（`nav.transitionCoordinator != nil`）不提前清理滑出页的 `perVCChrome`，确保推出动画结束并离窗后才回收；
+     - `shouldPassThroughNavBarHit` 同步穿透 `UINavigationBar` 空白区至当前顶层 `vc` 的 `<` 返回胶囊与右侧胶囊。
+- **验证**：`scripts/nagram_optics_menu_regression.py` 116 项接线契约与 `scripts/bundle_identity_check.py` 通过（待 macOS CI 触发 Xcode 编译与实机验证）。
+
 ### `mod-glass-alerts-accordion-polish-20261209` · 2026-12-10 · 修复会话返回首页闪退 & 页面未停稳点击胶囊无反应（补全共用玻璃导航交接规范）
 - **实机问题**：
   1. **会话页面返回首页闪退**（`crash-20261210-072215.log`，iOS 16.6 `Signal 6`）：返回首页完成离窗时 `ProbeView.didMoveToWindow()` 将 `holdState` 清理推迟到 `DispatchQueue.main.async`，紧接着同一帧 SwiftUI `AttributeGraph` 调用 `NagramChatLegacyBarProbe.dismantleUIView` → `detach()` → `syncHoldState(deferIfInLayout: false)` 同步修改 `@Published holdState.isHeld`，在节点销毁期向 `Combine` 发送 `objectWillChange` 触发断言闪退。

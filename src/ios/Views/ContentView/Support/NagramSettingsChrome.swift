@@ -588,29 +588,14 @@ final class NagramSettingsTrailingHostView: UIView {
     }
 
     func attach(to vc: UIViewController) {
-        let hostedOnNavigationView = (vc.navigationController != nil)
         if ownerVC !== vc {
             detach()
             ownerVC = vc
-            if hostedOnNavigationView {
-                // `syncPerVCChrome` mounts `self` directly on `nav.view` (above
-                // `nav.navigationBar`). UIKit throws `UIViewControllerHierarchyInconsistency`
-                // on iOS 16 if a child VC (`hostingController.parent == vc`) has its view
-                // inserted into an ancestor VC's view (`nav.view`), and `nav.addChild`
-                // mutates `nav.viewControllers`. Keep `hostingController` unparented — its
-                // SwiftUI environment (`colorScheme`, `appTheme`, `locale`, `layoutDirection`)
-                // is already injected explicitly by `NagramSettingsTrailingBarModifier`.
-                detachFromParentControllerIfNeeded()
-            } else {
-                vc.addChild(hostingController)
-                vc.view.addSubview(self)
-                hostingController.didMove(toParent: vc)
-            }
+            vc.addChild(hostingController)
+            vc.view.addSubview(self)
+            hostingController.didMove(toParent: vc)
             NagramSettingsNavRegistry.registerTrailingHost(self, for: vc)
-        } else if hostedOnNavigationView {
-            // `vc` may have gained a `navigationController` after initial attach.
-            detachFromParentControllerIfNeeded()
-        } else if superview == nil {
+        } else if superview !== vc.view {
             if hostingController.parent !== vc {
                 detachFromParentControllerIfNeeded()
                 vc.addChild(hostingController)
@@ -1662,10 +1647,18 @@ private final class NagramSettingsNavBackdropAttachment {
     weak var nav: UINavigationController?
     private let installsTopFeather: Bool
     private let enablesTrailingHost: Bool
+    private final class PerVCChromeBox {
+        weak var vc: UIViewController?
+        var backButton: NagramSettingsBackCapsuleButton?
+        var edgeEffectView: NagramEdgeEffectUIView?
+        init(vc: UIViewController) { self.vc = vc }
+    }
+
     private let usesPageBackgroundFeather: Bool
     private var enabled: Bool = false
     private var edgeEffectView: NagramEdgeEffectUIView?
     private var persistentBackButton: NagramSettingsBackCapsuleButton?
+    private var perVCChrome: [ObjectIdentifier: PerVCChromeBox] = [:]
     private var pendingBackRequest: UUID?
     private var isAnimatingBackTransition = false
     private var transparentAppearance: UINavigationBarAppearance?
@@ -1874,6 +1867,7 @@ private final class NagramSettingsNavBackdropAttachment {
                     bar.compactScrollEdgeAppearance = self.savedCompactScrollEdgeAppearance
                 }
                 self.removeStationaryEdgeEffect()
+                self.removeAllPerVCChrome()
                 self.pendingBackRequest = nil
                 self.cancelActivePlatterTransition()
                 self.isAnimatingBackTransition = false
@@ -1904,6 +1898,7 @@ private final class NagramSettingsNavBackdropAttachment {
         }
         apply(enabled: false)
         removeStationaryEdgeEffect()
+        removeAllPerVCChrome()
         persistentBackButton?.removeFromSuperview()
         persistentBackButton = nil
         observations.forEach { $0.invalidate() }
@@ -2233,77 +2228,11 @@ private final class NagramSettingsNavBackdropAttachment {
     }
 
     func layoutPersistentBackButton(in nav: UINavigationController) {
-        guard enabled else {
-            persistentBackButton?.isHidden = true
-            return
-        }
-        let bar = nav.navigationBar
-        let button = ensurePersistentBackButton(on: bar, in: nav)
-        if bar.subviews.last !== button {
-            bar.bringSubviewToFront(button)
-        }
-
-        let d = NagramSettingsIconMetrics.backCapsuleDiameter
-        let contentView = findNavigationBarContentView(in: bar)
-        let contentFrame: CGRect
-        if let cv = contentView, cv.frame.height > 1.0 {
-            contentFrame = cv.frame
-        } else {
-            let fallbackHeight = min(max(bar.bounds.height, 44.0), 56.0)
-            contentFrame = CGRect(x: 0, y: 0, width: bar.bounds.width, height: fallbackHeight)
-        }
-
-        let isRTL = bar.effectiveUserInterfaceLayoutDirection == .rightToLeft
-        let rawMargin = contentView?.layoutMargins.left ?? bar.layoutMargins.left
-        let sideInset = max(16.0, min(20.0, rawMargin))
-        let x = isRTL ? max(0.0, bar.bounds.width - sideInset - d) : sideInset
-        let y = round((contentFrame.midY - d * 0.5) * 2.0) * 0.5
-        let targetFrame = CGRect(x: x, y: y, width: d, height: d)
-        let targetCenter = CGPoint(x: targetFrame.midX, y: targetFrame.midY)
-        let targetBounds = CGRect(origin: .zero, size: targetFrame.size)
-        if abs(button.center.x - targetCenter.x) > 0.25
-            || abs(button.center.y - targetCenter.y) > 0.25
-            || abs(button.bounds.width - targetBounds.width) > 0.25
-            || abs(button.bounds.height - targetBounds.height) > 0.25 {
-            UIView.performWithoutAnimation {
-                button.bounds = targetBounds
-                button.center = targetCenter
-                button.layoutIfNeeded()
-            }
-        }
-
-        guard !isAnimatingBackTransition else { return }
-
-        let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
-        let hasBack = nav.viewControllers.count > 1
-        let searchActive = isSearchActive(in: nav, bar: bar, contentFrame: contentFrame)
-        if searchActive && activePlatterView != nil {
-            cancelActivePlatterTransition()
-        }
-        // UIKit's title-content alpha can drop during a page/search drawer
-        // layout. The persistent control is not owned by that title view.
-        let shouldShow = hasBack && !barHidden && !searchActive
-        if button.isHidden != !shouldShow {
-            button.isHidden = !shouldShow
-        }
-        let targetAlpha: CGFloat = shouldShow ? 1.0 : 0.0
-        if abs(button.alpha - targetAlpha) > 0.01 {
-            button.alpha = targetAlpha
-        }
-        button.isUserInteractionEnabled = shouldShow
-
-        if let topVC = nav.topViewController,
-           let trailingHost = NagramSettingsNavRegistry.trailingHost(for: topVC) {
-            // Never hide `trailingHost` based on `_UINavigationBarContentView.alpha`:
-            // root screens without native toolbar items can report `contentAlpha == 0`
-            // on iOS 16 even while the bar is visible, which previously hid "Done".
-            let hideTrailing = barHidden || searchActive
-            let trailingAlpha: CGFloat = hideTrailing ? 0.0 : 1.0
-            if abs(trailingHost.alpha - trailingAlpha) > 0.01 {
-                trailingHost.alpha = trailingAlpha
-            }
-            trailingHost.isUserInteractionEnabled = !hideTrailing
-        }
+        // Each page owns its own `<` capsule inside `vc.view` via `syncPerVCChrome`
+        // so pushed/popped capsules slide 1:1 with their pages without two-layer overlap.
+        persistentBackButton?.isHidden = true
+        persistentBackButton?.alpha = 0.0
+        persistentBackButton?.isUserInteractionEnabled = false
     }
 
     private func isSearchActive(
@@ -2622,121 +2551,11 @@ private final class NagramSettingsNavBackdropAttachment {
     ) {
         // A separate, newer stack mutation supersedes any pending intent.
         pendingBackRequest = nil
+        pendingOutgoingTrailingButtonIds.removeAll()
+        isAnimatingBackTransition = false
+        cancelActivePlatterTransition()
         syncBackButtons()
         layoutBackdrop()
-        guard enabled else {
-            cancelActivePlatterTransition()
-            return
-        }
-        let bar = nav.navigationBar
-        let button = ensurePersistentBackButton(on: bar, in: nav)
-        let newCount = nav.viewControllers.count
-        let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
-
-        // For non-per-page modal sheets using standard `.toolbar` trailing items,
-        // keep UIKit trailing bar acceleration active alongside our `<` platter.
-        if !enablesTrailingHost, animated, !barHidden, let coordinator = nav.transitionCoordinator,
-           !coordinator.isInteractive, !UIAccessibility.isReduceMotionEnabled {
-            accelerateTrailingBarTransition(on: nav, coordinator: coordinator)
-        } else {
-            pendingOutgoingTrailingButtonIds.removeAll()
-        }
-
-        // Primary path: Nagram-iOS floating platter transition overlay
-        // (`NavigationBarPlatterTransitionView` + `NavigationBarGlassHold`).
-        if animated, !barHidden, let coordinator = nav.transitionCoordinator,
-           startPlatterTransition(
-               on: nav,
-               coordinator: coordinator,
-               previousCount: previousCount,
-               newCount: newCount
-           ) {
-            return
-        }
-
-        cancelActivePlatterTransition()
-
-        // Depth >= 2 <-> Depth >= 2 (e.g. AI Providers <-> RNCPA): keep the
-        // persistent `<` glass capsule completely stationary at alpha 1.0 with
-        // zero cross-fade or recreation flicker (matches Nagram).
-        if previousCount >= 2 && newCount >= 2 {
-            isAnimatingBackTransition = false
-            button.layer.removeAllAnimations()
-            button.transform = .identity
-            button.isHidden = barHidden
-            button.alpha = barHidden ? 0.0 : 1.0
-            button.isUserInteractionEnabled = !barHidden
-            layoutPersistentBackButton(in: nav)
-            return
-        }
-
-        // Fallback depth 1 <-> 2 bloom when coordinator is absent or search is active.
-        if animated, !barHidden, let coordinator = nav.transitionCoordinator {
-            let becomingVisible = newCount > 1
-            isAnimatingBackTransition = true
-            button.layer.removeAllAnimations()
-            button.isHidden = false
-            button.isUserInteractionEnabled = becomingVisible
-            button.layoutIfNeeded()
-
-            if !coordinator.isInteractive && !UIAccessibility.isReduceMotionEnabled {
-                if becomingVisible {
-                    button.alpha = 0.0
-                    button.transform = CGAffineTransform(scaleX: 0.86, y: 0.86)
-                    UIView.animate(
-                        withDuration: 0.20,
-                        delay: 0.0,
-                        usingSpringWithDamping: 0.88,
-                        initialSpringVelocity: 0.3,
-                        options: [.allowUserInteraction, .beginFromCurrentState]
-                    ) {
-                        button.alpha = 1.0
-                        button.transform = .identity
-                    }
-                } else {
-                    button.alpha = 1.0
-                    button.transform = .identity
-                    UIView.animate(
-                        withDuration: 0.16,
-                        delay: 0.0,
-                        options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]
-                    ) {
-                        button.alpha = 0.0
-                        button.transform = CGAffineTransform(scaleX: 0.86, y: 0.86)
-                    }
-                }
-                coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-                    Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        self.isAnimatingBackTransition = false
-                        self.persistentBackButton?.transform = .identity
-                        if let nav = self.nav {
-                            self.layoutPersistentBackButton(in: nav)
-                        }
-                    }
-                }
-            } else {
-                button.transform = .identity
-                button.alpha = becomingVisible ? 0.0 : 1.0
-                coordinator.animate(alongsideTransition: { _ in
-                    button.alpha = becomingVisible ? 1.0 : 0.0
-                }) { [weak self] _ in
-                    Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        self.isAnimatingBackTransition = false
-                        self.persistentBackButton?.transform = .identity
-                        if let nav = self.nav {
-                            self.layoutPersistentBackButton(in: nav)
-                        }
-                    }
-                }
-            }
-            return
-        }
-
-        isAnimatingBackTransition = false
-        button.transform = .identity
-        layoutPersistentBackButton(in: nav)
     }
 
     private func collectTrailingBarButtonViews(in bar: UINavigationBar) -> [UIView] {
@@ -2909,68 +2728,34 @@ private final class NagramSettingsNavBackdropAttachment {
         return v
     }
 
+    private func removeAllPerVCChrome() {
+        for box in perVCChrome.values {
+            box.backButton?.removeFromSuperview()
+            box.edgeEffectView?.removeFromSuperview()
+        }
+        perVCChrome.removeAll()
+    }
+
+    private func makePerVCEdgeEffectView() -> NagramEdgeEffectUIView {
+        let v = NagramEdgeEffectUIView()
+        v.edge = .top
+        v.featherHeight = 80
+        v.blurEnabled = true
+        v.usesChatWallpaper = false
+        let usePageBg = usesPageBackgroundFeather
+        v.solidColorProvider = {
+            usePageBg
+                ? NagramOpticsThemeBridge.fallbackPageBackground()
+                : NagramOpticsThemeBridge.groupedPageBackground()
+        }
+        return v
+    }
+
     private func layoutStationaryEdgeEffect(in nav: UINavigationController) {
-        let bar = nav.navigationBar
-        let activeSearchBar = visibleSearchBar(in: bar)
-        guard installsTopFeather || activeSearchBar != nil else {
-            removeStationaryEdgeEffect()
-            return
-        }
-        let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
-        let veil = ensureStationaryEdgeEffect()
-        if veil.isHidden != barHidden {
-            veil.isHidden = barHidden
-        }
-        guard !barHidden else { return }
-        let width = nav.view.bounds.width
-        guard width > 1 else { return }
-        let contentView = findNavigationBarContentView(in: bar)
-        let contentFrame: CGRect
-        if let cv = contentView, cv.frame.height > 1.0 {
-            contentFrame = cv.frame
-        } else {
-            let fallbackHeight = min(max(bar.bounds.height, 44.0), 56.0)
-            contentFrame = CGRect(x: 0, y: 0, width: bar.bounds.width, height: fallbackHeight)
-        }
-        let barMinY = bar.frame.maxY > 1 ? bar.frame.minY : (nav.view.safeAreaInsets.top > 0 ? nav.view.safeAreaInsets.top : 47.0)
-        let showingSearchBar = activeSearchBar != nil
-        var barBottom = bar.frame.maxY > 1 ? bar.frame.maxY : (barMinY + max(44.0, contentFrame.height))
-        if let activeSearchBar {
-            let fieldFrameInNav = activeSearchBar.searchTextField.convert(
-                activeSearchBar.searchTextField.bounds,
-                to: nav.view
-            )
-            if fieldFrameInNav.height > 10 && activeSearchBar.searchTextField.alpha > 0.1 {
-                barBottom = max(barBottom, fieldFrameInNav.maxY + 2.0)
-            }
-        }
-        let targetFeather: CGFloat = showingSearchBar ? 24 : 80
-        let targetExtend: CGFloat = showingSearchBar ? 10 : 24
-        if abs(veil.featherHeight - targetFeather) > 0.5 {
-            veil.featherHeight = targetFeather
-        }
-        if veil.solidTopAlphaOverride != nil {
-            veil.solidTopAlphaOverride = nil
-        }
-        let targetFrame = CGRect(x: 0, y: 0, width: width, height: barBottom + targetExtend)
-        if abs(veil.frame.width - targetFrame.width) > 0.5
-            || abs(veil.frame.height - targetFrame.height) > 0.5
-            || abs(veil.frame.minY - targetFrame.minY) > 0.5 {
-            UIView.performWithoutAnimation {
-                veil.frame = targetFrame
-            }
-        }
-        if veil.superview !== nav.view {
-            nav.view.insertSubview(veil, belowSubview: bar)
-        } else if let vIdx = nav.view.subviews.firstIndex(of: veil),
-                  let bIdx = nav.view.subviews.firstIndex(of: bar),
-                  vIdx > bIdx {
-            nav.view.insertSubview(veil, belowSubview: bar)
-        }
-        if let platterView = activePlatterView, nav.view.subviews.last !== platterView {
-            nav.view.bringSubviewToFront(platterView)
-        }
-        veil.refresh()
+        // Each page owns its feather veil inside `vc.view` (below its `<` and
+        // trailing capsules) so pushed/popped pages slide cleanly without
+        // blurring capsules or producing double-layered chrome.
+        removeStationaryEdgeEffect()
     }
 
     /// Passes taps on the empty trailing area of `UINavigationBar` straight
@@ -2983,13 +2768,7 @@ private final class NagramSettingsNavBackdropAttachment {
         in bar: UINavigationBar,
         nav: UINavigationController
     ) -> Bool {
-        guard enabled,
-              let topVC = nav.topViewController,
-              let trailingHost = NagramSettingsNavRegistry.trailingHost(for: topVC),
-              trailingHost.superview != nil,
-              !trailingHost.isHidden,
-              trailingHost.alpha > 0.5,
-              trailingHost.isUserInteractionEnabled else {
+        guard enabled, let topVC = nav.topViewController else {
             return false
         }
         if let back = persistentBackButton, hit === back || hit.isDescendant(of: back) {
@@ -3006,16 +2785,37 @@ private final class NagramSettingsNavBackdropAttachment {
             }
             cursor = current.superview
         }
-        let pointInTrailing = bar.convert(point, to: trailingHost)
-        return trailingHost.bounds.insetBy(dx: -4.0, dy: -4.0).contains(pointInTrailing)
+        if let backButton = perVCChrome[ObjectIdentifier(topVC)]?.backButton,
+           backButton.superview != nil,
+           !backButton.isHidden,
+           backButton.alpha > 0.5,
+           backButton.isUserInteractionEnabled {
+            let pointInBack = bar.convert(point, to: backButton)
+            if backButton.bounds.insetBy(dx: -4.0, dy: -4.0).contains(pointInBack) {
+                return true
+            }
+        }
+        if let trailingHost = NagramSettingsNavRegistry.trailingHost(for: topVC),
+           trailingHost.superview != nil,
+           !trailingHost.isHidden,
+           trailingHost.alpha > 0.5,
+           trailingHost.isUserInteractionEnabled {
+            let pointInTrailing = bar.convert(point, to: trailingHost)
+            if trailingHost.bounds.insetBy(dx: -4.0, dy: -4.0).contains(pointInTrailing) {
+                return true
+            }
+        }
+        return false
     }
 
     private func syncPerVCChrome(
         for vc: UIViewController,
         in nav: UINavigationController,
+        stackIndex: Int,
         isTop: Bool,
         searchActive: Bool
     ) {
+        guard let vcView = vc.viewIfLoaded else { return }
         let bar = nav.navigationBar
         let barHidden = nav.isNavigationBarHidden || bar.isHidden || bar.alpha < 0.01
         let contentView = findNavigationBarContentView(in: bar)
@@ -3031,32 +2831,139 @@ private final class NagramSettingsNavBackdropAttachment {
         let rawMargin = contentView?.layoutMargins.left ?? bar.layoutMargins.left
         let sideInset = max(16.0, min(20.0, rawMargin))
 
-        guard let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc) else { return }
-
-        // Mount rest-state trailing host directly on `nav.view` right ABOVE
-        // `nav.navigationBar` (and above the stationary top feather veil) so it
-        // never slides horizontally fighting `NagramSettingsPlatterTransitionView`
-        // and never gets blurred/dimmed by the top feather veil.
-        // Always detach `hostingController` from any page VC parent before
-        // inserting into `nav.view` to avoid UIKit's
-        // `UIViewControllerHierarchyInconsistency` crash on iOS 16.
-        trailingHost.detachFromParentControllerIfNeeded()
-        if trailingHost.superview !== nav.view {
-            nav.view.insertSubview(trailingHost, aboveSubview: bar)
-        } else if let tIdx = nav.view.subviews.firstIndex(of: trailingHost),
-                  let bIdx = nav.view.subviews.firstIndex(of: bar),
-                  tIdx < bIdx {
-            nav.view.insertSubview(trailingHost, aboveSubview: bar)
+        let navBarMidYInVC: CGFloat
+        if bar.window != nil && vcView.window != nil {
+            navBarMidYInVC = bar.convert(CGPoint(x: 0, y: contentFrame.midY), to: vcView).y
+        } else {
+            navBarMidYInVC = navBarMidYInNav
         }
-        let showInRest = isTop && !barHidden
+
+        let activeSearchBar = isTop ? visibleSearchBar(in: bar) : nil
+        let showingSearchBar = activeSearchBar != nil
+
+        let vcID = ObjectIdentifier(vc)
+        let box = perVCChrome[vcID] ?? {
+            let created = PerVCChromeBox(vc: vc)
+            perVCChrome[vcID] = created
+            return created
+        }()
+
+        // 1. Per-page top feather veil inside `vc.view` (below capsules).
+        if installsTopFeather || showingSearchBar {
+            let veil = box.edgeEffectView ?? {
+                let v = makePerVCEdgeEffectView()
+                box.edgeEffectView = v
+                return v
+            }()
+            if veil.isHidden != barHidden {
+                veil.isHidden = barHidden
+            }
+            if !barHidden {
+                let width = vcView.bounds.width > 1 ? vcView.bounds.width : nav.view.bounds.width
+                var barBottomInVC = navBarMidYInVC + max(44.0, contentFrame.height) * 0.5
+                if let activeSearchBar,
+                   activeSearchBar.searchTextField.alpha > 0.1,
+                   activeSearchBar.window != nil,
+                   vcView.window != nil {
+                    let fieldFrameInVC = activeSearchBar.searchTextField.convert(
+                        activeSearchBar.searchTextField.bounds,
+                        to: vcView
+                    )
+                    if fieldFrameInVC.height > 10 {
+                        barBottomInVC = max(barBottomInVC, fieldFrameInVC.maxY + 2.0)
+                    }
+                }
+                let targetFeather: CGFloat = showingSearchBar ? 24 : 80
+                let targetExtend: CGFloat = showingSearchBar ? 10 : 24
+                if abs(veil.featherHeight - targetFeather) > 0.5 {
+                    veil.featherHeight = targetFeather
+                }
+                if veil.solidTopAlphaOverride != nil {
+                    veil.solidTopAlphaOverride = nil
+                }
+                let targetFrame = CGRect(x: 0, y: 0, width: width, height: max(0, barBottomInVC + targetExtend))
+                if abs(veil.frame.width - targetFrame.width) > 0.5
+                    || abs(veil.frame.height - targetFrame.height) > 0.5
+                    || abs(veil.frame.minY - targetFrame.minY) > 0.5 {
+                    UIView.performWithoutAnimation {
+                        veil.frame = targetFrame
+                    }
+                }
+                if veil.superview !== vcView {
+                    vcView.addSubview(veil)
+                } else if vcView.subviews.last !== veil {
+                    vcView.bringSubviewToFront(veil)
+                }
+                veil.refresh()
+            }
+        } else if let veil = box.edgeEffectView {
+            veil.removeFromSuperview()
+            box.edgeEffectView = nil
+        }
+
+        // 2. Per-page `<` back capsule mounted inside `vc.view` so it slides 1:1 with the page.
+        let needsBackButton = stackIndex > 0
+        if needsBackButton {
+            let backBtn = box.backButton ?? {
+                let btn = NagramSettingsBackCapsuleButton(usesAutoLayoutSize: false) { [weak self, weak nav] in
+                    guard let self, let nav else { return }
+                    self.requestBack(on: nav)
+                }
+                box.backButton = btn
+                return btn
+            }()
+            if backBtn.superview !== vcView {
+                vcView.addSubview(backBtn)
+            } else {
+                vcView.bringSubviewToFront(backBtn)
+            }
+            let vcWidth = vcView.bounds.width > 1 ? vcView.bounds.width : nav.view.bounds.width
+            let d = NagramSettingsIconMetrics.backCapsuleDiameter
+            let isRTL = vcView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let x = isRTL ? max(0.0, vcWidth - sideInset - d) : sideInset
+            let y = round((navBarMidYInVC - d * 0.5) * 2.0) * 0.5
+            let targetCenter = CGPoint(x: x + d * 0.5, y: y + d * 0.5)
+            let targetBounds = CGRect(origin: .zero, size: CGSize(width: d, height: d))
+            if abs(backBtn.center.x - targetCenter.x) > 0.25
+                || abs(backBtn.center.y - targetCenter.y) > 0.25
+                || abs(backBtn.bounds.width - targetBounds.width) > 0.25
+                || abs(backBtn.bounds.height - targetBounds.height) > 0.25 {
+                UIView.performWithoutAnimation {
+                    backBtn.bounds = targetBounds
+                    backBtn.center = targetCenter
+                    backBtn.layoutIfNeeded()
+                }
+            }
+            let shouldShowBack = !barHidden && !(isTop && searchActive)
+            if backBtn.isHidden != !shouldShowBack {
+                backBtn.isHidden = !shouldShowBack
+            }
+            let targetAlpha: CGFloat = shouldShowBack ? 1.0 : 0.0
+            if abs(backBtn.alpha - targetAlpha) > 0.01 {
+                backBtn.alpha = targetAlpha
+            }
+            backBtn.isUserInteractionEnabled = shouldShowBack
+        } else if let backBtn = box.backButton {
+            backBtn.removeFromSuperview()
+            box.backButton = nil
+        }
+
+        // 3. Per-page trailing host mounted inside `vc.view` so trailing capsules slide 1:1 with the page.
+        guard let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc) else { return }
+        trailingHost.attach(to: vc)
+        if trailingHost.superview !== vcView {
+            vcView.addSubview(trailingHost)
+        } else {
+            vcView.bringSubviewToFront(trailingHost)
+        }
+        let hideTrailing = barHidden || (isTop && searchActive)
         trailingHost.layout(
-            in: nav.view,
-            navBarMidYInContainer: navBarMidYInNav,
+            in: vcView,
+            navBarMidYInContainer: navBarMidYInVC,
             sideInset: sideInset,
-            visible: showInRest
+            visible: !hideTrailing
         )
-        let shouldHideTrailing = !isTop || barHidden || searchActive
-        let targetAlpha: CGFloat = shouldHideTrailing ? 0.0 : 1.0
+        let targetAlpha: CGFloat = hideTrailing ? 0.0 : 1.0
         if abs(trailingHost.alpha - targetAlpha) > 0.01 {
             if searchActive && isTop {
                 UIView.animate(withDuration: 0.16, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
@@ -3066,7 +2973,7 @@ private final class NagramSettingsNavBackdropAttachment {
                 trailingHost.alpha = targetAlpha
             }
         }
-        trailingHost.isUserInteractionEnabled = !shouldHideTrailing
+        trailingHost.isUserInteractionEnabled = !hideTrailing
     }
 
     func layoutBackdrop() {
@@ -3078,6 +2985,18 @@ private final class NagramSettingsNavBackdropAttachment {
         syncNavBarGlassCapsules(on: bar, suppressLightShadow: true)
 
         let stack = nav.viewControllers
+        let stackIDs = Set(stack.map { ObjectIdentifier($0) })
+        if nav.transitionCoordinator == nil {
+            perVCChrome = perVCChrome.filter { id, box in
+                if box.vc == nil || (!stackIDs.contains(id) && box.vc?.viewIfLoaded?.window == nil) {
+                    box.backButton?.removeFromSuperview()
+                    box.edgeEffectView?.removeFromSuperview()
+                    return false
+                }
+                return true
+            }
+        }
+
         let contentView = findNavigationBarContentView(in: bar)
         let contentFrame: CGRect
         if let cv = contentView, cv.frame.height > 1.0 {
@@ -3088,28 +3007,14 @@ private final class NagramSettingsNavBackdropAttachment {
         }
         let searchActive = isSearchActive(in: nav, bar: bar, contentFrame: contentFrame)
         let topVC = nav.topViewController
-        let activeHostIDs = Set(
-            stack.compactMap { NagramSettingsNavRegistry.trailingHost(for: $0) }.map { ObjectIdentifier($0) }
-        )
-        for subview in nav.view.subviews {
-            if let orphanHost = subview as? NagramSettingsTrailingHostView,
-               !activeHostIDs.contains(ObjectIdentifier(orphanHost)) {
-                orphanHost.isHidden = true
-                orphanHost.alpha = 0.0
-                orphanHost.isUserInteractionEnabled = false
-            }
-        }
-        for vc in stack {
-            syncPerVCChrome(for: vc, in: nav, isTop: vc === topVC, searchActive: searchActive)
-        }
-        if let topVC, glassHold.isHeld {
-            let settledHost = NagramSettingsNavRegistry.trailingHost(for: topVC)
-            glassHold.barLaidOut(settledHost: settledHost)
-        }
-        if let platterView = activePlatterView {
-            if nav.view.subviews.last !== platterView {
-                nav.view.bringSubviewToFront(platterView)
-            }
+        for (index, vc) in stack.enumerated() {
+            syncPerVCChrome(
+                for: vc,
+                in: nav,
+                stackIndex: index,
+                isTop: vc === topVC,
+                searchActive: searchActive
+            )
         }
     }
 }
@@ -5349,16 +5254,7 @@ final class NagramMainNavPlatterCoordinator {
     private static var pendingPushHoldToken: Int = 0
 
     private static func armPendingPushChatBarHold() {
-        pendingPushHoldToken &+= 1
-        let token = pendingPushHoldToken
-        shouldStartNewChatBarHeld = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-            MainActor.assumeIsolated {
-                if pendingPushHoldToken == token {
-                    shouldStartNewChatBarHeld = false
-                }
-            }
-        }
+        clearPendingPushChatBarHold()
     }
 
     private static func clearPendingPushChatBarHold() {
@@ -5392,43 +5288,21 @@ final class NagramMainNavPlatterCoordinator {
     }
 
     func prepareBeforePush(_ viewController: UIViewController, in nav: UINavigationController) {
-        guard LiquidGlassLegacySettings.isEnabledNow else { return }
-        guard nav.viewControllers.count == 1 else { return }
-        captureHomeSlots(in: nav)
-        Self.armPendingPushChatBarHold()
+        Self.clearPendingPushChatBarHold()
     }
 
     func prepareBeforeSetViewControllers(_ viewControllers: [UIViewController], in nav: UINavigationController) {
-        guard LiquidGlassLegacySettings.isEnabledNow else { return }
-        if nav.viewControllers.count == 1 {
-            captureHomeSlots(in: nav)
-            if viewControllers.count == 2 {
-                Self.armPendingPushChatBarHold()
-            }
-        }
+        Self.clearPendingPushChatBarHold()
     }
 
     func prepareBeforePop(in nav: UINavigationController) {
-        guard LiquidGlassLegacySettings.isEnabledNow else { return }
-        if cachedHomeSlots.isEmpty {
-            captureHomeSlots(in: nav)
-        }
+        Self.clearPendingPushChatBarHold()
     }
 
-    /// Keeps `activePlatterView` strictly frontmost above `nav.navigationBar`
-    /// and keeps Home's navigation bar chrome suppressed while push/pop or
-    /// interactive swipe-back is in flight (UIKit's `viewWillLayoutSubviews`
-    /// otherwise re-orders `navigationBar` to the front and resets bar button alpha).
     func syncDuringTransition(in nav: UINavigationController) {
-        guard let platterView = activePlatterView else { return }
-        if platterView.frame != nav.view.bounds {
-            platterView.frame = nav.view.bounds
+        if activePlatterView != nil || isHoldingHomeBarChrome || heldChatProbe != nil {
+            finishHandover()
         }
-        if nav.view.subviews.last !== platterView {
-            nav.view.bringSubviewToFront(platterView)
-        }
-        syncNavBarDuringTransition(nav.navigationBar)
-        enforceChatBarSuppression(in: nav)
     }
 
     /// The stationary platter is the only visible chrome while Chat animates in.
@@ -5494,39 +5368,9 @@ final class NagramMainNavPlatterCoordinator {
     }
 
     func syncNavBarDuringTransition(_ bar: UINavigationBar) {
-        guard let platterView = activePlatterView else { return }
-        if isPopping, cachedHomeSlots.isEmpty, bar.bounds.width > 100.0, let nav {
-            captureHomeSlots(in: nav)
-            if !cachedHomeSlots.isEmpty {
-                // Silently refresh target Home slots (including alarm pill if present)
-                // without switching mid-drag (Plan A: switch occurs strictly on release).
-                platterView.updateSide(isTop: false, side: buildHomeSide(in: nav))
-            }
+        if activePlatterView != nil || isHoldingHomeBarChrome || heldChatProbe != nil {
+            finishHandover()
         }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        if keepHomeNavBarSuppressed && !didFadeHomeNavBarIn {
-            if bar.alpha > 0.001 {
-                bar.alpha = 0.0
-            }
-        }
-        if isHoldingHomeBarChrome {
-            var queue: [UIView] = bar.subviews
-            var idx = 0
-            while idx < queue.count {
-                let current = queue[idx]
-                idx += 1
-                if current is UISearchBar { continue }
-                if isHomeBarCapsuleChrome(current, in: bar) {
-                    if current.alpha > 0.001 {
-                        current.alpha = 0.0
-                    }
-                    continue
-                }
-                queue.append(contentsOf: current.subviews)
-            }
-        }
-        CATransaction.commit()
     }
 
     func scheduleChatBarRefresh(for vc: UIViewController, in nav: UINavigationController) {
@@ -5622,160 +5466,10 @@ final class NagramMainNavPlatterCoordinator {
         previousCount: Int,
         animated: Bool
     ) {
-        guard LiquidGlassLegacySettings.isEnabledNow,
-              animated,
-              let coordinator = nav.transitionCoordinator else {
-            Self.clearPendingPushChatBarHold()
-            finishHandover()
-            return
-        }
-        let newCount = nav.viewControllers.count
-        let isPushHomeToChat = (previousCount == 1 && newCount == 2)
-        let isPopChatToHome = (previousCount == 2 && newCount == 1)
-        guard isPushHomeToChat || isPopChatToHome else {
-            Self.clearPendingPushChatBarHold()
-            finishHandover()
-            return
-        }
-        guard let fromVC = coordinator.viewController(forKey: .from),
-              let toVC = coordinator.viewController(forKey: .to) else {
-            Self.clearPendingPushChatBarHold()
-            finishHandover()
-            return
-        }
-
-        let chatVC = isPushHomeToChat ? toVC : fromVC
-        if cachedHomeSlots.isEmpty {
-            captureHomeSlots(in: nav)
-        }
-        let homeSide = buildHomeSide(in: nav)
-        guard !homeSide.slots.isEmpty else {
-            Self.clearPendingPushChatBarHold()
-            finishHandover()
-            return
-        }
-
-        // Include `.center` symmetrically on BOTH Home -> Chat push (in-place
-        // materialize) and Chat -> Home pop (in-place dematerialize), matching
-        // Nagram-iOS so two screens' capsules never coexist in the same viewport.
-        let chatSide = buildChatSide(
-            for: chatVC,
-            in: nav,
-            allowFallback: true,
-            includeCenter: true
-        )
-        guard !chatSide.slots.isEmpty else {
-            Self.clearPendingPushChatBarHold()
-            finishHandover()
-            return
-        }
-
+        // Keep each page's own capsules sliding natively with its screen so
+        // two capsule layers never appear and pushed/popped capsules follow the page.
+        Self.clearPendingPushChatBarHold()
         finishHandover()
-        if isPushHomeToChat {
-            // Keep pending push hold armed until the newly pushed SwiftUI chat
-            // bar finishes mounting and registers its probe.
-            Self.armPendingPushChatBarHold()
-        }
-
-        isPopping = isPopChatToHome
-        isInteractiveTransition = coordinator.isInteractive
-        isHoldingHomeBarChrome = true
-        keepHomeNavBarSuppressed = isPopChatToHome
-        didFadeHomeNavBarIn = false
-        hasArmedSafetyCap = false
-        activeChatVC = chatVC
-        ownsChatCenter = chatSide.slots[.center] != nil
-        holdGeneration &+= 1
-        let token = holdGeneration
-
-        // Hold the real edge capsules and only hold the real center if the
-        // stationary platter has a renderable title. Otherwise the real title
-        // remains visible until a layout callback can hand it over.
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        hideHomeBarButtons(in: nav)
-        if isPopChatToHome {
-            // Suppress Home's sliding `Minis` title while dragging back (or at
-            // pop start) so Chat's pinned glass capsules (`<`, title pill, `...`)
-            // sit cleanly above the sliding pages (matching Nagram-iOS Plan A).
-            nav.navigationBar.alpha = 0.0
-        }
-        if let probe = NagramChatLegacyBarRegistry.probe(for: chatVC) {
-            heldChatProbe = probe
-            probe.setHeldByTransition(true, centerHeld: ownsChatCenter)
-        }
-
-        let platterView = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
-        platterView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        nav.view.addSubview(platterView)
-        nav.view.bringSubviewToFront(platterView)
-        activePlatterView = platterView
-
-        platterView.onSettled = { [weak self] in
-            guard let self else { return }
-            if let nav = self.nav, nav.transitionCoordinator == nil {
-                self.finishHandover()
-            }
-        }
-
-        platterView.setSides(bottom: homeSide, top: chatSide)
-        platterView.beginTransition(isInteractive: coordinator.isInteractive, toTop: isPushHomeToChat)
-        CATransaction.commit()
-
-        if !coordinator.isInteractive {
-            scheduleSafetyCap(token: token)
-            if isPopChatToHome {
-                fadeHomeNavBarTitleInIfNeeded(in: nav)
-            } else if isPushHomeToChat {
-                fadeHomeNavBarTitleOutForPush(in: nav)
-            }
-        }
-
-        if coordinator.isInteractive {
-            coordinator.notifyWhenInteractionChanges { [weak self, weak platterView, weak nav] context in
-                let isCancelled = context.isCancelled
-                MainActor.assumeIsolated {
-                    guard let self, let platterView, self.activePlatterView === platterView else { return }
-                    guard self.isInteractiveTransition else { return }
-                    self.isInteractiveTransition = false
-                    let towardTop = isPushHomeToChat ? !isCancelled : isCancelled
-                    platterView.endInteraction(towardTop: towardTop)
-                    self.scheduleSafetyCap(token: token)
-                    if isPopChatToHome, !isCancelled, let nav {
-                        self.fadeHomeNavBarTitleInIfNeeded(in: nav)
-                    }
-                }
-            }
-        }
-
-        coordinator.animate(alongsideTransition: nil) { [weak self, weak platterView, weak nav] context in
-            let isCancelled = context.isCancelled
-            MainActor.assumeIsolated {
-                guard let self, let platterView, self.activePlatterView === platterView else { return }
-                if self.isInteractiveTransition {
-                    self.isInteractiveTransition = false
-                    let towardTop = isPushHomeToChat ? !isCancelled : isCancelled
-                    platterView.endInteraction(towardTop: towardTop)
-                    self.scheduleSafetyCap(token: token)
-                    if isPopChatToHome, !isCancelled, let nav {
-                        self.fadeHomeNavBarTitleInIfNeeded(in: nav)
-                    }
-                } else {
-                    self.scheduleSafetyCap(token: token)
-                }
-                let returnedToHome = isPopChatToHome && !isCancelled
-                if !platterView.isAnimating || !returnedToHome {
-                    // Chat's live controls (including the SwiftUI title) are
-                    // held as a group. Hand them back as soon as UIKit settles
-                    // on Chat so its first back/menu/title touch can hit.
-                    self.finishHandover()
-                } else {
-                    // Home has a real-button pre-hit handoff, so it may finish
-                    // its full visual spring without blocking the first touch.
-                    self.didCompleteHomePop = true
-                }
-            }
-        }
     }
 
     /// Releases a held Chat bar transition when the user taps `<` or `...` before

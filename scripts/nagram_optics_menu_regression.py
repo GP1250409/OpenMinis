@@ -430,14 +430,13 @@ def check_wiring_contracts():
          and 'solidTopAlphaOverride' in settings_chrome
          and '.navigationBarTitleDisplayMode(.inline)' in skills_mgmt,
          'UISearchBar / UISearchTextField enforce Nagram 44pt/22pt capsule, +6pt icon inset, 44pt circular xmark cancel pill, collapse anti-flash, active-search back-capsule hiding, and tight non-clipping search veil'),
-        ('persistentBackButton' in settings_chrome
+        ('perVCChrome' in settings_chrome
          and 'NagramSettingsBackSpacerView' in settings_chrome
-         and 'layoutPersistentBackButton' in settings_chrome
+         and 'syncPerVCChrome(' in settings_chrome
          and 'handleStackTransition' in settings_chrome
          and 'nagramSettings_popViewController' in settings_chrome
-         and 'nagramSettings_layoutSubviews' in settings_chrome
-         and 'previousCount >= 2 && newCount >= 2' in settings_chrome,
-         'NagramSettingsChrome mounts one persistent zero-flicker < back capsule on UINavigationBar with transparent spacer items on pushed controllers'),
+         and 'nagramSettings_layoutSubviews' in settings_chrome,
+         'NagramSettingsChrome mounts per-VC < back capsules inside vc.view with transparent spacer items on pushed controllers'),
         ('struct LiquidGlassSegmentedControl' in surface
          and 'LiquidGlassSegmentedControl(' in backup_restore_container
          and 'LiquidGlassSegmentedControl(' in log_mgmt
@@ -674,12 +673,12 @@ def check_wiring_contracts():
          and 'NagramOpticsThemeBridge.wallpaperDidChangeNotification' in v3_bindings
          and 'lastWallpaperColorRevision' in v3_bindings,
          'Wallpaper representative color drives ShowUI MUCard, code blocks, inline code (3 sites unified), theme-tinted table borders, and V3 live refresh without breaking standalone isolation'),
-        # 25. iOS 16 UIViewControllerHierarchyInconsistency guard for NagramSettingsTrailingHostView mounted on nav.view
+        # 25. NagramSettingsTrailingHostView parents hostingController onto the owning vc and mounts inside vc.view
         ('func detachFromParentControllerIfNeeded()' in settings_chrome
-         and 'let hostedOnNavigationView = (vc.navigationController != nil)' in settings_chrome
-         and 'trailingHost.detachFromParentControllerIfNeeded()' in settings_chrome
+         and 'vc.addChild(hostingController)' in settings_chrome
+         and 'trailingHost.attach(to: vc)' in settings_chrome
          and '.nagramSettingsTrailingBar {' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
-         'NagramSettingsTrailingHostView detaches hostingController before mounting on nav.view to prevent iOS 16 UIViewControllerHierarchyInconsistency crash, covered by GroupedListCornerTests'),
+         'NagramSettingsTrailingHostView parents hostingController onto its owning vc and mounts inside vc.view, covered by GroupedListCornerTests'),
         # 26. Horizontal left-to-right Settings presentation/dismissal & interactive root right-swipe back
         ('final class NagramHorizontalSlideAnimator:' in settings_chrome
          and 'final class NagramHorizontalSlideTransitionDelegate:' in settings_chrome
@@ -692,7 +691,7 @@ def check_wiring_contracts():
          and 'NagramHorizontalSlideTransitionDelegate.canBeginRootDismiss' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
          'Settings full-screen cover uses NagramHorizontalSlideAnimator (left-to-right enter & exit) and interactive root-page right-swipe back without conflicting with sub-page pop'),
         # 27. Searchable model picker & modal sheets install top feather veil matching EnvironmentVariablesView
-        ('guard installsTopFeather || activeSearchBar != nil else {' in settings_chrome
+        ('if installsTopFeather || showingSearchBar {' in settings_chrome
          and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in ai_chat
          and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in unified_model_picker,
          'SessionModelPicker, UnifiedModelPicker, and searchable glass sheets mount NagramEdgeEffectUIView top feather veil to cleanly separate title/search bar from scrolling cards'),
@@ -827,7 +826,6 @@ def check_wiring_contracts():
          and 'private var userHasInteractedWithScroll = false' in accordion
          and 'let hasOldInset = oldTop > 1.0' in accordion
          and '@Published var isCenterHeld: Bool = false' in settings_chrome
-         and 'includeCenter: true' in settings_chrome
          and '.opacity(barHoldState.isCenterHeld ? 0.0 : 1.0)' in toolbar_host
          and 'struct NagramNavBarIconCapsuleButton: UIViewRepresentable' in surface
          and 'SidebarSettingsCapsuleButton(' in sidebar_toolbar
@@ -898,7 +896,6 @@ def check_wiring_contracts():
          and 'private func isHomeBarCapsuleChrome(_ view: UIView, in bar: UINavigationBar) -> Bool' in settings_chrome
          and 'private var keepHomeNavBarSuppressed: Bool = false' in settings_chrome
          and 'private func fadeHomeNavBarTitleOutForPush(in nav: UINavigationController)' in settings_chrome
-         and 'if let platterView = activePlatterView, nav.view.subviews.last !== platterView' in settings_chrome
          and 'static let topPadding: CGFloat = 14.0' in sidebar_chrome
          and 'static let bottomPadding: CGFloat = 5.0' in sidebar_chrome
          and 'static let activeTopPadding: CGFloat = 5.0' in sidebar_chrome
@@ -947,26 +944,21 @@ def check_wiring_contracts():
          and 'cornerMode == .capsule || allowsIridescentGlow' in optics
          and 'rimMask.cornerCurve = curve' in optics,
          'The rounded chat composer uses the existing iridescent switch on both render paths, keeping its continuous outline'),
-        # 48. The first real touch after a completed Chat -> Home pop can end the visual hold.
-        (re.search(r'nagramSettings_hitTest\(_ point:[\s\S]*?if event\?\.type == \.touches[\s\S]*?\.releaseHomeHoldForTouch\(at: point[\s\S]*?let hit = self\.nagramSettings_hitTest\(point', settings_chrome) is not None
-         and 'let returnedToHome = isPopChatToHome && !isCancelled' in settings_chrome
-         and 'if !platterView.isAnimating || !returnedToHome {' in settings_chrome
-         and 'self.didCompleteHomePop = true' in settings_chrome
-         and 'guard isPopping, !isInteractiveTransition,' in settings_chrome
-         and 'button.accessibilityIdentifier?.hasPrefix("home.nav.") == true' in settings_chrome
-         and 'button.point(inside: bar.convert(point, to: button), with: event)' in settings_chrome
-         and 'finishHandover(deferPlatterRemoval: true)' in settings_chrome
-         and re.search(r'restoreHomeBarButtons\(\)\n        restoreFallbackChatChrome\(\)\n        if let platterView = activePlatterView[\s\S]*?platterView\.isHidden = true\n                DispatchQueue\.main\.async', settings_chrome) is not None,
-         'After a committed return to Home, the real capsule is restored before UIKit resolves the same touch; the abandoned visual overlay detaches out of hit-testing'),
-        # 49. Settings back and trailing hosts restore the real controls without relayout in hitTest.
-        (settings_chrome.count('if event?.type == .touches, isHeldByTransition, !isHidden,') == 2
-         and settings_chrome.count('self?.interrupt(fromHitTest: true)') == 2
-         and 'guard isHeld, !fromHitTest || !isInteractiveHold || isSettledLingering else { return }' in settings_chrome
-         and 'self?.finishPlatterHandover(fromHitTest: fromHitTest)' in settings_chrome
-         and re.search(r'func finishPlatterHandover\(fromHitTest:[\s\S]*?platterView\.isHidden = true\n                DispatchQueue\.main\.async[\s\S]*?if !fromHitTest \{\n            persistentBackButton\?\.transform = \.identity\n            layoutBackdrop\(\)', settings_chrome) is not None
-         and 'let shouldShow = hasBack && !barHidden && !searchActive' in settings_chrome
-         and 'button.isUserInteractionEnabled = shouldShow && contentAlpha' not in settings_chrome,
-         'Settings controls stay hittable independently of title alpha; hit-testing does not relayout or remove the overlay synchronously'),
+        # 48. Home <-> Chat transitions keep each page's own capsules sliding natively without a stationary overlay.
+        (re.search(r'func handleStackTransition\([\s\S]*?Self\.clearPendingPushChatBarHold\(\)\n        finishHandover\(\)', settings_chrome) is not None
+         and re.search(r'private static func armPendingPushChatBarHold\(\) \{\n        clearPendingPushChatBarHold\(\)', settings_chrome) is not None
+         and 'func syncDuringTransition(in nav: UINavigationController)' in settings_chrome
+         and 'func syncNavBarDuringTransition(_ bar: UINavigationBar)' in settings_chrome,
+         'Home<->Chat transitions never install a stationary floating platter or hide edge capsules, letting each page slide with its own single capsule layer'),
+        # 49. Settings back, trailing capsules, and feather veil mount per vc.view so pushed/popped pages slide 1:1.
+        ('private final class PerVCChromeBox' in settings_chrome
+         and 'private var perVCChrome: [ObjectIdentifier: PerVCChromeBox] = [:]' in settings_chrome
+         and 'let needsBackButton = stackIndex > 0' in settings_chrome
+         and 'trailingHost.attach(to: vc)' in settings_chrome
+         and 'let hideTrailing = barHidden || (isTop && searchActive)' in settings_chrome
+         and 'if let backButton = perVCChrome[ObjectIdentifier(topVC)]?.backButton' in settings_chrome
+         and 'cancelActivePlatterTransition()\n        syncBackButtons()' in settings_chrome,
+         'Settings back, trailing capsules, and top feather veil mount inside each vc.view so pushed/popped pages carry their own capsules without two-layer overlap'),
         # 50. One queued back tap, bound to the intended destination and dropped on cancellation.
         ('self.requestBack(on: nav)' in settings_chrome
          and 'pendingBackRequest == nil' in settings_chrome
@@ -979,15 +971,11 @@ def check_wiring_contracts():
          and 'guard !cancelled, enabled, let nav, self.nav === nav, let target,' in settings_chrome
          and 'nav.topViewController === target, nav.viewControllers.count > 1' in settings_chrome,
          'An overlapping back tap is consumed once only if UIKit commits the exact destination and the destination remains in the foreground'),
-        # 51. One visible chrome set during Home <-> Chat: re-assert the hold each layout pass.
-        (settings_chrome.count('guard activePlatterView != nil,') >= 1
-         and 'syncNavBarDuringTransition(nav.navigationBar)\n        enforceChatBarSuppression(in: nav)' in settings_chrome
-         and 'probe.setHeldByTransition(true, centerHeld: ownsChatCenter)' in settings_chrome
-         and 'restoreFallbackChatChrome()' in settings_chrome
-         and 'guard frame.minY < 110.0, frame.maxY <= 120.0,' in settings_chrome
-         and 'fallbackHeldChatViews.append(WeakAlphaBox(sub, originalAlpha: sub.alpha))' in settings_chrome
-         and 'fallbackHeldChatViews.append(WeakAlphaBox(current, originalAlpha: current.alpha))' in settings_chrome,
-         'While the stationary platter owns the visible capsules, remounted real bar chrome is hidden again instead of drawing a second title/back row'),
+        # 51. Outgoing Settings pages keep their per-VC back capsule and feather veil until transition completes.
+        ('if nav.transitionCoordinator == nil {' in settings_chrome
+         and "box.vc?.viewIfLoaded?.window == nil" in settings_chrome
+         and 'persistentBackButton?.isHidden = true' in settings_chrome,
+         'Outgoing Settings pages retain their per-VC back capsule and feather veil until the pop/push animation finishes and the view leaves the window'),
         # 52. Dismantle/off-window never publishes @Published holdState; chat edge capsules stay hittable during settle.
         ('detach(updatingHoldState: false)' in settings_chrome
          and 'guard window != nil, let holdState else { return }' in settings_chrome
