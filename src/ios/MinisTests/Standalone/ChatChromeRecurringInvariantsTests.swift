@@ -219,7 +219,7 @@ check("precondition: the appex stamps its own Bundle.main executable",
 print("\n▶️  E. Fixed chat chrome interactive-pop ownership")
 
 let chromeSrc = source("Views/ContentView/Support/NagramSettingsChrome.swift")
-let beginSrc = slice(chromeSrc, from: "private func beginFixedChromeTransition(", maxLen: 4200)
+let beginSrc = slice(chromeSrc, from: "private func beginFixedChromeTransition(", maxLen: 5100)
 let adoptSrc = slice(chromeSrc, from: "func adoptInFlightFixedChromeInteractivePop(", maxLen: 1800)
 let fallbackSrc = slice(chromeSrc, from: "private func armFixedChromeFallback(", maxLen: 1600)
 let finishSrc = slice(chromeSrc, from: "private func finishFixedChromeHandover(", maxLen: 2200)
@@ -254,7 +254,7 @@ check("…it requires the registered fixed chat row on the from side",
 check("layout passes adopt an in-flight swipe-back before anything treats it as resting chat",
       chromeSrc.range(of: "func syncDuringTransition(in nav: UINavigationController) {").map { g in
           let after = chromeSrc[g.upperBound...]
-          guard let call = after.range(of: "adoptInFlightFixedChromeInteractivePop(in: nav)") else { return false }
+          guard let call = after.range(of: "adoptInFlightFixedChromeInteractivePop(in: nav, includeCommittedPop: true)") else { return false }
           let head = after[..<call.lowerBound]
           return !head.contains("activePlatterView") && !head.contains("if let restingHost")
       } ?? false)
@@ -384,11 +384,11 @@ let titleStopSrc = slice(chromeSrc, from: "private func stopFixedChromeHomeTitle
 let titleCaptureSrc = slice(chromeSrc, from: "private func captureHomePlainTitle(", maxLen: 2200)
 let titleTextSrc = slice(chromeSrc, from: "private func homePlainTitleText(", maxLen: 1900)
 let titleRectSrc = slice(chromeSrc, from: "private func centredHomePlainTitleRect(", maxLen: 1800)
-let popStartSrc = slice(beginSrc, from: "if !isPush, isInteractive {", maxLen: 420)
-
-check("the reveal starts only for an interactive pop (never a push)",
-      popStartSrc.contains("if !isPush, isInteractive {")
-      && popStartSrc.contains("startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator)"))
+check("both pop paths share the title reveal, but only a button pop starts committed",
+      beginSrc.contains("if !isPush {\n            startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator,")
+      && beginSrc.contains("startsCommitted: !isInteractive")
+      && titleStartSrc.contains("if startsCommitted {")
+      && titleStartSrc.contains("fixedChromeReleaseChatWidth = max(1, navView.bounds.width)"))
 check("…and the starter itself is gated to a live pop",
       titleStartSrc.contains("isFixedChromeTransition,")
       && titleStartSrc.contains("fixedChromeIsPopping,")
@@ -452,7 +452,7 @@ check("cleanup invalidates the link and clears ownership",
 check("a paused drag does not expire by wall time and a new transition clears it",
       !titleStartSrc.contains("deadline:")
       && chromeSrc.contains("stopFixedChromeHomeTitleReveal()\n        finishHandover()"))
-check("only committed release starts the center fade; the same display link drives both titles",
+check("a swipe fades the center only after confirmed release; both titles share the display link",
       chromeSrc.contains("self.beginFixedChromeCenterExit(in: nav)\n                        self.startFixedChromeReleaseMorph(in: nav)\n                        self.fixedChromeHomeTitleStep()")
       && chromeSrc.contains("morph.setOutgoingCenterOpacity(handoff.chat)")
       && chromeSrc.contains("host.setTitleExitOpacity(handoff.chat)")

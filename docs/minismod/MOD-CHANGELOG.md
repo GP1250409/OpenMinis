@@ -119,6 +119,11 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-11｜点按返回时会话中央标题同步退场（基线 `87e94a2`）
+
+- 录像 `video_D121BDB5.mp4`：点击返回后旧会话标题胶囊比首页退场慢；侧滑已正常。让非交互 Chat → Home 也使用 `2a6ebb0` 的同一呈现帧交接，点按从已提交状态开始，交互侧滑仍只在确认完成后淡出，取消不淡出。
+- 过渡协调器晚到时在布局接管，仅匹配会话到首页端点。保留边侧按钮、原生轻动效路径与 UIKit 完成交接。真机待验。
+
 ### 2026-12-11｜修复 UIKit 手势编译与首页滚动指示条（基线 `4f7667a`）
 
 - Run `48698613659` 在 `MOD UIKit regression tests` 失败：`UICollectionViewDelegate` 没有列表行滑动操作的两个 selector。清理设置根页、会话/设置子页和首页三处引用。保留 UITableView 合法的声明检查；UICollectionView 通过横向滚动与已接管的子手势仲裁，不调用配置闭包。

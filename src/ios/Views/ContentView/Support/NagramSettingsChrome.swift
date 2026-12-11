@@ -5605,12 +5605,10 @@ final class NagramMainNavPlatterCoordinator {
     /// interactive swipe-back is in flight (UIKit's `viewWillLayoutSubviews`
     /// otherwise re-orders `navigationBar` to the front and resets bar button alpha).
     func syncDuringTransition(in nav: UINavigationController) {
-        // [T-fixed-chat-chrome] UIKit's swipe-back never calls the stack hooks
-        // until it commits, so ownership is adopted from the real transition
-        // coordinator here, on every layout pass, before anything below can
-        // treat the drag as "resting chat" and let Home's chrome show through.
+        // UIKit can publish the coordinator after the stack hook. Adopt a
+        // matching Chat -> Home pop on layout as well, whether tapped or dragged.
         if NagramChatFixedChromeSettings.isEnabledNow {
-            _ = adoptInFlightFixedChromeInteractivePop(in: nav)
+            _ = adoptInFlightFixedChromeInteractivePop(in: nav, includeCommittedPop: true)
         }
         if let platterView = activePlatterView {
             if platterView.frame != nav.view.bounds {
@@ -6096,7 +6094,7 @@ final class NagramMainNavPlatterCoordinator {
     /// container root that is not index 0, or a stack that changed shape early,
     /// still matches.
     @discardableResult
-    func adoptInFlightFixedChromeInteractivePop(in nav: UINavigationController) -> Bool {
+    func adoptInFlightFixedChromeInteractivePop(in nav: UINavigationController, includeCommittedPop: Bool = false) -> Bool {
         guard NagramChatFixedChromeSettings.isEnabledNow else { return false }
         if isFixedChromeTransition {
             // Already owning: nothing to adopt, just make sure the drag's
@@ -6105,7 +6103,7 @@ final class NagramMainNavPlatterCoordinator {
             return true
         }
         guard let coordinator = nav.transitionCoordinator,
-              coordinator.isInteractive || coordinator.initiallyInteractive,
+              coordinator.isInteractive || coordinator.initiallyInteractive || (includeCommittedPop && coordinator.isAnimated),
               let fromVC = coordinator.viewController(forKey: .from),
               let toVC = coordinator.viewController(forKey: .to),
               fromVC !== toVC else {
@@ -6186,11 +6184,12 @@ final class NagramMainNavPlatterCoordinator {
 
         let isInteractive = coordinator.isInteractive || coordinator.initiallyInteractive
 
-        // Interactive Chat -> Home only: the arriving Home pane has no title
-        // while Home's bar is suppressed, so a plain one is revealed with it.
-        // A push, a programmatic pop and a resting page never build this.
-        if !isPush, isInteractive {
-            startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator)
+        // Both Chat -> Home paths use the same presentation-frame handoff.
+        // A button pop is already committed; a drag still waits for UIKit's
+        // release decision so a cancelled swipe never fades its real title.
+        if !isPush {
+            startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator,
+                                            startsCommitted: !isInteractive)
         }
 
         coordinator.animate(alongsideTransition: nil) { [weak self, weak nav] context in
@@ -6509,7 +6508,7 @@ final class NagramMainNavPlatterCoordinator {
         }
     }
 
-    // MARK: - Home plain title reveal (Chat -> Home interactive pop only)
+    // MARK: - Home plain title reveal (Chat -> Home pop)
 
     /// A lightweight, non-interactive plain "Minis" title that follows the
     /// Home pane while a Chat -> Home swipe-back reveals it.
@@ -6524,9 +6523,8 @@ final class NagramMainNavPlatterCoordinator {
     /// mirrors that for the one piece of chrome the fixed row does not own.
     ///
     /// Deliberately narrow:
-    ///   * interactive Chat -> Home pops only (`fixedChromeIsPopping` plus a
-    ///     real interactive coordinator) — never a push, never a resting page,
-    ///     never a programmatic pop where the bar returns at once anyway;
+    ///   * only Chat -> Home pops — never a push or a resting page;
+    ///     a button pop starts the committed title handoff immediately;
     ///   * the native bar and its buttons are NOT unsuppressed: the reveal is a
     ///     separate view inserted *below* `navigationBar` (and therefore below
     ///     the fixed row, which stays frontmost), so a restored bar always
@@ -6540,14 +6538,15 @@ final class NagramMainNavPlatterCoordinator {
     ///   * RTL needs no special case: the clip comes from the actual endpoint
     ///     frames and the captured rect is in navigation coordinates.
     ///
-    /// Lifecycle: built when the interactive pop is adopted, retired in UIKit's
+    /// Lifecycle: built when the pop is adopted, retired in UIKit's
     /// completion transaction (commit and cancel alike), by the next transition,
     /// and by `finishHandover`. Every UIKit mutation is
     /// ordinary main-actor layout work; the view takes no touches and overrides
     /// no `hitTest`.
     private func startFixedChromeHomeTitleReveal(
         in nav: UINavigationController,
-        coordinator: UIViewControllerTransitionCoordinator
+        coordinator: UIViewControllerTransitionCoordinator,
+        startsCommitted: Bool
     ) {
         guard NagramChatFixedChromeSettings.isEnabledNow,
               isFixedChromeTransition,
@@ -6577,6 +6576,11 @@ final class NagramMainNavPlatterCoordinator {
         }
         fixedChromeHomeTitleHomeView = homeView
         fixedChromeHomeTitleChatView = chatView
+        if startsCommitted {
+            // A tap starts with the whole page visible. Use the container
+            // width, not the first sampled frame (UIKit may already be moving).
+            fixedChromeReleaseChatWidth = max(1, navView.bounds.width)
+        }
         // First frame now, so the reveal never trails the pages by a tick. A
         // step that already retired it (no live transition) builds no link.
         fixedChromeHomeTitleStep()
