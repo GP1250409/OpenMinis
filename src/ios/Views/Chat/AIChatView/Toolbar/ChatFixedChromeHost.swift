@@ -511,7 +511,7 @@ final class NagramChatFixedChromeHost: UIView {
             action()
             return
         }
-        setTitleExitOpacity(0)
+        fadeTitleExitOut(duration: 0.18)
         action()
         // SwiftUI's dismiss can update the stack on a later turn. Only restore
         // if the attempt did not leave this chat; successful pops detach it.
@@ -519,6 +519,20 @@ final class NagramChatFixedChromeHost: UIView {
             guard let self, let nav, let chat, nav.topViewController === chat else { return }
             self.setTitleExitOpacity(1)
         }
+    }
+
+    /// Fade the outgoing title over the pop (a tap used to cut it in one
+    /// frame), leaving the mask so nothing resurrects it before hand-over.
+    func fadeTitleExitOut(duration: CFTimeInterval) {
+        setTitleExitOpacity(0)
+        guard let mask = titleExitMask, let strips = mask.sublayers, strips.count == 3 else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = duration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        strips[1].opacity = 0
+        strips[1].add(fade, forKey: "titleFadeOut")
     }
 
     func detachFromNavigation() {

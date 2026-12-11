@@ -379,7 +379,7 @@ let tapBack = tapHost.components(separatedBy: "func performBackAction").dropFirs
     .components(separatedBy: "func detachFromNavigation").first ?? ""
 check("fixed Back invokes title retirement at the real action instead of waiting on layout",
       tapHost.contains("host.performBackAction(onBack)")
-      && tapBack.contains("setTitleExitOpacity(0)\n        action()")
+      && tapBack.contains("fadeTitleExitOut(duration: 0.18)\n        action()")
       && tapBack.contains("nav.topViewController === chat"))
 
 let speechControl = source("Views/Chat/Voice/SpeechPlayerControl.swift")
@@ -404,11 +404,16 @@ let titleStopSrc = slice(chromeSrc, from: "private func stopFixedChromeHomeTitle
 let titleCaptureSrc = slice(chromeSrc, from: "private func captureHomePlainTitle(", maxLen: 2200)
 let titleTextSrc = slice(chromeSrc, from: "private func homePlainTitleText(", maxLen: 1900)
 let titleRectSrc = slice(chromeSrc, from: "private func centredHomePlainTitleRect(", maxLen: 1800)
-let popStartSrc = slice(beginSrc, from: "if !isPush, isInteractive {", maxLen: 420)
+let popStartSrc = slice(beginSrc, from: "if !isPush {\n            // A tap is already committed", maxLen: 620)
 
-check("the reveal starts only for an interactive pop (never a push)",
-      popStartSrc.contains("if !isPush, isInteractive {")
+check("the reveal starts for every pop, tapped or dragged (never a push)",
+      popStartSrc.contains("if !isPush {")
+      && popStartSrc.contains("fixedChromeCommittedPop = !isInteractive")
       && popStartSrc.contains("startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator)"))
+check("a tapped pop places the incoming title at rest and fades it in",
+      titleStartSrc.contains("fixedChromeCommittedPop, let reveal = fixedChromeHomeTitleReveal")
+      && titleStartSrc.contains("reveal.apply(clip: navView.bounds, titleRect: reveal.restingTitleRect)")
+      && chromeSrc.contains("guard fixedChromeHomeTitleReveal != nil else { return }\n            suppressHomeBarContent(in: nav)"))
 check("…and the starter itself is gated to a live pop",
       titleStartSrc.contains("isFixedChromeTransition,")
       && titleStartSrc.contains("fixedChromeIsPopping,")
@@ -480,9 +485,9 @@ check("only committed release starts the center fade; the same display link driv
 check("fixed host mask is restored with the title cleanup",
       titleStopSrc.contains("fixedChromeMaskedTitleHost?.setTitleExitOpacity(1)"))
 check("completion retires the title BEFORE Home's bar returns (no double title)",
-      finishSrc.contains("stopFixedChromeHomeTitleReveal()")
-      && (finishSrc.range(of: "stopFixedChromeHomeTitleReveal()")?.lowerBound ?? finishSrc.endIndex)
-          < (finishSrc.range(of: "nav.navigationBar.alpha = 1.0")?.lowerBound ?? finishSrc.startIndex))
+      finishSrc.contains("stopFixedChromeHomeTitleReveal(")
+      && (finishSrc.range(of: "stopFixedChromeHomeTitleReveal(")?.lowerBound ?? finishSrc.endIndex)
+          < (finishSrc.range(of: "restoreHomeBarContent(in: nav")?.lowerBound ?? finishSrc.startIndex))
 check("cancellation takes the same path (one stop, no branch of its own)",
       !finishSrc.contains("if committed { stopFixedChromeHomeTitleReveal()"))
 check("a leftover reveal is retired by the next transition",
