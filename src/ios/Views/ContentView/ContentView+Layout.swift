@@ -104,6 +104,13 @@ extension ContentView {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         )
+        .background {
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                ChatSwipeBackInstaller()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     // MARK: - Detail View

@@ -1177,6 +1177,12 @@ enum NagramSettingsChromeBridge {
     static func syncSearchState(on bar: UINavigationBar) {
         NagramSettingsNavRegistry.syncBarIfManaged(bar)
     }
+
+    /// Use the same lifecycle as the native edge observer, without touching the
+    /// native recognizer. Only called by the armed Chat -> Home experiment.
+    static func chatContentSwipe(_ state: UIGestureRecognizer.State, in nav: UINavigationController) {
+        NagramSettingsNavRegistry.mainPlatterCoordinator(for: nav)?.fixedChromePopGesture(changed: state, in: nav)
+    }
 }
 
 /// Scoped O(1) registry associating only `SettingsSheet`'s `UINavigationController`

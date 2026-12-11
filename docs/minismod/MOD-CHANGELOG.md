@@ -990,3 +990,9 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 | 2026-11-26 | `6a7635b` / `252237e` | 地图 GPU `Canvas` 零拷贝渲染、无锁包解码、Markdown 表格与图片缓存优化（详见 [HANDOFF-20261126-CHAT-SCROLL-PERF.md](./HANDOFF-20261126-CHAT-SCROLL-PERF.md)）。 |
 | 2026-11-19 ~ 11-24 | `6e1cb88` ~ `3b1b58d` | 工具折叠切换事务、流式恢复防重入、`user_ask` 卡片边框与单次无动画切换、`show_ui` 地图高光标签优化、CI `macos-latest` 与 Bark 通知。 |
 | 2026-11-12 | `a0dc132` ~ `83db623` | `show_ui` 原生交互卡片与工具过程总折叠基线（详见 [CHANGELOG-20261112.md](./CHANGELOG-20261112.md)）。 |
+
+### 2026-12-12 · Chat → Home content swipe A/B (base `01c735a`)
+
+- Compact iPhone Chat → Home only. Native leading strip, Home settings shortcut, Settings, WebApp and iPad unchanged. Keep native-only with Reduce Motion or RTL.
+- Raw window-coordinate touch samples drive linear UIKit progress from the original touch-down. Vertical intent yields without scroll disable/offset restoration; controls and horizontal children keep their gestures. The shared fixed-chrome gesture lifecycle starts before UIKit pop; UIKit owns commit/cancel and handoff.
+- Timestamped release projection and bounded direction-sensitive UIKit completion speed (not Telegram’s spring and not interruptible). `ChatSwipeAB` debug records describe input/driver timing, not actual presentation frames.

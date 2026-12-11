@@ -24,7 +24,10 @@ import UIKit
 /// appearance was active when the attachment was first laid out — typically
 /// before the view enters the window, so light-mode `UIColor.label`
 /// resolves and renders nearly invisible against a dark message background.
-final class TableScrollView: UIScrollView, UIScrollViewDelegate {
+final class TableScrollView: UIScrollView, UIScrollViewDelegate, ChatSwipeBackExcluded {
+    // Protect even short tables and the first layout before contentSize settles.
+    func chatSwipeBackExcluded(at point: CGPoint) -> Bool { true }
+
     /// Closure called every time the trait collection changes; should
     /// return a CGColor resolved for the supplied trait collection.
     var borderColorProvider: ((UITraitCollection) -> CGColor)?
