@@ -419,9 +419,11 @@ struct NagramChatBackCapsuleButton: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            glassView.frame = bounds
+            let edge = NagramNavCirclePlacement.edge(leading: true, in: self)
+            let face = NagramNavCirclePlacement.face(in: bounds, edge: edge, view: self)
+            glassView.frame = face
             // Optical -0.5pt shift centers `<` inside the circular glass silhouette.
-            chevronView.frame = CGRect(x: -0.5, y: 0, width: bounds.width, height: bounds.height)
+            chevronView.frame = face.offsetBy(dx: -0.5, dy: 0)
         }
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -820,7 +822,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     /// layout, the glass chrome, or the menu anchor changes.
     final class HitPaddedButton: UIButton, NagramChatLegacyEdgeCapsule {
         static let minimumTouchSize: CGFloat = 44
-        static let glassDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
+        static let glassDiameter: CGFloat = LiquidGlassNavBarMetrics.circularFaceDiameter
         private var glassDisc: LiquidGlassUIKitDiscView?
         private nonisolated(unsafe) var glassObserver: NSObjectProtocol?
         private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
@@ -888,7 +890,8 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
 
         override var intrinsicContentSize: CGSize {
             if let glassDisc, !glassDisc.isHidden {
-                return CGSize(width: Self.glassDiameter, height: Self.glassDiameter)
+                let slot = LiquidGlassNavBarMetrics.chatCapsuleHeight
+                return CGSize(width: slot, height: slot)
             }
             return super.intrinsicContentSize
         }
@@ -896,13 +899,10 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         override func layoutSubviews() {
             super.layoutSubviews()
             if let glassDisc, !glassDisc.isHidden {
-                let d = Self.glassDiameter
-                glassDisc.frame = CGRect(
-                    x: (bounds.width - d) / 2,
-                    y: (bounds.height - d) / 2,
-                    width: d,
-                    height: d
-                )
+                let edge = NagramNavCirclePlacement.edge(leading: false, in: self)
+                let face = NagramNavCirclePlacement.face(in: bounds, edge: edge, view: self)
+                glassDisc.frame = face
+                imageView?.center = CGPoint(x: face.midX, y: face.midY)
                 sendSubviewToBack(glassDisc)
             }
         }

@@ -498,6 +498,7 @@ private struct SidebarSettingsCapsuleButton: View {
         } else if liquidGlassEnabled {
             NagramNavBarIconCapsuleButton(
                 icon: .symbol(name: "gear", pointSize: 16, weight: .medium),
+                leading: true,
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                 suppressesShadowInLightMode: true,
                 accessibilityId: "home.nav.settings",

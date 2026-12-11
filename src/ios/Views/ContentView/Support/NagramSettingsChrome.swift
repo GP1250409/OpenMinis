@@ -31,8 +31,7 @@ enum NagramSettingsIconMetrics {
     static let symbolPointSize: CGFloat = 15.0
     /// Default asset glyph size inside the 29×29pt icon badge.
     static let assetGlyphSize: CGFloat = 16.0
-    /// Diameter of the unified `<` circular glass back capsule in settings nav bars,
-    /// matching Nagram-iOS and `LiquidGlassNavBarMetrics.toolbarCapsuleDiameter` (44pt).
+    /// The 44pt settings back-button layout and interaction slot.
     static let backCapsuleDiameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
 }
 // END NagramSettingsIconMetrics
@@ -1084,18 +1083,15 @@ final class NagramSettingsBackCapsuleButton: UIControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        glassView.frame = bounds
+        let edge = NagramNavCirclePlacement.edge(leading: true, in: self)
+        let face = NagramNavCirclePlacement.face(in: bounds, edge: edge, view: self)
+        glassView.frame = face
         // Optical -0.5pt shift centers `<` inside the circular glass silhouette.
-        chevronView.frame = CGRect(
-            x: -0.5,
-            y: 0,
-            width: bounds.width,
-            height: bounds.height
-        )
+        chevronView.frame = face.offsetBy(dx: -0.5, dy: 0)
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        // Expand interactive hit slop to 44×44pt around the 34×34pt visual circle.
+        // Preserve a minimum 44pt interaction slot independent of the face.
         let pad = max(0, (44.0 - min(bounds.width, bounds.height)) * 0.5)
         return bounds.insetBy(dx: -pad, dy: -pad).contains(point)
     }
@@ -2448,7 +2444,8 @@ private final class NagramSettingsNavBackdropAttachment {
         let backX = isRTL ? max(0.0, bar.bounds.width - sideInset - d) : sideInset
         let backY = round((contentFrame.midY - d * 0.5) * 2.0) * 0.5
         let backFrameInBar = CGRect(x: backX, y: backY, width: d, height: d)
-        let backFrameInNav = bar.convert(backFrameInBar, to: nav.view)
+        let backFace = NagramNavCirclePlacement.face(in: backFrameInBar, edge: isRTL ? .right : .left, view: bar)
+        let backFrameInNav = bar.convert(backFace, to: nav.view)
         let rowFrameInNav = bar.convert(contentFrame, to: nav.view)
 
         let isPush = newCount > previousCount
@@ -6350,7 +6347,10 @@ final class NagramMainNavPlatterCoordinator {
         guard homeSettingsTapTarget == nil, currentHomeSettingsEndpoint(in: nav) != nil,
               let gear = cachedHomeSlots.first(where: { $0.identifier == "home.nav.settings" }),
               let window = nav.view.window else { return }
-        let frame = nav.view.convert(gear.frameInNav, to: window)
+        // Home caches the drawn face for morphing, not the interaction slot.
+        let edge = NagramNavCirclePlacement.edge(leading: true, in: nav.view)
+        let slot = LiquidGlassNavBarMetrics.slot(forFace: gear.frameInNav, edge: edge)
+        let frame = nav.view.convert(slot, to: window)
         guard !frame.isEmpty, window.bounds.contains(frame) else { return }
         let target = NagramHomeSettingsTapTarget(frame: frame)
         target.shouldReceiveTouch = { [weak self, weak nav, weak target] point, event in
@@ -6843,12 +6843,12 @@ final class NagramMainNavPlatterCoordinator {
         let y = host.frame.minY + NagramChatFixedChromeMetrics.verticalPadding
         var slots: [NagramSettingsPlatterTransitionView.Role: NagramSettingsPlatterTransitionView.SideSlot] = [:]
 
-        let leadingFrame = CGRect(
+        let leadingFrame = NagramNavCirclePlacement.face(in: CGRect(
             x: isRTL ? width - padding - diameter : padding,
             y: y,
             width: diameter,
             height: diameter
-        )
+        ), edge: isRTL ? .right : .left, view: nav.view)
         slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(
             role: .leading,
             frame: leadingFrame,
@@ -6862,12 +6862,12 @@ final class NagramMainNavPlatterCoordinator {
         )
 
         if host.displaysTrailing {
-            let trailingFrame = CGRect(
+            let trailingFrame = NagramNavCirclePlacement.face(in: CGRect(
                 x: isRTL ? padding : width - padding - diameter,
                 y: y,
                 width: diameter,
                 height: diameter
-            )
+            ), edge: isRTL ? .left : .right, view: nav.view)
             slots[.trailing(0)] = NagramSettingsPlatterTransitionView.SideSlot(
                 role: .trailing(0),
                 frame: trailingFrame,
@@ -7127,8 +7127,8 @@ final class NagramMainNavPlatterCoordinator {
                 let trailX = isRTL ? sideInset : (width - sideInset - d)
                 let y = safeTop
                 rowFrame = CGRect(x: 0, y: safeTop, width: width, height: max(44.0, d))
-                let leadFrame = CGRect(x: leadX, y: y, width: d, height: d)
-                let trailFrame = CGRect(x: trailX, y: y, width: d, height: d)
+                let leadFrame = NagramNavCirclePlacement.face(in: CGRect(x: leadX, y: y, width: d, height: d), edge: isRTL ? .right : .left, view: nav.view)
+                let trailFrame = NagramNavCirclePlacement.face(in: CGRect(x: trailX, y: y, width: d, height: d), edge: isRTL ? .left : .right, view: nav.view)
                 slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(
                     role: .leading,
                     frame: leadFrame,
@@ -7284,7 +7284,7 @@ final class NagramMainNavPlatterCoordinator {
             let leadX = isRTL ? (width - 12.0 - d) : 12.0
             let trailX = isRTL ? 12.0 : (width - 12.0 - d)
             if slots[.leading] == nil {
-                let leadFrame = CGRect(x: leadX, y: fallbackY, width: d, height: d)
+                let leadFrame = NagramNavCirclePlacement.face(in: CGRect(x: leadX, y: fallbackY, width: d, height: d), edge: isRTL ? .right : .left, view: nav.view)
                 slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(
                     role: .leading,
                     frame: leadFrame,
@@ -7298,7 +7298,7 @@ final class NagramMainNavPlatterCoordinator {
                 )
             }
             if slots[.trailing(0)] == nil {
-                let trailFrame = CGRect(x: trailX, y: fallbackY, width: d, height: d)
+                let trailFrame = NagramNavCirclePlacement.face(in: CGRect(x: trailX, y: fallbackY, width: d, height: d), edge: isRTL ? .left : .right, view: nav.view)
                 slots[.trailing(0)] = NagramSettingsPlatterTransitionView.SideSlot(
                     role: .trailing(0),
                     frame: trailFrame,

@@ -560,11 +560,124 @@ struct LiquidGlassReaderBarSurface: View {
 // MARK: - Top Navigation Bar Glass Chrome (iOS < 26)
 
 enum LiquidGlassNavBarMetrics {
-    /// Shared diameter for the home settings/tools circles and the chat bar.
+    /// Retained layout/interaction slot, not the glass face.
     static let toolbarCapsuleDiameter: CGFloat = 44
+    static let circularFaceDiameter: CGFloat = 32
+
+    enum Edge { case left, right, center }
+
+    /// Preserve a rectangular page's outside gutter; a rounded page can
+    /// explicitly supply its corner center instead (in the slot's coordinates).
+    static func circularFace(in slot: CGRect, edge: Edge, cornerCenter: CGPoint? = nil) -> CGRect {
+        let d = circularFaceDiameter
+        let x: CGFloat
+        switch edge {
+        case .left: x = slot.minX
+        case .right: x = slot.maxX - d
+        case .center: x = slot.midX - d / 2
+        }
+        if let cornerCenter {
+            return CGRect(x: cornerCenter.x - d / 2, y: cornerCenter.y - d / 2, width: d, height: d)
+        }
+        return CGRect(x: x, y: slot.midY - d / 2, width: d, height: d)
+    }
+
+    static func slot(forFace face: CGRect, edge: Edge) -> CGRect {
+        let size = toolbarCapsuleDiameter
+        let local = circularFace(in: CGRect(x: 0, y: 0, width: size, height: size), edge: edge)
+        return CGRect(x: face.minX - local.minX, y: face.minY - local.minY, width: size, height: size)
+    }
 
     /// Height/diameter of all three capsules in the compact glass chat bar.
     static let chatCapsuleHeight = toolbarCapsuleDiameter
+}
+
+@MainActor
+enum NagramNavCirclePlacement {
+    static func edge(leading: Bool, in view: UIView) -> LiquidGlassNavBarMetrics.Edge {
+        let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        return leading != rtl ? .left : .right
+    }
+
+    static func face(in slot: CGRect, edge: LiquidGlassNavBarMetrics.Edge, view: UIView) -> CGRect {
+        let corner = sheetCorner(near: slot, edge: edge, view: view)
+        return LiquidGlassNavBarMetrics.circularFace(in: slot, edge: edge, cornerCenter: corner)
+    }
+
+    private static func sheetCorner(near slot: CGRect, edge: LiquidGlassNavBarMetrics.Edge, view: UIView) -> CGPoint? {
+        guard edge != .center, let window = view.window else { return nil }
+        var responder: UIResponder? = view
+        while let current = responder {
+            if let controller = current as? UIViewController {
+                var candidate: UIViewController? = controller
+                while let owner = candidate {
+                    if let sheet = owner.presentationController as? UISheetPresentationController,
+                       sheet.presentedViewController === owner,
+                       let presented = sheet.presentedView, let radius = sheet.preferredCornerRadius,
+                       radius >= LiquidGlassNavBarMetrics.circularFaceDiameter / 2,
+                       presented.window === window {
+                        // A full-screen adaptation has no visible sheet shoulder.
+                        let inWindow = presented.convert(presented.bounds, to: window)
+                        if inWindow.minY < window.safeAreaInsets.top - 1 { return nil }
+                        let local = CGPoint(x: edge == .left ? presented.bounds.minX + radius : presented.bounds.maxX - radius,
+                                            y: presented.bounds.minY + radius)
+                        let center = presented.convert(local, to: view)
+                        // Only the actual corner slot may own that center; an
+                        // adjacent action in a multi-button group must not snap onto it.
+                        return abs(center.x - slot.midX) < slot.width / 2
+                            && abs(center.y - slot.midY) < slot.height / 2 ? center : nil
+                    }
+                    candidate = owner.parent
+                }
+                return nil
+            }
+            responder = current.next
+        }
+        return nil
+    }
+}
+
+/// Measure generic toolbar slots without resizing or widening their hit views.
+@MainActor
+private struct NagramNavCircleProbe: UIViewRepresentable {
+    let update: (CGRect) -> Void
+
+    final class Probe: UIView {
+        var update: ((CGRect) -> Void)?
+        private var last: CGRect?
+
+        override func layoutSubviews() { super.layoutSubviews(); report() }
+        override func didMoveToWindow() { super.didMoveToWindow(); report() }
+        override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); report() }
+
+        func report() {
+            guard window != nil, bounds.width > 0, bounds.height > 0 else { return }
+            var ancestor = superview
+            while let view = ancestor, !(view is UINavigationBar) { ancestor = view.superview }
+            guard let bar = ancestor else { return }
+            let edge: LiquidGlassNavBarMetrics.Edge = convert(bounds, to: bar).midX < bar.bounds.midX ? .left : .right
+            let frame = NagramNavCirclePlacement.face(in: bounds, edge: edge, view: self)
+            guard frame != last else { return }
+            last = frame
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil, self.last == frame else { return }
+                self.update?(frame)
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe(frame: .zero)
+        probe.update = update
+        probe.isUserInteractionEnabled = false
+        probe.accessibilityElementsHidden = true
+        return probe
+    }
+
+    func updateUIView(_ probe: Probe, context: Context) {
+        probe.update = update
+        probe.report()
+    }
 }
 
 /// Shared outline for input popups and the tool strip they cover. Keep
@@ -576,7 +689,7 @@ enum LiquidGlassPopupMetrics {
 /// Shared geometry for Nagram-aligned modal sheets & floating action controls
 /// on iOS 16–25 Liquid Glass:
 /// - `cornerRadius = 38pt`: matches Nagram `SheetComponent.swift` (`topCornerRadius = 38.0`),
-///   strictly concentric with `44pt` top-corner circular buttons (`16pt inset + 22pt radius`).
+///   concentric with 32pt circular faces at a 22pt inset, inside 44pt interaction slots.
 /// - `ctaHeight = 50pt`: full-width primary pill button at the bottom of sheets.
 /// - `actionCircleDiameter = 48pt`: independent floating circular action buttons
 ///   (multi-select / export toolbars) with no rectangular backing bar.
@@ -616,16 +729,21 @@ enum LiquidGlassNavBarShadowPolicy {
 
 /// Wraps a top navigation bar icon button in a Liquid Glass circle on
 /// iOS < 26 when `liquidGlassLegacyEnabled` is ON. No-op on iOS 26+ or when OFF.
-/// Defaults to `44pt` (`LiquidGlassNavBarMetrics.toolbarCapsuleDiameter`) so every
-/// nav bar circular capsule matches Nagram-iOS and the home/chat/browser bars 1:1.
+/// A standard slot remains 44pt; only its navigation circle draws at 32pt.
+/// Callers using a different size or a non-navigation role may keep the old face.
 struct LiquidGlassNavBarIconChrome: ViewModifier {
     var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
     var shadowPolicy: LiquidGlassNavBarShadowPolicy = .standard
     var foregroundTint: Color? = nil
+    var usesCompactNavFace = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @State private var faceFrame: CGRect?
+
+    private var isStandardSlot: Bool { usesCompactNavFace && diameter == LiquidGlassNavBarMetrics.toolbarCapsuleDiameter }
+    private var visualDiameter: CGFloat { isStandardSlot ? LiquidGlassNavBarMetrics.circularFaceDiameter : diameter }
 
     func body(content: Content) -> some View {
         let _ = chatThemeId
@@ -636,10 +754,16 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
             erased
                 .foregroundStyle(foregroundTint ?? Color(NagramOpticsThemeBridge.primaryTextColor()))
                 .opacity(isEnabled ? 1.0 : 0.38)
-                .frame(width: diameter, height: diameter)
+                .frame(width: visualDiameter, height: visualDiameter)
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
                                            showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
-                .contentShape(Circle())
+                .offset(x: (faceFrame?.midX ?? diameter / 2) - diameter / 2,
+                        y: (faceFrame?.midY ?? diameter / 2) - diameter / 2)
+                .frame(width: diameter, height: diameter)
+                .contentShape(isStandardSlot ? AnyShape(Rectangle()) : AnyShape(Circle()))
+                .background {
+                    if isStandardSlot { NagramNavCircleProbe { faceFrame = $0 } }
+                }
                 .nagramTouchEffect(enabled: isEnabled)
         } else {
             erased
@@ -662,6 +786,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
     }
 
     let icon: Icon
+    var leading = false
     var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
     var suppressesShadowInLightMode: Bool = true
     var usesWallpaperTint: Bool = false
@@ -675,6 +800,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         private var highlightRecognizer: NagramHighlightGestureRecognizer?
         private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
         var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+        var leading = false
         var onTap: ((UIView) -> Void)?
 
         override init(frame: CGRect) {
@@ -726,6 +852,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
 
         func configure(
             icon: Icon,
+            leading: Bool,
             diameter: CGFloat,
             suppressesShadowInLightMode: Bool,
             usesWallpaperTint: Bool,
@@ -737,6 +864,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
                 self.diameter = diameter
                 invalidateIntrinsicContentSize()
             }
+            self.leading = leading
             glassView.suppressesShadowInLightMode = suppressesShadowInLightMode
             glassView.usesWallpaperTint = usesWallpaperTint
             switch icon {
@@ -785,8 +913,10 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         override func layoutSubviews() {
             super.layoutSubviews()
             unclipNavBarAncestors()
-            glassView.frame = bounds
-            iconView.frame = bounds
+            let edge = NagramNavCirclePlacement.edge(leading: leading, in: self)
+            let face = NagramNavCirclePlacement.face(in: bounds, edge: edge, view: self)
+            glassView.frame = face
+            iconView.frame = face
         }
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -803,6 +933,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         let button = CapsuleButton(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
         button.configure(
             icon: icon,
+            leading: leading,
             diameter: diameter,
             suppressesShadowInLightMode: suppressesShadowInLightMode,
             usesWallpaperTint: usesWallpaperTint,
@@ -816,6 +947,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
     func updateUIView(_ uiView: CapsuleButton, context: Context) {
         uiView.configure(
             icon: icon,
+            leading: leading,
             diameter: diameter,
             suppressesShadowInLightMode: suppressesShadowInLightMode,
             usesWallpaperTint: usesWallpaperTint,

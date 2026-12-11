@@ -231,7 +231,8 @@ struct SidebarTopSearchBar: View {
                     .modifier(
                         LiquidGlassNavBarIconChrome(
                             diameter: SidebarTopSearchMetrics.barHeight,
-                            shadowPolicy: .noneInLightMode
+                            shadowPolicy: .noneInLightMode,
+                            usesCompactNavFace: false
                         )
                     )
             }

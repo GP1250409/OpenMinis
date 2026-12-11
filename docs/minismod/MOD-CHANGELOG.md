@@ -990,3 +990,8 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 | 2026-11-26 | `6a7635b` / `252237e` | 地图 GPU `Canvas` 零拷贝渲染、无锁包解码、Markdown 表格与图片缓存优化（详见 [HANDOFF-20261126-CHAT-SCROLL-PERF.md](./HANDOFF-20261126-CHAT-SCROLL-PERF.md)）。 |
 | 2026-11-19 ~ 11-24 | `6e1cb88` ~ `3b1b58d` | 工具折叠切换事务、流式恢复防重入、`user_ask` 卡片边框与单次无动画切换、`show_ui` 地图高光标签优化、CI `macos-latest` 与 Bark 通知。 |
 | 2026-11-12 | `a0dc132` ~ `83db623` | `show_ui` 原生交互卡片与工具过程总折叠基线（详见 [CHANGELOG-20261112.md](./CHANGELOG-20261112.md)）。 |
+
+### 2026-12-12 · 32pt legacy navigation circles (base `01c735a`)
+
+- The standard glass navigation circle draws at 32pt inside its original 44pt interaction slot. Ordinary pages retain their existing outside gutter; rounded sheet corner buttons use the actual corner center (22pt glass inset for R38). Layout height, title and text pills, search cancel, and iOS 26 native glass are unchanged.
+- Use matching frames for live buttons and transition copies. The Home settings first-touch bridge keeps the original 44pt slot. Separate A/B from the content-swipe candidate.
