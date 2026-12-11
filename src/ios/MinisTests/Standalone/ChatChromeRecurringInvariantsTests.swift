@@ -45,7 +45,7 @@ func check(_ label: String, _ ok: Bool) {
     if ok { print("  ✅ \(label)") } else { print("  ❌ \(label)"); failures += 1 }
 }
 
-let root = FileManager.default.currentDirectoryPath
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
 func source(_ rel: String) -> String {
     var dir = URL(fileURLWithPath: root)
     for _ in 0..<7 {
@@ -320,14 +320,15 @@ check("…and the current session resolves it once, from the actual top",
 //    The bar must stay stationary while the finger drags and morph in place
 //    only on a confirmed release (Nagram `endInteraction`, L662-679), with one
 //    visual owner throughout: the row hidden exactly while the renderer draws.
-let morphSrc = slice(chromeSrc, from: "private func startFixedChromeReleaseMorph(", maxLen: 3000)
+let morphSrc = slice(chromeSrc, from: "private func startFixedChromeReleaseMorph(", maxLen: 3600)
 let fixedSideSrc = slice(chromeSrc, from: "private func buildFixedChatSide(", maxLen: 4600)
 let stopSrc = slice(chromeSrc, from: "private func stopFixedChromeReleaseMorph(", maxLen: 600)
 let releaseBranch = slice(beginSrc, from: "if !context.isCancelled {", maxLen: 900)
 let rendererOrder = slice(chromeSrc, from: "func beginTransition(isInteractive: Bool, toTop: Bool) {", maxLen: 900)
 
-check("the morph starts only from the confirmed release, never on cancel",
-      releaseBranch.contains("self.startFixedChromeReleaseMorph(in: nav)")
+check("both accepted pop styles commit the shared renderer, never on cancel",
+      releaseBranch.contains("self.commitFixedChromePop(in: nav, fromDrag: true)")
+      && beginSrc.contains("commitFixedChromePop(in: nav, fromDrag: false)")
       && !slice(beginSrc, from: "coordinator.animate(alongsideTransition: nil)", maxLen: 500)
             .contains("startFixedChromeReleaseMorph"))
 check("the renderer's from-side is the top side when toTop is false",
@@ -343,7 +344,7 @@ check("title geometry is the public measurement, and ambiguous shapes are refuse
       && fixedSideSrc.contains("guard fitted.width < maxTitleWidth - 1.0 else { return nil }")
       && fixedSideSrc.contains("APPROXIMATE"))
 check("no animation without real title content: it falls back, never two layers",
-      morphSrc.contains("guard let chatSide = buildFixedChatSide(from: host, in: nav) else { return }")
+      morphSrc.contains("let chatSide = buildFixedChatSide(from: host, in: nav) else { return false }")
       && fixedSideSrc.contains("guard let titleBuilder = host.titleContentBuilder else { return nil }"))
 check("the outgoing title pill carries the page's own content, glass suppressed",
       source("Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift")
@@ -351,12 +352,13 @@ check("the outgoing title pill carries the page's own content, glass suppressed"
 check("the row is hidden in the same transaction the morph becomes visible",
       morphSrc.contains("host.isHidden = true") && morphSrc.contains("CATransaction.setDisableActions(true)"))
 check("suppression can never un-hide the row under a live morph",
-      chromeSrc.contains("host.isHidden = fixedChromeReleaseMorphView != nil"))
+      chromeSrc.contains("host.isHidden = fixedChromeReleaseMorphView != nil")
+      && chromeSrc.contains("fixedChromePopBarOriginalAlpha == nil"))
 check("completion stops the morph inside the ownership transaction",
       finishSrc.contains("stopFixedChromeReleaseMorph()")
-      && finishSrc.contains("CATransaction.begin()\n        CATransaction.setDisableActions(true)\n        // Completion is the ownership boundary"))
+      && finishSrc.contains("CATransaction.begin()\n        CATransaction.setDisableActions(true)\n        // Clear transient visuals"))
 check("a leftover morph is retired by the next transition",
-      beginSrc.contains("stopFixedChromeReleaseMorph()\n        finishHandover()"))
+      beginSrc.contains("stopFixedChromeReleaseMorph()") && beginSrc.contains("restoreFixedChromePopBar(in: nav, showingHome: false)"))
 let disposalSrc = slice(chromeSrc, from: "private func scheduleFixedChromeReleaseMorphDisposal(", maxLen: 900)
 check("retirement clears visibility/ownership now and hides the morph",
       stopSrc.contains("morph.isHidden = true") && stopSrc.contains("fixedChromeReleaseMorphView = nil"))
@@ -375,12 +377,10 @@ check("the hosting-controller title is torn down only on the next main turn, ret
 // riding Home's screen, clipped to the revealed part of Home, started only for
 // an interactive pop and retired inside UIKit's completion transaction.
 let tapHost = source("Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift")
-let tapBack = tapHost.components(separatedBy: "func performBackAction").dropFirst().first?
-    .components(separatedBy: "func detachFromNavigation").first ?? ""
-check("fixed Back invokes title retirement at the real action instead of waiting on layout",
-      tapHost.contains("host.performBackAction(onBack)")
-      && tapBack.contains("fadeTitleExitOut(duration: 0.18)\n        action()")
-      && tapBack.contains("nav.topViewController === chat"))
+check("the fixed Back action has no speculative title cut or timer",
+      tapHost.contains("onBack: onBack,")
+      && !tapHost.contains("performBackAction") && !tapHost.contains("fadeTitleExitOut")
+      && !tapHost.contains("titleExitMask"))
 
 let speechControl = source("Views/Chat/Voice/SpeechPlayerControl.swift")
 let speechControls = slice(speechControl, from: "private var controlsCapsule:", maxLen: 4600)
@@ -404,16 +404,13 @@ let titleStopSrc = slice(chromeSrc, from: "private func stopFixedChromeHomeTitle
 let titleCaptureSrc = slice(chromeSrc, from: "private func captureHomePlainTitle(", maxLen: 2200)
 let titleTextSrc = slice(chromeSrc, from: "private func homePlainTitleText(", maxLen: 1900)
 let titleRectSrc = slice(chromeSrc, from: "private func centredHomePlainTitleRect(", maxLen: 1800)
-let popStartSrc = slice(beginSrc, from: "if !isPush {\n            // A tap is already committed", maxLen: 620)
-
-check("the reveal starts for every pop, tapped or dragged (never a push)",
-      popStartSrc.contains("if !isPush {")
-      && popStartSrc.contains("fixedChromeCommittedPop = !isInteractive")
-      && popStartSrc.contains("startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator)"))
-check("a tapped pop places the incoming title at rest and fades it in",
-      titleStartSrc.contains("fixedChromeCommittedPop, let reveal = fixedChromeHomeTitleReveal")
-      && titleStartSrc.contains("reveal.apply(clip: navView.bounds, titleRect: reveal.restingTitleRect)")
-      && chromeSrc.contains("guard fixedChromeHomeTitleReveal != nil else { return }\n            suppressHomeBarContent(in: nav)"))
+let commitSrc = slice(chromeSrc, from: "private func commitFixedChromePop(", maxLen: 1900)
+check("the title is prepared for both pop styles, never a push",
+      beginSrc.contains("if isPush {")
+      && beginSrc.contains("startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator)"))
+check("a committed pop places Home's title at rest without a second animation",
+      commitSrc.contains("reveal.apply(clip: navView.bounds, titleRect: reveal.restingTitleRect)")
+      && commitSrc.contains("reveal.alpha = 0") && !commitSrc.contains("UIView.animate"))
 check("…and the starter itself is gated to a live pop",
       titleStartSrc.contains("isFixedChromeTransition,")
       && titleStartSrc.contains("fixedChromeIsPopping,")
@@ -477,21 +474,25 @@ check("cleanup invalidates the link and clears ownership",
 check("a paused drag does not expire by wall time and a new transition clears it",
       !titleStartSrc.contains("deadline:")
       && chromeSrc.contains("stopFixedChromeHomeTitleReveal()\n        finishHandover()"))
-check("only committed release starts the center fade; the same display link drives both titles",
-      chromeSrc.contains("self.beginFixedChromeCenterExit(in: nav)\n                        self.startFixedChromeReleaseMorph(in: nav)\n                        self.fixedChromeHomeTitleStep()")
+check("only committed pops start the center fade, driven by one sampled settle",
+      commitSrc.contains("fixedChromeReleaseChatWidth = width")
       && chromeSrc.contains("morph.setOutgoingCenterOpacity(handoff.chat)")
-      && chromeSrc.contains("host.setTitleExitOpacity(handoff.chat)")
-      && chromeSrc.contains("reveal: handoff.home"))
-check("fixed host mask is restored with the title cleanup",
-      titleStopSrc.contains("fixedChromeMaskedTitleHost?.setTitleExitOpacity(1)"))
-check("completion retires the title BEFORE Home's bar returns (no double title)",
-      finishSrc.contains("stopFixedChromeHomeTitleReveal(")
-      && (finishSrc.range(of: "stopFixedChromeHomeTitleReveal(")?.lowerBound ?? finishSrc.endIndex)
-          < (finishSrc.range(of: "restoreHomeBarContent(in: nav")?.lowerBound ?? finishSrc.startIndex))
+      && chromeSrc.contains("reveal.alpha = handoff.home")
+      && !chromeSrc.contains("host.setTitleExitOpacity"))
+let restoreBarSrc = slice(chromeSrc, from: "private func restoreFixedChromePopBar(", maxLen: 650)
+check("the exact parent suppressed during pop is restored, not its children",
+      restoreBarSrc.contains("bar.alpha = showingHome ? 1.0 : originalAlpha")
+      && restoreBarSrc.contains("fixedChromePopBarOriginalAlpha = nil")
+      && !chromeSrc.contains("suppressHomeBarContent") && !chromeSrc.contains("restoreHomeBarContent"))
+check("fallback relinquishes the title and parent suppression together",
+      commitSrc.contains("stopFixedChromeHomeTitleReveal()\n            restoreFixedChromePopBar(in: nav, showingHome: true)"))
+check("completion retires both transient surfaces BEFORE Home's real bar returns",
+      finishSrc.contains("stopFixedChromeHomeTitleReveal()\n        stopFixedChromeReleaseMorph()\n        restoreFixedChromePopBar(in: nav, showingHome: leavesChat)")
+      && !finishSrc.contains("UIView.animate") && !finishSrc.contains("crossFade"))
 check("cancellation takes the same path (one stop, no branch of its own)",
       !finishSrc.contains("if committed { stopFixedChromeHomeTitleReveal()"))
 check("a leftover reveal is retired by the next transition",
-      beginSrc.contains("stopFixedChromeHomeTitleReveal()\n        finishHandover()"))
+      beginSrc.contains("stopFixedChromeHomeTitleReveal()\n        restoreFixedChromePopBar(in: nav, showingHome: false)"))
 check("the platter hand-over retires it too (Home's bar returns there)",
       chromeSrc.contains("// This path restores Home's bar too: the plain title must leave first.\n        stopFixedChromeHomeTitleReveal()"))
 

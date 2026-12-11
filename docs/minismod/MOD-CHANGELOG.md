@@ -119,6 +119,15 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-11｜点按 / 已提交侧滑复用整栏交接，父栏对称恢复（父提交 `c6154c3`）
+
+- 点按不再在 dismiss 前单独遮掉/定时淡掉旧标题；UIKit 接受非交互 pop 与确认侧滑提交后，都调用 `commitFixedChromePop`，复用已有 `startFixedChromeReleaseMorph` 绘制会话/首页两侧胶囊；中央首页标题固定在缓存的静止位置，按同一次页面 settle 的进度淡入，取消侧滑不启动提交动画。
+- 删除 `c6154c3` 的子视图类型扫描抑制、仅恢复子 alpha、完成后额外 0.15s cross-fade 和保留标题副本分支；改为只持有父 navigationBar 的原 alpha，一次捕获、布局重申、取消还原，成功返回 Home 显式恢复父 alpha=1。UIKit completion 同一无动画事务隐藏两种临时表面、恢复真实栏；SwiftUI 托管内容仍下一主队列安全拆除，不再拆掉正在跑的淡出。
+- 无 host / 标题副本 / 完整渲染素材，或开启 Reduce Motion，放弃接管并同时清掉标题与父栏抑制，走原生路径；不修改识别器、页面转场、设置/WebApp 导航或键盘布局。延续父提交已带的 `6eb5b7c`、`4c3adbc`，不混入其他分支。
+- 涉及 `ChatFixedChromeHost.swift`、`NagramSettingsChrome.swift`、导航独立契约、Nagram 门禁；新增 `scripts/accordion-tests/fixed_pop_regression.py`，直接提取并执行生产 pop/alpha 方法 52 项，接入必跑 MOD UIKit 门禁，同时生成真实 UIKit 父栏恢复 5 项断言（CI 执行）。
+- 本地 Swift 5/6 parse、生产方法 52 项、Nagram 118+7+1163+838（handoff 8）、状态栏 52+5+23+23 通过。广义导航独立脚本基线 4 失败，新版剩 2 项基线已有无关失败（按钮 padding / transcript dismiss），无新增。完整 UIKit/Xcode 编译与真机视觉、首击、快速重入、Reduce Motion 待 CI / 实机，不把静态回归当作验收。
+
+
 ### 2026-12-11｜点按返回改为与侧滑相同的原位交接（基线 `4c3adbc`）
 
 - 录像对比：侧滑返回时顶栏整条原位淡出、首页标题「Minis」在原位淡入，没有横向位移；点按返回则旧标题一帧消失，随后首页自己的标题与终端按钮从屏幕左边缘横向扫入，顶栏出现两套控件。

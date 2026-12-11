@@ -96,6 +96,7 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
     }
 
     func runTests() {
+        testFixedPopUIKitParent { self.check($0, $1) }
         let layout = AccordionCollectionLayout()
         let cv = UICollectionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), collectionViewLayout: layout)
         layout.sections = [spec("p", count: 2, folder: false), spec("a", count: 4700), spec("b", count: 10)]

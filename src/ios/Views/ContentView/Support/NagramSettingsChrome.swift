@@ -5341,17 +5341,15 @@ final class NagramMainNavPlatterCoordinator {
     // this the arriving page has no title until UIKit's completion. Scope: pop
     // only, non-interactive surface, never unsuppresses the bar.
     private var fixedChromeHomeTitleReveal: NagramHomePlainTitleRevealView?
-    /// A tapped (already committed) Chat -> Home pop. It must cross-fade the
-    /// bar in place like a released swipe, not let Home's items ride in.
-    private var fixedChromeCommittedPop = false
+    // Non-nil only while our fixed row or release renderer covers a pop.
+    // Suppress the parent, not UIKit's replaceable content subviews.
+    private var fixedChromePopBarOriginalAlpha: CGFloat?
     private weak var fixedChromeHomeTitleHomeView: UIView?
     private weak var fixedChromeHomeTitleChatView: UIView?
     private var fixedChromeHomeTitleLink: CADisplayLink?
     private var fixedChromeHomeTitleLinkTarget: FixedChromeHomeTitleLinkTarget?
     private var fixedChromeReleaseChatWidth: CGFloat?
     private var fixedChromeLeastVisibleChatWidth: CGFloat?
-    private var fixedChromeReleaseCenterFrame: CGRect?
-    private weak var fixedChromeMaskedTitleHost: NagramChatFixedChromeHost?
     /// Home's plain title captured at rest (string + native rect in navigation
     /// coordinates). Never re-captured while a Chat page is on top.
     private var cachedHomePlainTitle: NagramHomePlainTitleSnapshot?
@@ -6029,6 +6027,7 @@ final class NagramMainNavPlatterCoordinator {
         stopFixedChromeReleaseMorph()
         // …and so does a leftover plain Home title.
         stopFixedChromeHomeTitleReveal()
+        restoreFixedChromePopBar(in: nav, showingHome: false)
         finishHandover()
 
         activeChatVC = chatVC
@@ -6042,39 +6041,31 @@ final class NagramMainNavPlatterCoordinator {
         let token = fixedChromeToken
         fixedChromeFallbackToken = nil
 
-        if !isPush {
-            // Pop: Home's item must not ride in under the fixed Chat row.
+        let isInteractive = coordinator.isInteractive || coordinator.initiallyInteractive
+        let host = explicitHost ?? NagramChatFixedChromeRegistry.host(for: chatVC)
+        if isPush {
+            // With no mounted Chat host yet, Home remains the owner until mount.
+            if let host { takeFixedChromeOwnership(host, in: nav) }
+        } else {
+            fixedChromeHost = host
+            host?.layoutChrome(in: nav)
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            nav.navigationBar.layer.removeAnimation(forKey: "opacity")
-            nav.navigationBar.alpha = 0.0
-            hideHomeBarButtons(in: nav.navigationBar)
-            CATransaction.commit()
-        }
-
-        if let host = explicitHost ?? NagramChatFixedChromeRegistry.host(for: chatVC) {
-            takeFixedChromeOwnership(host, in: nav)
-        }
-        // Push without a mounted host yet: Home's real row is deliberately left
-        // untouched until `fixedChromeDidMount`. The region stays anchored with
-        // one surface (Home's), then swaps in place — never hidden to blank and
-        // never duplicated.
-
-        let isInteractive = coordinator.isInteractive || coordinator.initiallyInteractive
-
-        // Interactive Chat -> Home only: the arriving Home pane has no title
-        // while Home's bar is suppressed, so a plain one is revealed with it.
-        // A push, a programmatic pop and a resting page never build this.
-        if !isPush {
-            // A tap is already committed: start from the full pane width so the
-            // handoff is a fade in place, exactly like a released swipe.
-            fixedChromeCommittedPop = !isInteractive
-            if !isInteractive, fixedChromeReleaseChatWidth == nil {
-                fixedChromeReleaseChatWidth = max(1, nav.viewIfLoaded?.bounds.width ?? 1)
+            // Do not leave held Home buttons behind on a native fallback.
+            restoreHomeBarButtons()
+            if let host, host.superview === nav.view, !host.isHidden {
+                startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator)
             }
-            startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator)
-        } else {
-            fixedChromeCommittedPop = false
+            if isInteractive, fixedChromeHomeTitleReveal != nil {
+                // A drag retains the real, stationary Chat row until a commit.
+                holdFixedChromePopBar(in: nav)
+                fixedChromeHomeTitleStep()
+            } else if !isInteractive {
+                // UIKit has accepted the pop; no speculative title animation on tap.
+                commitFixedChromePop(in: nav, fromDrag: false)
+            }
+            refreshFixedChromeSuppression(in: nav)
+            CATransaction.commit()
         }
 
         coordinator.animate(alongsideTransition: nil) { [weak self, weak nav] context in
@@ -6096,15 +6087,7 @@ final class NagramMainNavPlatterCoordinator {
                     self.fixedChromeIsDragging = false
                     self.refreshFixedChromeSuppression(in: nav)
                     if !context.isCancelled {
-                        // The pop is committed: keep the Chat row until the
-                        // completion hands over, Home stays suppressed.
-                        self.keepHomeNavBarSuppressed = true
-                        // Confirmed release, on the page settle: the row's real
-                        // capsules morph to Home's in place. A cancelled swipe
-                        // never reaches this line and leaves the row untouched.
-                        self.beginFixedChromeCenterExit(in: nav)
-                        self.startFixedChromeReleaseMorph(in: nav)
-                        self.fixedChromeHomeTitleStep()
+                        self.commitFixedChromePop(in: nav, fromDrag: true)
                     }
                     self.armFixedChromeFallback(for: nav, delay: 0.65)
                 }
@@ -6126,26 +6109,17 @@ final class NagramMainNavPlatterCoordinator {
         CATransaction.setDisableActions(true)
         if let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC) {
             host.layoutChrome(in: nav)
-            // While the release morph owns the capsules the row stays hidden:
-            // the two surfaces are never visible together.
             host.isHidden = fixedChromeReleaseMorphView != nil
-            // Distinct subclasses: pick the surface explicitly instead of
-            // relying on a mixed-type nil-coalescing upcast.
-            let front: UIView
-            if let morph = fixedChromeReleaseMorphView {
-                front = morph
-            } else {
-                front = host
-            }
-            if nav.view.subviews.last !== front {
+                || (fixedChromeIsPopping && fixedChromePopBarOriginalAlpha == nil)
+            let front: UIView = fixedChromeReleaseMorphView.map { $0 as UIView } ?? host
+            if !front.isHidden, front.superview === nav.view, nav.view.subviews.last !== front {
                 nav.view.bringSubviewToFront(front)
             }
         }
-        hideHomeBarButtons(in: nav.navigationBar)
-        if fixedChromeIsPopping { suppressHomeBarContent(in: nav) }
-        if fixedChromeIsPopping, nav.navigationBar.alpha > 0.001 {
-            nav.navigationBar.layer.removeAnimation(forKey: "opacity")
-            nav.navigationBar.alpha = 0.0
+        if fixedChromeIsPopping {
+            if fixedChromePopBarOriginalAlpha != nil { holdFixedChromePopBar(in: nav) }
+        } else {
+            hideHomeBarButtons(in: nav.navigationBar)
         }
         CATransaction.commit()
     }
@@ -6213,17 +6187,7 @@ final class NagramMainNavPlatterCoordinator {
     /// One transaction: Home's bar chrome leaves, the fixed Chat row arrives.
     private func takeFixedChromeOwnership(_ host: NagramChatFixedChromeHost, in nav: UINavigationController) {
         fixedChromeHost = host
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        hideHomeBarButtons(in: nav.navigationBar)
-        host.layoutChrome(in: nav)
-        // A live release morph owns the capsules: adopting ownership in the
-        // same window (remount, retry) must not reveal the row underneath it.
-        host.isHidden = fixedChromeReleaseMorphView != nil
-        if nav.view.subviews.last !== host {
-            nav.view.bringSubviewToFront(host)
-        }
-        CATransaction.commit()
+        refreshFixedChromeSuppression(in: nav)
     }
 
     /// UIKit completion is the ownership boundary for both commit and cancel.
@@ -6237,8 +6201,6 @@ final class NagramMainNavPlatterCoordinator {
     ) {
         guard isFixedChromeTransition else { return }
         isFixedChromeTransition = false
-        let wasCommittedPop = fixedChromeCommittedPop
-        fixedChromeCommittedPop = false
         fixedChromeToken &+= 1
         let wasPopping = fixedChromeIsPopping
         let leavesChat = !NagramChatFixedChromeDecision.chatRowRemainsVisible(
@@ -6249,49 +6211,18 @@ final class NagramMainNavPlatterCoordinator {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        // The plain Home title hands back to the native bar in this same frame:
-        // it never survives the boundary, so neither a commit nor a cancel can
-        // show two titles. Removal is synchronous in effect (the view is hidden
-        // here) even though its detach waits one main turn.
-        let fadingReveal = stopFixedChromeHomeTitleReveal(
-            keepReveal: wasCommittedPop && leavesChat)
-        // Completion is the ownership boundary: the morph stops in the same
-        // frame Home's real chrome returns, so the two never overlap and no
-        // frame is blank. If UIKit finishes before the renderer settled, the
-        // remaining tail is cut here rather than left on screen.
+        // Clear transient visuals and return hit testing to the real bar in
+        // the *same* frame. UIKit has settled; no fading host may outlive it.
+        stopFixedChromeHomeTitleReveal()
         stopFixedChromeReleaseMorph()
-        nav.navigationBar.layer.removeAnimation(forKey: "opacity")
+        restoreFixedChromePopBar(in: nav, showingHome: leavesChat)
         if leavesChat {
             restoreHomeBarButtons()
-            if !wasCommittedPop { restoreHomeBarContent(in: nav, animated: false) }
         } else {
-            // Chat stays: Home's items are the ones that used to leak through
-            // under the fixed row after the push completed. Keep them at zero
-            // alpha; the next Home appearance restores them through a pop.
             hideHomeBarButtons(in: nav.navigationBar)
         }
-        var crossFade: NagramChatFixedChromeHost?
-        if leavesChat, wasCommittedPop, let hosted, hosted.alpha > 0.01 {
-            // Cross-fade the two bars instead of swapping buttons in one frame.
-            crossFade = hosted
-            hosted.isHidden = false
-        } else {
-            hosted?.isHidden = leavesChat
-        }
+        hosted?.isHidden = leavesChat
         CATransaction.commit()
-        if let crossFade {
-            restoreHomeBarContent(in: nav, animated: true)
-            UIView.animate(withDuration: 0.15, delay: 0,
-                           options: [.curveEaseOut, .beginFromCurrentState]) {
-                crossFade.alpha = 0
-                fadingReveal?.alpha = 0
-            } completion: { _ in
-                crossFade.isHidden = true
-                crossFade.alpha = 1
-                crossFade.setTitleExitOpacity(1)
-                fadingReveal?.removeFromSuperview()
-            }
-        }
 
         fixedChromeHost = nil
         fixedChromeBoundCoordinator = nil
@@ -6324,30 +6255,48 @@ final class NagramMainNavPlatterCoordinator {
 
     // MARK: - Release morph (Chat -> Home, confirmed commit only)
 
-    /// One stationary visual for a **confirmed** pop release. UIKit's own
-    /// interactive pop never switches the bar mid-drag (Nagram
-    /// `NavigationBarPlatterTransitionView.endInteraction`, L662-679: the finger
-    /// moving does not move the capsules, the release does), so nothing is built
-    /// until `notifyWhenInteractionChanges` reports a commit. Then the house
-    /// renderer takes over the fixed row's real slot frames: the chat capsules,
-    /// title pill included, dematerialize in place while Home's real capsule
-    /// slots materialize, on the same springs and concurrently with the page
-    /// settle. A cancelled swipe never reaches this code — the row is untouched.
-    private func startFixedChromeReleaseMorph(in nav: UINavigationController) {
-        // Chat -> Home only. A push has no release morph: the row stays.
+    /// Both accepted pop styles use this same renderer. Only the drag's
+    /// remaining distance differs; a cancelled gesture never calls this.
+    private func commitFixedChromePop(in nav: UINavigationController, fromDrag: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer {
+            refreshFixedChromeSuppression(in: nav)
+            CATransaction.commit()
+        }
+        guard let reveal = fixedChromeHomeTitleReveal,
+              let chatView = fixedChromeHomeTitleChatView,
+              startFixedChromeReleaseMorph(in: nav) else {
+            stopFixedChromeHomeTitleReveal()
+            restoreFixedChromePopBar(in: nav, showingHome: true)
+            return
+        }
+        let navView = nav.view!
+        let width = fromDrag
+            ? visibleFixedChromeChatWidth(presentationRect(of: chatView, in: navView), in: navView.bounds)
+            : navView.bounds.width
+        fixedChromeReleaseChatWidth = width
+        // Initialize before the display link samples the settling page. From
+        // now on the title is only faded, never moved with Home's pane.
+        reveal.alpha = 0
+        reveal.apply(clip: navView.bounds, titleRect: reveal.restingTitleRect)
+        holdFixedChromePopBar(in: nav)
+    }
+
+    /// Build all visible slots before taking ownership away from UIKit/Chat.
+    private func startFixedChromeReleaseMorph(in nav: UINavigationController) -> Bool {
         guard NagramChatFixedChromeSettings.isEnabledNow,
-              isFixedChromeTransition, fixedChromeIsPopping else { return }
-        guard fixedChromeReleaseMorphView == nil else { return }
+              isFixedChromeTransition, fixedChromeIsPopping,
+              !UIAccessibility.isReduceMotionEnabled else { return false }
+        if fixedChromeReleaseMorphView != nil { return true }
         guard let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC),
-              !host.isHidden,
-              host.bounds.width > 100.0,
-              host.frame.width > 100.0 else { return }
-        // Real content and real geometry or no animation at all: a morph that
-        // lost the outgoing title would pop it out of existence, so the plain
-        // hand-over at completion stays the fallback (never two layers).
-        guard let chatSide = buildFixedChatSide(from: host, in: nav) else { return }
+              host.superview === nav.view, !host.isHidden,
+              host.bounds.width > 100.0, host.frame.width > 100.0 else { return false }
         let homeSide = buildHomeSide(in: nav)
-        guard !homeSide.slots.isEmpty, homeSide.rowFrame.width > 100.0 else { return }
+        guard !cachedHomeSlots.isEmpty,
+              homeSide.slots[.leading] != nil, homeSide.slots[.trailing(0)] != nil,
+              abs(homeSide.rowFrame.width - nav.view.bounds.width) < 2.0,
+              let chatSide = buildFixedChatSide(from: host, in: nav) else { return false }
 
         let morph = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
         morph.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -6369,16 +6318,7 @@ final class NagramMainNavPlatterCoordinator {
         // framework's interactive path does.
         morph.beginTransition(isInteractive: true, toTop: false)
         morph.endInteraction(towardTop: false)
-        if let center = chatSide.slots[.center]?.frame, fixedChromeReleaseChatWidth != nil {
-            // Reserve at least the real row's middle band (the morph grows as it fades).
-            fixedChromeReleaseCenterFrame = center.union(host.convert(host.titleExitBand, to: nav.view))
-        }
-        if fixedChromeReleaseMorphTitleHosting == nil {
-            // The side could not carry real title content: leave the row as the
-            // owner of this frame instead of running a half morph.
-            stopFixedChromeReleaseMorph()
-            host.isHidden = false
-        }
+        return true
     }
 
     /// Retires the release morph. Ownership and visibility are cleared
@@ -6417,42 +6357,11 @@ final class NagramMainNavPlatterCoordinator {
         }
     }
 
-    // MARK: - Home plain title reveal (Chat -> Home interactive pop only)
+    // MARK: - Home plain title reveal (Chat -> Home)
 
-    /// A lightweight, non-interactive plain "Minis" title that follows the
-    /// Home pane while a Chat -> Home swipe-back reveals it.
-    ///
-    /// Why: during a fixed-chrome pop Home's navigation bar is suppressed
-    /// (`alpha = 0`, items hidden) and the fixed Chat capsules stay anchored
-    /// above both pages, so the arriving Home page shows no title until UIKit's
-    /// completion draws it in one frame. Nagram does not switch bars mid-drag
-    /// either, but `NavigationBarTransitionLayer.liftedLayout` draws each bar's
-    /// content on its own sliding screen: the arriving Home bar is clipped to
-    /// the revealed part of Home and its content rides Home's origin. This
-    /// mirrors that for the one piece of chrome the fixed row does not own.
-    ///
-    /// Deliberately narrow:
-    ///   * interactive Chat -> Home pops only (`fixedChromeIsPopping` plus a
-    ///     real interactive coordinator) — never a push, never a resting page,
-    ///     never a programmatic pop where the bar returns at once anyway;
-    ///   * the native bar and its buttons are NOT unsuppressed: the reveal is a
-    ///     separate view inserted *below* `navigationBar` (and therefore below
-    ///     the fixed row, which stays frontmost), so a restored bar always
-    ///     draws over it;
-    ///   * no gesture, timing or morph is changed: it is read-only chrome
-    ///     driven by the endpoints' presentation frames; after a confirmed
-    ///     release those frames also bound the outgoing center's spring;
-    ///   * conservative under Reduce Motion, where UIKit cross-fades pages
-    ///     instead of sliding them, so there is no revealed pane to clip
-    ///     against — the native hand-over stays;
-    ///   * RTL needs no special case: the clip comes from the actual endpoint
-    ///     frames and the captured rect is in navigation coordinates.
-    ///
-    /// Lifecycle: built when the interactive pop is adopted, retired in UIKit's
-    /// completion transaction (commit and cancel alike), by the next transition,
-    /// and by `finishHandover`. Every UIKit mutation is
-    /// ordinary main-actor layout work; the view takes no touches and overrides
-    /// no `hitTest`.
+    /// During a drag, clip the plain title to Home's revealed pane; after a
+    /// committed pop the same view fades at the native title's resting rect.
+    /// The reveal never takes touches and UIKit completion retires it.
     private func startFixedChromeHomeTitleReveal(
         in nav: UINavigationController,
         coordinator: UIViewControllerTransitionCoordinator
@@ -6464,7 +6373,7 @@ final class NagramMainNavPlatterCoordinator {
         // Reduce Motion: the pages cross-fade, so "revealed Home" has no sliding
         // pane to clip against. Keeping the native hand-over is the safe read.
         guard !UIAccessibility.isReduceMotionEnabled else { return }
-        guard let navView = nav.viewIfLoaded,
+        guard let navView = nav.viewIfLoaded, navView.window != nil,
               let homeVC = coordinator.viewController(forKey: .to),
               let chatVC = coordinator.viewController(forKey: .from),
               homeVC !== chatVC,
@@ -6472,34 +6381,18 @@ final class NagramMainNavPlatterCoordinator {
               let homeView = homeVC.viewIfLoaded,
               let chatView = chatVC.viewIfLoaded else { return }
 
-        if let snapshot = resolvedHomePlainTitleSnapshot(in: nav, navView: navView) {
-            let reveal = NagramHomePlainTitleRevealView(snapshot: snapshot)
-            reveal.frame = navView.bounds
-            reveal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            if nav.navigationBar.superview === navView {
-                navView.insertSubview(reveal, belowSubview: nav.navigationBar)
-            } else {
-                navView.addSubview(reveal)
-            }
-            fixedChromeHomeTitleReveal = reveal
+        guard let snapshot = resolvedHomePlainTitleSnapshot(in: nav, navView: navView) else { return }
+        let reveal = NagramHomePlainTitleRevealView(snapshot: snapshot)
+        reveal.frame = navView.bounds
+        reveal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if nav.navigationBar.superview === navView {
+            navView.insertSubview(reveal, belowSubview: nav.navigationBar)
+        } else {
+            navView.addSubview(reveal)
         }
+        fixedChromeHomeTitleReveal = reveal
         fixedChromeHomeTitleHomeView = homeView
         fixedChromeHomeTitleChatView = chatView
-        if fixedChromeCommittedPop, let reveal = fixedChromeHomeTitleReveal {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            reveal.apply(clip: navView.bounds, titleRect: reveal.restingTitleRect)
-            reveal.alpha = 0
-            CATransaction.commit()
-            UIView.animate(withDuration: 0.18, delay: 0,
-                           options: [.curveEaseOut, .beginFromCurrentState]) {
-                reveal.alpha = 1
-            }
-        }
-        // First frame now, so the reveal never trails the pages by a tick. A
-        // step that already retired it (no live transition) builds no link.
-        fixedChromeHomeTitleStep()
-        guard fixedChromeHomeTitleChatView === chatView else { return }
 
         let target = FixedChromeHomeTitleLinkTarget()
         target.coordinator = self
@@ -6510,19 +6403,6 @@ final class NagramMainNavPlatterCoordinator {
         fixedChromeHomeTitleLink = link
         fixedChromeHomeTitleLinkTarget = target
 
-    }
-
-    /// Called only after UIKit confirms the release; a cancel never changes
-    /// the real row or starts the center fade. Capture the presentation width
-    /// before building the morph, which can do synchronous SwiftUI work.
-    private func beginFixedChromeCenterExit(in nav: UINavigationController) {
-        guard fixedChromeIsPopping,
-              fixedChromeReleaseChatWidth == nil,
-              let navView = nav.viewIfLoaded,
-              let chatView = fixedChromeHomeTitleChatView else { return }
-        fixedChromeReleaseChatWidth = visibleFixedChromeChatWidth(
-            presentationRect(of: chatView, in: navView), in: navView.bounds
-        )
     }
 
     private func visibleFixedChromeChatWidth(_ chat: CGRect, in container: CGRect) -> CGFloat {
@@ -6538,71 +6418,46 @@ final class NagramMainNavPlatterCoordinator {
               let homeView = fixedChromeHomeTitleHomeView,
               let chatView = fixedChromeHomeTitleChatView else { return }
         guard navView.window != nil else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             stopFixedChromeHomeTitleReveal()
+            stopFixedChromeReleaseMorph()
+            restoreFixedChromePopBar(in: nav, showingHome: false)
+            refreshFixedChromeSuppression(in: nav)
+            CATransaction.commit()
             return
         }
-        guard fixedChromeIsDragging || nav.transitionCoordinator != nil else {
-            // Completion remains authoritative. If UIKit stopped publishing the
-            // coordinator one frame earlier, keep sampling the terminal frame
-            // rather than resurrecting the masked title before the hand-over.
-            if fixedChromeReleaseChatWidth == nil {
-                stopFixedChromeHomeTitleReveal()
-                return
-            }
-            applyFixedChromeTitleFrame(in: nav, navView: navView, homeView: homeView, chatView: chatView)
-            fixedChromeHomeTitleLink?.invalidate()
-            return
-        }
+        // If UIKit no longer publishes the coordinator before completion,
+        // keep the last drag frame or finish sampling the committed settle.
+        guard fixedChromeIsDragging || nav.transitionCoordinator != nil || fixedChromeReleaseChatWidth != nil else { return }
         applyFixedChromeTitleFrame(in: nav, navView: navView, homeView: homeView, chatView: chatView)
     }
 
     private func applyFixedChromeTitleFrame(in nav: UINavigationController, navView: UIView, homeView: UIView, chatView: UIView) {
-        if fixedChromeCommittedPop {
-            // Nothing rides the page: one bar, one title, fading in place.
-            // Without our own title copy, leave the native bar alone instead of
-            // emptying the centre for the whole transition.
-            guard fixedChromeHomeTitleReveal != nil else { return }
-            suppressHomeBarContent(in: nav)
-            if let reveal = fixedChromeHomeTitleReveal {
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                reveal.apply(clip: navView.bounds, titleRect: reveal.restingTitleRect)
-                CATransaction.commit()
-            }
-            return
-        }
-        let home = presentationRect(of: homeView, in: navView)
+        guard let reveal = fixedChromeHomeTitleReveal else { return }
         let chat = presentationRect(of: chatView, in: navView)
-        let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC)
-        let visibleWidth = visibleFixedChromeChatWidth(chat, in: navView.bounds)
-        if let releaseWidth = fixedChromeReleaseChatWidth {
-            // A settling spring can rebound slightly; do not resurrect old text.
-            fixedChromeLeastVisibleChatWidth = min(fixedChromeLeastVisibleChatWidth ?? releaseWidth, visibleWidth)
-        }
-        let handoff = NagramHomePlainTitleRevealGeometry.titleHandoff(
-            visibleChatWidth: fixedChromeLeastVisibleChatWidth ?? visibleWidth,
-            releaseChatWidth: fixedChromeReleaseChatWidth
-        )
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        if fixedChromeReleaseChatWidth != nil {
-            if let morph = fixedChromeReleaseMorphView {
-                morph.setOutgoingCenterOpacity(handoff.chat)
-            } else if let host, handoff.chat < 1 || fixedChromeMaskedTitleHost != nil {
-                if fixedChromeMaskedTitleHost !== host {
-                    fixedChromeMaskedTitleHost?.setTitleExitOpacity(1)
-                    fixedChromeMaskedTitleHost = host
-                }
-                host.setTitleExitOpacity(handoff.chat)
-            }
+        if fixedChromePopBarOriginalAlpha != nil { holdFixedChromePopBar(in: nav) }
+        if let releaseWidth = fixedChromeReleaseChatWidth, let morph = fixedChromeReleaseMorphView {
+            let visibleWidth = visibleFixedChromeChatWidth(chat, in: navView.bounds)
+            let least = min(fixedChromeLeastVisibleChatWidth ?? releaseWidth, visibleWidth)
+            fixedChromeLeastVisibleChatWidth = least
+            let handoff = NagramHomePlainTitleRevealGeometry.titleHandoff(
+                visibleChatWidth: least, releaseChatWidth: releaseWidth
+            )
+            morph.setOutgoingCenterOpacity(handoff.chat)
+            reveal.alpha = handoff.home
+            return
         }
-        guard let reveal = fixedChromeHomeTitleReveal else { return }
+        let home = presentationRect(of: homeView, in: navView)
         var clip = NagramHomePlainTitleRevealGeometry.revealedRect(home: home, chat: chat, container: navView.bounds)
-        if let center = fixedChromeReleaseCenterFrame ?? host.map({ $0.convert($0.titleExitBand, to: navView) }) {
-            // Use the same edge as the pane's directional clip, not a locale guess.
+        let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC)
+        if let host {
+            let center = host.convert(host.titleExitBand, to: navView)
             let towardRight = chat.minX >= max(home.minX, navView.bounds.minX)
-            clip = NagramHomePlainTitleRevealGeometry.clipTitle(clip, avoiding: center, reveal: handoff.home, towardRight: towardRight)
+            clip = NagramHomePlainTitleRevealGeometry.clipTitle(clip, avoiding: center, reveal: 0, towardRight: towardRight)
         }
         let title = NagramHomePlainTitleRevealGeometry.titleRect(restingTitle: reveal.restingTitleRect, home: home)
         reveal.apply(clip: clip, titleRect: title)
@@ -6624,29 +6479,21 @@ final class NagramMainNavPlatterCoordinator {
     /// only the detach of a plain, content-free `UIView` waits one main-queue
     /// turn, so a completion callback never removes a view UIKit is still
     /// drawing. No hosting controller, no SwiftUI content, no recognizer.
-    @discardableResult
-    private func stopFixedChromeHomeTitleReveal(keepReveal: Bool = false) -> NagramHomePlainTitleRevealView? {
+    private func stopFixedChromeHomeTitleReveal() {
         fixedChromeReleaseChatWidth = nil
         fixedChromeLeastVisibleChatWidth = nil
-        fixedChromeReleaseCenterFrame = nil
-        if !keepReveal {
-            fixedChromeMaskedTitleHost?.setTitleExitOpacity(1)
-            fixedChromeMaskedTitleHost = nil
-        }
         fixedChromeHomeTitleLink?.invalidate()
         fixedChromeHomeTitleLink = nil
         fixedChromeHomeTitleLinkTarget?.coordinator = nil
         fixedChromeHomeTitleLinkTarget = nil
         fixedChromeHomeTitleHomeView = nil
         fixedChromeHomeTitleChatView = nil
-        guard let reveal = fixedChromeHomeTitleReveal else { return nil }
+        guard let reveal = fixedChromeHomeTitleReveal else { return }
         fixedChromeHomeTitleReveal = nil
-        if keepReveal { return reveal }
         reveal.isHidden = true
         DispatchQueue.main.async { [weak reveal] in
             MainActor.assumeIsolated { reveal?.removeFromSuperview() }
         }
-        return nil
     }
 
     /// The title to draw: Home's own string and the rect its native bar uses,
@@ -6924,28 +6771,24 @@ final class NagramMainNavPlatterCoordinator {
         return false
     }
 
-    /// While a pop owns the bar, UIKit still installs Home's items and slides
-    /// them in. Hide the bar's content container (everything but its
-    /// background) so the fixed row stays the only visible surface.
-    private func suppressHomeBarContent(in nav: UINavigationController) {
-        for view in nav.navigationBar.subviews {
-            if String(describing: type(of: view)).contains("BarBackground") { continue }
-            if view.alpha != 0 { view.alpha = 0 }
+    /// Suppress only the ancestor we own, capturing its value once. Incoming
+    /// UIKit items may be rebuilt, but never escape the same parent alpha.
+    private func holdFixedChromePopBar(in nav: UINavigationController) {
+        let bar = nav.navigationBar
+        if fixedChromePopBarOriginalAlpha == nil { fixedChromePopBarOriginalAlpha = bar.alpha }
+        if bar.alpha > 0.001 || bar.layer.animation(forKey: "opacity") != nil {
+            bar.layer.removeAnimation(forKey: "opacity")
+            bar.alpha = 0.0
         }
     }
 
-    private func restoreHomeBarContent(in nav: UINavigationController, animated: Bool) {
-        let content = nav.navigationBar.subviews.filter {
-            !String(describing: type(of: $0)).contains("BarBackground")
-        }
-        guard animated else {
-            for view in content where view.alpha == 0 { view.alpha = 1 }
-            return
-        }
-        UIView.animate(withDuration: 0.15, delay: 0,
-                       options: [.curveEaseOut, .beginFromCurrentState]) {
-            for view in content { view.alpha = 1 }
-        }
+    /// A nil hold means native fallback owns this bar; leave it untouched.
+    private func restoreFixedChromePopBar(in nav: UINavigationController, showingHome: Bool) {
+        guard let originalAlpha = fixedChromePopBarOriginalAlpha else { return }
+        fixedChromePopBarOriginalAlpha = nil
+        let bar = nav.navigationBar
+        bar.layer.removeAnimation(forKey: "opacity")
+        bar.alpha = showingHome ? 1.0 : originalAlpha
     }
 
     private func hideHomeBarButtons(in bar: UINavigationBar) {

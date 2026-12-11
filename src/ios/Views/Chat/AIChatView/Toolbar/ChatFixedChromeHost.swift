@@ -378,44 +378,13 @@ final class NagramChatFixedChromeHost: UIView {
     /// title pill can dematerialize in place with its own content instead of a
     /// second glass capsule drawn over the live one.
     var titleContentBuilder: (() -> AnyView)?
-    private var titleExitMask: CALayer?
 
-    /// Reserve the side buttons (including their glass) when the live row has
-    /// to supply the outgoing title because a morph could not be built.
+    /// Protect the outgoing title from overlap with a clipped Home title
+    /// while the gesture is still interactive.
     var titleExitBand: CGRect {
         let inset = NagramChatFixedChromeMetrics.horizontalPadding
             + NagramChatFixedChromeMetrics.capsuleDiameter + 4.0
         return bounds.insetBy(dx: min(inset, bounds.width * 0.5), dy: 0)
-    }
-
-    func setTitleExitOpacity(_ opacity: CGFloat) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        guard opacity < 1 else {
-            if let titleExitMask, layer.mask === titleExitMask { layer.mask = nil }
-            titleExitMask = nil
-            return
-        }
-        let band = titleExitBand
-        guard band.width > 0 else { return }
-        let mask = titleExitMask ?? CALayer()
-        if titleExitMask == nil {
-            for _ in 0..<3 {
-                let strip = CALayer()
-                strip.backgroundColor = UIColor.black.cgColor
-                mask.addSublayer(strip)
-            }
-            titleExitMask = mask
-            layer.mask = mask
-        }
-        guard let strips = mask.sublayers, strips.count == 3 else { return }
-        mask.frame = bounds
-        strips[0].frame = CGRect(x: 0, y: 0, width: band.minX - bounds.minX, height: bounds.height)
-        strips[1].frame = band.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
-        strips[1].opacity = Float(opacity)
-        strips[2].frame = CGRect(x: band.maxX - bounds.minX, y: 0,
-                                 width: bounds.maxX - band.maxX, height: bounds.height)
     }
 
     private(set) var isAttachedToNavigation: Bool = false
@@ -502,41 +471,7 @@ final class NagramChatFixedChromeHost: UIView {
         layoutChrome(in: nav)
     }
 
-    /// The fixed title does not travel with the outgoing page. Retire it
-    /// at the actual button action, not after UIKit publishes a coordinator.
-    func performBackAction(_ action: () -> Void) {
-        guard let nav = installedNavigationController,
-              let chat = chatViewController, nav.topViewController === chat,
-              nav.viewControllers.count == 2, nav.transitionCoordinator == nil else {
-            action()
-            return
-        }
-        fadeTitleExitOut(duration: 0.18)
-        action()
-        // SwiftUI's dismiss can update the stack on a later turn. Only restore
-        // if the attempt did not leave this chat; successful pops detach it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self, weak nav, weak chat] in
-            guard let self, let nav, let chat, nav.topViewController === chat else { return }
-            self.setTitleExitOpacity(1)
-        }
-    }
-
-    /// Fade the outgoing title over the pop (a tap used to cut it in one
-    /// frame), leaving the mask so nothing resurrects it before hand-over.
-    func fadeTitleExitOut(duration: CFTimeInterval) {
-        setTitleExitOpacity(0)
-        guard let mask = titleExitMask, let strips = mask.sublayers, strips.count == 3 else { return }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 1
-        fade.toValue = 0
-        fade.duration = duration
-        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        strips[1].opacity = 0
-        strips[1].add(fade, forKey: "titleFadeOut")
-    }
-
     func detachFromNavigation() {
-        setTitleExitOpacity(1)
         isAttachedToNavigation = false
         removeFromSuperview()
     }
@@ -841,7 +776,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
         let view = ProbeView()
         view.currentKey = key
         view.onUnavailable = onUnavailable
-        view.configure(rootBuilder: { [weak view] in makeRoot(probe: view) }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: true)
+        view.configure(rootBuilder: { makeRoot() }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: true)
         return view
     }
 
@@ -851,7 +786,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
             return
         }
         uiView.currentKey = key
-        uiView.configure(rootBuilder: { [weak uiView] in makeRoot(probe: uiView) }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: false)
+        uiView.configure(rootBuilder: { makeRoot() }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: false)
         if uiView.window != nil, uiView.host == nil { uiView.setNeedsLayout() }
     }
 
@@ -880,17 +815,14 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
     /// The page's real row, evaluated inside the host. Environment is injected
     /// explicitly because a hosting controller outside the page's SwiftUI tree
     /// does not inherit any of it.
-    private func makeRoot(probe: ProbeView?) -> AnyView {
+    private func makeRoot() -> AnyView {
         let row = NagramChatFixedChromeGate(
             key: key,
             showsTrailing: showsTrailing,
             content: AnyView(
                 NagramChatFixedChromeRow(
                     showsTrailing: showsTrailing,
-                    onBack: { [weak probe] in
-                        if let host = probe?.host { host.performBackAction(onBack) }
-                        else { onBack() }
-                    },
+                    onBack: onBack,
                     title: { title },
                     trailing: { trailing }
                 )

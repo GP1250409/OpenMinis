@@ -2,7 +2,11 @@
 """Compile the actual accordion UIKit code and run a real simulator app."""
 import json,plistlib,subprocess,pathlib,sys
 root=pathlib.Path(__file__).resolve().parents[1]
+# Execute shipping pop/alpha methods before compiling the full UIKit fixture.
+subprocess.run([sys.executable, str(root/'scripts/accordion-tests/fixed_pop_regression.py')], check=True)
 out=root/'build/accordion-regression';out.mkdir(parents=True,exist_ok=True)
+fixed_pop_ui=out/'ProductionFixedPopUIKit.swift'
+subprocess.run([sys.executable, str(root/'scripts/accordion-tests/fixed_pop_regression.py'), '--emit-uikit', str(fixed_pop_ui)], check=True)
 app=out/'AccordionRegression.app';app.mkdir(exist_ok=True)
 ios=root/'src/ios/Views/ContentView/Sidebar'
 devices=json.loads(subprocess.check_output(['xcrun','simctl','list','devices','available','-j']))['devices']
@@ -112,7 +116,7 @@ subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5',
  str(ios/'FloatingSidebarSurface.swift'), str(ios/'SidebarNavigationChrome.swift'),
  str(ios.parent/'Support/NagramOptics.swift'), str(ios.parent/'Support/LiquidGlassSurface.swift'), str(ios.parent/'Support/LiquidGlassPopoverMenu.swift'),
  str(ios.parent/'Support/NagramGroupedListStyle.swift'), str(ios.parent/'Support/NagramSettingsChrome.swift'),
- str(chat_toolbar/'ChatFixedChromeHost.swift'), str(chat_chrome_leaves),
+ str(chat_toolbar/'ChatFixedChromeHost.swift'), str(chat_chrome_leaves), str(fixed_pop_ui),
  str(root/'src/ios/Providers/OpenAI/SpeedTier.swift'),
  str(paint_source), str(row_source), str(header_source), str(wrapped_source),
  str(root/'scripts/accordion-tests/WrappedRowGeometryTests.swift'),

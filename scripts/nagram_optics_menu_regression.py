@@ -1452,7 +1452,8 @@ def check_fixed_chrome_contracts():
          and 'restoreHomeBarButtons()' in settings_chrome
          and 'DispatchQueue.main.asyncAfter(deadline: .now() + 1.6)' in settings_chrome,
          'Home <-> Chat handover is one transaction on UIKit completion (commit and cancel), with the 1.6s cap as a fallback only'),
-        ('CATransaction.setDisableActions(true)\n        hideHomeBarButtons(in: nav.navigationBar)\n        host.layoutChrome(in: nav)\n' in settings_chrome
+        ('private func takeFixedChromeOwnership(_ host: NagramChatFixedChromeHost, in nav: UINavigationController) {\n        fixedChromeHost = host\n        refreshFixedChromeSuppression(in: nav)' in settings_chrome
+         and 'guard isFixedChromeTransition else { return }\n        CATransaction.begin()\n        CATransaction.setDisableActions(true)' in settings_chrome
          and 'host.isHidden = fixedChromeReleaseMorphView != nil' in settings_chrome,
          'Home chrome leaves and the fixed Chat row arrives inside a single CATransaction'),
         # No new geometry/alpha scanning for the chat row.
