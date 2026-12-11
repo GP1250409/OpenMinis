@@ -119,6 +119,11 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-11｜补齐 MOD UIKit 模拟器回归的设置手势依赖（基线 `b2c9762`）
+
+- Run `48696946967` 在 `MOD UIKit regression tests` 的独立 Swift 编译阶段失败：编译清单有 `NagramSettingsChrome.swift`，但漏了其新增依赖 `SettingsSwipeBackPolicy.swift` 和 `SettingsSwipeBackChrome.swift`。
+- 在 `scripts/minismod_accordion_regression.py` 中添加两份生产源文件；不跳过回归，不改运行时行为。点按返回时标题延迟退场的问题留在后续独立修复。
+
 ### 2026-12-11｜内容区手势覆盖首页、设置、WebApp；紧凑提示单行（基线 `185b16b`）
 
 - iPhone 首页普通内容右滑松手打开设置；设置根页跟手关闭，子页跟手 pop。WebApp 内容随手指移动，松手回弹或关闭原有盖板；保留横滚、缩放及正在处理的选字手势。未注入网页脚本，纯 JS 手势无法保证完全识别。
