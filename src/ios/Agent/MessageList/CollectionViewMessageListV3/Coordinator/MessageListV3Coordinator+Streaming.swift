@@ -266,6 +266,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 // until Did/interrupt: no pin, and no re-arm — a re-arm would
                 // keep a timer alive for the whole flight.
                 if self.statusBarScrollToTop.isActive { return }
+                if self.hasKeyboardBottomPin { return }
                 let isTracking = self.viewController?.collectionView?.isTracking ?? false
                 if !StatusBarScrollToTopPolicy.allowsCoalescedBottomPin(
                        isActive: self.statusBarScrollToTop.isActive,

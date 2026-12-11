@@ -157,6 +157,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     /// lifecycle's borrowed streaming/self-sizing flags or the watchdog.
     static func dismantleUIViewController(_ uiViewController: MessageListViewController,
                                           coordinator: Coordinator) {
+        coordinator.endKeyboardViewportFollow()
         coordinator.finishStatusBarScrollToTop(
             reason: .viewDisappear,
             offset: uiViewController.collectionView?.contentOffset.y)
@@ -191,6 +192,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         coord.onShareMessages = onShareMessages
         coord.maxContentWidth = maxContentWidth
         coord.ignoresBottomSafeArea = ignoresBottomSafeArea
+        coord.lastInputFocused = inputFocused
         if coord.usesCustomLegacyGlassBar != usesCustomLegacyGlassBar {
             coord.usesCustomLegacyGlassBar = usesCustomLegacyGlassBar
             coord.sheetOverlayHost?.rootView = SheetOverlayView(
@@ -223,8 +225,14 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             coord.composerLiveHeight = composerLiveHeight
             composerLiveHeight?.onChange = { [weak coord] in coord?.composerLiveHeightDidChange() }
         }
+        let previousCommittedHeight = coord.composerShrink.committed
         coord.composerShrink.noteCommitted(inputBarHeight)
-        let bottomPad: CGFloat = inputBarHeight + floatingBarHeight + 8 - coord.composerShrink.absorbed
+        if let height = coord.keyboardComposerHeight,
+           abs(height - inputBarHeight) <= 0.5 || abs(previousCommittedHeight - inputBarHeight) > 0.5 {
+            coord.keyboardComposerHeight = nil
+        }
+        coord.floatingBarHeightForKeyboard = floatingBarHeight
+        let bottomPad: CGFloat = (coord.keyboardComposerHeight ?? inputBarHeight) + floatingBarHeight + 8 - coord.composerShrink.absorbed
         let baseChanged = abs(coord.baseBottomInset - bottomPad) > 0.5
         if baseChanged {
             let cv = vc.collectionView!
@@ -239,7 +247,9 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             // Apply the base immediately so contentInset.bottom reflects the
             // new base before applySubViewportCompensation runs (which may
             // further inflate it). Compensation will overwrite if needed.
-            cv.contentInset.bottom = coord.effectiveBottomInsetBase(cv, rawBase: bottomPad)
+            if !coord.hasKeyboardBottomPin {
+                cv.contentInset.bottom = coord.effectiveBottomInsetBase(cv, rawBase: bottomPad)
+            }
             coord.lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
             // [T-inputbar-shrink-content-bump] Re-pin on BOTH directions, not just
             // growth.
@@ -263,7 +273,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             // 78pt short of the bottom). Shrink needs it to hide the clamp. The
             // follow-intent gate is unchanged, so a user who has scrolled away is
             // still never yanked to the bottom by a composer resize.
-            if coord.scrollMode == .autoScrolling || wasNearBottomBefore {
+            if !coord.hasKeyboardBottomPin && (coord.scrollMode == .autoScrolling || wasNearBottomBefore) {
                 if !wasSmaller {
                     AppLogger(category: "ScrollDiag").info("[ScrollDiag][baseInsetShrink] \(String(format: "%.2f", previousBase))→\(String(format: "%.2f", bottomPad)) inputBar=\(String(format: "%.2f", inputBarHeight)) offset=\(String(format: "%.1f", cv.contentOffset.y)) — re-pinning to hide the UIKit clamp")
                 }
@@ -311,14 +321,6 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         // no-ops when nothing is pending, so this is free on the happy path.
         if !vm.isLoadingSession && !vm.streamingUIUpdatesSuspended {
             coord.flushPendingSnapshotIfNeeded(caller: "updateUIVC-backstop")
-        }
-
-        if inputFocused != coord.lastInputFocused {
-            let wasNearBottom = coord.scrollMode == .autoScrolling && coord.isNearBottom()
-            coord.lastInputFocused = inputFocused
-            if wasNearBottom {
-                coord.armKeyboardBottomFollow()
-            }
         }
     }
 

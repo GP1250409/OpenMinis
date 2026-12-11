@@ -134,6 +134,11 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 #endif
 
+                if self.hasKeyboardBottomPin {
+                    self.vm?.contentSizeDeltaSignal.send(delta)
+                    return // The live keyboard pass will sample the new content size.
+                }
+
                 // Session load stability: keep pinning to bottom until layout settles.
                 // Use time-based deadline only — fire-count was too fragile on iPad
                 // where width changes (sidebar) and async image loads produce many

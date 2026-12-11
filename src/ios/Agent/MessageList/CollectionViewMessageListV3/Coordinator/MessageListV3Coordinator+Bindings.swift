@@ -34,6 +34,9 @@ extension CollectionViewMessageListV3.Coordinator {
         /// initial defaults nobody would otherwise ever update.
         func rebindViewModelIfNeeded(_ newVM: AIChatViewModel) {
             if let current = vm, current === newVM { return }
+            endKeyboardViewportFollow()
+            keyboardOwnedByComposer = false
+            keyboardComposerHeight = nil
             // [T-statusbar-native-scroll] A new view model can mean a session
             // switch; a flight from the old list must not gate the new one.
             finishStatusBarScrollToTop(reason: .sessionChange,

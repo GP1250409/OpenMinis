@@ -17,6 +17,23 @@
 
 import SwiftUI
 import UIKit
+
+// Keep the keyboard's temporary scroll range separate from the resting inset.
+enum KeyboardViewportGeometry {
+    static func follow(content: CGFloat, modelHeight: CGFloat, visibleHeight: CGFloat,
+                       base: CGFloat, safeBottom: CGFloat, top: CGFloat) -> (offset: CGFloat, reserve: CGFloat) {
+        let target = max(top, content - visibleHeight + base + safeBottom)
+        let reserve = max(0, modelHeight - visibleHeight)
+        return (target, reserve)
+    }
+}
+
+@MainActor
+final class KeyboardViewportTick: NSObject {
+    private let callback: (CADisplayLink) -> Void
+    init(_ callback: @escaping (CADisplayLink) -> Void) { self.callback = callback }
+    @objc func tick(_ link: CADisplayLink) { callback(link) }
+}
 import Combine
 import UniformTypeIdentifiers
 
@@ -384,95 +401,121 @@ extension CollectionViewMessageListV3.Coordinator {
             ignoresBottomSafeArea ? max(0, rawBase - cv.safeAreaInsets.bottom) : rawBase
         }
 
-        /// Register single-owner keyboard transition observers once per
-        /// attached collection view (`keyboardSubs` auto-cancels on deinit).
+        /// Follow the actual viewport presentation, not a guessed target read
+        /// from the SwiftUI host before its keyboard layout has landed.
         func installKeyboardTransitionObservers() {
             keyboardSubs.removeAll()
-            let nc = NotificationCenter.default
-            nc.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
-                .receive(on: RunLoop.main)
+            NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)
                 .sink { [weak self] note in
-                    self?.handleKeyboardWillChangeFrame(note)
-                }
-                .store(in: &keyboardSubs)
-            nc.publisher(for: UIResponder.keyboardDidShowNotification)
-                .receive(on: RunLoop.main)
-                .sink { [weak self] _ in
-                    self?.handleKeyboardDidSettle()
-                }
-                .store(in: &keyboardSubs)
-            nc.publisher(for: UIResponder.keyboardDidHideNotification)
-                .receive(on: RunLoop.main)
-                .sink { [weak self] _ in
-                    self?.handleKeyboardDidSettle()
+                    // UIKit posts local keyboard changes on the main thread.
+                    guard Thread.isMainThread else { return }
+                    MainActor.assumeIsolated { self?.beginKeyboardViewportFollow(note) }
                 }
                 .store(in: &keyboardSubs)
         }
 
-        /// Armed when `inputFocused` transitions while the user is pinned at
-        /// the bottom. Lets keyboard notifications own the follow-bottom move
-        /// with a safety fallback for hardware/undocked keyboards that never
-        /// emit `keyboardDidShow` / `keyboardDidHide`.
-        func armKeyboardBottomFollow() {
-            shouldFollowBottomOnKeyboardTransition = true
-            isKeyboardTransitionActive = true
-            keyboardFollowToken &+= 1
-            let token = keyboardFollowToken
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
-                guard let self, self.keyboardFollowToken == token else { return }
-                self.handleKeyboardDidSettle()
+        private func beginKeyboardViewportFollow(_ note: Notification) {
+            guard UIDevice.current.userInterfaceIdiom == .phone,
+                  let cv = viewController?.collectionView,
+                  let window = cv.window, window.isKeyWindow,
+                  window.windowScene?.activationState == .foregroundActive,
+                  !searchHidesComposer,
+                  note.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool != false,
+                  let from = note.userInfo?[UIResponder.keyboardFrameBeginUserInfoKey] as? CGRect,
+                  let to = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            if #available(iOS 16.1, *), let screen = note.object as? UIScreen, screen !== window.screen { return }
+            let fromY = window.convert(from, from: window.screen.coordinateSpace).minY
+            let toY = window.convert(to, from: window.screen.coordinateSpace).minY
+            let bottom = window.bounds.maxY
+            guard abs(min(fromY, bottom) - min(toY, bottom)) > 0.5 else { return }
+            let base = effectiveBottomInsetBase(cv, rawBase: baseBottomInset)
+            let resting = bottomRestingOffset(cv, bottomInsetBase: base)
+            let nearBottom = resting.map { $0 - cv.contentOffset.y < nearBottomThreshold } ?? isNearBottom()
+            let continuing = isKeyboardTransitionActive
+            let ownedBefore = lastInputFocused || keyboardOwnedByComposer || (continuing && keyboardSawComposerFocus)
+            keyboardIsHiding = toY >= bottom - 0.5
+            guard toY < bottom - 0.5 || ownedBefore else { return }
+            keyboardSawComposerFocus = ownedBefore
+            keyboardFollowsBottom = (continuing ? keyboardFollowsBottom : nearBottom)
+                && scrollMode == .autoScrolling && !statusBarScrollToTop.isActive
+                && !isAnimatingScrollToBottom && !cv.isTracking && !cv.isDecelerating
+            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+            keyboardFollowDeadline = CACurrentMediaTime() + max(0, duration) + 0.05
+            if keyboardDisplayLink == nil {
+                let target = KeyboardViewportTick { [weak self] link in
+                    guard let self else { link.invalidate(); return }
+                    self.followKeyboardViewport(at: link.timestamp)
+                }
+                let link = CADisplayLink(target: target, selector: #selector(KeyboardViewportTick.tick(_:)))
+                keyboardDisplayLink = link
+                link.add(to: .main, forMode: .common)
             }
         }
 
-        private func handleKeyboardWillChangeFrame(_ note: Notification) {
-            guard shouldFollowBottomOnKeyboardTransition,
-                  scrollMode == .autoScrolling,
-                  let cv = viewController?.collectionView,
-                  !cv.isTracking, !cv.isDecelerating else { return }
-            isKeyboardTransitionActive = true
-            let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval) ?? 0.25
-            let rawCurve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
-            let options = UIView.AnimationOptions(rawValue: rawCurve << 16).union([.beginFromCurrentState, .allowUserInteraction])
-            // Wait one runloop turn so SwiftUI/UIKit applies the keyboard-resized
-            // bounds & safeAreaInsets, then glide `contentOffset.y` along the
-            // keyboard's exact animation curve.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.shouldFollowBottomOnKeyboardTransition,
-                      self.scrollMode == .autoScrolling,
-                      let cv = self.viewController?.collectionView,
-                      !cv.isTracking, !cv.isDecelerating else { return }
-                self.handleSafeAreaInsetsChanged()
-                let rawBase = self.searchHidesComposer ? Self.searchBottomInset : self.baseBottomInset
-                let effectiveBase = self.effectiveBottomInsetBase(cv, rawBase: rawBase)
-                guard let target = self.bottomRestingOffset(cv, bottomInsetBase: effectiveBase),
-                      abs(cv.contentOffset.y - target) > 1.0 else { return }
-                if duration > 0.01 && !UIAccessibility.isReduceMotionEnabled {
-                    UIView.animate(withDuration: duration, delay: 0, options: options) {
-                        cv.contentOffset.y = target
+        func followKeyboardViewport(at time: CFTimeInterval) {
+            guard let cv = viewController?.collectionView, let window = cv.window,
+                  window.isKeyWindow, window.windowScene?.activationState == .foregroundActive,
+                  !searchHidesComposer else { endKeyboardViewportFollow(); return }
+            keyboardSawComposerFocus = keyboardSawComposerFocus || lastInputFocused
+            if keyboardSawComposerFocus && !keyboardIsHiding { keyboardOwnedByComposer = true }
+            let visibleHeight = cv.layer.presentation()?.bounds.height ?? cv.bounds.height
+            let finished = time >= keyboardFollowDeadline
+                && (abs(cv.bounds.height - visibleHeight) <= 0.5 || time >= keyboardFollowDeadline + 0.20)
+            if keyboardSawComposerFocus {
+                if scrollMode != .autoScrolling || cv.isTracking || cv.isDecelerating
+                    || statusBarScrollToTop.isActive || isAnimatingScrollToBottom {
+                    keyboardFollowsBottom = false
+                    removeKeyboardPresentationReserve(cv)
+                }
+                if keyboardFollowsBottom {
+                    if let live = composerLiveHeight?.value, live > 0, composerShrink.committed > 0 {
+                        keyboardComposerHeight = abs(live - composerShrink.committed) > 0.5 ? live : nil
+                        baseBottomInset = live + floatingBarHeightForKeyboard + 8 - composerShrink.absorbed
                     }
-                } else {
-                    cv.contentOffset.y = target
+                    let height = finished ? cv.bounds.height : visibleHeight
+                    let base = effectiveBottomInsetBase(cv, rawBase: baseBottomInset)
+                    lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
+                    // The hide animation can have a longer model viewport than the
+                    // onscreen viewport. Give UIKit enough scroll range to keep the anchor.
+                    let frame = KeyboardViewportGeometry.follow(
+                        content: cv.contentSize.height, modelHeight: cv.bounds.height,
+                        visibleHeight: height, base: base, safeBottom: cv.safeAreaInsets.bottom,
+                        top: -cv.adjustedContentInset.top)
+                    keyboardPresentationReserve = frame.reserve
+                    UIView.performWithoutAnimation {
+                        if abs(cv.contentInset.bottom - (base + frame.reserve)) > 0.5 {
+                            cv.contentInset.bottom = base + frame.reserve
+                        }
+                        if abs(frame.offset - cv.contentOffset.y) > 0.5 { cv.contentOffset.y = frame.offset }
+                    }
                 }
+            }
+            if finished {
+                if keyboardIsHiding { keyboardOwnedByComposer = false }
+                endKeyboardViewportFollow()
+                syncScrollFlags()
             }
         }
 
-        private func handleKeyboardDidSettle() {
-            let wasFollowing = shouldFollowBottomOnKeyboardTransition
-            isKeyboardTransitionActive = false
-            shouldFollowBottomOnKeyboardTransition = false
-            guard wasFollowing,
-                  scrollMode == .autoScrolling,
-                  let cv = viewController?.collectionView,
-                  !cv.isTracking, !cv.isDecelerating else { return }
-            handleSafeAreaInsetsChanged()
-            let rawBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
-            let effectiveBase = effectiveBottomInsetBase(cv, rawBase: rawBase)
-            guard let target = bottomRestingOffset(cv, bottomInsetBase: effectiveBase),
-                  abs(cv.contentOffset.y - target) > 1.5 else {
-                syncScrollFlags()
-                return
-            }
-            scrollToBottomNow(animated: true)
+        func endKeyboardViewportFollow() {
+            guard let link = keyboardDisplayLink else { return }
+            link.invalidate()
+            keyboardDisplayLink = nil
+            keyboardFollowsBottom = false
+            keyboardSawComposerFocus = false
+            if let cv = viewController?.collectionView { removeKeyboardPresentationReserve(cv) }
+            keyboardPresentationReserve = 0
+        }
+
+        private func removeKeyboardPresentationReserve(_ cv: UIScrollView) {
+            guard keyboardPresentationReserve > 0.5 else { return }
+            keyboardPresentationReserve = 0
+            let raw = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
+            cv.contentInset.bottom = effectiveBottomInsetBase(cv, rawBase: raw)
+        }
+
+        var hasKeyboardBottomPin: Bool {
+            isKeyboardTransitionActive && keyboardSawComposerFocus && keyboardFollowsBottom
         }
 
         /// Synchronously re-balances `cv.contentInset.bottom` at the exact
@@ -480,7 +523,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// on keyboard presentation/dismissal), keeping
         /// `cv.adjustedContentInset.bottom` invariant with zero bounce.
         func handleSafeAreaInsetsChanged() {
-            guard ignoresBottomSafeArea, let cv = viewController?.collectionView else { return }
+            guard !hasKeyboardBottomPin, ignoresBottomSafeArea, let cv = viewController?.collectionView else { return }
             let rawBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
             guard rawBase > 0 else {
                 lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
@@ -501,6 +544,7 @@ extension CollectionViewMessageListV3.Coordinator {
         @discardableResult
         func applySubViewportCompensation(caller: String = "?", forceRelax: Bool = false) -> Bool {
             guard let cv = viewController?.collectionView else { return false }
+            if hasKeyboardBottomPin { return false }
             let safeAreaTop = cv.safeAreaInsets.top
             // Use baseBottomInset (set by updateUIViewController) as the truth
             // for the non-compensated bottom. Reading cv.adjustedContentInset.bottom
@@ -594,7 +638,7 @@ extension CollectionViewMessageListV3.Coordinator {
             if StatusBarScrollToTopPolicy.allowsBottomPin(
                    isActive: statusBarScrollToTop.isActive,
                    isAutoScrolling: scrollMode == .autoScrolling,
-                   isAnimatingScrollToBottom: isAnimatingScrollToBottom || isKeyboardTransitionActive),
+                   isAnimatingScrollToBottom: isAnimatingScrollToBottom || hasKeyboardBottomPin),
                let target = bottomRestingOffset(cv, bottomInsetBase: bottomInsetBase),
                abs(cv.contentOffset.y - target) > 0.5 {
                 cv.contentOffset.y = target
@@ -639,7 +683,7 @@ extension CollectionViewMessageListV3.Coordinator {
             baseBottomInset += give
             if wasPlain { cv.contentInset.bottom = baseBottomInset }
             AppLogger(category: "ScrollDiag").info("[ScrollDiag][composerShrinkRelease] gave=\(String(format: "%.1f", give)) live=\(String(format: "%.1f", live)) committed=\(String(format: "%.1f", composerShrink.committed)) base=\(String(format: "%.1f", baseBottomInset))")
-            if scrollMode == .autoScrolling { scrollToBottomNow(animated: false) }
+            if scrollMode == .autoScrolling, !hasKeyboardBottomPin { scrollToBottomNow(animated: false) }
         }
 
         /// A pinned list just followed a composer shrink: `contentOffset` is
@@ -648,6 +692,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// while it runs is not fought, and presentation-only: nothing is laid
         /// out here (this is called from updateUIViewController).
         func glideContentDown(fromOffsetY oldY: CGFloat) {
+            guard !hasKeyboardBottomPin else { return }
             guard let cv = viewController?.collectionView, cv.window != nil,
                   !UIAccessibility.isReduceMotionEnabled,
                   !cv.isTracking, !cv.isDecelerating else { return }
