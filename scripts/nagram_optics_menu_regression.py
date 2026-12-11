@@ -777,7 +777,9 @@ def check_wiring_contracts():
          and 'struct NagramChatLegacyBarProbe: UIViewRepresentable' in settings_chrome
          and 'final class NagramChatLegacyBarHoldState: ObservableObject' in settings_chrome
          and 'NagramChatLegacyBarProbe(' in toolbar_host
-         and 'NagramMainNavPlatterInstaller()' in content_layout
+         and 'NagramMainNavPlatterInstaller(openHomeSettings:' in content_layout
+         and 'openSidebarSettings()' in content_layout
+         and 'SidebarSettingsCapsuleButton(onTap: openSidebarSettings)' in sidebar_toolbar
          and '.accessibilityIdentifier("home.nav.settings")' in sidebar_toolbar
          and '.accessibilityIdentifier("home.nav.tools")' in sidebar_toolbar,
          'Home <-> Chat NavigationStack runs NagramSettingsPlatterTransitionView for leading/trailing morphing and center title materialize/dematerialize without altering hidden nav bar invariants'),

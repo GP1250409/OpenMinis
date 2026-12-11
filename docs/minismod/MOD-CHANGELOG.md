@@ -119,6 +119,12 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-11｜点按返回首页保留设置按钮首击（父提交 `97af068`）
+
+- 复现路径：会话页点按返回，首页齿轮一出现立即点击，设置不打开；页面稳住后再点才生效。旧版仅在 `UINavigationBar.hitTest` 内解除持隐，覆盖不到父栏不可命中或真实工具栏正在挂载的窗口。
+- 仅在旧版玻璃紧凑栈、UIKit 已接受非交互会话返回且首页顶栏开始显现后，以真实齿轮静止区域挂载无视觉、无无障碍元素的临时触摸按钮。仅处理一次确实完成的 `touchUpInside`；如 UIKit 尚未交接，暂存意图，成功落地后走真实设置按钮共用的 `openSidebarSettings`。取消、离开前台、换页或销毁时不投递；完成后原生齿轮可命中则永远优先，临时热区最多再接受 0.25s（已按下的触摸可完成）。不合成触摸或修改视觉交接、侧滑、工具/闹钟、设置栈及原生玻璃。
+- 新增生产首击状态 15 项回归，保留整栏交接 52 项；接入必跑 MOD UIKit 门禁，模拟器夹具另测 5 项真实 UIButton 的事件接线。HIT 流程、设置首击与原位动画是否完整仍以真机复测为准。
+
 ### 2026-12-11｜修复整栏返回回归脚本的 macOS 编译（父提交 `0925aea`）
 
 - Run `48748817417` 在 `MOD UIKit regression tests` 的独立 Swift 测试编译阶段退出：macOS 的 Foundation 仅暴露 `CGRect` 声明，缺少坐标初始化器和 `minX` / `maxX`。`fixed_pop_regression.py` 按平台条件导入 `CoreGraphics`，保留 Linux 兼容；不改生产代码、不跳过任何测试。Linux 同一入口 52 项通过；macOS 和模拟器结果以新 CI 为准。

@@ -5134,10 +5134,15 @@ struct NagramChatTitleLayoutProbe: UIViewRepresentable {
 /// transitions morph `⚙️ <-> <`, `>_ <-> ...`, and materialize/dematerialize
 /// Chat's center title capsule on Nagram's 120Hz spring curves.
 struct NagramMainNavPlatterInstaller: UIViewRepresentable {
+    let openHomeSettings: () -> Void
+
     final class ProbeView: UIView {
         private weak var attachedNav: UINavigationController?
         private weak var coordinator: NagramMainNavPlatterCoordinator?
         private var retryToken: Int = 0
+        var openHomeSettings: (() -> Void)? {
+            didSet { coordinator?.openHomeSettings = openHomeSettings }
+        }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -5176,6 +5181,7 @@ struct NagramMainNavPlatterInstaller: UIViewRepresentable {
                 detach()
                 attachedNav = nav
                 coordinator = NagramMainNavPlatterCoordinator.ensureInstalled(on: nav)
+                coordinator?.openHomeSettings = openHomeSettings
             }
         }
 
@@ -5229,10 +5235,13 @@ struct NagramMainNavPlatterInstaller: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> ProbeView {
-        ProbeView()
+        let view = ProbeView()
+        view.openHomeSettings = openHomeSettings
+        return view
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
+        uiView.openHomeSettings = openHomeSettings
         if uiView.window != nil {
             uiView.syncAttachment()
         }
@@ -5258,6 +5267,62 @@ final class FixedChatChromePopGestureObserver: NSObject {
     @objc func popGestureStateChanged(_ recognizer: UIGestureRecognizer) {
         coordinator?.fixedChromePopGesture(changed: recognizer.state, in: nav)
     }
+}
+
+// A completed touch is consumed at most once, and cannot present Settings
+// before the destination has committed. Cancellation drops any queued tap.
+struct NagramHomeSettingsTapIntent {
+    private(set) var landed = false
+    private var queued = false
+    private var spent = false
+
+    mutating func touchUpInside() -> Bool {
+        guard !spent, !queued else { return false }
+        if landed { spent = true; return true }
+        queued = true
+        return false
+    }
+
+    mutating func finish(committed: Bool) -> Bool {
+        guard !spent, !landed else { return false }
+        guard committed else { queued = false; spent = true; return false }
+        landed = true
+        if queued { queued = false; spent = true; return true }
+        return false
+    }
+}
+
+/// A touch-only copy of the gear's hit target, above the animated navigation
+/// container (which UIKit may exclude from hit testing). It draws nothing and
+/// never forwards touch events or changes the visual ownership of the bar.
+@MainActor
+final class NagramHomeSettingsTapTarget: UIButton {
+    var shouldReceiveTouch: ((CGPoint, UIEvent?) -> Bool)?
+    var onTap: (() -> Void)?
+    var onAbandon: (() -> Void)?
+    var acceptsNewTouches = true
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+        isMultipleTouchEnabled = false
+        addTarget(self, action: #selector(tapped), for: .touchUpInside)
+        addTarget(self, action: #selector(abandoned), for: [.touchUpOutside, .touchCancel])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard acceptsNewTouches, event?.type == .touches, bounds.contains(point),
+              shouldReceiveTouch?(point, event) == true else { return nil }
+        return super.hitTest(point, with: event)
+    }
+
+    @objc private func tapped() { onTap?() }
+    @objc private func abandoned() { onAbandon?() }
 }
 
 /// Coordinates Nagram floating platter transitions (`⚙️ <-> <`, `>_ <-> ...`,
@@ -5344,6 +5409,11 @@ final class NagramMainNavPlatterCoordinator {
     // Non-nil only while our fixed row or release renderer covers a pop.
     // Suppress the parent, not UIKit's replaceable content subviews.
     private var fixedChromePopBarOriginalAlpha: CGFloat?
+    var openHomeSettings: (() -> Void)?
+    private weak var homeSettingsTapDestination: UIViewController?
+    private var homeSettingsTapTarget: NagramHomeSettingsTapTarget?
+    private var homeSettingsTapIntent = NagramHomeSettingsTapIntent()
+    private var homeSettingsTapToken: UInt = 0
     private weak var fixedChromeHomeTitleHomeView: UIView?
     private weak var fixedChromeHomeTitleChatView: UIView?
     private var fixedChromeHomeTitleLink: CADisplayLink?
@@ -5438,6 +5508,8 @@ final class NagramMainNavPlatterCoordinator {
     func teardown() {
         // Nothing may outlive the container: the reveal's link and view go
         // before the registry forgets this coordinator.
+        cancelHomeSettingsTap()
+        openHomeSettings = nil
         stopFixedChromeHomeTitleReveal()
         finishHandover()
         if let nav {
@@ -5451,6 +5523,7 @@ final class NagramMainNavPlatterCoordinator {
     }
 
     func prepareBeforePush(_ viewController: UIViewController, in nav: UINavigationController) {
+        cancelHomeSettingsTap()
         guard LiquidGlassLegacySettings.isEnabledNow else { return }
         guard nav.viewControllers.count == 1 else { return }
         captureHomeSlots(in: nav)
@@ -5458,6 +5531,8 @@ final class NagramMainNavPlatterCoordinator {
     }
 
     func prepareBeforeSetViewControllers(_ viewControllers: [UIViewController], in nav: UINavigationController) {
+        if let home = homeSettingsTapDestination,
+           viewControllers.count != 1 || viewControllers.first !== home { cancelHomeSettingsTap() }
         guard LiquidGlassLegacySettings.isEnabledNow else { return }
         if nav.viewControllers.count == 1 {
             captureHomeSlots(in: nav)
@@ -6023,7 +6098,8 @@ final class NagramMainNavPlatterCoordinator {
             refreshFixedChromeSuppression(in: nav)
             return
         }
-        // A leftover release morph belongs to the previous gesture session.
+        // A leftover release morph/touch belongs to the previous flight.
+        cancelHomeSettingsTap()
         stopFixedChromeReleaseMorph()
         // …and so does a leftover plain Home title.
         stopFixedChromeHomeTitleReveal()
@@ -6063,6 +6139,10 @@ final class NagramMainNavPlatterCoordinator {
             } else if !isInteractive {
                 // UIKit has accepted the pop; no speculative title animation on tap.
                 commitFixedChromePop(in: nav, fromDrag: false)
+                if fixedChromeReleaseMorphView != nil,
+                   let home = coordinator.viewController(forKey: .to), home === nav.viewControllers.first {
+                    homeSettingsTapDestination = home
+                }
             }
             refreshFixedChromeSuppression(in: nav)
             CATransaction.commit()
@@ -6234,6 +6314,7 @@ final class NagramMainNavPlatterCoordinator {
         isHoldingHomeBarChrome = false
         keepHomeNavBarSuppressed = false
         fixedChromeTransitionVC = nil
+        finishHomeSettingsTap(in: nav, committed: leavesChat)
 
         if leavesChat, let hosted {
             // Never remove hosted SwiftUI content inside the transition
@@ -6251,6 +6332,102 @@ final class NagramMainNavPlatterCoordinator {
                 }
             }
         }
+    }
+
+    // MARK: - First Home Settings tap during the last part of a button pop
+
+    private func currentHomeSettingsEndpoint(in nav: UINavigationController) -> UIViewController? {
+        guard let home = homeSettingsTapDestination,
+              nav.viewControllers.count == 1, nav.topViewController === home,
+              nav.presentedViewController == nil,
+              let window = nav.viewIfLoaded?.window, window.isKeyWindow,
+              window.windowScene?.activationState == .foregroundActive,
+              openHomeSettings != nil else { return nil }
+        return home
+    }
+
+    private func installHomeSettingsTapTarget(in nav: UINavigationController) {
+        guard homeSettingsTapTarget == nil, currentHomeSettingsEndpoint(in: nav) != nil,
+              let gear = cachedHomeSlots.first(where: { $0.identifier == "home.nav.settings" }),
+              let window = nav.view.window else { return }
+        let frame = nav.view.convert(gear.frameInNav, to: window)
+        guard !frame.isEmpty, window.bounds.contains(frame) else { return }
+        let target = NagramHomeSettingsTapTarget(frame: frame)
+        target.shouldReceiveTouch = { [weak self, weak nav, weak target] point, event in
+            guard let self, let nav, let target, self.homeSettingsTapTarget === target,
+                  self.currentHomeSettingsEndpoint(in: nav) != nil else { return false }
+            // At rest prefer UIKit's normal button. Probe the nav view, not
+            // the window (the latter would recurse back through this target).
+            if self.homeSettingsTapIntent.landed,
+               let hit = nav.view.hitTest(target.convert(point, to: nav.view), with: event),
+               hit.isDescendant(of: nav.navigationBar) {
+                var view: UIView? = hit
+                while let current = view, current !== nav.navigationBar {
+                    if let button = current as? NagramNavBarIconCapsuleButton.CapsuleButton,
+                       button.accessibilityIdentifier == "home.nav.settings", button.isEnabled {
+                        return false
+                    }
+                    view = current.superview
+                }
+            }
+            return true
+        }
+        target.onTap = { [weak self, weak nav, weak target] in
+            guard let self, let nav, let target, self.homeSettingsTapTarget === target else { return }
+            guard self.currentHomeSettingsEndpoint(in: nav) != nil else { self.cancelHomeSettingsTap(); return }
+            target.acceptsNewTouches = false
+            if self.homeSettingsTapIntent.touchUpInside() {
+                self.deliverHomeSettingsTap(in: nav)
+            }
+        }
+        target.onAbandon = { [weak self, weak target] in
+            guard let self, let target, self.homeSettingsTapTarget === target,
+                  self.homeSettingsTapIntent.landed, !target.acceptsNewTouches else { return }
+            self.cancelHomeSettingsTap()
+        }
+        homeSettingsTapTarget = target
+        window.addSubview(target)
+    }
+
+    private func finishHomeSettingsTap(in nav: UINavigationController, committed: Bool) {
+        guard committed, currentHomeSettingsEndpoint(in: nav) != nil else { cancelHomeSettingsTap(); return }
+        // The final display-link sample can be skipped on a very short pop.
+        installHomeSettingsTapTarget(in: nav)
+        if homeSettingsTapIntent.finish(committed: true) {
+            deliverHomeSettingsTap(in: nav)
+            return
+        }
+        // A bounded landing grace period handles UIKit rebuilding its toolbar.
+        // Native gear hits always win; only a touch already tracking may finish
+        // beyond this period. No delayed/synthetic tap is generated here.
+        let token = homeSettingsTapToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, self.homeSettingsTapToken == token else { return }
+            self.homeSettingsTapTarget?.acceptsNewTouches = false
+            if self.homeSettingsTapTarget?.isTracking != true { self.cancelHomeSettingsTap() }
+        }
+    }
+
+    private func deliverHomeSettingsTap(in nav: UINavigationController) {
+        homeSettingsTapTarget?.removeFromSuperview()
+        homeSettingsTapTarget = nil
+        let token = homeSettingsTapToken
+        // Present on the next main turn, not inside the UIKit stack callback.
+        DispatchQueue.main.async { [weak self, weak nav] in
+            guard let self, let nav, self.homeSettingsTapToken == token,
+                  !self.isFixedChromeTransition, self.currentHomeSettingsEndpoint(in: nav) != nil else { return }
+            let open = self.openHomeSettings
+            self.cancelHomeSettingsTap()
+            open?()
+        }
+    }
+
+    private func cancelHomeSettingsTap() {
+        homeSettingsTapToken &+= 1
+        homeSettingsTapTarget?.removeFromSuperview()
+        homeSettingsTapTarget = nil
+        homeSettingsTapDestination = nil
+        homeSettingsTapIntent = NagramHomeSettingsTapIntent()
     }
 
     // MARK: - Release morph (Chat -> Home, confirmed commit only)
@@ -6418,6 +6595,7 @@ final class NagramMainNavPlatterCoordinator {
               let homeView = fixedChromeHomeTitleHomeView,
               let chatView = fixedChromeHomeTitleChatView else { return }
         guard navView.window != nil else {
+            cancelHomeSettingsTap()
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             stopFixedChromeHomeTitleReveal()
@@ -6449,6 +6627,9 @@ final class NagramMainNavPlatterCoordinator {
             )
             morph.setOutgoingCenterOpacity(handoff.chat)
             reveal.alpha = handoff.home
+            // Only once incoming Home chrome has started to appear; while the
+            // glyph is still Back this hit target must not exist.
+            if handoff.home > 0 { installHomeSettingsTapTarget(in: nav) }
             return
         }
         let home = presentationRect(of: homeView, in: navView)

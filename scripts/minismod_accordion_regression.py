@@ -4,6 +4,7 @@ import json,plistlib,subprocess,pathlib,sys
 root=pathlib.Path(__file__).resolve().parents[1]
 # Execute shipping pop/alpha methods before compiling the full UIKit fixture.
 subprocess.run([sys.executable, str(root/'scripts/accordion-tests/fixed_pop_regression.py')], check=True)
+subprocess.run([sys.executable, str(root/'scripts/accordion-tests/home_settings_tap_regression.py')], check=True)
 out=root/'build/accordion-regression';out.mkdir(parents=True,exist_ok=True)
 fixed_pop_ui=out/'ProductionFixedPopUIKit.swift'
 subprocess.run([sys.executable, str(root/'scripts/accordion-tests/fixed_pop_regression.py'), '--emit-uikit', str(fixed_pop_ui)], check=True)

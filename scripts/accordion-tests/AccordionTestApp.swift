@@ -95,8 +95,29 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
               "initial Search layout remains native until Home measures its own bar")
     }
 
+    func testHomeSettingsTapTarget() {
+        let target = NagramHomeSettingsTapTarget(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+        var taps = 0
+        var cancelled = 0
+        target.onTap = { taps += 1 }
+        target.onAbandon = { cancelled += 1 }
+        target.shouldReceiveTouch = { _, _ in true }
+        check(target.hitTest(CGPoint(x: 22, y: 22), with: nil) == nil,
+              "Home Settings bridge ignores non-touch hit tests")
+        check(!target.isAccessibilityElement && target.accessibilityElementsHidden,
+              "Home Settings bridge does not expose a duplicate accessibility button")
+        target.sendActions(for: .touchDown)
+        check(taps == 0, "touch down cannot present Settings")
+        target.sendActions(for: .touchUpOutside)
+        target.sendActions(for: .touchCancel)
+        check(taps == 0 && cancelled == 2, "drag-out or cancelled touch does not present Settings")
+        target.sendActions(for: .touchUpInside)
+        check(taps == 1, "only a completed inside touch requests Settings")
+    }
+
     func runTests() {
         testFixedPopUIKitParent { self.check($0, $1) }
+        testHomeSettingsTapTarget()
         let layout = AccordionCollectionLayout()
         let cv = UICollectionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), collectionViewLayout: layout)
         layout.sections = [spec("p", count: 2, folder: false), spec("a", count: 4700), spec("b", count: 10)]

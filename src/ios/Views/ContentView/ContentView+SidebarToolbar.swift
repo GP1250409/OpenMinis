@@ -347,9 +347,7 @@ extension ContentView {
                         .modifier(LiquidGlassNavBarPillChrome())
                 }
             } else {
-                SidebarSettingsCapsuleButton(onTap: {
-                    activeToolSheet = .settings
-                })
+                SidebarSettingsCapsuleButton(onTap: openSidebarSettings)
                 .accessibilityIdentifier("home.nav.settings")
             }
         }
@@ -381,6 +379,10 @@ extension ContentView {
                 )
             }
         }
+    }
+
+    func openSidebarSettings() {
+        activeToolSheet = .settings
     }
 
     private func sidebarToolsGlassMenuSections() -> [LiquidGlassMenuSection] {

@@ -97,7 +97,10 @@ extension ContentView {
                 }
         }
         .background(
-            NagramMainNavPlatterInstaller()
+            NagramMainNavPlatterInstaller(openHomeSettings: {
+                guard !isSelecting, activeToolSheet == nil else { return }
+                openSidebarSettings()
+            })
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         )
