@@ -119,6 +119,12 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-11｜会话内容区跟手右滑返回（基线 `01ca8ea`）
+
+- 参考 `NextAlone/Nagram-iOS@4680227`：`NavigationContainer` 允许 `.right`（`rightEdge + rightCenter`），因此支持内容区起滑；识别器默认边缘 `16pt` 不是总热区。
+- 在紧凑 iPhone 会话栈移植独立的公开 UIKit 百分比交互 pop：非系统边缘的内容区按水平意图接管，随手指移动；松手完成或回弹，系统取消永不提交。原生左缘返回不替换，设置、WebApp 与首页入口不扩成全页。
+- 明确排除 Markdown 代码卡和表格（不靠 `contentSize` 猜测），保留横向分页/横滑、输入与选字、行操作及录音优先。涉及 `ChatSwipeBack*`、现有会话栈接线和表格/代码附件。
+
 ### 2026-12-11｜首页与 WebApp 左缘手势（基线 `678bc42`，前序 `f1ff2c8`）
 
 - 紧凑 iPhone 首页左缘右滑打开现有设置，搜索、多选、会话页及导航转场期间禁用；原入口保留。
