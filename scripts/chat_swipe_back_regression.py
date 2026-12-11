@@ -174,8 +174,10 @@ print("chat swipe back: gesture arbitration")
 check("defersToHorizontalContent" in gesture and "defersToHorizontalContent" in policy,
       "horizontally scrollable children keep the drag")
 check("rowDeclaresSwipeActions" in gesture, "row swipe actions are detected")
-check("responds(to: #selector(UICollectionViewDelegate.collectionView(_:trailingSwipeActionsConfigurationForItemAt:))" in gesture,
-      "collection-view swipe actions are a declaration check only")
+for path in (GESTURE, ROOT / "src/ios/Views/ContentView/Support/SettingsSwipeBackChrome.swift",
+             ROOT / "src/ios/Views/ContentView/Support/HomeSettingsEdgeSwipe.swift"):
+    check("SwipeActionsConfigurationForItemAt:" not in read(path),
+          f"{path.name}: no non-existent collection delegate selectors")
 check("responds(to: #selector(UITableViewDelegate.tableView(_:trailingSwipeActionsConfigurationForRowAt:))" in gesture,
       "table-view swipe actions are a declaration check only")
 check("func collectionView(_ collectionView: UICollectionView, trailingSwipeActionsConfigurationForItemAt" not in gesture,
@@ -225,6 +227,7 @@ allowed = {
     "src/ios/Views/ContentView/Support/SettingsSwipeBackChrome.swift",
     "src/ios/Views/ContentView/Support/SettingsSwipeBackPolicy.swift",
     "src/ios/Views/Settings/SettingsSheet.swift",
+    "src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift",
     "src/ios/WebApp/WebAppWebViewController.swift",
 }
 unexpected = {

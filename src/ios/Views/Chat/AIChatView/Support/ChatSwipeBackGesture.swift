@@ -581,10 +581,6 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
             // Horizontal pager / sideways list / code block keeps the drag.
             return true
         }
-        if let collectionView = view as? UICollectionView,
-           rowDeclaresSwipeActions(collectionView, pointInNav: point, in: navView) {
-            return true
-        }
         if let tableView = view as? UITableView,
            rowDeclaresSwipeActions(tableView, pointInNav: point, in: navView) {
             return true
@@ -596,14 +592,6 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
     /// gesture; where a list declares them for the touched row, the pop never
     /// starts. `responds(to:)` is only a declaration check, the configuration
     /// closure is never invoked.
-    private func rowDeclaresSwipeActions(_ collectionView: UICollectionView, pointInNav point: CGPoint, in navView: UIView) -> Bool {
-        guard let delegate = collectionView.delegate else { return false }
-        let local = collectionView.convert(point, from: navView)
-        guard collectionView.indexPathForItem(at: local) != nil else { return false }
-        return delegate.responds(to: #selector(UICollectionViewDelegate.collectionView(_:trailingSwipeActionsConfigurationForItemAt:)))
-            || delegate.responds(to: #selector(UICollectionViewDelegate.collectionView(_:leadingSwipeActionsConfigurationForItemAt:)))
-    }
-
     private func rowDeclaresSwipeActions(_ tableView: UITableView, pointInNav point: CGPoint, in navView: UIView) -> Bool {
         guard let delegate = tableView.delegate else { return false }
         let local = tableView.convert(point, from: navView)

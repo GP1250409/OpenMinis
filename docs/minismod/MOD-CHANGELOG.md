@@ -119,6 +119,11 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-11｜修复 UIKit 手势编译与首页滚动指示条（基线 `4f7667a`）
+
+- Run `48698613659` 在 `MOD UIKit regression tests` 失败：`UICollectionViewDelegate` 没有列表行滑动操作的两个 selector。清理设置根页、会话/设置子页和首页三处引用。保留 UITableView 合法的声明检查；UICollectionView 通过横向滚动与已接管的子手势仲裁，不调用配置闭包。
+- 原生首页滚动指示条关闭 UIKit 的额外安全区调整，单独按导航栏与可见搜索槽定位；搜索展开且位于顶端时以搜索槽下的首分区为起点，不改内容 inset、偏移或分区布局。Swift 与回归本地校验，实际位置待真机。
+
 ### 2026-12-11｜补齐 MOD UIKit 模拟器回归的设置手势依赖（基线 `b2c9762`）
 
 - Run `48696946967` 在 `MOD UIKit regression tests` 的独立 Swift 编译阶段失败：编译清单有 `NagramSettingsChrome.swift`，但漏了其新增依赖 `SettingsSwipeBackPolicy.swift` 和 `SettingsSwipeBackChrome.swift`。

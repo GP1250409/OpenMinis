@@ -164,10 +164,6 @@ enum SettingsSwipeBackHitTest {
            rowDeclaresSwipeActions(tableView) {
             return true
         }
-        if let collectionView = view as? UICollectionView,
-           rowDeclaresSwipeActions(collectionView) {
-            return true
-        }
         return false
     }
 
@@ -178,12 +174,6 @@ enum SettingsSwipeBackHitTest {
         guard let delegate = tableView.delegate else { return false }
         return delegate.responds(to: #selector(UITableViewDelegate.tableView(_:trailingSwipeActionsConfigurationForRowAt:)))
             || delegate.responds(to: #selector(UITableViewDelegate.tableView(_:leadingSwipeActionsConfigurationForRowAt:)))
-    }
-
-    private static func rowDeclaresSwipeActions(_ collectionView: UICollectionView) -> Bool {
-        guard let delegate = collectionView.delegate else { return false }
-        return delegate.responds(to: #selector(UICollectionViewDelegate.collectionView(_:trailingSwipeActionsConfigurationForItemAt:)))
-            || delegate.responds(to: #selector(UICollectionViewDelegate.collectionView(_:leadingSwipeActionsConfigurationForItemAt:)))
     }
 
     /// A descendant recognizer that already claimed the touch wins, except for

@@ -246,6 +246,8 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         collection.alwaysBounceVertical = true
         collection.keyboardDismissMode = .onDrag
         collection.contentInsetAdjustmentBehavior = .never
+        // The full-bleed list already measures its chrome in viewport points.
+        collection.automaticallyAdjustsScrollIndicatorInsets = false
         collection.register(AccordionHostingCell.self, forCellWithReuseIdentifier: "row")
         liveBottomCapView.isUserInteractionEnabled = false
         liveBottomCapView.backgroundColor = .clear
@@ -383,7 +385,6 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
             let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
             collection.contentInset.top = newTop
             collection.contentInset.bottom = bottom
-            collection.scrollIndicatorInsets = UIEdgeInsets(top: newTop, left: 0, bottom: bottom, right: 0)
             updateSearchClearanceMinHeight(navTop: navTop, bottom: bottom)
             if wasAtRestTop || wasAtExpandedTop {
                 // Nagram-style default-hidden top search bar: rest at `-navTop`
@@ -540,7 +541,21 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
     }
 
+    /// The indicator track starts at the first visible list area, not at a
+    /// second application of the scroll content's safe-area/search inset.
+    private func updateScrollIndicatorTrack() {
+        let searchSlot = topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0
+        let scrolled = max(0, collection.contentOffset.y + collection.adjustedContentInset.top)
+        let visibleSearch = topSearchActive ? searchSlot : max(0, searchSlot - scrolled)
+        let insets = UIEdgeInsets(top: max(0, collection.contentInset.top - searchSlot) + visibleSearch,
+                                  left: 0, bottom: collection.contentInset.bottom, right: 0)
+        if collection.verticalScrollIndicatorInsets != insets {
+            collection.verticalScrollIndicatorInsets = insets
+        }
+    }
+
     private func updateTopSearchBarProgress() {
+        updateScrollIndicatorTrack()
         guard isViewLoaded else { return }
         defer { layoutNativeTopFeather() }
         guard topSearchBarEnabled else {
@@ -593,7 +608,6 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         if abs(collection.contentInset.top - top) > 0.5 || abs(collection.contentInset.bottom - bottom) > 0.5 {
             collection.contentInset.top = top
             collection.contentInset.bottom = bottom
-            collection.scrollIndicatorInsets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
             // Keep the initial top-rest position flush below the nav bar when
             // `safeAreaInsets.top` / nav bar geometry settles across early passes.
             if restored, (wasAtRestTop || wasAtExpandedTop || !userHasInteractedWithScroll),

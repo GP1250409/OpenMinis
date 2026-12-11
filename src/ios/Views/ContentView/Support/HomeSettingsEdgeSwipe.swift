@@ -94,9 +94,6 @@ struct HomeSettingsEdgeSwipe: UIViewRepresentable {
                 if let scroll = view as? UIScrollView, scroll.isScrollEnabled,
                    scroll.isPagingEnabled || scroll.alwaysBounceHorizontal
                    || ChatSwipeBackPolicy.defersToHorizontalContent(contentSize: scroll.contentSize, boundsSize: scroll.bounds.size) { return true }
-                if let collection = view as? UICollectionView,
-                   let delegate = collection.delegate,
-                   delegate.responds(to: #selector(UICollectionViewDelegate.collectionView(_:leadingSwipeActionsConfigurationForItemAt:))) { return true }
                 if let table = view as? UITableView,
                    let delegate = table.delegate,
                    delegate.responds(to: #selector(UITableViewDelegate.tableView(_:leadingSwipeActionsConfigurationForRowAt:))) { return true }
