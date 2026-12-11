@@ -62,6 +62,10 @@ methods = '\n'.join(method(n) for n in (
 # under test above is extracted byte-for-byte from the production coordinator.
 swift = r'''
 import Foundation
+// Darwin Foundation can expose only opaque CoreGraphics declarations.
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 final class Layer {
     var opacityAnimation = false
     func animation(forKey: String) -> Bool? { opacityAnimation ? true : nil }

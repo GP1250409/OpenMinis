@@ -119,6 +119,10 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-11｜修复整栏返回回归脚本的 macOS 编译（父提交 `0925aea`）
+
+- Run `48748817417` 在 `MOD UIKit regression tests` 的独立 Swift 测试编译阶段退出：macOS 的 Foundation 仅暴露 `CGRect` 声明，缺少坐标初始化器和 `minX` / `maxX`。`fixed_pop_regression.py` 按平台条件导入 `CoreGraphics`，保留 Linux 兼容；不改生产代码、不跳过任何测试。Linux 同一入口 52 项通过；macOS 和模拟器结果以新 CI 为准。
+
 ### 2026-12-11｜点按 / 已提交侧滑复用整栏交接，父栏对称恢复（父提交 `c6154c3`）
 
 - 点按不再在 dismiss 前单独遮掉/定时淡掉旧标题；UIKit 接受非交互 pop 与确认侧滑提交后，都调用 `commitFixedChromePop`，复用已有 `startFixedChromeReleaseMorph` 绘制会话/首页两侧胶囊；中央首页标题固定在缓存的静止位置，按同一次页面 settle 的进度淡入，取消侧滑不启动提交动画。
