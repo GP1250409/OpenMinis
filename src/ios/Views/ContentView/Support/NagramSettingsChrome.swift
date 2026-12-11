@@ -4419,6 +4419,13 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     private(set) var activeInteraction: UIPercentDrivenInteractiveTransition?
     private weak var presentedVC: UIViewController?
     private weak var panGesture: UIPanGestureRecognizer?
+    /// [T-settings-content-swipe-back] The Settings root's follow-the-finger pan.
+    /// Installed by `adoptSettingsContentDrag()` (called from
+    /// `SettingsSwipeBackRootMarker`), never for the browser full-screen route.
+    private weak var contentPan: SettingsSwipeBackPanRecognizer?
+    private var pendingLockTargets: [UIScrollView] = []
+    private var lockedScrollViews: [UIScrollView] = []
+    private var lockedContentOffsets: [CGPoint] = []
     var onDidDismiss: (() -> Void)?
 
     func attach(to viewController: UIViewController) {
@@ -4438,8 +4445,95 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
             view.removeGestureRecognizer(panGesture)
         }
         panGesture = nil
+        releaseSettingsContentDrag()
         presentedVC = nil
         activeInteraction = nil
+    }
+
+    // MARK: - Settings content drag
+
+    /// [T-settings-content-swipe-back] Swap the edge-weighted pan for the
+    /// validating one so a rightward drag anywhere on the settings root follows
+    /// the finger. The transition, the animator, the interactive
+    /// `dismiss(animated:)` and `onDidDismiss` stay exactly the same objects.
+    func adoptSettingsContentDrag() {
+        guard contentPan == nil, let vc = presentedVC, let view = vc.view else { return }
+        let pan = SettingsSwipeBackPanRecognizer(target: self, action: #selector(handleDismissPan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delaysTouchesBegan = false
+        pan.cancelsTouchesInView = false
+        pan.delegate = self
+        pan.vetoProvider = { [weak self] point in
+            self?.contentDragVeto(atStartPoint: point) ?? .noPresentedPage
+        }
+        pan.competingGestureProvider = { [weak self] point in
+            self?.hasCompetingGesture(atStartPoint: point) ?? true
+        }
+        contentPan = pan
+        panGesture?.isEnabled = false
+        view.addGestureRecognizer(pan)
+    }
+
+    func releaseSettingsContentDrag() {
+        if let contentPan, let view = contentPan.view {
+            view.removeGestureRecognizer(contentPan)
+        }
+        contentPan?.delegate = nil
+        contentPan = nil
+        panGesture?.isEnabled = true
+        pendingLockTargets = []
+        unlockScrollViews()
+    }
+
+    /// Veto for the content drag. The cover's own rules (root only, no child
+    /// presentation, no transition in flight, not RTL) come from the shared
+    /// policy; the hit-test walk adds the horizontal/editable precedence and
+    /// collects the scrollers to freeze while the dismissal runs.
+    private func contentDragVeto(atStartPoint point: CGPoint) -> SettingsSwipeBackVeto {
+        guard let vc = presentedVC, let view = vc.view, view.window != nil else { return .noWindow }
+        pendingLockTargets = []
+        var context = SettingsSwipeBackContext()
+        context.hasWindow = true
+        context.rightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        context.alreadyDriving = activeInteraction != nil
+        context.isRootPage = Self.canBeginRootDismiss(in: vc)
+        let verdict = SettingsSwipeBackPolicy.veto(context: context)
+        guard verdict == .none else { return verdict }
+        var lockTargets: [UIScrollView] = []
+        let hit = view.hitTest(point, with: nil)
+        if SettingsSwipeBackHitTest.isExcluded(hit, upTo: view, lockTargets: &lockTargets) {
+            return .excludedHit
+        }
+        pendingLockTargets = lockTargets
+        return .none
+    }
+
+    private func hasCompetingGesture(atStartPoint point: CGPoint) -> Bool {
+        guard let view = presentedVC?.view else { return true }
+        return SettingsSwipeBackHitTest.hasCompetingGesture(at: point, in: view, ignoring: contentPan)
+    }
+
+    private func lockScrollViews(_ scrollViews: [UIScrollView]) {
+        unlockScrollViews()
+        guard !scrollViews.isEmpty else { return }
+        lockedScrollViews = scrollViews
+        lockedContentOffsets = scrollViews.map(\.contentOffset)
+        for scrollView in scrollViews { scrollView.isScrollEnabled = false }
+    }
+
+    private func unlockScrollViews() {
+        guard !lockedScrollViews.isEmpty else { return }
+        for (index, scrollView) in lockedScrollViews.enumerated() {
+            scrollView.isScrollEnabled = true
+            guard index < lockedContentOffsets.count else { continue }
+            let original = lockedContentOffsets[index]
+            if abs(scrollView.contentOffset.x - original.x) > 0.5
+                || abs(scrollView.contentOffset.y - original.y) > 0.5 {
+                scrollView.setContentOffset(original, animated: false)
+            }
+        }
+        lockedScrollViews = []
+        lockedContentOffsets = []
     }
 
     /// True only when `viewController` is sitting at its root navigation screen
@@ -4471,6 +4565,13 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        // [T-settings-content-swipe-back] The content drag already judged the
+        // drag in `touchesMoved` (public, self-judged axis): never re-litigate
+        // it here, and never let UIKit begin it before that decision.
+        if let content = gestureRecognizer as? SettingsSwipeBackPanRecognizer {
+            guard content === contentPan else { return false }
+            return content.isFollowing && content.veto == .none
+        }
         guard gestureRecognizer === panGesture,
               let pan = gestureRecognizer as? UIPanGestureRecognizer,
               let vc = presentedVC,
@@ -4498,7 +4599,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         _ gestureRecognizer: UIGestureRecognizer,
         shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        guard gestureRecognizer === panGesture,
+        guard (gestureRecognizer === panGesture || gestureRecognizer === contentPan),
               let pan = gestureRecognizer as? UIPanGestureRecognizer,
               let vc = presentedVC,
               let view = vc.view,
@@ -4513,7 +4614,12 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        false
+        // [T-settings-content-swipe-back] Only the vertical scroller may run
+        // alongside the content drag: the dismissal locks it as soon as the
+        // drag is clearly horizontal, so a vertical scroll that wins first is
+        // left intact.
+        guard gestureRecognizer === contentPan else { return false }
+        return SettingsSwipeBackHitTest.isToleratedVerticalScrollerPan(otherGestureRecognizer)
     }
 
     @objc private func handleDismissPan(_ pan: UIPanGestureRecognizer) {
@@ -4526,6 +4632,12 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         switch pan.state {
         case .began:
             guard activeInteraction == nil, Self.canBeginRootDismiss(in: vc) else { return }
+            if pan === contentPan {
+                // Freeze the settings list under the drag: it must not scroll
+                // while the whole page follows the finger.
+                lockScrollViews(pendingLockTargets)
+                pendingLockTargets = []
+            }
             let interaction = UIPercentDrivenInteractiveTransition()
             interaction.completionCurve = .easeOut
             activeInteraction = interaction
@@ -4533,9 +4645,19 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         case .changed:
             activeInteraction?.update(progress)
         case .ended:
-            guard let interaction = activeInteraction else { return }
+            guard let interaction = activeInteraction else {
+                unlockScrollViews()
+                return
+            }
             activeInteraction = nil
-            let shouldFinish = (progress > 0.32 && vx >= -150.0) || vx > 650.0
+            let shouldFinish: Bool
+            if pan === contentPan {
+                // Same commit/cancel feel as the rest of the app's content
+                // swipes, decided by the shared policy layer.
+                shouldFinish = SettingsSwipeBackPolicy.release(progress: progress, velocityX: vx) == .commit
+            } else {
+                shouldFinish = (progress > 0.32 && vx >= -150.0) || vx > 650.0
+            }
             if shouldFinish {
                 interaction.completionSpeed = max(0.65, min(1.35, 1.0 - progress + 0.35))
                 interaction.finish()
@@ -4543,11 +4665,16 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
                 interaction.completionSpeed = 0.85
                 interaction.cancel()
             }
+            unlockScrollViews()
         case .cancelled, .failed:
-            guard let interaction = activeInteraction else { return }
+            guard let interaction = activeInteraction else {
+                unlockScrollViews()
+                return
+            }
             activeInteraction = nil
             interaction.completionSpeed = 0.85
             interaction.cancel()
+            unlockScrollViews()
         default:
             break
         }

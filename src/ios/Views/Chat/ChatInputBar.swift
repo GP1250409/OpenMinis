@@ -1463,9 +1463,26 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     /// `layoutSubviews` is the one place where the frame is authoritative, and
     /// UIKit calls it after every text mutation on every path — so doing the
     /// work here fixes all writers at once and is inherently order-safe.
+    var placeholderTop: NSLayoutConstraint?
+    var placeholderCenter: NSLayoutConstraint?
+
+    func alignPlaceholder(centered: Bool) {
+        guard let top = placeholderTop, let center = placeholderCenter,
+              center.isActive != centered || top.isActive == centered else { return }
+        if centered { top.isActive = false; center.isActive = true }
+        else { center.isActive = false; top.isActive = true }
+    }
+
+    var onPlaceholderWidthChange: ((UITextView) -> Void)?
+    private var lastPlaceholderWidth: CGFloat = 0
+
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
+        if abs(bounds.width - lastPlaceholderWidth) > 0.5 {
+            lastPlaceholderWidth = bounds.width
+            onPlaceholderWidthChange?(self)
+        }
         let shouldScroll = overflowsMaxHeight
         if isScrollEnabled != shouldScroll {
             isScrollEnabled = shouldScroll
@@ -1661,6 +1678,9 @@ struct PastableTextView: UIViewRepresentable {
     /// composer is empty. Empty (the default) keeps the static placeholder,
     /// so the other `PastableTextView` call sites are unaffected.
     var placeholderRotation: [String] = []
+    var singleLinePlaceholder = false
+    var centerPlaceholderVertically = false
+    var shortPlaceholder: String? = nil
     /// When true, the FIRST focus rotates as well. Set for sessions that
     /// already have messages, where the default placeholder has served its
     /// purpose and the hints are more useful than repeating it.
@@ -1710,6 +1730,9 @@ struct PastableTextView: UIViewRepresentable {
     func makeUIView(context: Context) -> PastableUITextView {
         let tv = PastableUITextView()
         tv.delegate = context.coordinator
+        tv.onPlaceholderWidthChange = { [weak coordinator = context.coordinator] textView in
+            coordinator?.refreshPlaceholderText(in: textView)
+        }
         tv.font = UIFont.systemFont(ofSize: FontSettings.shared.scaledChatInput(16.5))
         tv.textColor = ChatColors.primaryTextUIColor
         tv.tintColor = ChatColors.tintUIColor
@@ -1780,12 +1803,12 @@ struct PastableTextView: UIViewRepresentable {
         // against an unbounded width (one line, clipped), and a trailing
         // constraint alone still truncates at one line.
         let placeholderLabel = UILabel()
-        placeholderLabel.text = placeholder
+        placeholderLabel.text = singleLinePlaceholder ? (shortPlaceholder ?? placeholder) : placeholder
         placeholderLabel.font = UIFont.systemFont(ofSize: FontSettings.shared.scaledChatInput(16.5))
         placeholderLabel.textColor = ChatColors.placeholderTextUIColor
         placeholderLabel.tag = 999
-        placeholderLabel.numberOfLines = 0
-        placeholderLabel.lineBreakMode = .byWordWrapping
+        placeholderLabel.numberOfLines = singleLinePlaceholder ? 1 : 0
+        placeholderLabel.lineBreakMode = singleLinePlaceholder ? .byTruncatingTail : .byWordWrapping
         placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
         tv.addSubview(placeholderLabel)
         // Width is bound to the text view's own width rather than to a trailing
@@ -1800,9 +1823,11 @@ struct PastableTextView: UIViewRepresentable {
         // lands — no separate padding constant to keep in sync.
         NSLayoutConstraint.activate([
             placeholderLabel.leadingAnchor.constraint(equalTo: tv.leadingAnchor),
-            placeholderLabel.topAnchor.constraint(equalTo: tv.topAnchor),
             placeholderLabel.widthAnchor.constraint(equalTo: tv.widthAnchor),
         ])
+        tv.placeholderTop = placeholderLabel.topAnchor.constraint(equalTo: tv.topAnchor)
+        tv.placeholderCenter = placeholderLabel.centerYAnchor.constraint(equalTo: tv.frameLayoutGuide.centerYAnchor)
+        tv.alignPlaceholder(centered: centerPlaceholderVertically)
         placeholderLabel.isHidden = !text.isEmpty
 
         return tv
@@ -1981,6 +2006,9 @@ struct PastableTextView: UIViewRepresentable {
         // Sync placeholder
         if let label = tv.viewWithTag(999) as? UILabel {
             label.isHidden = !text.isEmpty
+            tv.alignPlaceholder(centered: centerPlaceholderVertically)
+            label.numberOfLines = singleLinePlaceholder ? 1 : 0
+            label.lineBreakMode = singleLinePlaceholder ? .byTruncatingTail : .byWordWrapping
             // [T-composer-hint-fit] Not while the usage line is on the label:
             // it carries its own (possibly shrunk) font, and assigning `font`
             // would flatten it — size and highlight. The coordinator re-fits it
@@ -2254,6 +2282,15 @@ struct PastableTextView: UIViewRepresentable {
         private var poolUsageFitWidth: CGFloat = 0
         private var poolUsageFitBase: CGFloat = 0
 
+        private func fittedPlaceholder(_ text: String, in textView: UITextView) -> String {
+            guard parent.singleLinePlaceholder, let fallback = parent.shortPlaceholder,
+                  let font = textView.font else { return text }
+            let width = textView.bounds.width
+            guard width > 0 else { return fallback }
+            let fits = !text.contains("\n") && (text as NSString).size(withAttributes: [.font: font]).width <= width
+            return fits ? text : fallback
+        }
+
         /// Put pool entry `index` on the label: a text entry in the input font,
         /// a usage page fitted and tinted like the transient usage line.
         private func applyPoolEntry(_ index: Int, to label: UILabel, in textView: UITextView, animated: Bool) {
@@ -2267,7 +2304,7 @@ struct PastableTextView: UIViewRepresentable {
                     label.accessibilityLabel = page.text
                 }
             } else {
-                let text = placeholderPool[min(index, placeholderPool.count - 1)]
+                let text = fittedPlaceholder(placeholderPool[min(index, placeholderPool.count - 1)], in: textView)
                 apply = {
                     // After an attributed assignment `label.font` is the
                     // (possibly shrunk) usage font; back to the input font.
@@ -2713,7 +2750,7 @@ struct PastableTextView: UIViewRepresentable {
                 applyPoolEntry(0, to: label, in: textView, animated: false)
                 return
             }
-            let text = pool[placeholderPoolIndex]
+            let text = fittedPlaceholder(pool[placeholderPoolIndex], in: textView)
             if label.text != text { label.text = text }
         }
 

@@ -112,8 +112,10 @@ check(".rightToLeft" in policy, "RTL keeps the native edges (explicit veto)")
 
 check("ChatSwipeBackInstaller" not in read(ROOT / "src/ios/Views/ContentView/ContentView+EmptyState.swift"),
       "other NavigationStacks (empty state) do not mount the swipe")
-check("ChatSwipeBackInstaller" not in read(ROOT / "src/ios/Views/Settings/SettingsSheet.swift"),
-      "Settings' own stack does not mount the swipe")
+check("ChatSwipeBackInstaller(allowSettingsStack: true)" in read(ROOT / "src/ios/Views/Settings/SettingsSheet.swift"),
+      "Settings opts in through its own installer, not the Home stack")
+check("allowSettingsStack && nav.viewControllers.count > 1" in gesture,
+      "Settings subpages pop while the root keeps separate dismissal")
 
 check("CodeBlockContainerView: UIView, ChatSwipeBackExcluded" in read(ROOT / "src/ios/Views/Chat/Markdown/Attachments/CodeBlockAttachment.swift"),
       "whole code card vetoes content swipe")
@@ -211,16 +213,27 @@ allowed = {
     "src/ios/Views/ContentView/ContentView+Layout.swift",
     "scripts/chat-swipe-back-tests/main.swift",
     "scripts/chat_swipe_back_regression.py",
+    "scripts/settings_swipe_back_regression.py",
+    "src/ios/MinisTests/Standalone/ComposerPlaceholderWrapTests.swift",
     "docs/minismod/HANDOFF-20261210-CHAT-SWIPE-BACK.md",
     "docs/minismod/MOD-CHANGELOG.md",
+    "src/ios/Localizable.xcstrings",
+    "src/ios/Views/Chat/AIChatView/AIChatView+ComposerControls.swift",
+    "src/ios/Views/Chat/ChatInputBar.swift",
+    "src/ios/Views/ContentView/Support/HomeSettingsEdgeSwipe.swift",
+    "src/ios/Views/ContentView/Support/NagramSettingsChrome.swift",
+    "src/ios/Views/ContentView/Support/SettingsSwipeBackChrome.swift",
+    "src/ios/Views/ContentView/Support/SettingsSwipeBackPolicy.swift",
+    "src/ios/Views/Settings/SettingsSheet.swift",
+    "src/ios/WebApp/WebAppWebViewController.swift",
 }
 unexpected = {
     path for path in changed_paths
-    if path not in allowed and not path.startswith("docs/") and not path.startswith("scripts/chat-swipe-back-tests")
+    if path not in allowed and not path.startswith("docs/") and not path.startswith(("scripts/chat-swipe-back-tests", "scripts/settings-swipe-back-tests"))
 }
 check(not unexpected, f"no unrelated file touched ({sorted(unexpected)})")
-check("src/ios/Views/ContentView/Support/NagramSettingsChrome.swift" not in changed_paths,
-      "glass coordinator file untouched")
+check("adoptSettingsContentDrag()" in chrome,
+      "settings root attaches its dismissal drag via the cover delegate")
 
 print("")
 if failures:

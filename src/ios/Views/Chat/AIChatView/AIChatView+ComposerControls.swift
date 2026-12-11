@@ -520,7 +520,7 @@ extension AIChatView {
             placeholderRotation: [
                 AppLocalized("Try @ to mention files for \(soulName) to read"),
                 AppLocalized("Type / for SKILLs and quick commands"),
-                AppLocalized("Try dragging text into the chat to send it"),
+                composerCompactEnabled ? AppLocalized("Drop text to send") : AppLocalized("Try dragging text into the chat to send it"),
                 AppLocalized("Long-press anywhere in a reply to select and copy it all"),
                 // Unlike the hints above, this one points at a Setting rather
                 // than an in-composer gesture, and so takes no soul name — the
@@ -532,6 +532,9 @@ extension AIChatView {
             // apply the hints to. In an empty session the default ("Message
             // <soul>…") is the one line that tells a new user what the field
             // is for, so it stays put until they have actually sent something.
+            singleLinePlaceholder: composerCompactEnabled,
+            centerPlaceholderVertically: composerCompactEnabled && !composerCompactState.isEditingLayout,
+            shortPlaceholder: AppLocalized("Message \(soulName)"),
             placeholderRotatesOnFirstFocus: !vm.messages.isEmpty,
             // [T-ios-context-usage-hint] One request per finished turn; the
             // Coordinator debounces and shows it for a few seconds.

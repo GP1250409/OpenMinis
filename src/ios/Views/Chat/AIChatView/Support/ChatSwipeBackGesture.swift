@@ -412,8 +412,11 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
     private var isReleasing = false
     var metrics: ChatSwipeBackMetrics = .standard
 
-    init(nav: UINavigationController) {
+    private let allowSettingsStack: Bool
+
+    init(nav: UINavigationController, allowSettingsStack: Bool = false) {
         self.nav = nav
+        self.allowSettingsStack = allowSettingsStack
         super.init()
         install(on: nav)
     }
@@ -481,7 +484,7 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         // Decided from the transition's own from/to (the stack may already be
         // mutated by the time UIKit asks). Chat -> Home, exactly: any other pop
         // (Home root, Settings stack, remote page) keeps the system animator.
-        return ChatSwipeBackScope.isChat(fromVC) && !ChatSwipeBackScope.isChat(toVC)
+        return allowSettingsStack || (ChatSwipeBackScope.isChat(fromVC) && !ChatSwipeBackScope.isChat(toVC))
     }
 
     func driverIfDriving(animator: UIViewControllerAnimatedTransitioning) -> UIPercentDrivenInteractiveTransition? {
@@ -504,9 +507,9 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         let top = nav.topViewController
         let below = nav.viewControllers.count == 2 ? nav.viewControllers.first : nil
         var context = ChatSwipeBackContext()
-        context.isChatDirectlyAboveHome = nav.viewControllers.count == 2
-            && ChatSwipeBackScope.isChat(top)
-            && (below.map { !ChatSwipeBackScope.isChat($0) } ?? false)
+        context.isChatDirectlyAboveHome = allowSettingsStack && nav.viewControllers.count > 1
+            || (nav.viewControllers.count == 2 && ChatSwipeBackScope.isChat(top)
+                && (below.map { !ChatSwipeBackScope.isChat($0) } ?? false))
         context.stackTransitionActive = nav.transitionCoordinator != nil || driver != nil || isReleasing
         context.modalPresented = nav.presentedViewController != nil
             || (top?.presentedViewController != nil)
@@ -685,7 +688,8 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
 
     private func beginInteractivePop() {
         guard let nav, driver == nil, !isReleasing else { return }
-        guard ChatSwipeBackScope.isChat(nav.topViewController), nav.viewControllers.count == 2 else {
+        guard (allowSettingsStack && nav.viewControllers.count > 1)
+                || (ChatSwipeBackScope.isChat(nav.topViewController) && nav.viewControllers.count == 2) else {
             return
         }
         lockScrollViews(pendingLockTargets)
@@ -797,9 +801,9 @@ enum ChatSwipeBackInstallation {
     nonisolated(unsafe) private static var controllerKey: UInt8 = 0
 
     @discardableResult
-    static func ensureInstalled(on nav: UINavigationController) -> ChatSwipeBackController {
+    static func ensureInstalled(on nav: UINavigationController, allowSettingsStack: Bool) -> ChatSwipeBackController {
         if let existing = controller(for: nav) { return existing }
-        let controller = ChatSwipeBackController(nav: nav)
+        let controller = ChatSwipeBackController(nav: nav, allowSettingsStack: allowSettingsStack)
         objc_setAssociatedObject(nav, &controllerKey, Box(controller), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return controller
     }
@@ -826,10 +830,12 @@ enum ChatSwipeBackInstallation {
 /// stack or the iPad split detail. Its only job is to find that navigation
 /// controller and keep the controller attached to it.
 struct ChatSwipeBackInstaller: UIViewRepresentable {
+    var allowSettingsStack = false
     final class ProbeView: UIView {
         private weak var attachedNav: UINavigationController?
         private var retryToken: Int = 0
         private var installedController: ChatSwipeBackController?
+        var allowSettingsStack = false
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -872,7 +878,7 @@ struct ChatSwipeBackInstaller: UIViewRepresentable {
             if attachedNav !== nav {
                 detach()
                 attachedNav = nav
-                installedController = ChatSwipeBackInstallation.ensureInstalled(on: nav)
+                installedController = ChatSwipeBackInstallation.ensureInstalled(on: nav, allowSettingsStack: allowSettingsStack)
             } else {
                 ChatSwipeBackInstallation.refreshDelegateWrap(on: nav)
             }
@@ -925,7 +931,11 @@ struct ChatSwipeBackInstaller: UIViewRepresentable {
         }
     }
 
-    func makeUIView(context: Context) -> ProbeView { ProbeView() }
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.allowSettingsStack = allowSettingsStack
+        return view
+    }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
         if uiView.window != nil { uiView.syncAttachment() }

@@ -94,11 +94,11 @@ if src.isEmpty {
     // the code does not have — a false red here would be worse than no check.
     print("  ⏭  source not readable from this sandbox — run the binary directly to include these")
 } else {
-    check("placeholder allows multiple lines", src.contains("placeholderLabel.numberOfLines = 0"))
+    check("compact placeholder is single-line, legacy can wrap", src.contains("placeholderLabel.numberOfLines = singleLinePlaceholder ? 1 : 0"))
     check("placeholder width is bound to the text view",
           src.contains("placeholderLabel.widthAnchor.constraint(equalTo: tv.widthAnchor)"))
     check("word wrapping is explicit",
-          src.contains("placeholderLabel.lineBreakMode = .byWordWrapping"))
+          src.contains("placeholderLabel.lineBreakMode = singleLinePlaceholder ? .byTruncatingTail : .byWordWrapping"))
 }
 
 print("\n\(failures == 0 ? "✅ ALL PASSED" : "❌ \(failures) FAILURE(S)")")
