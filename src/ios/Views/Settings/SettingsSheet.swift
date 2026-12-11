@@ -436,24 +436,6 @@ struct SettingsSheet: View {
             }
         }
         .modifier(NagramSettingsChrome())
-        .background {
-            // [T-settings-content-swipe-back] Nagram-style right-swipe across
-            // the whole settings page, phone only.
-            if UIDevice.current.userInterfaceIdiom == .phone {
-                // Root: upgrade the full-screen cover's dismissal pan to the
-                // follow-the-finger content drag. The cover keeps owning the
-                // transition, so `Done`, deep links and search are untouched.
-                SettingsSwipeBackRootMarker()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                // Pushed pages: pop 1:1 under the finger, exactly like chat.
-                // It vetoes itself at the root (nothing above it), so the two
-                // gestures can never run at the same time.
-                ChatSwipeBackInstaller(allowSettingsStack: true)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
         .appFontScale()
     }
 

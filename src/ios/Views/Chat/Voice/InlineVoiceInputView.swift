@@ -184,10 +184,6 @@ struct InlineVoiceInputView: View {
     /// the Spacer is already at 0, far below this cap.
     private static let expandedStatusSlack: CGFloat = 4
 
-    /// [T-ios-compact-voice-shell] Mic diameter in the thin shell. One size
-    /// below the legacy 60pt compact disc: the caller's bar is sized around its
-    /// own 34–42pt edge controls, and a 60pt disc would overflow it.
-    private static let compactShellMic: CGFloat = 48
     /// [T-composer-hint-carousel] Dwell time per page in the thin-shell label.
     private static let compactUsagePageInterval: TimeInterval = 1.7
 
@@ -197,7 +193,7 @@ struct InlineVoiceInputView: View {
     private var renderedExpanded: Bool { compactComposer ? false : expanded }
 
     private var micDiameter: CGFloat {
-        if compactComposer { return Self.compactShellMic }
+        if compactComposer { return ComposerCompactLayout.controlDiameter }
         return expanded ? Self.expandedMic : Self.compactMic
     }
 
@@ -1471,6 +1467,8 @@ struct InlineVoiceInputView: View {
                 }
             }
             .frame(width: micDiameter, height: micDiameter)
+            .frame(minWidth: compactComposer ? ComposerCompactLayout.hitSlot : nil,
+                   minHeight: compactComposer ? ComposerCompactLayout.hitSlot : nil)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)

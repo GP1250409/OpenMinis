@@ -502,7 +502,27 @@ final class NagramChatFixedChromeHost: UIView {
         layoutChrome(in: nav)
     }
 
+    /// The fixed title does not travel with the outgoing page. Retire it
+    /// at the actual button action, not after UIKit publishes a coordinator.
+    func performBackAction(_ action: () -> Void) {
+        guard let nav = installedNavigationController,
+              let chat = chatViewController, nav.topViewController === chat,
+              nav.viewControllers.count == 2, nav.transitionCoordinator == nil else {
+            action()
+            return
+        }
+        setTitleExitOpacity(0)
+        action()
+        // SwiftUI's dismiss can update the stack on a later turn. Only restore
+        // if the attempt did not leave this chat; successful pops detach it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self, weak nav, weak chat] in
+            guard let self, let nav, let chat, nav.topViewController === chat else { return }
+            self.setTitleExitOpacity(1)
+        }
+    }
+
     func detachFromNavigation() {
+        setTitleExitOpacity(1)
         isAttachedToNavigation = false
         removeFromSuperview()
     }
@@ -807,7 +827,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
         let view = ProbeView()
         view.currentKey = key
         view.onUnavailable = onUnavailable
-        view.configure(rootBuilder: { makeRoot() }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: true)
+        view.configure(rootBuilder: { [weak view] in makeRoot(probe: view) }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: true)
         return view
     }
 
@@ -817,7 +837,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
             return
         }
         uiView.currentKey = key
-        uiView.configure(rootBuilder: { makeRoot() }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: false)
+        uiView.configure(rootBuilder: { [weak uiView] in makeRoot(probe: uiView) }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: false)
         if uiView.window != nil, uiView.host == nil { uiView.setNeedsLayout() }
     }
 
@@ -846,14 +866,17 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
     /// The page's real row, evaluated inside the host. Environment is injected
     /// explicitly because a hosting controller outside the page's SwiftUI tree
     /// does not inherit any of it.
-    private func makeRoot() -> AnyView {
+    private func makeRoot(probe: ProbeView?) -> AnyView {
         let row = NagramChatFixedChromeGate(
             key: key,
             showsTrailing: showsTrailing,
             content: AnyView(
                 NagramChatFixedChromeRow(
                     showsTrailing: showsTrailing,
-                    onBack: onBack,
+                    onBack: { [weak probe] in
+                        if let host = probe?.host { host.performBackAction(onBack) }
+                        else { onBack() }
+                    },
                     title: { title },
                     trailing: { trailing }
                 )

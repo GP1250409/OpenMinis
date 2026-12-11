@@ -52,10 +52,6 @@ enum ComposerCompactLayout {
     /// inside the 27pt corner, not against the wall).
     static let editingFieldInset: CGFloat = 18
 
-    /// Widest the model capsule may grow before the model name truncates, so
-    /// it can never push "+", "/" or the trailing slot.
-    static let modelCapsuleMaxWidth: CGFloat = 190
-
     /// Visual inset of a control inside the 27pt corner: puts the control's
     /// centre on the corner arc's centre (27 - 34/2 = 10).
     static var controlInset: CGFloat { max(0, cornerRadius - controlDiameter / 2) }

@@ -24,10 +24,7 @@ import UIKit
 /// Container view for fenced code blocks that re-resolves its dynamic hairline
 /// `layer.borderColor` on `traitCollectionDidChange` and `didMoveToWindow`
 /// (mirroring `TableScrollView`).
-private final class CodeBlockContainerView: UIView, ChatSwipeBackExcluded {
-    // The whole card (including its header) keeps code selection and scrolling.
-    func chatSwipeBackExcluded(at point: CGPoint) -> Bool { true }
-
+private final class CodeBlockContainerView: UIView {
     var borderColorProvider: ((UITraitCollection) -> CGColor)?
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {

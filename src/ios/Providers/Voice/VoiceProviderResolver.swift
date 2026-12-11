@@ -171,7 +171,13 @@ final class VoiceOutputState: ObservableObject {
     }
     func disable() {
         VoiceLog.log("[VoiceOutputState] disable() → isEnabled=false")
-        activeController?.disableSpeech(resetSpeed: true)
+        if let controller = activeController {
+            controller.disableSpeech(resetSpeed: true)
+        } else {
+            stop()
+            VoiceOutputPreferences.speedMultiplier = 1.0
+            speechSpeed = 1.0
+        }
         isEnabled = false
     }
 

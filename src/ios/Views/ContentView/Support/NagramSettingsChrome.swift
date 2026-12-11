@@ -4419,13 +4419,6 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     private(set) var activeInteraction: UIPercentDrivenInteractiveTransition?
     private weak var presentedVC: UIViewController?
     private weak var panGesture: UIPanGestureRecognizer?
-    /// [T-settings-content-swipe-back] The Settings root's follow-the-finger pan.
-    /// Installed by `adoptSettingsContentDrag()` (called from
-    /// `SettingsSwipeBackRootMarker`), never for the browser full-screen route.
-    private weak var contentPan: SettingsSwipeBackPanRecognizer?
-    private var pendingLockTargets: [UIScrollView] = []
-    private var lockedScrollViews: [UIScrollView] = []
-    private var lockedContentOffsets: [CGPoint] = []
     var onDidDismiss: (() -> Void)?
 
     func attach(to viewController: UIViewController) {
@@ -4445,95 +4438,8 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
             view.removeGestureRecognizer(panGesture)
         }
         panGesture = nil
-        releaseSettingsContentDrag()
         presentedVC = nil
         activeInteraction = nil
-    }
-
-    // MARK: - Settings content drag
-
-    /// [T-settings-content-swipe-back] Swap the edge-weighted pan for the
-    /// validating one so a rightward drag anywhere on the settings root follows
-    /// the finger. The transition, the animator, the interactive
-    /// `dismiss(animated:)` and `onDidDismiss` stay exactly the same objects.
-    func adoptSettingsContentDrag() {
-        guard contentPan == nil, let vc = presentedVC, let view = vc.view else { return }
-        let pan = SettingsSwipeBackPanRecognizer(target: self, action: #selector(handleDismissPan(_:)))
-        pan.maximumNumberOfTouches = 1
-        pan.delaysTouchesBegan = false
-        pan.cancelsTouchesInView = false
-        pan.delegate = self
-        pan.vetoProvider = { [weak self] point in
-            self?.contentDragVeto(atStartPoint: point) ?? .noPresentedPage
-        }
-        pan.competingGestureProvider = { [weak self] point in
-            self?.hasCompetingGesture(atStartPoint: point) ?? true
-        }
-        contentPan = pan
-        panGesture?.isEnabled = false
-        view.addGestureRecognizer(pan)
-    }
-
-    func releaseSettingsContentDrag() {
-        if let contentPan, let view = contentPan.view {
-            view.removeGestureRecognizer(contentPan)
-        }
-        contentPan?.delegate = nil
-        contentPan = nil
-        panGesture?.isEnabled = true
-        pendingLockTargets = []
-        unlockScrollViews()
-    }
-
-    /// Veto for the content drag. The cover's own rules (root only, no child
-    /// presentation, no transition in flight, not RTL) come from the shared
-    /// policy; the hit-test walk adds the horizontal/editable precedence and
-    /// collects the scrollers to freeze while the dismissal runs.
-    private func contentDragVeto(atStartPoint point: CGPoint) -> SettingsSwipeBackVeto {
-        guard let vc = presentedVC, let view = vc.view, view.window != nil else { return .noWindow }
-        pendingLockTargets = []
-        var context = SettingsSwipeBackContext()
-        context.hasWindow = true
-        context.rightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
-        context.alreadyDriving = activeInteraction != nil
-        context.isRootPage = Self.canBeginRootDismiss(in: vc)
-        let verdict = SettingsSwipeBackPolicy.veto(context: context)
-        guard verdict == .none else { return verdict }
-        var lockTargets: [UIScrollView] = []
-        let hit = view.hitTest(point, with: nil)
-        if SettingsSwipeBackHitTest.isExcluded(hit, upTo: view, lockTargets: &lockTargets) {
-            return .excludedHit
-        }
-        pendingLockTargets = lockTargets
-        return .none
-    }
-
-    private func hasCompetingGesture(atStartPoint point: CGPoint) -> Bool {
-        guard let view = presentedVC?.view else { return true }
-        return SettingsSwipeBackHitTest.hasCompetingGesture(at: point, in: view, ignoring: contentPan)
-    }
-
-    private func lockScrollViews(_ scrollViews: [UIScrollView]) {
-        unlockScrollViews()
-        guard !scrollViews.isEmpty else { return }
-        lockedScrollViews = scrollViews
-        lockedContentOffsets = scrollViews.map(\.contentOffset)
-        for scrollView in scrollViews { scrollView.isScrollEnabled = false }
-    }
-
-    private func unlockScrollViews() {
-        guard !lockedScrollViews.isEmpty else { return }
-        for (index, scrollView) in lockedScrollViews.enumerated() {
-            scrollView.isScrollEnabled = true
-            guard index < lockedContentOffsets.count else { continue }
-            let original = lockedContentOffsets[index]
-            if abs(scrollView.contentOffset.x - original.x) > 0.5
-                || abs(scrollView.contentOffset.y - original.y) > 0.5 {
-                scrollView.setContentOffset(original, animated: false)
-            }
-        }
-        lockedScrollViews = []
-        lockedContentOffsets = []
     }
 
     /// True only when `viewController` is sitting at its root navigation screen
@@ -4565,13 +4471,6 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        // [T-settings-content-swipe-back] The content drag already judged the
-        // drag in `touchesMoved` (public, self-judged axis): never re-litigate
-        // it here, and never let UIKit begin it before that decision.
-        if let content = gestureRecognizer as? SettingsSwipeBackPanRecognizer {
-            guard content === contentPan else { return false }
-            return content.isFollowing && content.veto == .none
-        }
         guard gestureRecognizer === panGesture,
               let pan = gestureRecognizer as? UIPanGestureRecognizer,
               let vc = presentedVC,
@@ -4599,7 +4498,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         _ gestureRecognizer: UIGestureRecognizer,
         shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        guard (gestureRecognizer === panGesture || gestureRecognizer === contentPan),
+        guard gestureRecognizer === panGesture,
               let pan = gestureRecognizer as? UIPanGestureRecognizer,
               let vc = presentedVC,
               let view = vc.view,
@@ -4614,12 +4513,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        // [T-settings-content-swipe-back] Only the vertical scroller may run
-        // alongside the content drag: the dismissal locks it as soon as the
-        // drag is clearly horizontal, so a vertical scroll that wins first is
-        // left intact.
-        guard gestureRecognizer === contentPan else { return false }
-        return SettingsSwipeBackHitTest.isToleratedVerticalScrollerPan(otherGestureRecognizer)
+        false
     }
 
     @objc private func handleDismissPan(_ pan: UIPanGestureRecognizer) {
@@ -4632,12 +4526,6 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         switch pan.state {
         case .began:
             guard activeInteraction == nil, Self.canBeginRootDismiss(in: vc) else { return }
-            if pan === contentPan {
-                // Freeze the settings list under the drag: it must not scroll
-                // while the whole page follows the finger.
-                lockScrollViews(pendingLockTargets)
-                pendingLockTargets = []
-            }
             let interaction = UIPercentDrivenInteractiveTransition()
             interaction.completionCurve = .easeOut
             activeInteraction = interaction
@@ -4645,19 +4533,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         case .changed:
             activeInteraction?.update(progress)
         case .ended:
-            guard let interaction = activeInteraction else {
-                unlockScrollViews()
-                return
-            }
+            guard let interaction = activeInteraction else { return }
             activeInteraction = nil
-            let shouldFinish: Bool
-            if pan === contentPan {
-                // Same commit/cancel feel as the rest of the app's content
-                // swipes, decided by the shared policy layer.
-                shouldFinish = SettingsSwipeBackPolicy.release(progress: progress, velocityX: vx) == .commit
-            } else {
-                shouldFinish = (progress > 0.32 && vx >= -150.0) || vx > 650.0
-            }
+            let shouldFinish = (progress > 0.32 && vx >= -150.0) || vx > 650.0
             if shouldFinish {
                 interaction.completionSpeed = max(0.65, min(1.35, 1.0 - progress + 0.35))
                 interaction.finish()
@@ -4665,16 +4543,11 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
                 interaction.completionSpeed = 0.85
                 interaction.cancel()
             }
-            unlockScrollViews()
         case .cancelled, .failed:
-            guard let interaction = activeInteraction else {
-                unlockScrollViews()
-                return
-            }
+            guard let interaction = activeInteraction else { return }
             activeInteraction = nil
             interaction.completionSpeed = 0.85
             interaction.cancel()
-            unlockScrollViews()
         default:
             break
         }
@@ -5605,10 +5478,12 @@ final class NagramMainNavPlatterCoordinator {
     /// interactive swipe-back is in flight (UIKit's `viewWillLayoutSubviews`
     /// otherwise re-orders `navigationBar` to the front and resets bar button alpha).
     func syncDuringTransition(in nav: UINavigationController) {
-        // UIKit can publish the coordinator after the stack hook. Adopt a
-        // matching Chat -> Home pop on layout as well, whether tapped or dragged.
+        // [T-fixed-chat-chrome] UIKit's swipe-back never calls the stack hooks
+        // until it commits, so ownership is adopted from the real transition
+        // coordinator here, on every layout pass, before anything below can
+        // treat the drag as "resting chat" and let Home's chrome show through.
         if NagramChatFixedChromeSettings.isEnabledNow {
-            _ = adoptInFlightFixedChromeInteractivePop(in: nav, includeCommittedPop: true)
+            _ = adoptInFlightFixedChromeInteractivePop(in: nav)
         }
         if let platterView = activePlatterView {
             if platterView.frame != nav.view.bounds {
@@ -6094,7 +5969,7 @@ final class NagramMainNavPlatterCoordinator {
     /// container root that is not index 0, or a stack that changed shape early,
     /// still matches.
     @discardableResult
-    func adoptInFlightFixedChromeInteractivePop(in nav: UINavigationController, includeCommittedPop: Bool = false) -> Bool {
+    func adoptInFlightFixedChromeInteractivePop(in nav: UINavigationController) -> Bool {
         guard NagramChatFixedChromeSettings.isEnabledNow else { return false }
         if isFixedChromeTransition {
             // Already owning: nothing to adopt, just make sure the drag's
@@ -6103,7 +5978,7 @@ final class NagramMainNavPlatterCoordinator {
             return true
         }
         guard let coordinator = nav.transitionCoordinator,
-              coordinator.isInteractive || coordinator.initiallyInteractive || (includeCommittedPop && coordinator.isAnimated),
+              coordinator.isInteractive || coordinator.initiallyInteractive,
               let fromVC = coordinator.viewController(forKey: .from),
               let toVC = coordinator.viewController(forKey: .to),
               fromVC !== toVC else {
@@ -6184,12 +6059,11 @@ final class NagramMainNavPlatterCoordinator {
 
         let isInteractive = coordinator.isInteractive || coordinator.initiallyInteractive
 
-        // Both Chat -> Home paths use the same presentation-frame handoff.
-        // A button pop is already committed; a drag still waits for UIKit's
-        // release decision so a cancelled swipe never fades its real title.
-        if !isPush {
-            startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator,
-                                            startsCommitted: !isInteractive)
+        // Interactive Chat -> Home only: the arriving Home pane has no title
+        // while Home's bar is suppressed, so a plain one is revealed with it.
+        // A push, a programmatic pop and a resting page never build this.
+        if !isPush, isInteractive {
+            startFixedChromeHomeTitleReveal(in: nav, coordinator: coordinator)
         }
 
         coordinator.animate(alongsideTransition: nil) { [weak self, weak nav] context in
@@ -6508,7 +6382,7 @@ final class NagramMainNavPlatterCoordinator {
         }
     }
 
-    // MARK: - Home plain title reveal (Chat -> Home pop)
+    // MARK: - Home plain title reveal (Chat -> Home interactive pop only)
 
     /// A lightweight, non-interactive plain "Minis" title that follows the
     /// Home pane while a Chat -> Home swipe-back reveals it.
@@ -6523,8 +6397,9 @@ final class NagramMainNavPlatterCoordinator {
     /// mirrors that for the one piece of chrome the fixed row does not own.
     ///
     /// Deliberately narrow:
-    ///   * only Chat -> Home pops — never a push or a resting page;
-    ///     a button pop starts the committed title handoff immediately;
+    ///   * interactive Chat -> Home pops only (`fixedChromeIsPopping` plus a
+    ///     real interactive coordinator) — never a push, never a resting page,
+    ///     never a programmatic pop where the bar returns at once anyway;
     ///   * the native bar and its buttons are NOT unsuppressed: the reveal is a
     ///     separate view inserted *below* `navigationBar` (and therefore below
     ///     the fixed row, which stays frontmost), so a restored bar always
@@ -6538,15 +6413,14 @@ final class NagramMainNavPlatterCoordinator {
     ///   * RTL needs no special case: the clip comes from the actual endpoint
     ///     frames and the captured rect is in navigation coordinates.
     ///
-    /// Lifecycle: built when the pop is adopted, retired in UIKit's
+    /// Lifecycle: built when the interactive pop is adopted, retired in UIKit's
     /// completion transaction (commit and cancel alike), by the next transition,
     /// and by `finishHandover`. Every UIKit mutation is
     /// ordinary main-actor layout work; the view takes no touches and overrides
     /// no `hitTest`.
     private func startFixedChromeHomeTitleReveal(
         in nav: UINavigationController,
-        coordinator: UIViewControllerTransitionCoordinator,
-        startsCommitted: Bool
+        coordinator: UIViewControllerTransitionCoordinator
     ) {
         guard NagramChatFixedChromeSettings.isEnabledNow,
               isFixedChromeTransition,
@@ -6576,11 +6450,6 @@ final class NagramMainNavPlatterCoordinator {
         }
         fixedChromeHomeTitleHomeView = homeView
         fixedChromeHomeTitleChatView = chatView
-        if startsCommitted {
-            // A tap starts with the whole page visible. Use the container
-            // width, not the first sampled frame (UIKit may already be moving).
-            fixedChromeReleaseChatWidth = max(1, navView.bounds.width)
-        }
         // First frame now, so the reveal never trails the pages by a tick. A
         // step that already retired it (no live transition) builds no link.
         fixedChromeHomeTitleStep()

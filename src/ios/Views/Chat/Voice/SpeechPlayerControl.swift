@@ -607,16 +607,17 @@ struct SpeechPlayerControl: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(ChatColors.secondaryText)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text("Close"))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 1)
         .modifier(SpeechFloatingGlassSurface(shape: Capsule(), style: .pill))
-        // Drag to reposition. Highest priority so the outer tap-to-dismiss layer
-        // doesn't steal it.
-        .highPriorityGesture(dragGesture)
+        // Let child buttons win taps. A real drag still repositions the pill.
+        .simultaneousGesture(dragGesture)
     }
 
     // MARK: - Idle collapse

@@ -554,7 +554,7 @@ struct AIChatView: View {
     /// True when any sheet or fullScreenCover is presented (suppress auto-focus to avoid keyboard bugs).
     var hasOverlayPresented: Bool {
         showFileBrowser || showBrowserSheet || showTerminal || showCamera
-            || showPhotoPicker || showDocumentPicker || showModelPicker
+            || showPhotoPicker || showDocumentPicker || showModelPicker || showThinkingLevelSheet
     }
 
     /// Tracks whether this ChatView is the currently visible screen.
@@ -1231,7 +1231,9 @@ struct AIChatView: View {
             .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
             .presentationDetents([.large])
         }
-        .sheet(isPresented: $showThinkingLevelSheet) {
+        .sheet(isPresented: $showThinkingLevelSheet, onDismiss: {
+            restoreComposerFocusAfterModelPicker()
+        }) {
             ThinkingLevelSheetView(
                 currentLevel: vm.currentThinkingLevel,
                 availableLevels: vm.availableThinkingLevels,
@@ -1663,10 +1665,6 @@ struct AIChatView: View {
         }, onWillAppear: { [pageLeaveLatch] in
             pageLeaveLatch.markAppeared()
         }))
-        // [T-chat-content-swipe-back] Tells the content swipe-back gesture that
-        // this page is a chat page, so it only ever pops Chat -> Home. Kept
-        // outside the hook above so the hook's rationale stays attached to it.
-        .background(ChatSwipeBackScopeMarker())
         .onDisappear {
             isChatViewVisible = false
             CrashBreadcrumbs.record("page.hide",

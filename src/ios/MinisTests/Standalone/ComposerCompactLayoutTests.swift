@@ -175,8 +175,9 @@ check("its label is the model short name from SessionModelDisplay",
 check("it shows the thinking level only when the model offers one",
       controls.contains("let showsLevel = !vm.availableThinkingLevels.isEmpty")
       && controls.contains("vm.currentThinkingLevel.isEnabled || vm.currentModelSupportsReasoning"))
-check("long names truncate inside the capsule cap",
-      controls.contains("ComposerCompactLayout.modelCapsuleMaxWidth")
+check("the capsule has no fixed width and yields room to adjacent buttons",
+      !controls.contains("modelCapsuleMaxWidth")
+      && controls.contains("Spacer(minLength: 0).layoutPriority(-1)")
       && controls.contains(".truncationMode(.tail)"))
 check("the tap opens the picker from the composer",
       controls.contains("openModelPickerFromComposer()"))
@@ -215,6 +216,15 @@ check("restore puts the caret back only when it actually moved (no armed pending
       restoreFn.contains("if vm.inputCaret != restore.caret { vm.pendingCaret = restore.caret }"))
 check("restore re-focuses the composer", restoreFn.contains("inputFocused = true"))
 let capsuleFn = controls.components(separatedBy: "private var composerModelCapsule").dropFirst().first ?? ""
+check("model and thinking are separate buttons in the shared capsule",
+      capsuleFn.contains("Button(action: openModelPickerFromComposer)")
+      && capsuleFn.contains("if showsLevel {\n                Button {")
+      && capsuleFn.contains("showThinkingLevelSheet = true")
+      && chat.contains(".sheet(isPresented: $showThinkingLevelSheet, onDismiss: {"))
+let inlineVoice = source("Views/Chat/Voice/InlineVoiceInputView.swift")
+check("the compact center mic uses the adjacent buttons' diameter and hit slot",
+      inlineVoice.contains("if compactComposer { return ComposerCompactLayout.controlDiameter }")
+      && inlineVoice.contains("minHeight: compactComposer ? ComposerCompactLayout.hitSlot : nil"))
 check("no send anywhere in the capsule path",
       !capsuleFn.isEmpty && !capsuleFn.contains("performSend") && !capsuleFn.contains("performEnqueue"))
 

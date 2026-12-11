@@ -698,16 +698,15 @@ extension AIChatView {
                alignment: state.isEditingLayout ? .bottom : .center)
     }
 
-    /// Editing card's tool row: "+", "/", the model capsule, then the fixed
-    /// trailing slot. Same controls as the legacy row, one row lower, with the
-    /// mic and the send arrow collapsed into a single slot.
+    /// Editing card's tool row: attachment, model/effort, read aloud and the
+    /// trailing mic/send slot. Fixed circular controls keep their space first.
     var compactToolRow: AnyView {
         let state = composerCompactState
         let row = HStack(spacing: ComposerCompactLayout.toolRowSpacing) {
             attachmentMenuButton
             if vm.editingMessageIndex != nil { editExitButton }
             if state.showsModelCapsule { composerModelCapsule }
-            Spacer(minLength: 0)
+            Spacer(minLength: 0).layoutPriority(-1)
             compactRoundButton("speaker.wave.2", label: "Read replies", action: { readLatestComposerReply() })
                 .disabled(vm.messages.isEmpty)
             composerTrailingSlot
@@ -780,52 +779,60 @@ extension AIChatView {
         // thinking support grows no level label at all.
         let showsLevel = !vm.availableThinkingLevels.isEmpty
             && (vm.currentThinkingLevel.isEnabled || vm.currentModelSupportsReasoning)
-        return Button {
-            openModelPickerFromComposer()
-        } label: {
-            HStack(spacing: 4) {
-                Text(name)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(ChatColors.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    // Truncates first: the chevron and the level keep their
-                    // intrinsic width so the capsule can never push the
-                    // neighbouring controls.
-                    .layoutPriority(-1)
-                if showsLevel {
-                    Text(verbatim: "·")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(ChatColors.tertiaryText)
-                    Text(vm.currentThinkingLevel.displayName)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(ChatColors.secondaryText)
+        return HStack(spacing: 0) {
+            Button(action: openModelPickerFromComposer) {
+                HStack(spacing: 4) {
+                    Text(name)
                         .lineLimit(1)
-                        .fixedSize()
+                        .truncationMode(.tail)
+                    if !showsLevel { composerPickerChevron }
                 }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(ChatColors.tertiaryText)
-                    .accessibilityHidden(true)
+                .padding(.leading, 12)
+                .padding(.trailing, showsLevel ? 5 : 12)
+                .frame(minHeight: ComposerCompactLayout.hitSlot)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .frame(height: ComposerCompactLayout.controlDiameter)
-            .frame(maxWidth: ComposerCompactLayout.modelCapsuleMaxWidth, alignment: .leading)
-            .background(Capsule().fill(composerIconBg))
-            .overlay(Capsule().stroke(composerIconBorder, lineWidth: 0.5))
-            .frame(minWidth: ComposerCompactLayout.hitSlot, minHeight: ComposerCompactLayout.hitSlot)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Model", comment: "VoiceOver label for the model picker button"))
+            .accessibilityValue(Text(name))
+
+            if showsLevel {
+                Button {
+                    composerModelPickerRestore = ComposerFocusRestore(wasFocused: inputFocused, caret: vm.inputCaret)
+                    showThinkingLevelSheet = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(verbatim: "·").foregroundStyle(ChatColors.tertiaryText)
+                        Text(vm.currentThinkingLevel.displayName).lineLimit(1)
+                        composerPickerChevron
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.leading, 2)
+                    .padding(.trailing, 12)
+                    .frame(minHeight: ComposerCompactLayout.hitSlot)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .layoutPriority(1)
+                .accessibilityLabel(Text("Thinking Level"))
+                .accessibilityValue(Text(vm.currentThinkingLevel.displayName))
+            }
         }
-        .buttonStyle(.plain)
-        // [T-ios-voiceover-labels] One element, named like the navbar entry so
-        // VoiceOver hears the same control twice rather than two strangers.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Model", comment: "VoiceOver label for the model picker button"))
-        .accessibilityValue(Text(showsLevel
-            ? "\(name), \(vm.currentThinkingLevel.displayName)"
-            : name))
-        .accessibilityHint(Text("Opens the model picker", comment: "VoiceOver hint for the model picker button"))
-        .accessibilityAddTraits(.isButton)
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(ChatColors.secondaryText)
+        .background {
+            Capsule().fill(composerIconBg)
+                .overlay(Capsule().stroke(composerIconBorder, lineWidth: 0.5))
+                .frame(height: ComposerCompactLayout.controlDiameter)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var composerPickerChevron: some View {
+        Image(systemName: "chevron.down")
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(ChatColors.tertiaryText)
+            .accessibilityHidden(true)
     }
 
     /// [MOD composer-compact-20261210] Open the SAME picker sheet the navbar's
