@@ -161,6 +161,7 @@ struct AIChatView: View {
     var initialGroupId: String? = nil
     /// Optional one-shot startup handoff. Does not participate in layout or
     /// navigation; the parent can safely enqueue the deferred sidebar fetch.
+    private let onStackBack: (@MainActor () -> Void)?
     private let onLaunchChatReady: (@MainActor () -> Void)?
 
     private var launchChatIsReady: Bool {
@@ -205,12 +206,14 @@ struct AIChatView: View {
 
     init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil,
          initialGroupId: String? = nil, initialSession: ChatSession? = nil,
-         onLaunchChatReady: (@MainActor () -> Void)? = nil) {
+         onLaunchChatReady: (@MainActor () -> Void)? = nil,
+         onStackBack: (@MainActor () -> Void)? = nil) {
         self.sessionId = sessionId
         self.draftId = draftId
         self.remoteDeviceId = remoteDeviceId
         self.initialGroupId = initialGroupId
         self.onLaunchChatReady = onLaunchChatReady
+        self.onStackBack = onStackBack
         _titlePillSession = State(initialValue: initialSession)
         // [T-ios-aichatview-eager-cachedvm] Build the CachedViewModel INSIDE the
         // StateObject autoclosure so SwiftUI only constructs it the first time
@@ -859,7 +862,9 @@ struct AIChatView: View {
                                 isEnabled: true,
                                 key: chatToolbarKey,
                                 showsTrailing: !ChatNavMenuBarItem.isEnabled,
-                                onBack: { dismiss() },
+                                onBack: {
+                                    if let onStackBack { onStackBack() } else { dismiss() }
+                                },
                                 title: AnyView(chatNavPrincipalContent),
                                 trailing: AnyView(trailingMenu),
                                 onUnavailable: {

@@ -1439,7 +1439,9 @@ def check_fixed_chrome_contracts():
          and 'onUnavailable' in ai_chat,
          'AIChatView keeps only a non-interactive layout placeholder (plus banners) while the fixed host owns the row'),
         # Explicit back action: the hosted row never reads dismiss itself.
-        ('onBack: { dismiss() }' in ai_chat
+        ('if let onStackBack { onStackBack() } else { dismiss() }' in ai_chat
+         and 'view?.requestBack()' in fixed
+         and 'uiView.onBack = onBack' in fixed
          and 'let onBack: () -> Void' in fixed
          and 'NagramChatBackCapsuleButton(' in fixed
          and '@Environment(\\.dismiss)' not in fixed

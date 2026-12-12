@@ -5,6 +5,7 @@ root=pathlib.Path(__file__).resolve().parents[1]
 # Execute shipping pop/alpha methods before compiling the full UIKit fixture.
 subprocess.run([sys.executable, str(root/'scripts/accordion-tests/fixed_pop_regression.py')], check=True)
 subprocess.run([sys.executable, str(root/'scripts/accordion-tests/home_settings_tap_regression.py')], check=True)
+subprocess.run([sys.executable, str(root/'scripts/accordion-tests/chat_back_reliability_regression.py')], check=True)
 out=root/'build/accordion-regression';out.mkdir(parents=True,exist_ok=True)
 fixed_pop_ui=out/'ProductionFixedPopUIKit.swift'
 subprocess.run([sys.executable, str(root/'scripts/accordion-tests/fixed_pop_regression.py'), '--emit-uikit', str(fixed_pop_ui)], check=True)
@@ -109,7 +110,7 @@ usage_source.write_text('import SwiftUI\nstruct ProductionUsageCapsule: View {\n
 chat_toolbar=ios.parent.parent/'Chat/AIChatView/Toolbar'
 chat_toolbar_text=(chat_toolbar/'ChatToolbarHost.swift').read_text()
 chat_chrome_leaves=out/'ProductionChatChromeLeaves.swift'
-chat_chrome_leaves.write_text('import SwiftUI\nimport UIKit\n'+
+chat_chrome_leaves.write_text('import SwiftUI\nimport UIKit\nimport OSLog\n'+
     chat_toolbar_text[chat_toolbar_text.index('struct NavTitleKey:'):chat_toolbar_text.index('/// [T-ios-navbar-toolbar-host] Zero-footprint host')]+
     chat_toolbar_text[chat_toolbar_text.index('struct NagramChatBackCapsuleButton:'):chat_toolbar_text.index('/// [T-ios-navbar-uikit-menu] UIKit-owned replacement')])
 subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5','-O','-sdk',sdk,

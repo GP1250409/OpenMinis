@@ -129,9 +129,22 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
         check(taps == 1, "only a completed inside touch requests Settings")
     }
 
+    func testChatBackTouchTarget() {
+        let target = NagramChatBackCapsuleButton.BackButton(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+        var taps = 0
+        target.onTap = { taps += 1 }
+        target.sendActions(for: .touchDown)
+        target.sendActions(for: .touchCancel)
+        target.sendActions(for: .touchUpOutside)
+        check(taps == 0, "press, cancelled, and outside touch do not return from chat")
+        target.sendActions(for: .touchUpInside)
+        check(taps == 1, "completed inside touch invokes the fixed chat return exactly once")
+    }
+
     func runTests() {
         testFixedPopUIKitParent { self.check($0, $1) }
         testHomeSettingsTapTarget()
+        testChatBackTouchTarget()
         let layout = AccordionCollectionLayout()
         let cv = UICollectionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), collectionViewLayout: layout)
         layout.sections = [spec("p", count: 2, folder: false), spec("a", count: 4700), spec("b", count: 10)]

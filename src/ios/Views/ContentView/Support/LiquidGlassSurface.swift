@@ -21,6 +21,7 @@
 //
 
 import SwiftUI
+import OSLog
 import UIKit
 
 // MARK: - Settings
@@ -1071,7 +1072,13 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let nav = navController else { return false }
-            return nav.viewControllers.count > 1
+            let depth = nav.viewControllers.count
+            let transitioning = nav.transitionCoordinator != nil
+            let canBegin = depth > 1 && !transitioning
+            Logger(subsystem: "com.minismod", category: "ChatBack").info(
+                "native edge gate allow=\(canBegin) depth=\(depth) transitioning=\(transitioning)"
+            )
+            return canBegin
         }
     }
 

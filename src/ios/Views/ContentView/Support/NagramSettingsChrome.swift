@@ -16,6 +16,7 @@
 //
 
 import ObjectiveC
+import OSLog
 import SwiftUI
 import UIKit
 
@@ -5453,7 +5454,14 @@ final class FixedChatChromePopGestureObserver: NSObject {
     weak var nav: UINavigationController?
     weak var recognizer: UIGestureRecognizer?
 
+    private let backLog = Logger(subsystem: "com.minismod", category: "ChatBack")
+
     @objc func popGestureStateChanged(_ recognizer: UIGestureRecognizer) {
+        switch recognizer.state {
+        case .began, .ended, .cancelled, .failed:
+            backLog.info("native edge state=\(recognizer.state.rawValue) depth=\(self.nav?.viewControllers.count ?? 0)")
+        default: break
+        }
         coordinator?.fixedChromePopGesture(changed: recognizer.state, in: nav)
     }
 }

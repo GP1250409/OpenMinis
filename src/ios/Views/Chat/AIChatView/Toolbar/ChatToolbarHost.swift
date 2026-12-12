@@ -16,6 +16,7 @@ import AVFoundation
 import AVKit
 import Combine
 import GameController
+import OSLog
 import PhotosUI
 import QuickLook
 import QuickLook
@@ -359,6 +360,7 @@ struct NagramChatBackCapsuleButton: UIViewRepresentable {
     let onTap: () -> Void
 
     final class BackButton: UIButton, NagramChatLegacyEdgeCapsule {
+        private let backLog = Logger(subsystem: "com.minismod", category: "ChatBack")
         private let glassView = NagramGlassUIView()
         private let chevronView = UIImageView()
         private var highlightRecognizer: NagramHighlightGestureRecognizer?
@@ -393,6 +395,7 @@ struct NagramChatBackCapsuleButton: UIViewRepresentable {
             highlightRecognizer = rec
 
             addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+            addTarget(self, action: #selector(handleCancelledTouch), for: [.touchCancel, .touchUpOutside])
 
             themeObserver = NotificationCenter.default.addObserver(
                 forName: NagramOpticsThemeBridge.themeDidChangeNotification,
@@ -429,7 +432,12 @@ struct NagramChatBackCapsuleButton: UIViewRepresentable {
             return bounds.insetBy(dx: -pad, dy: -pad).contains(point)
         }
 
+        @objc private func handleCancelledTouch() {
+            backLog.info("back control touch cancelled or released outside")
+        }
+
         @objc private func handleTap() {
+            backLog.info("back control touchUpInside")
             onTap?()
         }
     }

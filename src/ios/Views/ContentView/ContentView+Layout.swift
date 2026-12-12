@@ -53,7 +53,8 @@ extension ContentView {
                         let parts = id.split(separator: ":", maxSplits: 2)
                         if parts.count == 3 {
                             AIChatView(sessionId: String(parts[2]), remoteDeviceId: String(parts[1]),
-                                       onLaunchChatReady: launchChatReadyHandler(for: id))
+                                       onLaunchChatReady: launchChatReadyHandler(for: id),
+                                       onStackBack: { popChatFromFixedBack(expectedID: id) })
                                 .id(id)
                         }
                     } else {
@@ -62,7 +63,8 @@ extension ContentView {
                         AIChatView(sessionId: isNew ? nil : id, draftId: isNew ? id : nil,
                                    initialGroupId: Self.extractGroupId(from: id),
                                    initialSession: initialSession,
-                                   onLaunchChatReady: launchChatReadyHandler(for: id))
+                                   onLaunchChatReady: launchChatReadyHandler(for: id),
+                                   onStackBack: { popChatFromFixedBack(expectedID: id) })
                             .id(id)
                             .onAppear {
                                 if currentStackSessionId != id {

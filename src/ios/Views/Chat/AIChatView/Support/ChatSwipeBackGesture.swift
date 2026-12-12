@@ -740,8 +740,9 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         driver.completionSpeed = speed
         if commit { driver.finish() } else { driver.cancel() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak driver] in
-            guard let self, let driver, self.driver === driver else { return }
-            self.transitionDidComplete()
+            guard let self, let driver, self.driver === driver,
+                  self.nav?.transitionCoordinator == nil else { return }
+            self.transitionDidComplete(reason: "settled without callback")
         }
     }
 
@@ -761,9 +762,9 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         let animator = ChatSwipeBackPopAnimator()
         animator.metrics = metrics
         let driver = ChatSwipeBackDriver()
-        animator.onCompleted = { [weak self, weak driver] _ in
+        animator.onCompleted = { [weak self, weak driver] committed in
             guard let self, let driver, self.driver === driver else { return }
-            self.transitionDidComplete()
+            self.transitionDidComplete(reason: committed ? "animator committed" : "animator cancelled")
         }
         driver.onStarted = { [weak self, weak driver] in
             guard let self, let driver, self.driver === driver else { return }
@@ -773,13 +774,25 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         activeAnimator = animator
         self.driver = driver
         feedChrome(.began)
-        nav.popViewController(animated: true)
+        let popped = nav.popViewController(animated: true)
+        guard self.driver === driver else { return }
+        if popped == nil, !driver.hasStarted {
+            transitionDidComplete(reason: "pop rejected")
+            return
+        }
+        // A UIKit completion is also authoritative if the custom animator was
+        // bypassed. Tie it to this driver so it cannot clear a newer swipe.
+        nav.transitionCoordinator?.animate(alongsideTransition: nil) { [weak self, weak driver] context in
+            guard let self, let driver, self.driver === driver else { return }
+            self.transitionDidComplete(reason: context.isCancelled ? "UIKit cancelled" : "UIKit committed")
+        }
         // Retry the shared chrome adoption after UIKit has published the coordinator.
         if driver.hasStarted, self.driver === driver, !isReleasing { feedChrome(.changed) }
         if !driver.hasStarted {
-            DispatchQueue.main.async { [weak self, weak driver] in
-                guard let self, let driver, self.driver === driver, !driver.hasStarted else { return }
-                self.transitionDidComplete()
+            DispatchQueue.main.async { [weak self, weak driver, weak nav] in
+                guard let self, let driver, self.driver === driver, !driver.hasStarted,
+                      nav?.transitionCoordinator == nil else { return }
+                self.transitionDidComplete(reason: "pop never started")
             }
         }
     }
@@ -792,12 +805,15 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         if let nav { NagramSettingsChromeBridge.chatContentSwipe(state, in: nav) }
     }
 
-    private func transitionDidComplete() {
-        feedChrome(.cancelled)
-        restoreDelegate()
+    private func transitionDidComplete(reason: String) {
+        // Invalidate the session before handing control back. A reentrant or
+        // late animator/driver callback no longer owns the current transition.
         driver = nil
         activeAnimator = nil
         isReleasing = false
+        feedChrome(.cancelled)
+        restoreDelegate()
+        log.info("content pop cleanup: \(reason, privacy: .public)")
     }
 
     // MARK: UIGestureRecognizerDelegate

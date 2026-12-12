@@ -215,7 +215,7 @@ check("pan.rawTranslation.x" in gesture and "recognizer.translation(in:" not in 
       "exact same touch origin drives intent and first update")
 check("onStarted" in gesture and "self.updateProgress(driver)" in gesture,
       "the accepted driver receives the initial progress from its start callback")
-check("feedChrome(.began)\n        nav.popViewController" in gesture
+check("feedChrome(.began)\n        let popped = nav.popViewController" in gesture
       and "chatContentSwipe" in chrome and "fixedChromePopGesture(changed: state" in chrome,
       "custom pan feeds the same fixed chrome lifecycle before UIKit pop")
 check(".curveLinear" in gesture and "driver.completionSpeed = speed" in gesture,

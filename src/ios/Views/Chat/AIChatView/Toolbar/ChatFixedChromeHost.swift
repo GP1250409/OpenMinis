@@ -35,6 +35,7 @@
 //  Map of the AIChatView files: AIChatView/AIChatView.swift.
 //
 
+import OSLog
 import SwiftUI
 import UIKit
 
@@ -579,6 +580,62 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
         /// Terminal fallback contract: at most one report per page lifetime,
         /// and only after the host was never installed.
         var onUnavailable: (() -> Void)?
+        // Kept outside the equality-gated document tree: a control in an
+        // unchanged row must still call the latest destination action.
+        var onBack: (() -> Void)?
+        private var backToken: UInt = 0
+        private var pendingBack: UInt?
+        private let backLog = Logger(subsystem: "com.minismod", category: "ChatBack")
+
+        func requestBack() {
+            guard pendingBack == nil else { return }
+            guard let nav = attachedNav, let owner = ownerVC, let host,
+                  ownsBackRow(host, owner: owner, in: nav) else {
+                backLog.info("tap dropped: departed fixed row")
+                return
+            }
+            guard let transition = nav.transitionCoordinator else {
+                deliverBack(host, owner: owner, in: nav)
+                return
+            }
+            backToken &+= 1
+            let token = backToken
+            pendingBack = token
+            let afterTransition: () -> Void = { [weak self, weak host, weak nav, weak owner] in
+                // UIKit can still report the finished coordinator inside its
+                // completion. Run after the transition's callbacks unwind.
+                DispatchQueue.main.async {
+                    guard let self, self.pendingBack == token else { return }
+                    self.pendingBack = nil
+                    guard let host, let owner, let nav else { return }
+                    self.deliverBack(host, owner: owner, in: nav)
+                }
+            }
+            if transition.animate(alongsideTransition: nil, completion: { _ in afterTransition() }) {
+                backLog.info("tap queued until transition completes")
+            } else {
+                // A coordinator that is already unwinding can refuse the
+                // registration. Both paths use the same one-shot token.
+                afterTransition()
+            }
+        }
+
+        private func ownsBackRow(_ host: NagramChatFixedChromeHost, owner: UIViewController, in nav: UINavigationController) -> Bool {
+            window != nil && attachedNav === nav && ownerVC === owner && self.host === host
+                && NagramChatFixedChromeRegistry.host(for: owner) === host
+        }
+
+        private func deliverBack(_ host: NagramChatFixedChromeHost, owner: UIViewController, in nav: UINavigationController) {
+            guard ownsBackRow(host, owner: owner, in: nav), nav.topViewController === owner,
+                  nav.viewControllers.count > 1, nav.transitionCoordinator == nil,
+                  nav.presentedViewController == nil, owner.presentedViewController == nil,
+                  let onBack else {
+                backLog.info("tap dropped: not current, presenting, or still transitioning")
+                return
+            }
+            backLog.info("tap dispatched")
+            onBack()
+        }
 
         func configure(rootBuilder: @escaping () -> AnyView, titleContentBuilder: (() -> AnyView)?, showsTrailing: Bool, force: Bool) {
             self.rootBuilder = rootBuilder
@@ -736,7 +793,10 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
             guard let host else { return }
             if let owner { NagramChatFixedChromeRegistry.unregister(host, for: owner) }
             host.detachFromNavigation()
-            if self.host === host { self.host = nil }
+            if self.host === host {
+                pendingBack = nil
+                self.host = nil
+            }
             attachedNav = nil
         }
 
@@ -776,7 +836,8 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
         let view = ProbeView()
         view.currentKey = key
         view.onUnavailable = onUnavailable
-        view.configure(rootBuilder: { makeRoot() }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: true)
+        view.onBack = onBack
+        view.configure(rootBuilder: { [weak view] in makeRoot(onBack: { [weak view] in view?.requestBack() }) }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: true)
         return view
     }
 
@@ -786,7 +847,8 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
             return
         }
         uiView.currentKey = key
-        uiView.configure(rootBuilder: { makeRoot() }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: false)
+        uiView.onBack = onBack
+        uiView.configure(rootBuilder: { [weak uiView] in makeRoot(onBack: { [weak uiView] in uiView?.requestBack() }) }, titleContentBuilder: { makeTitleContent() }, showsTrailing: showsTrailing, force: false)
         if uiView.window != nil, uiView.host == nil { uiView.setNeedsLayout() }
     }
 
@@ -815,7 +877,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
     /// The page's real row, evaluated inside the host. Environment is injected
     /// explicitly because a hosting controller outside the page's SwiftUI tree
     /// does not inherit any of it.
-    private func makeRoot() -> AnyView {
+    private func makeRoot(onBack: @escaping () -> Void) -> AnyView {
         let row = NagramChatFixedChromeGate(
             key: key,
             showsTrailing: showsTrailing,

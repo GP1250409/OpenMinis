@@ -290,6 +290,20 @@ extension ContentView {
     /// [T-nav-row-push-animation] `animated` lets ONE caller - a list row tap,
     /// see `switchToSession` - keep the system push animation. Everything else
     /// still commits inside a disabled-animation transaction, exactly as before.
+    /// SwiftUI owns this stack. Only remove the expected visible destination;
+    /// a late touch from an outgoing fixed row must not pop its successor.
+    func popChatFromFixedBack(expectedID: String) {
+        guard !isWideLayout, UIApplication.shared.applicationState == .active,
+              NavDiag.ids(navigationPath)?.last == expectedID else {
+            AppLogger(category: "ChatBack").info("route dropped (inactive, empty, or changed)")
+            return
+        }
+        var next = navigationPath
+        next.removeLast()
+        AppLogger(category: "ChatBack").info("route requested depth=\(navigationPath.count) -> \(next.count)")
+        commitNavigationPath(next, animated: true)
+    }
+
     private func commitNavigationPath(_ newPath: NavigationPath, animated: Bool = false,
                                       target: String? = nil,
                                       file: String = #fileID, line: Int = #line) {
