@@ -119,6 +119,12 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-12 · Sheet 后层圆角与长草稿回读（父 ccca365，独立候选）
+
+- `NagramGroupedListStyle.swift`：旧玻璃 iPhone 上，前层 38pt 不动；仅对已裁切、有圆角且缩窄、露顶的 presenting view / 上层容器按显示宽度折算半径，不修改 UIWindow。关闭前还原，取消关闭重套，关玻璃还原。未匹配 UIKit 宿主时不动。真机验模型选择、连续开关与取消拖退。
+- `ChatInputBar.swift`：只在溢出草稿手拖后抑制不变插入点的可见请求；不固定 offset。编辑、换选区、替换文本或失焦释放，输入法标记及 VoiceOver 放行；避免重复改色与滚动开关。真机验长中文停在开头、再输入、选区、上滑发送。
+- 新 `scripts/mod_sheet_readback_regression.py` 跑生产方法及替身；本地几何、回读、IME 分支、Swift 5/6 parse、Nagram 通过。无真机事件追踪，不能据此断言 UIKit 实际裁切层和自动定位路径；完整编译待 CI。
+
 ### 2026-12-12 · 持久化顺序、诊断隐私与设置竞争（候选，父 4acb160）
 
 - 独立后台快照可能乱序：共享 JSON 代次和 SQL 任务尾链，串接显式删除与恢复 diff，读回防旧；旧同步及恢复避免先报告后延迟发布。未改变合并优先级或引入跨库事务。

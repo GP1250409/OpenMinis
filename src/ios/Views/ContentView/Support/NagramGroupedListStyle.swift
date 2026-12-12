@@ -344,10 +344,24 @@ enum NagramGroupedListStyler {
         }
     }
 
+    private final class RearCorner {
+        weak var layer: CALayer?
+        let original: CGFloat
+        let applied: CGFloat
+        init(_ layer: CALayer, target: CGFloat) {
+            self.layer = layer
+            original = layer.cornerRadius
+            applied = target
+        }
+    }
+
     private final class SheetCornerBackup: NSObject {
         let originalRadius: CGFloat?
         let originalAdditionalTopInset: CGFloat
         var didApplyConcentricTopInset: Bool = false
+        var rearCorners: [RearCorner] = []
+        var settled = false
+
 
         init(originalRadius: CGFloat?, originalAdditionalTopInset: CGFloat) {
             self.originalRadius = originalRadius
@@ -447,6 +461,24 @@ enum NagramGroupedListStyler {
             on: UISheetPresentationController.self,
             original: #selector(UIPresentationController.containerViewWillLayoutSubviews),
             swizzled: #selector(UISheetPresentationController.nagramGrouped_containerViewWillLayoutSubviews),
+            from: UISheetPresentationController.self
+        )
+        swizzleInstanceMethod(
+            on: UISheetPresentationController.self,
+            original: #selector(UIPresentationController.presentationTransitionDidEnd(_:)),
+            swizzled: #selector(UISheetPresentationController.nagramGrouped_presentationTransitionDidEnd(_:)),
+            from: UISheetPresentationController.self
+        )
+        swizzleInstanceMethod(
+            on: UISheetPresentationController.self,
+            original: #selector(UIPresentationController.dismissalTransitionWillBegin),
+            swizzled: #selector(UISheetPresentationController.nagramGrouped_dismissalTransitionWillBegin),
+            from: UISheetPresentationController.self
+        )
+        swizzleInstanceMethod(
+            on: UISheetPresentationController.self,
+            original: #selector(UIPresentationController.dismissalTransitionDidEnd(_:)),
+            swizzled: #selector(UISheetPresentationController.nagramGrouped_dismissalTransitionDidEnd(_:)),
             from: UISheetPresentationController.self
         )
         swizzleInstanceMethod(
@@ -1071,7 +1103,69 @@ enum NagramGroupedListStyler {
         }
     }
 
+    // A page sheet rounds the foreground only. Match the *visible* radius
+    // of the UIKit-scaled presenter. Do not mask a window or touch descendants.
+    static func rearRadius(width: CGFloat, rendered: CGFloat, window: CGFloat,
+                           top: CGFloat, frontTop: CGFloat, target: CGFloat) -> CGFloat? {
+        guard width > 0, window > 0, rendered > window * 0.80,
+              rendered < window - 1, top > 0, top < frontTop - 1 else { return nil }
+        let scale = rendered / width
+        guard scale >= 0.80, scale <= 1.001 else { return nil }
+        return target / scale
+    }
+
+    static func refreshRearIfSettled(_ sheet: UISheetPresentationController) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup,
+              backup.settled else { return }
+        settleRear(sheet, visible: true)
+    }
+
+    static func settleRear(_ sheet: UISheetPresentationController, visible: Bool) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
+        backup.settled = visible
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if !visible {
+            for entry in backup.rearCorners {
+                if let layer = entry.layer, abs(layer.cornerRadius - entry.applied) < 0.01 {
+                    layer.cornerRadius = entry.original
+                }
+            }
+            backup.rearCorners.removeAll()
+            return
+        }
+        guard LiquidGlassLegacySettings.isEnabledNow,
+              UIDevice.current.userInterfaceIdiom == .phone,
+              let front = sheet.presentedView, let window = front.window,
+              let rear = sheet.presentingViewController.viewIfLoaded, rear.window === window,
+              !sheet.presentedViewController.isBeingDismissed else { return }
+        let frontFrame = front.convert(front.bounds, to: window)
+        guard frontFrame.width >= window.bounds.width - 2 else { return }
+        var cursor: UIView? = rear
+        while let v = cursor, v !== window, v !== sheet.containerView {
+            cursor = v.superview
+            let layer = v.layer
+            guard layer.cornerRadius > 0, layer.masksToBounds,
+                  layer.maskedCorners.contains(.layerMinXMinYCorner),
+                  layer.maskedCorners.contains(.layerMaxXMinYCorner) else { continue }
+            let frame = v.convert(v.bounds, to: window)
+            guard abs(frame.midX - window.bounds.midX) < 2,
+                  frame.height > window.bounds.height * 0.7,
+                  let r = rearRadius(width: v.bounds.width, rendered: frame.width,
+                    window: window.bounds.width, top: frame.minY, frontTop: frontFrame.minY,
+                    target: LiquidGlassSheetMetrics.cornerRadius) else { continue }
+            if let entry = backup.rearCorners.first(where: { $0.layer === layer }) {
+                guard abs(r - entry.applied) < 0.5 else { continue }
+            } else {
+                backup.rearCorners.append(RearCorner(layer, target: r))
+            }
+            if abs(layer.cornerRadius - r) > 0.01 { layer.cornerRadius = r }
+        }
+    }
+
     private static func restoreSheetPresentationIfNeeded(_ sheet: UISheetPresentationController) {
+        settleRear(sheet, visible: false)
         guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else {
             return
         }
@@ -1094,6 +1188,7 @@ enum NagramGroupedListStyler {
             if let sheet = vc.sheetPresentationController {
                 if enabled {
                     styleSheetPresentationIfNeeded(sheet)
+                    settleRear(sheet, visible: true)
                 } else {
                     restoreSheetPresentationIfNeeded(sheet)
                 }
@@ -2131,6 +2226,22 @@ private extension UISheetPresentationController {
     @objc func nagramGrouped_containerViewWillLayoutSubviews() {
         NagramGroupedListStyler.styleSheetPresentationIfNeeded(self)
         self.nagramGrouped_containerViewWillLayoutSubviews()
+        NagramGroupedListStyler.refreshRearIfSettled(self)
+    }
+
+    @objc func nagramGrouped_presentationTransitionDidEnd(_ completed: Bool) {
+        self.nagramGrouped_presentationTransitionDidEnd(completed)
+        NagramGroupedListStyler.settleRear(self, visible: completed)
+    }
+
+    @objc func nagramGrouped_dismissalTransitionWillBegin() {
+        NagramGroupedListStyler.settleRear(self, visible: false)
+        self.nagramGrouped_dismissalTransitionWillBegin()
+    }
+
+    @objc func nagramGrouped_dismissalTransitionDidEnd(_ completed: Bool) {
+        self.nagramGrouped_dismissalTransitionDidEnd(completed)
+        NagramGroupedListStyler.settleRear(self, visible: !completed)
     }
 }
 

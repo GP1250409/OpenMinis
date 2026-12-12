@@ -4,6 +4,12 @@
 
 ---
 
+### 2026-12-12 · Sheet 后层圆角与长草稿回读（父 ccca365，独立候选）
+
+- `NagramGroupedListStyle.swift`：旧玻璃 iPhone 上，前层 38pt 不动；仅对已裁切、有圆角且缩窄、露顶的 presenting view / 上层容器按显示宽度折算半径，不修改 UIWindow。关闭前还原，取消关闭重套，关玻璃还原。未匹配 UIKit 宿主时不动。真机验模型选择、连续开关与取消拖退。
+- `ChatInputBar.swift`：只在溢出草稿手拖后抑制不变插入点的可见请求；不固定 offset。编辑、换选区、替换文本或失焦释放，输入法标记及 VoiceOver 放行；避免重复改色与滚动开关。真机验长中文停在开头、再输入、选区、上滑发送。
+- 新 `scripts/mod_sheet_readback_regression.py` 跑生产方法及替身；本地几何、回读、IME 分支、Swift 5/6 parse、Nagram 通过。无真机事件追踪，不能据此断言 UIKit 实际裁切层和自动定位路径；完整编译待 CI。
+
 ### 2026-12-12 稳定性候选（基于 mod 4acb160，未合入）
 本候选不动导航、手势、布局。ProviderConfigStore 本地与入站快照共用 JSON 串行代次和 SQL 顺序任务链；不要合并掉本地与入站不同的 dirty / 本机字段保留策略。V3 读回需检查 revision；旧合并及恢复先等渲染安全窗口再取本机基线。两镜像不是跨库原子事务，直接行同步、进程中断及磁盘故障另验。审计仅可见时按版本取数；推理提交重新校验基线与档位。诊断不回填草稿、分享、排队及标题正文。合上游请跑 `python3 scripts/mod_stability_regression.py`、恢复规则、Nagram 和 iOS 编译；真机验连续编辑重启、恢复及跨设备同步。
 

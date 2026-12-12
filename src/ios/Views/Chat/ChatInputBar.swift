@@ -1050,7 +1050,10 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     /// nothing of the TYPED text to clip; once it scrolls (past maxHeight) it
     /// must clip, or the scrolled-away lines would draw over the chat.
     override var isScrollEnabled: Bool {
-        didSet { clipsToBounds = isScrollEnabled }
+        didSet {
+            clipsToBounds = isScrollEnabled
+            if !isScrollEnabled { endManualReading() }
+        }
     }
 
     /// Replace the whole text from code (the SwiftUI binding changed: cleared
@@ -1065,6 +1068,7 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     /// Those operations describe text that no longer exists, so drop them;
     /// typing after this write registers fresh, valid ones.
     func applyProgrammaticText(_ newText: String) {
+        endManualReading()
         text = newText
         undoManager?.removeAllActions()
     }
@@ -1393,7 +1397,8 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
             return CGSize(width: UIView.noIntrinsicMetric, height: Self.minHeight(for: font))
         }
         let size = sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
-        isScrollEnabled = size.height > maxHeight
+        let scroll = size.height > maxHeight
+        if isScrollEnabled != scroll { isScrollEnabled = scroll }
         // [T-ipad-composer-resize] A dragged composer keeps its height even when
         // the text is short; otherwise the box would shrink back around one line.
         if let pinnedHeight {
@@ -1471,6 +1476,36 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
               center.isActive != centered || top.isActive == centered else { return }
         if centered { top.isActive = false; center.isActive = true }
         else { center.isActive = false; top.isActive = true }
+    }
+
+    // Manual reading owns the viewport, not the selection. No offset pinning:
+    // UIScrollView retains its native pan, momentum and overscroll behavior.
+    private var readingCaret: NSRange?
+    func beginManualReading() {
+        guard isScrollEnabled, isFirstResponder, selectedRange.length == 0,
+              markedTextRange == nil else { return }
+        readingCaret = selectedRange
+    }
+    func endManualReading() { readingCaret = nil }
+    func releaseChangedSelection() {
+        if readingCaret != selectedRange { endManualReading() }
+    }
+
+    private var readingUnchangedCaret: Bool {
+        guard let anchor = readingCaret else { return false }
+        return selectedRange == anchor && markedTextRange == nil && isFirstResponder
+            && isScrollEnabled && !UIAccessibility.isVoiceOverRunning
+    }
+
+    override func scrollRangeToVisible(_ range: NSRange) {
+        if readingUnchangedCaret, range == selectedRange { return }
+        super.scrollRangeToVisible(range)
+    }
+
+    override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+        if readingUnchangedCaret, let selection = selectedTextRange,
+           rect.intersects(caretRect(for: selection.start).insetBy(dx: -4, dy: -3)) { return }
+        super.scrollRectToVisible(rect, animated: animated)
     }
 
     var onPlaceholderWidthChange: ((UITextView) -> Void)?
@@ -1856,7 +1891,8 @@ struct PastableTextView: UIViewRepresentable {
         let effective = max(tv.text.isEmpty ? lineH : fitSize.height,
                             PastableUITextView.minHeight(for: tv.font))
         let maxH = tv.maxHeight
-        tv.isScrollEnabled = fitSize.height > maxH
+        let scroll = fitSize.height > maxH
+        if tv.isScrollEnabled != scroll { tv.isScrollEnabled = scroll }
         // [T-ipad-composer-resize] When the user has dragged the composer to an
         // explicit height, that height IS the answer — report it verbatim.
         //
@@ -1882,8 +1918,12 @@ struct PastableTextView: UIViewRepresentable {
         // the freeze went unnoticed. Standard UIViewRepresentable practice.
         context.coordinator.parent = self
         let _ = chatThemeId
-        tv.textColor = ChatColors.primaryTextUIColor
-        tv.tintColor = ChatColors.tintUIColor
+        // Publishing the bottom flag also revisits updateUIView. Reassigning
+        // textColor mutates UITextView's text attributes and can reveal the caret.
+        let ink = ChatColors.primaryTextUIColor
+        if tv.textColor != ink { tv.textColor = ink }
+        let accent = ChatColors.tintUIColor
+        if tv.tintColor != accent { tv.tintColor = accent }
         if let placeholderLabel = tv.viewWithTag(999) as? UILabel {
             placeholderLabel.textColor = ChatColors.placeholderTextUIColor
         }
@@ -1982,6 +2022,7 @@ struct PastableTextView: UIViewRepresentable {
             let length = (tv.text as NSString).length
             let clamped = max(0, min(want, length))
             if tv.selectedRange.location != clamped || tv.selectedRange.length != 0 {
+                tv.endManualReading()
                 tv.selectedRange = NSRange(location: clamped, length: 0)
             }
         }
@@ -2761,6 +2802,10 @@ struct PastableTextView: UIViewRepresentable {
         /// `UITextViewDelegate` refines `UIScrollViewDelegate`, so the text
         /// view's existing delegate already receives this — no separate delegate
         /// or KVO observer is needed.
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            (scrollView as? PastableUITextView)?.beginManualReading()
+        }
+
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             guard let tv = scrollView as? PastableUITextView else { return }
             publishAtBottom(tv)
@@ -2791,6 +2836,7 @@ struct PastableTextView: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            (textView as? PastableUITextView)?.endManualReading()
             // [T-ios-composer-input-frozen 2026-05-19] Earlier swallow-flag
             // mechanism (T-ios-composer-residual-text-33549) was removed —
             // it stayed `true` indefinitely on non-IME input paths and
@@ -2840,6 +2886,7 @@ struct PastableTextView: UIViewRepresentable {
         func textView(_ textView: UITextView,
                       shouldChangeTextIn range: NSRange,
                       replacementText text: String) -> Bool {
+            (textView as? PastableUITextView)?.endManualReading()
             // [T-text-input-correction-source] Passive capture of
             // select-and-replace edits (the composer analogue of a voice
             // transcript fix). A non-empty replaced range with non-empty new
@@ -2882,6 +2929,7 @@ struct PastableTextView: UIViewRepresentable {
         }
 
         func textViewDidEndEditing(_ textView: UITextView) {
+            (textView as? PastableUITextView)?.endManualReading()
             pasteLog.debug("[Coordinator] textViewDidEndEditing isSyncing=\(self.isSyncingFocus) forSync=\(self.isResigningForSync)")
             // [T-pop-keyboard-flash-home] Any resign the focus sync did not
             // make (SwiftUI on viewWillDisappear, endEditing, another
@@ -2919,6 +2967,7 @@ struct PastableTextView: UIViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
+            (textView as? PastableUITextView)?.releaseChangedSelection()
             parent.hasSelection = textView.selectedRange.length > 0
             parent.onCaretChange?(textView.selectedRange.location)
         }
