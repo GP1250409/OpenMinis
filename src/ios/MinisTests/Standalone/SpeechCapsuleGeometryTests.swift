@@ -73,7 +73,7 @@ let tiny = G.offsetBounds(restLeft: 0, restTop: 60, size: size, window: CGRect(x
                           topLimit: limit, bottomReserve: 40, edgeMargin: 16)
 out("R_TINY", { switch G.restoreDecision(saved: .zero, savedWindowHeight: nil, window: CGRect(x: 0, y: 0, width: 60, height: 100), bounds: tiny) {
     case .apply: return "apply"; case .discard(let r): return "discard \(r)" } }())
-out("CLAMP_EMPTY_AXIS", "\(G.clamp(CGSize(width: 50, height: 50), into: tiny))")
+out("CLAMP_EMPTY_AXIS", G.clamp(CGSize(width: 50, height: 50), into: tiny) == .zero)
 
 // ---- Cramped placement (the tall voice panel + keyboard).
 let rt = restTop
@@ -88,6 +88,21 @@ let p4 = G.placement(requiredLift: maxLift - 30, restingTop: rt, topLimit: limit
 out("P_HYST_RELEASE", "\(p4.cramped)")
 
 // ---- Property: any clamped offset, at rest, is visible and never cramped.
+// iPhone 13 Pro: the old global frame treated a lift as extra space below.
+let phone = CGRect(x: 0, y: 0, width: 390, height: 844)
+let legacy = CGSize(width: 0, height: 94.33334350585938)
+var stable = true
+for width in [40, 220, 40] {
+    let frame = G.anchor(window: phone, size: CGSize(width: width, height: 40), safeBottom: 34, gap: 12, margin: 16)
+    for lift: CGFloat in [0, 94, 160, 0, 110, 0] {
+        let limits = G.offsetBounds(restLeft: frame.minX, restTop: frame.minY, size: frame.size,
+            window: phone, topLimit: G.topLimit(safeTopInset: 47), bottomReserve: 40, edgeMargin: 16)
+        guard case .apply(let offset) = G.restoreDecision(saved: legacy, savedWindowHeight: 844, window: phone, bounds: limits) else { stable = false; continue }
+        let start = G.takeOver(offset, lift: lift)
+        if offset.height != 6 || frame.maxY != 798 || frame.maxX != 374 || start.height != 6 - lift { stable = false }
+    }
+}
+out("STABLE", stable)
 var seed: UInt64 = 399
 func rnd(_ lo: Double, _ hi: Double) -> CGFloat {
     seed = seed &* 6364136223846793005 &+ 1442695040888963407
@@ -148,7 +163,7 @@ check("off the side: clamped into the margins: \(r["R_SIDE_OUT"] ?? "")", r["R_S
 check("non-finite → discarded", r["R_NAN"] == "discard corrupt")
 check("absurdly far → discarded", r["R_HUGE"] == "discard corrupt")
 check("window too small for any legal place → discarded (resting corner)", r["R_TINY"] == "discard no legal position in this window")
-check("clamp on an empty axis falls back to the resting corner (0)", r["CLAMP_EMPTY_AXIS"] == "(0.0, 0.0)")
+check("clamp on an empty axis falls back to the resting corner (0)", r["CLAMP_EMPTY_AXIS"] == "true")
 
 print("\n3. Cramped: pinned and visible, never hidden")
 check("room to lift → lifted in full, not cramped", r["P_ROOM"] == "300 false")
@@ -159,6 +174,8 @@ check("…24 pt+ of room releases it", r["P_HYST_RELEASE"] == "false")
 print("\n4. Property (10 000 random windows / capsules / offsets)")
 check("every clamped offset is inside the window and below the top limit, and never cramped at rest: \(r["PROP"] ?? "")", r["PROP"] == "0,0")
 
+check("94pt legacy correction and drag takeover", r["STABLE"] == "true")
+check("avoidance cannot replay the saved anchor", !view.contains("baseFrameOffset") && view.contains("if !restoredAnchor,") && view.contains(".onChange(of: geo.size)") && !view.contains("geo.frame(in: .global)"))
 print("\n5. Wiring")
 check("no opacity-0 / hit-test hiding left", !view.contains(".opacity(spaceInsufficient ? 0 : 1)") && !view.contains(".allowsHitTesting(!spaceInsufficient)"))
 check("recompute caps the lift and collapses to compact when cramped",

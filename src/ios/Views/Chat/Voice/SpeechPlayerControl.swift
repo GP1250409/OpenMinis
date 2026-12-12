@@ -46,11 +46,6 @@ struct SpeechPlayerControl: View {
     @State private var dragOffset: CGSize = .zero
     /// Offset captured at drag start, so onChanged adds translation to a stable base.
     @State private var dragStart: CGSize = .zero
-    /// The control's BASE (un-offset) global frame, measured once when NOT dragging.
-    /// Used only at drag-END to clamp back on-screen — never read mid-drag, so the
-    /// drag itself is pure 1:1 tracking with no clamp jitter.
-    @State private var baseFrame: CGRect = .zero
-
     /// Auto-collapse after this idle period in expand mode.
     private static let idleCollapseSeconds: TimeInterval = 10
     /// Horizontal/vertical inset for the drag bounds — matched to the message
@@ -98,17 +93,10 @@ struct SpeechPlayerControl: View {
             }
             if isActive {
                 control
-                    .padding(.trailing, 16)
+                    .padding(.trailing, Self.edgeMargin)
                     .padding(.bottom, Self.restingBottomGap)
-                    .background(
-                        GeometryReader { cg in
-                            Color.clear
-                                .onChange(of: cg.size) { s in capsuleSize = s; scheduleRecompute() }
-                                .onAppear { capsuleSize = cg.size; scheduleRecompute() }
-                        }
-                    )
                     .offset(y: -avoidLift)
-                    .animation(.easeInOut(duration: 0.2), value: avoidLift)
+                    .animation(isDragging ? nil : .easeInOut(duration: 0.2), value: avoidLift)
                     // [GH#399] Never hidden: when cramped, recompute() pins it
                     // at the top limit as the compact button instead.
             }
@@ -116,6 +104,24 @@ struct SpeechPlayerControl: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .ignoresSafeArea(.keyboard)
         .animation(.easeInOut(duration: 0.2), value: isActive)
+        .onChange(of: isActive) { active in
+            if !active {
+                isDragging = false
+                descentTask?.cancel()
+                descentTask = nil
+                recomputeTask?.cancel()
+                reclampTask?.cancel()
+            }
+        }
+        .onChange(of: panActive) { active in
+            guard !active else { return }
+            // A system cancellation can reset GestureState without onEnded.
+            DispatchQueue.main.async {
+                guard !panActive, isDragging else { return }
+                isDragging = false
+                scheduleReclamp()
+            }
+        }
         .onReceive(placement.$protectedRects) { _ in scheduleRecompute() }
         // [GH#399] Turning read-replies on re-checks the position: a saved
         // offset that is no longer usable is dropped and the capsule comes back
@@ -135,19 +141,18 @@ struct SpeechPlayerControl: View {
         )
     }
 
-    @State private var capsuleSize: CGSize = CGSize(width: 44, height: 44)
+    @State private var capsuleSize: CGSize = .zero
     @State private var recomputeTask: Task<Void, Never>?
 
-    /// Resting (un-lifted) capsule frame in WINDOW coordinates, computed from
-    /// UIScreen + UIKit safe-area insets — completely stable (no SwiftUI
-    /// GeometryReader whose frame drifts during keyboard animation).
+    // Use the unpadded control size and the SAME untransformed anchor for
+    // placement and drag bounds. A display-only lift must never move the anchor.
+    private var anchorFrame: CGRect {
+        SpeechCapsuleGeometry.anchor(window: Self.windowBounds(), size: capsuleSize,
+            safeBottom: Self.safeAreaBottomInset(), gap: Self.restingBottomGap, margin: Self.edgeMargin)
+    }
+
     private var restingFrame: CGRect {
-        let screen = Self.windowBounds()
-        let bottom = Self.safeAreaBottomInset()
-        let w = capsuleSize.width, h = capsuleSize.height
-        let maxY = screen.maxY - bottom - Self.restingBottomGap + dragOffset.height
-        let maxX = screen.maxX - 16 + dragOffset.width
-        return CGRect(x: maxX - w, y: maxY - h, width: w, height: h)
+        anchorFrame.offsetBy(dx: dragOffset.width, dy: dragOffset.height)
     }
 
     private func scheduleRecompute() {
@@ -165,6 +170,7 @@ struct SpeechPlayerControl: View {
     private static let descentSettleMillis = 1200
 
     private func recompute(allowDescent: Bool = false) {
+        guard !isDragging, isActive else { return }
         let rf = restingFrame
         guard rf.width > 0 else { return }
         let requiredLift = placement.requiredLift(forCapsule: rf)
@@ -243,30 +249,12 @@ struct SpeechPlayerControl: View {
                     .transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
             }
         }
-        // Measure the base frame BEFORE the offset, and ONLY while not dragging, so
-        // it never changes mid-drag (no measure↔render feedback → no flicker).
+        // Track size, never the global origin animated by avoidance.
         .background(
             GeometryReader { geo in
-                Color.clear.onChange(of: geo.frame(in: .global)) { f in
-                    // Snapshot the real frame AND the offset that produced it, only
-                    // while idle. The pair (baseFrame, baseFrameOffset) is a
-                    // consistent reference; bounds are derived from it without ever
-                    // re-subtracting the live offset (which double-counted before).
-                    if !isDragging { baseFrame = f; baseFrameOffset = dragOffset }
-                    // Restore the saved offset HERE (not in .onAppear): a
-                    // background→foreground cycle rebuilds this View, resetting the
-                    // @State dragOffset to .zero AND clearing any one-shot restore
-                    // guard — the capsule jumped back to the default corner. Driving
-                    // restore off the base-frame measurement guarantees baseFrame is
-                    // valid (so clampedOffset actually clamps) and re-runs whenever
-                    // the frame re-measures. Gated on `hasUserDragged` so a live drag
-                    // this session is never overwritten; idempotent otherwise.
-                    if !isDragging { restoreSavedPositionIfNeeded() }
-                }
-                .onAppear {
-                    baseFrame = geo.frame(in: .global); baseFrameOffset = dragOffset
-                    restoreSavedPositionIfNeeded()
-                }
+                Color.clear
+                    .onAppear { measureCapsule(geo.size) }
+                    .onChange(of: geo.size) { size in measureCapsule(size) }
             }
         )
         // Pure @State offset, no implicit animation — drag tracks the finger 1:1.
@@ -293,29 +281,46 @@ struct SpeechPlayerControl: View {
         }
     }
 
+    @GestureState private var panActive = false
     @State private var isDragging = false
-    /// True once the user has actively dragged THIS View instance's capsule.
-    /// Guards the base-frame-driven restore so a live drag is never overwritten
-    /// by a re-restore from UserDefaults. Reset (with the rest of @State) when
-    /// the View is rebuilt after a background→foreground cycle — which is
-    /// exactly right: after a rebuild there's no in-progress drag to protect, so
-    /// restore should run again and re-apply the saved offset.
-    @State private var hasUserDragged = false
-    /// The offset that was in effect when `baseFrame` was last measured. Together
-    /// they pin the control's real on-screen position regardless of later drags.
-    @State private var baseFrameOffset: CGSize = .zero
+    @State private var restoredAnchor = false
+
+    private func measureCapsule(_ size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        capsuleSize = size
+        guard !isDragging else { return }
+        if !restoredAnchor, offsetBounds() != nil {
+            restoredAnchor = true
+            restoreSavedPositionIfNeeded()
+        }
+        if isActive { recompute() }
+        scheduleReclamp()
+    }
 
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .updating($panActive) { _, active, _ in active = true }
             .onChanged { value in
-                if !isDragging { isDragging = true; dragStart = dragOffset }
-                hasUserDragged = true
+                if !isDragging {
+                    isDragging = true
+                    restoredAnchor = true
+                    recomputeTask?.cancel()
+                    descentTask?.cancel()
+                    descentTask = nil
+                    reclampTask?.cancel()
+                    // Take over the visible position once. The finger owns it
+                    // until release; no second lift or saved-position replay.
+                    dragStart = SpeechCapsuleGeometry.takeOver(dragOffset, lift: avoidLift)
+                    avoidLift = 0
+                }
                 let raw = CGSize(width: dragStart.width + value.translation.width,
                                  height: dragStart.height + value.translation.height)
                 dragOffset = clampedOffset(raw)
             }
             .onEnded { _ in
                 isDragging = false
+                dragOffset = clampedOffset(dragOffset)
+                recompute()
                 bumpIdle()
                 // Persist the drag offset RELATIVE to the resting corner (not an
                 // absolute window coordinate) — valid in any window size, so the
@@ -327,25 +332,16 @@ struct SpeechPlayerControl: View {
             }
     }
 
-    /// Clamp a proposed offset so the control stays within bounds. Uses the FIXED
-    /// reference pair (baseFrame, baseFrameOffset) — the control's real resting
-    /// top-left = baseFrame.origin − baseFrameOffset — so it never drifts no matter
-    /// how often this is called or how large the offset grows.
     private func clampedOffset(_ proposed: CGSize) -> CGSize {
         guard let b = offsetBounds() else { return proposed }
         return SpeechCapsuleGeometry.clamp(proposed, into: b)
     }
 
-    /// Legal drag offsets for the current window. Real resting top-left =
-    /// baseFrame.origin − baseFrameOffset (the offset that MADE that frame).
-    /// [GH#399] The top limit is the same one the cramped rule uses, so a
-    /// capsule at rest can never sit where it would count as cramped.
     private func offsetBounds() -> SpeechCapsuleGeometry.Bounds? {
-        guard baseFrame.width > 0 else { return nil }
+        let rest = anchorFrame
+        guard rest.width > 0, rest.height > 0 else { return nil }
         return SpeechCapsuleGeometry.offsetBounds(
-            restLeft: baseFrame.minX - baseFrameOffset.width,
-            restTop: baseFrame.minY - baseFrameOffset.height,
-            size: baseFrame.size,
+            restLeft: rest.minX, restTop: rest.minY, size: rest.size,
             window: Self.windowBounds(),
             topLimit: SpeechCapsuleGeometry.topLimit(safeTopInset: Self.safeAreaTopInset()),
             bottomReserve: bottomReserve,
@@ -373,25 +369,22 @@ struct SpeechPlayerControl: View {
             .first?.bounds ?? UIScreen.main.bounds
     }
 
-    /// Restore the saved dragged offset. IDEMPOTENT and safe to call on every
-    /// base-frame measurement: it no-ops when the user has dragged this session
-    /// or when the live offset already equals the saved value. The offset is
-    /// RELATIVE to the bottom-trailing resting corner, so it is valid in any
-    /// window size; the clamp pulls it inside the current bounds. Runs the clamp
-    /// synchronously here because it's called from the geometry callback where
-    /// `baseFrame` is already valid — no timing dependence on a deferred task.
+    /// Read once per mounted player; resize only clamps the live position.
     private func restoreSavedPositionIfNeeded() {
-        guard !hasUserDragged, let saved = VoiceOutputPreferences.capsuleAnchorOffset else { return }
-        // [GH#399] Only with a measured base frame: the saved value is judged
-        // against real bounds (it used to be applied raw first, which is how an
-        // offset in the hidden band reached the screen).
-        guard let bounds = offsetBounds() else { return }
+        guard !isDragging, let saved = VoiceOutputPreferences.capsuleAnchorOffset,
+              let bounds = offsetBounds() else { return }
         let target: CGSize
         switch SpeechCapsuleGeometry.restoreDecision(
             saved: saved, savedWindowHeight: VoiceOutputPreferences.capsuleAnchorWindowHeight,
             window: Self.windowBounds(), bounds: bounds) {
         case .apply(let clamped):
             target = clamped
+            // Legacy positive Y values sometimes included the temporary lift.
+            // Repair only this axis, never rewrite a rotated window's anchor.
+            if let h = VoiceOutputPreferences.capsuleAnchorWindowHeight,
+               abs(h - Self.windowBounds().height) <= 1, saved.height > bounds.maxY + 1 {
+                VoiceOutputPreferences.capsuleAnchorOffset = CGSize(width: saved.width, height: clamped.height)
+            }
         case .discard(let reason):
             VoiceLog.log("[capsule] saved offset (\(Int(saved.width)),\(Int(saved.height))) DISCARDED (\(reason)) → resting corner")
             resetPositionToDefault()
@@ -682,6 +675,17 @@ private struct RotatingArc: View {
 /// top limit (`topLimit`), a capsule at rest can never be in the band, a bad
 /// saved offset is discarded, and "cramped" pins the capsule instead of hiding it.
 enum SpeechCapsuleGeometry {
+    static func anchor(window: CGRect, size: CGSize, safeBottom: CGFloat,
+                       gap: CGFloat, margin: CGFloat) -> CGRect {
+        CGRect(x: window.maxX - margin - size.width,
+               y: window.maxY - safeBottom - gap - size.height,
+               width: size.width, height: size.height)
+    }
+
+    static func takeOver(_ offset: CGSize, lift: CGFloat) -> CGSize {
+        CGSize(width: offset.width, height: offset.height - lift)
+    }
+
     /// Clear gap the capsule's top keeps below the nav band.
     static let minStableHeadroom: CGFloat = 8
     /// Once cramped, extra room needed before counting as uncramped again.
