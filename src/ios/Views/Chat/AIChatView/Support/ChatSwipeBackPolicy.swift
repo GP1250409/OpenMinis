@@ -20,6 +20,20 @@ import CoreGraphics
 #endif
 import Foundation
 
+/// Settings is presented from the physical left; only its root dismissal
+/// projects leftward motion onto the shared policy's positive axis.
+enum NagramSettingsDismissDirection {
+    static func offset(_ x: CGFloat) -> CGFloat { -x }
+
+    static func normalized(_ translation: CGPoint) -> CGPoint {
+        CGPoint(x: offset(translation.x), y: translation.y)
+    }
+
+    static func usesEdgePan(startX: CGFloat, width: CGFloat) -> Bool {
+        ChatSwipeBackPolicy.beginsInSystemEdgeZone(x: width - startX, width: width)
+    }
+}
+
 /// Where a drag stands after one movement sample, checked before the recognizer
 /// hands anything to `UIPanGestureRecognizer`.
 enum ChatSwipeBackIntent: Equatable {

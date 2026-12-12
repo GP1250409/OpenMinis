@@ -691,17 +691,19 @@ def check_wiring_contracts():
          and 'trailingHost.detachFromParentControllerIfNeeded()' in settings_chrome
          and '.nagramSettingsTrailingBar {' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
          'NagramSettingsTrailingHostView detaches hostingController before mounting on nav.view to prevent iOS 16 UIViewControllerHierarchyInconsistency crash, covered by GroupedListCornerTests'),
-        # 26. Horizontal left-to-right Settings presentation/dismissal & interactive root right-swipe back
+        # 26. Settings enters from the left and dismisses back to it
         ('final class NagramHorizontalSlideAnimator:' in settings_chrome
          and 'final class NagramHorizontalSlideTransitionDelegate:' in settings_chrome
          and 'func nagramHorizontalSlideCover<' in settings_chrome
          and 'UIPercentDrivenInteractiveTransition' in settings_chrome
          and 'static func canBeginRootDismiss(in viewController: UIViewController) -> Bool' in settings_chrome
          and 'toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)' in settings_chrome
-         and 'fromView.frame = initialFromFrame.offsetBy(dx: width, dy: 0)' in settings_chrome
+         and 'fromView.frame = initialFromFrame.offsetBy(dx: NagramSettingsDismissDirection.offset(width), dy: 0)' in settings_chrome
+         and 'finalToFrame.offsetBy(dx: -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction, dy: 0)' in settings_chrome
+         and 'content.followsLeftwardIntent = true' in settings_chrome
          and '.nagramHorizontalSlideCover(item: routeHorizontalFullScreen()' in browser_sheet
          and 'NagramHorizontalSlideTransitionDelegate.canBeginRootDismiss' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
-         'Settings full-screen cover uses NagramHorizontalSlideAnimator (left-to-right enter & exit) and interactive root-page right-swipe back without conflicting with sub-page pop'),
+         'Settings full-screen cover enters rightward and dismisses leftward without conflicting with sub-page pop'),
         # 27. Searchable model picker & modal sheets install top feather veil matching EnvironmentVariablesView
         ('guard installsTopFeather || activeSearchBar != nil else {' in settings_chrome
          and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in ai_chat

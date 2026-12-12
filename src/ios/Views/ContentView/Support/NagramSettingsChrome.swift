@@ -4216,10 +4216,10 @@ func nagramFindFirstNavigationController(in root: UIViewController) -> UINavigat
 /// Custom UIKit modal animator for Settings full-screen presentation:
 /// - **Present (Home -> Settings)**: enters **left -> right** (`-W -> 0`),
 ///   gently pushing Home rightward (`0 -> +0.30*W`) with a subtle shadow & dim scrim.
-/// - **Dismiss (Settings -> Home)**: exits **left -> right** (`0 -> +W`),
-///   gliding Home back into place from the left (`-0.30*W -> 0`). Drives both
+/// - **Dismiss (Settings -> Home)**: exits **right -> left** (`0 -> -W`),
+///   gliding Home back into place from the right (`+0.30*W -> 0`). Drives both
 ///   non-interactive `"Done"` dismissal and 1:1 finger-tracked interactive
-///   swipe-right dismissal on the Settings root page.
+///   swipe-left dismissal on the Settings root page.
 @MainActor
 final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTransitioning {
     enum Operation {
@@ -4342,7 +4342,7 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             if let toView {
                 toView.frame = reduceMotion
                     ? finalToFrame
-                    : finalToFrame.offsetBy(dx: -width * Self.parallaxFraction, dy: 0)
+                    : finalToFrame.offsetBy(dx: -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction, dy: 0)
                 container.insertSubview(toView, belowSubview: fromView)
                 container.insertSubview(dimView, aboveSubview: toView)
             } else {
@@ -4373,11 +4373,11 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             fromView.layer.shadowColor = UIColor.black.cgColor
             fromView.layer.shadowOpacity = 0.16
             fromView.layer.shadowRadius = 12.0
-            fromView.layer.shadowOffset = CGSize(width: -4.0, height: 0.0)
+            fromView.layer.shadowOffset = CGSize(width: -NagramSettingsDismissDirection.offset(4.0), height: 0.0)
             fromView.layer.shadowPath = UIBezierPath(rect: fromView.bounds).cgPath
 
             let animations = {
-                fromView.frame = initialFromFrame.offsetBy(dx: width, dy: 0)
+                fromView.frame = initialFromFrame.offsetBy(dx: NagramSettingsDismissDirection.offset(width), dy: 0)
                 toView?.frame = finalToFrame
                 dimView.alpha = 0.0
             }
@@ -4420,7 +4420,7 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
     }
 }
 
-/// Manages `NagramHorizontalSlideAnimator` and the interactive right-swipe
+/// Manages `NagramHorizontalSlideAnimator` and the interactive left-swipe
 /// dismiss gesture on the Settings root page (`nav.viewControllers.count <= 1`).
 @MainActor
 final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerTransitioningDelegate, UIGestureRecognizerDelegate {
@@ -4447,6 +4447,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
             content.maximumNumberOfTouches = 1
             content.delegate = self
             content.delaysTouchesBegan = false
+            content.followsLeftwardIntent = true
             content.vetoProvider = { [weak self] point in self?.contentVeto(point) ?? .noWindow }
             viewController.view.addGestureRecognizer(content)
             contentPan = content
@@ -4459,15 +4460,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
               vc.transitionCoordinator == nil, Self.canBeginRootDismiss(in: vc),
               nagramFindFirstNavigationController(in: vc)?.topViewController?.navigationItem.searchController?.isActive != true else { return .excludedHit }
         guard view.effectiveUserInterfaceLayoutDirection != .rightToLeft else { return .rightToLeft }
-        if ChatSwipeBackPolicy.beginsInSystemEdgeZone(x: point.x, width: view.bounds.width) { return .systemEdgeZone }
-        var hit = view.hitTest(point, with: nil)
-        while let child = hit, child !== view {
-            if child is UIControl || child is UITextView || child is UITextField || child is UISearchBar { return .excludedHit }
-            if let scroll = child as? UIScrollView, scroll.isScrollEnabled,
-               scroll.isPagingEnabled || scroll.alwaysBounceHorizontal || ChatSwipeBackPolicy.defersToHorizontalContent(contentSize: scroll.contentSize, boundsSize: scroll.bounds.size) { return .excludedHit }
-            hit = child.superview
-        }
-        return .none
+        if NagramSettingsDismissDirection.usesEdgePan(startX: point.x, width: view.bounds.width) { return .systemEdgeZone }
+        return Self.isTouchInsideHorizontalControl(view.hitTest(point, with: nil), stoppingAt: view)
+            ? .excludedHit : .none
     }
 
     func detach() {
@@ -4496,12 +4491,12 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     private static func isTouchInsideHorizontalControl(_ view: UIView?, stoppingAt root: UIView) -> Bool {
         var cursor = view
         while let current = cursor, current !== root {
-            if current is UISlider || current is UISwitch {
+            if current is UIControl || current is UITextView || current is UISearchBar {
                 return true
             }
-            if let scroll = current as? UIScrollView,
-               scroll.isScrollEnabled,
-               scroll.contentSize.width > scroll.bounds.width + 1.0 {
+            if let scroll = current as? UIScrollView, scroll.isScrollEnabled,
+               scroll.isPagingEnabled || scroll.alwaysBounceHorizontal
+                || ChatSwipeBackPolicy.defersToHorizontalContent(contentSize: scroll.contentSize, boundsSize: scroll.bounds.size) {
                 return true
             }
             cursor = current.superview
@@ -4519,13 +4514,19 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
               let view = vc.view else {
             return false
         }
-        guard Self.canBeginRootDismiss(in: vc) else { return false }
+        guard activeInteraction == nil, vc.transitionCoordinator == nil,
+              Self.canBeginRootDismiss(in: vc),
+              nagramFindFirstNavigationController(in: vc)?.topViewController?.navigationItem.searchController?.isActive != true
+        else { return false }
+        let location = pan.location(in: view)
+        let translation = pan.translation(in: view)
+        let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
         if contentPan != nil, !UIAccessibility.isReduceMotionEnabled,
            view.effectiveUserInterfaceLayoutDirection != .rightToLeft,
-           !ChatSwipeBackPolicy.beginsInSystemEdgeZone(x: pan.location(in: view).x - pan.translation(in: view).x, width: view.bounds.width) { return false }
+           !NagramSettingsDismissDirection.usesEdgePan(startX: start.x, width: view.bounds.width) { return false }
         let vel = pan.velocity(in: view)
-        guard vel.x > 0 && abs(vel.x) > abs(vel.y) * 1.25 else { return false }
-        let hit = view.hitTest(pan.location(in: view), with: nil)
+        guard NagramSettingsDismissDirection.offset(vel.x) > abs(vel.y) * 1.25 else { return false }
+        let hit = view.hitTest(start, with: nil)
         if Self.isTouchInsideHorizontalControl(hit, stoppingAt: view) {
             return false
         }
@@ -4554,7 +4555,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
               Self.canBeginRootDismiss(in: vc) else {
             return false
         }
-        return pan.location(in: view).x <= 48.0
+        return view.bounds.width - pan.location(in: view).x <= 48.0
     }
 
     func gestureRecognizer(
@@ -4568,9 +4569,10 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         guard let vc = presentedVC, let view = vc.view else { return }
         let width = max(1.0, view.bounds.width)
         let content = pan as? ChatSwipeBackPanRecognizer
-        let tx = content?.rawTranslation.x ?? pan.translation(in: view).x
+        let coordinateView: UIView = view.window ?? view
+        let tx = NagramSettingsDismissDirection.offset(content?.rawTranslation.x ?? pan.translation(in: coordinateView).x)
         let progress = ChatSwipeBackPolicy.progress(translationX: tx, width: width)
-        let vx = content?.motion.velocity ?? pan.velocity(in: view).x
+        let vx = NagramSettingsDismissDirection.offset(content?.motion.velocity ?? pan.velocity(in: coordinateView).x)
 
         switch pan.state {
         case .began:
@@ -4588,7 +4590,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
             if content != nil {
                 interaction.update(progress)
                 let commit = ChatSwipeBackPolicy.release(progress: progress, velocityX: vx, width: width) == .commit
-                interaction.completionSpeed = ChatSwipeBackPolicy.continuationSpeed(commit: commit, progress: progress, velocityX: vx, width: width, duration: 0.4)
+                interaction.completionSpeed = ChatSwipeBackPolicy.continuationSpeed(commit: commit, progress: progress, velocityX: vx, width: width, duration: NagramHorizontalSlideAnimator.dismissDuration)
                 if commit { interaction.finish() } else { interaction.cancel() }
                 return
             }
@@ -4696,7 +4698,7 @@ final class NagramCoverSwipeDrag {
 
 extension View {
     /// Presents a full-screen cover that enters **left -> right** and exits
-    /// **left -> right**, with 1:1 interactive right-swipe dismissal on the
+    /// **right -> left**, with 1:1 interactive left-swipe dismissal on the
     /// presented navigation stack's root page.
     func nagramHorizontalSlideCover<Item: Identifiable, CoverContent: View>(
         item: Binding<Item?>,

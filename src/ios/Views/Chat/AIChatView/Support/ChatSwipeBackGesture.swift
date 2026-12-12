@@ -155,6 +155,8 @@ final class ChatSwipeBackPanRecognizer: UIPanGestureRecognizer {
     var vetoProvider: ((CGPoint) -> ChatSwipeBackVeto)?
     var competingGestureProvider: ((CGPoint) -> Bool)?
     var metrics: ChatSwipeBackMetrics = .standard
+    // Only Settings root dismissal reverses intent; existing consumers keep physical rightward input.
+    var followsLeftwardIntent = false
 
     private var startPoint: CGPoint = .zero
     private var originInWindow: CGPoint = .zero
@@ -209,7 +211,9 @@ final class ChatSwipeBackPanRecognizer: UIPanGestureRecognizer {
             super.touchesMoved(touches, with: event)
             return
         }
-        switch ChatSwipeBackPolicy.intent(for: rawTranslation, metrics: metrics) {
+        let intentTranslation = followsLeftwardIntent
+            ? NagramSettingsDismissDirection.normalized(rawTranslation) : rawTranslation
+        switch ChatSwipeBackPolicy.intent(for: intentTranslation, metrics: metrics) {
         case .undecided:
             // Still ambiguous: keep the touch available to the content.
             if competingGestureProvider?(startPoint) == true {
