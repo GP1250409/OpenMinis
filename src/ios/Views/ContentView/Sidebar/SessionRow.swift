@@ -195,12 +195,14 @@ struct SessionRow: View, Equatable {
     @Environment(\.appTheme) private var appTheme
 
     init(session: ChatSession,
+         compactSidebar: Bool = false,
          isHighlighted: Bool = false,
          isActive: Bool? = nil,
          isSuspended: Bool? = nil,
          highlightQuery: String? = nil,
          matchSnippet: String? = nil) {
         self.session = session
+        self.compactSidebar = compactSidebar
         self.isHighlighted = isHighlighted
         self.isActiveOverride = isActive
         self.isSuspendedOverride = isSuspended
