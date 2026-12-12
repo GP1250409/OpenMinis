@@ -440,7 +440,8 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
     var metrics: ChatSwipeBackMetrics = .standard
 
     private let settingsStack: Bool
-    var homeAction: (() -> Void)?
+    var homeSwipe: NagramCoverSwipeRequest?
+    private var homeDrag: NagramCoverSwipeDrag?
     var canOpenHome: (() -> Bool)?
 
     init(nav: UINavigationController, settingsStack: Bool) {
@@ -478,6 +479,8 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         pan?.delegate = nil
         pan = nil
         restoreDelegate()
+        homeDrag?.settle(commit: false, velocity: 0)
+        homeDrag = nil
         if !isReleasing { driver?.cancel() }
         feedChrome(.cancelled)
         driver = nil
@@ -661,11 +664,26 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
         guard let pan, recognizer === pan, let navView = nav?.viewIfLoaded else { return }
         latestProgress = ChatSwipeBackPolicy.progress(translationX: pan.rawTranslation.x, width: navView.bounds.width)
-        if let nav, canOpenFromHome(in: nav) {
-            if pan.state == .ended,
-               ChatSwipeBackPolicy.commitsShortcut(translation: pan.rawTranslation, velocity: pan.motion.velocity) {
-                homeAction?()
+        if let drag = homeDrag {
+            switch pan.state {
+            case .changed:
+                drag.update(translation: pan.rawTranslation.x)
+            case .ended:
+                homeDrag = nil
+                drag.update(translation: pan.rawTranslation.x)
+                let velocity = pan.motion.velocity
+                drag.settle(commit: ChatSwipeBackPolicy.release(progress: drag.progress,
+                    velocityX: velocity, width: drag.width, metrics: metrics) == .commit, velocity: velocity)
+            case .cancelled, .failed:
+                homeDrag = nil
+                drag.settle(commit: false, velocity: 0)
+            default: break
             }
+            return
+        }
+        if let nav, canOpenFromHome(in: nav) {
+            guard pan.state == .began else { return }
+            homeDrag = homeSwipe?.startSettings(width: navView.bounds.width, translation: pan.rawTranslation.x)
             return
         }
         switch pan.state {
@@ -730,7 +748,7 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
     private func canOpenFromHome(in nav: UINavigationController) -> Bool {
         !settingsStack && nav.viewControllers.count == 1 && nav.presentedViewController == nil
             && nav.topViewController?.presentedViewController == nil && nav.transitionCoordinator == nil
-            && canOpenHome?() == true
+            && homeSwipe?.isReady == true && canOpenHome?() == true
     }
 
     private func beginInteractivePop() {
@@ -846,12 +864,12 @@ enum ChatSwipeBackInstallation {
 struct ChatSwipeBackInstaller: UIViewRepresentable {
     var settingsStack = false
     var canOpenHome: (() -> Bool)? = nil
-    var homeAction: (() -> Void)? = nil
+    var homeSwipe: NagramCoverSwipeRequest? = nil
 
     final class ProbeView: UIView {
         var settingsStack = false
         var canOpenHome: (() -> Bool)?
-        var homeAction: (() -> Void)?
+        var homeSwipe: NagramCoverSwipeRequest?
         private weak var attachedNav: UINavigationController?
         private var retryToken: Int = 0
         private var installedController: ChatSwipeBackController?
@@ -898,7 +916,7 @@ struct ChatSwipeBackInstaller: UIViewRepresentable {
                 installedController = ChatSwipeBackInstallation.ensureInstalled(on: nav, settingsStack: settingsStack)
             }
             installedController?.canOpenHome = canOpenHome
-            installedController?.homeAction = homeAction
+            installedController?.homeSwipe = homeSwipe
         }
 
         func detach() {
@@ -962,7 +980,7 @@ struct ChatSwipeBackInstaller: UIViewRepresentable {
     private func configure(_ probe: ProbeView) {
         probe.settingsStack = settingsStack
         probe.canOpenHome = canOpenHome
-        probe.homeAction = homeAction
+        probe.homeSwipe = homeSwipe
     }
 
     static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {

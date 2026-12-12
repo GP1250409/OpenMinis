@@ -321,6 +321,7 @@ struct ContentView: View {
     @State var showAlarmList = false
     @State var hasAlarms = false
     @State var activeToolSheet: ToolSheet?
+    @State var homeSettingsSwipe = NagramCoverSwipeRequest()
     #if DEBUG
     // [debug] Keep the screen awake (disable the idle/auto-lock timer) while the
     // app is in the foreground. Memory-only on purpose — NOT persisted, so it
@@ -797,7 +798,8 @@ struct ContentView: View {
         .sheet(isPresented: $showAlarmList, onDismiss: { fetchAlarmsIfNeeded() }) {
             AlarmListView()
         }
-        .browserAwareSheet(item: $activeToolSheet, isBrowser: { $0 == .browser }, isFullScreen: { $0 == .settings }) { sheet in
+        .browserAwareSheet(item: $activeToolSheet, isBrowser: { $0 == .browser },
+                           isFullScreen: { $0 == .settings }, interactiveCover: homeSettingsSwipe, interactiveCoverItem: .settings) { sheet in
             switch sheet {
             case .settings:
                 SettingsSheet(showTerminal: $showTerminal)

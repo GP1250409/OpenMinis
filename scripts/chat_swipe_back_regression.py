@@ -120,8 +120,17 @@ markdown = read(ROOT / "src/ios/Views/Chat/Markdown/TextKit/SelectableMarkdownTe
 check("ChatSwipeBackInstaller(settingsStack: true)" in settings, "pushed Settings has a scoped installer")
 check("private func contentVeto" in chrome and "Self.canBeginRootDismiss(in: vc)" in chrome,
       "Settings root cover has its own gated interactive driver")
-check("canOpenHome: { canOpenHomeFromContentSwipe }" in layout and "openSidebarSettings()" in layout,
-      "Home shortcut routes through its real Settings action")
+check("canOpenHome: { canOpenHomeFromContentSwipe }" in layout and "homeSwipe: homeSettingsSwipe" in layout,
+      "Home gesture is routed to its own existing Settings cover")
+check("homeDrag = homeSwipe?.startSettings" in gesture and "drag.update(translation: pan.rawTranslation.x)" in gesture,
+      "Home starts on began and feeds raw progress while dragging")
+check("interactionControllerForPresentation" in chrome and "presentationDrag?.driver" in chrome,
+      "only the gesture supplies an interactive presentation driver")
+check(".curveLinear" in chrome and "if transitionContext.isInteractive" in chrome,
+      "interactive entry scrubs linear animation; gear route retains its spring")
+check("if self.itemBinding.wrappedValue == nil, self.canClaimInteractiveCover()" in chrome
+      and "if finished, let hc, self.presentedHC === hc" in chrome,
+      "only successful and still-current presentation claims the sheet binding")
 check("isPassiveChatSwipeObserver(recognizer) { continue }" in gesture
       and "recognizer === selectionDragTracker" in markdown
       and "(selectedTextRange?.isEmpty ?? true) && selectedRange.length == 0" in markdown,

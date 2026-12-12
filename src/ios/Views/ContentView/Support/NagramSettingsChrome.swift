@@ -4297,27 +4297,28 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             toView.layer.shadowOffset = CGSize(width: 4.0, height: 0.0)
             toView.layer.shadowPath = UIBezierPath(rect: toView.bounds).cgPath
 
-            UIView.animate(
-                withDuration: Self.presentDuration,
-                delay: 0,
-                usingSpringWithDamping: 0.96,
-                initialSpringVelocity: 0.25,
-                options: [.allowUserInteraction]
-            ) {
+            let animations = {
                 toView.frame = finalToFrame
                 fromView?.frame = initialFromFrame.offsetBy(dx: width * Self.parallaxFraction, dy: 0)
                 dimView.alpha = Self.dimMaxAlpha
-            } completion: { _ in
+            }
+            let completion: (Bool) -> Void = { _ in
                 let cancelled = transitionContext.transitionWasCancelled
                 dimView.removeFromSuperview()
                 toView.layer.shadowOpacity = 0.0
                 toView.layer.shadowPath = nil
                 fromView?.frame = initialFromFrame
-                if cancelled {
-                    toView.removeFromSuperview()
-                }
+                if cancelled { toView.removeFromSuperview() }
                 transitionContext.completeTransition(!cancelled)
                 self.onCompleted?(!cancelled)
+            }
+            if transitionContext.isInteractive {
+                UIView.animate(withDuration: Self.presentDuration, delay: 0, options: [.curveLinear],
+                               animations: animations, completion: completion)
+            } else {
+                UIView.animate(withDuration: Self.presentDuration, delay: 0, usingSpringWithDamping: 0.96,
+                               initialSpringVelocity: 0.25, options: [.allowUserInteraction],
+                               animations: animations, completion: completion)
             }
 
         case .dismiss:
@@ -4427,6 +4428,8 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     private weak var panGesture: UIPanGestureRecognizer?
     private weak var contentPan: ChatSwipeBackPanRecognizer?
     var onDidDismiss: (() -> Void)?
+    var presentationDrag: NagramCoverSwipeDrag?
+    var onPresentationEnded: ((Bool) -> Void)?
 
     func attach(to viewController: UIViewController) {
         detach()
@@ -4611,7 +4614,17 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         presenting: UIViewController,
         source: UIViewController
     ) -> UIViewControllerAnimatedTransitioning? {
-        NagramHorizontalSlideAnimator(operation: .present)
+        let animator = NagramHorizontalSlideAnimator(operation: .present)
+        if presentationDrag != nil {
+            animator.onCompleted = { [weak self] finished in self?.onPresentationEnded?(finished) }
+        }
+        return animator
+    }
+
+    func interactionControllerForPresentation(
+        using animator: UIViewControllerAnimatedTransitioning
+    ) -> UIViewControllerInteractiveTransitioning? {
+        presentationDrag?.driver
     }
 
     func animationController(
@@ -4632,21 +4645,77 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     }
 }
 
+/// A per-ContentView route to the existing cover host (no global presenter).
+@MainActor
+final class NagramCoverSwipeRequest {
+    var begin: ((NagramCoverSwipeDrag) -> Bool)?
+    var isReady: Bool { begin != nil }
+
+    func startSettings(width: CGFloat, translation: CGFloat) -> NagramCoverSwipeDrag? {
+        let drag = NagramCoverSwipeDrag(width: width, translation: translation)
+        return begin?(drag) == true ? drag : nil
+    }
+}
+
+/// Buffers the most recent position and release if UIKit starts after touch-up.
+@MainActor
+final class NagramCoverSwipeDrag {
+    let driver = ChatSwipeBackDriver()
+    let width: CGFloat
+    private(set) var progress: CGFloat = 0
+    private var release: (commit: Bool, velocity: CGFloat)?
+
+    init(width: CGFloat, translation: CGFloat) {
+        self.width = max(1, width)
+        update(translation: translation)
+        driver.onStarted = { [weak self] in self?.flush() }
+    }
+
+    func update(translation: CGFloat) {
+        guard release == nil else { return }
+        progress = ChatSwipeBackPolicy.progress(translationX: translation, width: width)
+        if driver.hasStarted { driver.update(progress) }
+    }
+
+    func settle(commit: Bool, velocity: CGFloat) {
+        guard release == nil else { return }
+        release = (commit, velocity)
+        if driver.hasStarted { flush() }
+    }
+
+    private func flush() {
+        driver.update(progress)
+        guard let release else { return }
+        driver.completionCurve = .easeOut
+        driver.completionSpeed = ChatSwipeBackPolicy.continuationSpeed(commit: release.commit,
+            progress: progress, velocityX: release.velocity, width: width, duration: NagramHorizontalSlideAnimator.presentDuration)
+        if release.commit { driver.finish() } else { driver.cancel() }
+    }
+}
+
 extension View {
     /// Presents a full-screen cover that enters **left -> right** and exits
     /// **left -> right**, with 1:1 interactive right-swipe dismissal on the
     /// presented navigation stack's root page.
     func nagramHorizontalSlideCover<Item: Identifiable, CoverContent: View>(
         item: Binding<Item?>,
+        interactiveCover: NagramCoverSwipeRequest? = nil,
+        interactiveCoverItem: Item? = nil,
+        canClaimInteractiveCover: @escaping () -> Bool = { true },
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> CoverContent
     ) -> some View {
-        modifier(NagramHorizontalSlideCoverModifier(item: item, onDismiss: onDismiss, coverContent: content))
+        modifier(NagramHorizontalSlideCoverModifier(item: item, interactiveCover: interactiveCover,
+            interactiveCoverItem: interactiveCoverItem, canClaimInteractiveCover: canClaimInteractiveCover,
+            onDismiss: onDismiss, coverContent: content))
     }
 }
 
 private struct NagramHorizontalSlideCoverModifier<Item: Identifiable, CoverContent: View>: ViewModifier {
     @Binding var item: Item?
+    let interactiveCover: NagramCoverSwipeRequest?
+    let interactiveCoverItem: Item?
+    let canClaimInteractiveCover: () -> Bool
     let onDismiss: (() -> Void)?
     let coverContent: (Item) -> CoverContent
 
@@ -4659,6 +4728,9 @@ private struct NagramHorizontalSlideCoverModifier<Item: Identifiable, CoverConte
         content.background(
             NagramHorizontalCoverBridge(
                 item: $item,
+                interactiveCover: interactiveCover,
+                interactiveCoverItem: interactiveCoverItem,
+                canClaimInteractiveCover: canClaimInteractiveCover,
                 onDismiss: onDismiss,
                 buildRootView: { presentedItem in
                     AnyView(
@@ -4681,6 +4753,9 @@ private struct NagramHorizontalSlideCoverModifier<Item: Identifiable, CoverConte
 
 private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewControllerRepresentable {
     @Binding var item: Item?
+    let interactiveCover: NagramCoverSwipeRequest?
+    let interactiveCoverItem: Item?
+    let canClaimInteractiveCover: () -> Bool
     let onDismiss: (() -> Void)?
     let buildRootView: (Item) -> AnyView
 
@@ -4702,6 +4777,10 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
         weak var presentedHC: UIHostingController<AnyView>?
         var presentedItemID: Item.ID?
         var transitionDelegate: NagramHorizontalSlideTransitionDelegate?
+        private var dragInFlight: NagramCoverSwipeDrag?
+        private var dismantled = false
+        var canClaimInteractiveCover: () -> Bool = { true }
+        weak var installedRequest: NagramCoverSwipeRequest?
         var pendingRetryToken: Int = 0
 
         init(item: Binding<Item?>, onDismiss: (() -> Void)?, buildRootView: @escaping (Item) -> AnyView) {
@@ -4723,7 +4802,7 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
         }
 
         func sync() {
-            guard let hostVC else { return }
+            guard !dismantled, dragInFlight == nil, let hostVC else { return }
             let targetItem = itemBinding.wrappedValue
 
             if let targetItem {
@@ -4747,22 +4826,7 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
                     scheduleRetry()
                     return
                 }
-                let hc = UIHostingController(rootView: buildRootView(targetItem))
-                hc.view.backgroundColor = NagramOpticsThemeBridge.groupedPageBackground()
-                let delegate = NagramHorizontalSlideTransitionDelegate()
-                delegate.onDidDismiss = { [weak self, weak hc] in
-                    guard let self, let hc, self.presentedHC === hc else { return }
-                    self.cleanupPresented()
-                    if self.itemBinding.wrappedValue != nil {
-                        self.itemBinding.wrappedValue = nil
-                    }
-                    self.onDismiss?()
-                }
-                delegate.attach(to: hc)
-                self.presentedHC = hc
-                self.presentedItemID = targetItem.id
-                self.transitionDelegate = delegate
-                presenter.present(hc, animated: true)
+                present(targetItem, from: presenter, drag: nil)
             } else if let existing = presentedHC {
                 if existing.presentingViewController != nil && !existing.isBeingDismissed {
                     existing.dismiss(animated: true)
@@ -4772,8 +4836,72 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
             }
         }
 
+        func beginInteractive(_ drag: NagramCoverSwipeDrag, item: Item) -> Bool {
+            guard !dismantled, dragInFlight == nil, transitionDelegate == nil,
+                  canClaimInteractiveCover(), itemBinding.wrappedValue == nil, let hostVC,
+                  let presenter = hostVC.viewIfLoaded?.window?.rootViewController,
+                  presenter.presentedViewController == nil, presenter.transitionCoordinator == nil,
+                  !presenter.isBeingPresented, !presenter.isBeingDismissed else { return false }
+            present(item, from: presenter, drag: drag)
+            return true
+        }
+
+        private func present(_ item: Item, from presenter: UIViewController, drag: NagramCoverSwipeDrag?) {
+            let hc = UIHostingController(rootView: buildRootView(item))
+            hc.view.backgroundColor = NagramOpticsThemeBridge.groupedPageBackground()
+            let delegate = NagramHorizontalSlideTransitionDelegate()
+            delegate.onDidDismiss = { [weak self, weak hc] in
+                guard let self, let hc, self.presentedHC === hc else { return }
+                self.cleanupPresented()
+                if self.itemBinding.wrappedValue?.id == item.id { self.itemBinding.wrappedValue = nil }
+                self.onDismiss?()
+            }
+            delegate.attach(to: hc)
+            if let drag {
+                dragInFlight = drag
+                delegate.presentationDrag = drag
+                delegate.onPresentationEnded = { [weak self, weak hc, weak drag] finished in
+                    // Leave UIKit's completion stack before touching SwiftUI state.
+                    DispatchQueue.main.async { [weak self, weak hc, weak drag] in
+                        guard let self, let drag, self.dragInFlight === drag else { return }
+                        if finished, let hc, self.presentedHC === hc {
+                            self.dragInFlight = nil
+                            self.transitionDelegate?.presentationDrag = nil
+                            self.transitionDelegate?.onPresentationEnded = nil
+                            if self.dismantled { hc.dismiss(animated: false); self.cleanupPresented(); return }
+                            if self.itemBinding.wrappedValue == nil, self.canClaimInteractiveCover() {
+                                self.itemBinding.wrappedValue = item
+                            }
+                        } else {
+                            self.cleanupPresented()
+                        }
+                        self.sync()
+                    }
+                }
+            }
+            presentedHC = hc
+            presentedItemID = item.id
+            transitionDelegate = delegate
+            presenter.present(hc, animated: true)
+            if let drag {
+                DispatchQueue.main.async { [weak self, weak hc, weak drag] in
+                    guard let self, let drag, self.dragInFlight === drag,
+                          !drag.driver.hasStarted, hc?.presentingViewController == nil else { return }
+                    self.cleanupPresented()
+                    self.sync()
+                }
+            }
+        }
+
         func dismantle() {
+            dismantled = true
+            installedRequest?.begin = nil
             pendingRetryToken &+= 1
+            if let dragInFlight {
+                dragInFlight.settle(commit: false, velocity: 0)
+                hostVC = nil
+                return
+            }
             if let existing = presentedHC {
                 if existing.presentingViewController != nil {
                     existing.dismiss(animated: false)
@@ -4784,6 +4912,7 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
         }
 
         private func cleanupPresented() {
+            dragInFlight = nil
             transitionDelegate?.detach()
             transitionDelegate = nil
             presentedHC = nil
@@ -4820,6 +4949,13 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
         context.coordinator.onDismiss = onDismiss
         context.coordinator.buildRootView = buildRootView
         context.coordinator.hostVC = uiViewController
+        context.coordinator.canClaimInteractiveCover = canClaimInteractiveCover
+        if let interactiveCover, let interactiveCoverItem {
+            context.coordinator.installedRequest = interactiveCover
+            interactiveCover.begin = { [weak coord = context.coordinator] drag in
+                coord?.beginInteractive(drag, item: interactiveCoverItem) == true
+            }
+        }
         context.coordinator.sync()
     }
 

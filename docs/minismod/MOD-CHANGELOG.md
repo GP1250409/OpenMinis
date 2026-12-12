@@ -1001,3 +1001,7 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 - Chat now ignores the exact passive Markdown selection observer when no selection/editing is active. Real text selection, controls, code blocks and tables keep priority.
 - Home opens Settings on commit. Settings subpages pop interactively; the full-screen root dismisses through its existing interactive transition. WebApp expands its close shortcut on release; its native edge fallback and content security policy are unchanged. Zoom, horizontal document scrolling and active native child gestures take priority. No iPad/RTL/Reduce Motion expansion.
+
+### 2026-12-12 · Interactive Home → Settings presentation
+
+- Home’s accepted rightward drag starts the existing Settings cover on gesture begin. The cover moves from the left with linear progress based on window-coordinate touch distance; finish/cancel uses the same release policy as Chat → Home. Only a successful transition claims the Settings item. The gear button retains its noninteractive spring. Chat, Settings dismissal and WebApp are unchanged.

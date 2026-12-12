@@ -170,6 +170,7 @@ jobs:
           python3 scripts/minismod_regression.py 2>&1 | tee mod-regression.log
           python3 scripts/minismod_accordion_regression.py 2>&1 | tee accordion-regression.log
           python3 scripts/chat_swipe_back_regression.py 2>&1 | tee chat-swipe-ab-regression.log
+          python3 scripts/home_settings_swipe_regression.py 2>&1 | tee home-settings-swipe-regression.log
           # [T-sidebar-recent-section] Shipping membership/gate rule compiled and
           # run (Linux + macOS) plus the wiring contracts of the 最近 bucket.
           python3 scripts/sidebar_recent_regression.py 2>&1 | tee sidebar-recent-regression.log

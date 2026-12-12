@@ -106,10 +106,8 @@ extension ContentView {
         )
         .background {
             if UIDevice.current.userInterfaceIdiom == .phone {
-                ChatSwipeBackInstaller(canOpenHome: { canOpenHomeFromContentSwipe }, homeAction: {
-                    guard canOpenHomeFromContentSwipe else { return }
-                    openSidebarSettings()
-                })
+                ChatSwipeBackInstaller(canOpenHome: { canOpenHomeFromContentSwipe },
+                                       homeSwipe: homeSettingsSwipe)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
