@@ -106,11 +106,19 @@ extension ContentView {
         )
         .background {
             if UIDevice.current.userInterfaceIdiom == .phone {
-                ChatSwipeBackInstaller()
+                ChatSwipeBackInstaller(canOpenHome: { canOpenHomeFromContentSwipe }, homeAction: {
+                    guard canOpenHomeFromContentSwipe else { return }
+                    openSidebarSettings()
+                })
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    private var canOpenHomeFromContentSwipe: Bool {
+        navigationPath.isEmpty && activeToolSheet == nil && !isSelecting
+            && !searchFocused && !showSearchBar
     }
 
     // MARK: - Detail View

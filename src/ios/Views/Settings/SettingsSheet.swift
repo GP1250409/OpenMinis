@@ -436,6 +436,13 @@ struct SettingsSheet: View {
             }
         }
         .modifier(NagramSettingsChrome())
+        .background {
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                ChatSwipeBackInstaller(settingsStack: true)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .appFontScale()
     }
 

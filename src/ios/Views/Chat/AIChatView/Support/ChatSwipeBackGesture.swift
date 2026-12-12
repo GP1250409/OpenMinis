@@ -7,12 +7,9 @@
 //  Chat -> Home 1:1 under the finger, with cancel and commit.
 //
 //  Scope and rules (see docs/minismod/HANDOFF-20261210-CHAT-SWIPE-BACK.md):
-//   * Chat -> Home only: exactly one page above Home, and that page registers as
-//     a chat page. Home, Settings, deeper stacks and RTL layouts keep the native
-//     edges untouched.
-//   * The system `interactivePopGestureRecognizer` and its delegate are never
-//     read, replaced or driven; the leading 24pt strip stays theirs, and this
-//     recognizer only begins outside it.
+//   * Scoped to compact iPhone: Home shortcut, Chat -> Home, and pushed
+//     Settings pages. Root Settings and WebApp use the same recognizer but
+//     own their presentation. Existing edge recognizers are not driven.
 //   * The pop is a real UIKit interactive pop: `popViewController(animated:)`
 //     plus a `UIPercentDrivenInteractiveTransition`, so SwiftUI's
 //     `NavigationStack` path follows it exactly like the native edge swipe and
@@ -442,7 +439,12 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
     private var isReleasing = false
     var metrics: ChatSwipeBackMetrics = .standard
 
-    init(nav: UINavigationController) {
+    private let settingsStack: Bool
+    var homeAction: (() -> Void)?
+    var canOpenHome: (() -> Bool)?
+
+    init(nav: UINavigationController, settingsStack: Bool) {
+        self.settingsStack = settingsStack
         self.nav = nav
         super.init()
         install(on: nav)
@@ -515,7 +517,7 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         // Decided from the transition's own from/to (the stack may already be
         // mutated by the time UIKit asks). Chat -> Home, exactly: any other pop
         // (Home root, Settings stack, remote page) keeps the system animator.
-        return ChatSwipeBackScope.isChat(fromVC) && !ChatSwipeBackScope.isChat(toVC)
+        return settingsStack || (ChatSwipeBackScope.isChat(fromVC) && !ChatSwipeBackScope.isChat(toVC))
     }
 
     func driverIfDriving(animator: UIViewControllerAnimatedTransitioning) -> UIPercentDrivenInteractiveTransition? {
@@ -538,15 +540,18 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         let top = nav.topViewController
         let below = nav.viewControllers.count == 2 ? nav.viewControllers.first : nil
         var context = ChatSwipeBackContext()
-        context.isChatDirectlyAboveHome = nav.viewControllers.count == 2
-            && ChatSwipeBackScope.isChat(top)
-            && (below.map { !ChatSwipeBackScope.isChat($0) } ?? false)
+        context.isChatDirectlyAboveHome = (settingsStack && nav.viewControllers.count > 1)
+            || canOpenFromHome(in: nav)
+            || (nav.viewControllers.count == 2 && ChatSwipeBackScope.isChat(top)
+                && (below.map { !ChatSwipeBackScope.isChat($0) } ?? false))
         context.stackTransitionActive = nav.transitionCoordinator != nil || driver != nil || isReleasing
         context.modalPresented = nav.presentedViewController != nil
             || (top?.presentedViewController != nil)
         context.rightToLeft = navView.effectiveUserInterfaceLayoutDirection == .rightToLeft
         context.hasWindow = navView.window != nil
         context.alreadyDriving = driver != nil || isReleasing
+        context.reservesSystemEdge = !canOpenFromHome(in: nav)
+        if settingsStack, top?.navigationItem.searchController?.isActive == true { return .excludedHit }
 
         let verdict = ChatSwipeBackPolicy.veto(
             context: context,
@@ -622,15 +627,15 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
             || delegate.responds(to: #selector(UITableViewDelegate.tableView(_:leadingSwipeActionsConfigurationForRowAt:)))
     }
 
-    /// A descendant recognizer that already claimed the touch wins, except for
-    /// the pan of a purely vertical scroller (the message list), which the pop
-    /// is allowed to overtake and lock.
+    /// Genuine competitors win. A passive selection observer is not one.
     private func hasCompetingGesture(at pointInNav: CGPoint) -> Bool {
         guard let nav, let navView = nav.viewIfLoaded else { return true }
         var current: UIView? = navView.hitTest(pointInNav, with: nil)
         while let view = current, view !== navView {
             for recognizer in view.gestureRecognizers ?? [] where recognizer !== pan {
                 guard recognizer.state == .began || recognizer.state == .changed else { continue }
+                if let markdown = view as? SelectableMarkdownTextView,
+                   markdown.isPassiveChatSwipeObserver(recognizer) { continue }
                 return true
             }
             current = view.superview
@@ -638,7 +643,7 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         return false
     }
 
-    private func isVerticalScrollerPan(_ recognizer: UIGestureRecognizer) -> Bool {
+    static func isVerticalScrollerPan(_ recognizer: UIGestureRecognizer) -> Bool {
         guard let scrollView = recognizer.view as? UIScrollView, scrollView.isScrollEnabled,
               !scrollView.isPagingEnabled, !scrollView.alwaysBounceHorizontal,
               recognizer === scrollView.panGestureRecognizer else {
@@ -656,6 +661,13 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
         guard let pan, recognizer === pan, let navView = nav?.viewIfLoaded else { return }
         latestProgress = ChatSwipeBackPolicy.progress(translationX: pan.rawTranslation.x, width: navView.bounds.width)
+        if let nav, canOpenFromHome(in: nav) {
+            if pan.state == .ended,
+               ChatSwipeBackPolicy.commitsShortcut(translation: pan.rawTranslation, velocity: pan.motion.velocity) {
+                homeAction?()
+            }
+            return
+        }
         switch pan.state {
         case .began:
             beginTime = CACurrentMediaTime()
@@ -715,9 +727,16 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
+    private func canOpenFromHome(in nav: UINavigationController) -> Bool {
+        !settingsStack && nav.viewControllers.count == 1 && nav.presentedViewController == nil
+            && nav.topViewController?.presentedViewController == nil && nav.transitionCoordinator == nil
+            && canOpenHome?() == true
+    }
+
     private func beginInteractivePop() {
         guard let nav, driver == nil, !isReleasing, nav.transitionCoordinator == nil,
-              ChatSwipeBackScope.isChat(nav.topViewController), nav.viewControllers.count == 2 else { return }
+              settingsStack ? nav.viewControllers.count > 1
+                : (ChatSwipeBackScope.isChat(nav.topViewController) && nav.viewControllers.count == 2) else { return }
         wrapDelegateIfNeeded()
         guard let proxy = delegateProxy, nav.delegate === proxy else { return }
 
@@ -748,6 +767,7 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func feedChrome(_ state: UIGestureRecognizer.State) {
+        guard !settingsStack else { return }
         if state == .began { chromeFed = true }
         guard chromeFed else { return }
         if state == .ended || state == .cancelled || state == .failed { chromeFed = false }
@@ -785,7 +805,7 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         _ gestureRecognizer: UIGestureRecognizer,
         shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        gestureRecognizer === pan && isVerticalScrollerPan(otherGestureRecognizer)
+        gestureRecognizer === pan && Self.isVerticalScrollerPan(otherGestureRecognizer)
     }
 }
 
@@ -801,9 +821,9 @@ enum ChatSwipeBackInstallation {
     nonisolated(unsafe) private static var controllerKey: UInt8 = 0
 
     @discardableResult
-    static func ensureInstalled(on nav: UINavigationController) -> ChatSwipeBackController {
+    static func ensureInstalled(on nav: UINavigationController, settingsStack: Bool) -> ChatSwipeBackController {
         if let existing = controller(for: nav) { return existing }
-        let controller = ChatSwipeBackController(nav: nav)
+        let controller = ChatSwipeBackController(nav: nav, settingsStack: settingsStack)
         objc_setAssociatedObject(nav, &controllerKey, Box(controller), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return controller
     }
@@ -821,12 +841,17 @@ enum ChatSwipeBackInstallation {
 
 // MARK: - Installer
 
-/// Mounted as a background of `ContentView.stackLayout`'s `NavigationStack`
-/// (the Home <-> Chat stack) — never on Home's own content, Settings' sheet
-/// stack or the iPad split detail. Its only job is to find that navigation
-/// controller and keep the controller attached to it.
+/// Mounted on the compact Home/Chat or Settings NavigationStack. Nothing is
+/// attached to the split view or unrelated navigation controllers.
 struct ChatSwipeBackInstaller: UIViewRepresentable {
+    var settingsStack = false
+    var canOpenHome: (() -> Bool)? = nil
+    var homeAction: (() -> Void)? = nil
+
     final class ProbeView: UIView {
+        var settingsStack = false
+        var canOpenHome: (() -> Bool)?
+        var homeAction: (() -> Void)?
         private weak var attachedNav: UINavigationController?
         private var retryToken: Int = 0
         private var installedController: ChatSwipeBackController?
@@ -870,8 +895,10 @@ struct ChatSwipeBackInstaller: UIViewRepresentable {
             if attachedNav !== nav {
                 detach()
                 attachedNav = nav
-                installedController = ChatSwipeBackInstallation.ensureInstalled(on: nav)
+                installedController = ChatSwipeBackInstallation.ensureInstalled(on: nav, settingsStack: settingsStack)
             }
+            installedController?.canOpenHome = canOpenHome
+            installedController?.homeAction = homeAction
         }
 
         func detach() {
@@ -921,10 +948,21 @@ struct ChatSwipeBackInstaller: UIViewRepresentable {
         }
     }
 
-    func makeUIView(context: Context) -> ProbeView { ProbeView() }
+    func makeUIView(context: Context) -> ProbeView {
+        let probe = ProbeView()
+        configure(probe)
+        return probe
+    }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
+        configure(uiView)
         if uiView.window != nil { uiView.syncAttachment() }
+    }
+
+    private func configure(_ probe: ProbeView) {
+        probe.settingsStack = settingsStack
+        probe.canOpenHome = canOpenHome
+        probe.homeAction = homeAction
     }
 
     static func dismantleUIView(_ uiView: ProbeView, coordinator: ()) {

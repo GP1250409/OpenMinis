@@ -191,6 +191,14 @@ expect(
     ),
     "a tall message list 1pt wider than its bounds does not disable the swipe"
 )
+expect(!ChatSwipeBackPolicy.commitsShortcut(translation: CGPoint(x: 10, y: 0), velocity: 2000), "tiny flick cannot open or dismiss")
+expect(ChatSwipeBackPolicy.commitsShortcut(translation: CGPoint(x: 18, y: 0), velocity: 420), "short fast horizontal commits")
+expect(ChatSwipeBackPolicy.commitsShortcut(translation: CGPoint(x: 55, y: 0), velocity: 0), "slow long drag commits")
+expect(!ChatSwipeBackPolicy.commitsShortcut(translation: CGPoint(x: 55, y: 50), velocity: 1200), "diagonal cannot commit shortcut")
+var home = context()
+home.reservesSystemEdge = false
+expect(ChatSwipeBackPolicy.veto(context: home, startX: 6, width: 390) == .none, "home without a native pop can use the leading strip")
+
 print("")
 if failures == 0 {
     print("ChatSwipeBackPolicyTests: \(checks) checks passed")

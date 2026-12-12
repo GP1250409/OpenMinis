@@ -359,6 +359,14 @@ final class SelectableMarkdownTextView: UITextView, UIGestureRecognizerDelegate 
 
     private weak var selectionDragTracker: UILongPressGestureRecognizer?
 
+    /// Navigation may ignore this exact passive observer, never a real long
+    /// press or a live selection-handle drag.
+    func isPassiveChatSwipeObserver(_ recognizer: UIGestureRecognizer) -> Bool {
+        recognizer === selectionDragTracker
+            && !isFirstResponder && !isEditable
+            && (selectedTextRange?.isEmpty ?? true) && selectedRange.length == 0
+    }
+
     private weak var inlineCodeTapGesture: UITapGestureRecognizer?
     /// Called when the user taps a blank (non-link, non-code) area.
     /// The CGPoint is the tap location in **window coordinates**.

@@ -996,3 +996,8 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 - Compact iPhone Chat → Home only. Native leading strip, Home settings shortcut, Settings, WebApp and iPad unchanged. Keep native-only with Reduce Motion or RTL.
 - Raw window-coordinate touch samples drive linear UIKit progress from the original touch-down. Vertical intent yields without scroll disable/offset restoration; controls and horizontal children keep their gestures. The shared fixed-chrome gesture lifecycle starts before UIKit pop; UIKit owns commit/cancel and handoff.
 - Timestamped release projection and bounded direction-sensitive UIKit completion speed (not Telegram’s spring and not interruptible). `ChatSwipeAB` debug records describe input/driver timing, not actual presentation frames.
+
+### 2026-12-12 · Global iPhone content right-swipe candidate (base `65a4844`)
+
+- Chat now ignores the exact passive Markdown selection observer when no selection/editing is active. Real text selection, controls, code blocks and tables keep priority.
+- Home opens Settings on commit. Settings subpages pop interactively; the full-screen root dismisses through its existing interactive transition. WebApp expands its close shortcut on release; its native edge fallback and content security policy are unchanged. Zoom, horizontal document scrolling and active native child gestures take priority. No iPad/RTL/Reduce Motion expansion.

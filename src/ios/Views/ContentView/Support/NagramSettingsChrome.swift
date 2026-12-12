@@ -4425,6 +4425,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     private(set) var activeInteraction: UIPercentDrivenInteractiveTransition?
     private weak var presentedVC: UIViewController?
     private weak var panGesture: UIPanGestureRecognizer?
+    private weak var contentPan: ChatSwipeBackPanRecognizer?
     var onDidDismiss: (() -> Void)?
 
     func attach(to viewController: UIViewController) {
@@ -4437,12 +4438,40 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         pan.delegate = self
         viewController.view.addGestureRecognizer(pan)
         panGesture = pan
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let content = ChatSwipeBackPanRecognizer(target: self, action: #selector(handleDismissPan(_:)))
+            content.maximumNumberOfTouches = 1
+            content.delegate = self
+            content.delaysTouchesBegan = false
+            content.vetoProvider = { [weak self] point in self?.contentVeto(point) ?? .noWindow }
+            viewController.view.addGestureRecognizer(content)
+            contentPan = content
+        }
+    }
+
+    private func contentVeto(_ point: CGPoint) -> ChatSwipeBackVeto {
+        guard let vc = presentedVC, let view = vc.viewIfLoaded, view.window != nil else { return .noWindow }
+        guard !UIAccessibility.isReduceMotionEnabled, activeInteraction == nil,
+              vc.transitionCoordinator == nil, Self.canBeginRootDismiss(in: vc),
+              nagramFindFirstNavigationController(in: vc)?.topViewController?.navigationItem.searchController?.isActive != true else { return .excludedHit }
+        guard view.effectiveUserInterfaceLayoutDirection != .rightToLeft else { return .rightToLeft }
+        if ChatSwipeBackPolicy.beginsInSystemEdgeZone(x: point.x, width: view.bounds.width) { return .systemEdgeZone }
+        var hit = view.hitTest(point, with: nil)
+        while let child = hit, child !== view {
+            if child is UIControl || child is UITextView || child is UITextField || child is UISearchBar { return .excludedHit }
+            if let scroll = child as? UIScrollView, scroll.isScrollEnabled,
+               scroll.isPagingEnabled || scroll.alwaysBounceHorizontal || ChatSwipeBackPolicy.defersToHorizontalContent(contentSize: scroll.contentSize, boundsSize: scroll.bounds.size) { return .excludedHit }
+            hit = child.superview
+        }
+        return .none
     }
 
     func detach() {
         if let panGesture, let view = panGesture.view {
             view.removeGestureRecognizer(panGesture)
         }
+        if let contentPan { contentPan.view?.removeGestureRecognizer(contentPan) }
+        contentPan = nil
         panGesture = nil
         presentedVC = nil
         activeInteraction = nil
@@ -4477,6 +4506,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if let content = gestureRecognizer as? ChatSwipeBackPanRecognizer, content === contentPan {
+            return content.isFollowing && content.veto == .none
+        }
         guard gestureRecognizer === panGesture,
               let pan = gestureRecognizer as? UIPanGestureRecognizer,
               let vc = presentedVC,
@@ -4484,6 +4516,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
             return false
         }
         guard Self.canBeginRootDismiss(in: vc) else { return false }
+        if contentPan != nil, !UIAccessibility.isReduceMotionEnabled,
+           view.effectiveUserInterfaceLayoutDirection != .rightToLeft,
+           !ChatSwipeBackPolicy.beginsInSystemEdgeZone(x: pan.location(in: view).x - pan.translation(in: view).x, width: view.bounds.width) { return false }
         let vel = pan.velocity(in: view)
         guard vel.x > 0 && abs(vel.x) > abs(vel.y) * 1.25 else { return false }
         let hit = view.hitTest(pan.location(in: view), with: nil)
@@ -4504,6 +4539,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         _ gestureRecognizer: UIGestureRecognizer,
         shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
+        if gestureRecognizer === contentPan {
+            return ChatSwipeBackController.isVerticalScrollerPan(otherGestureRecognizer)
+        }
         guard gestureRecognizer === panGesture,
               let pan = gestureRecognizer as? UIPanGestureRecognizer,
               let vc = presentedVC,
@@ -4525,9 +4563,10 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     @objc private func handleDismissPan(_ pan: UIPanGestureRecognizer) {
         guard let vc = presentedVC, let view = vc.view else { return }
         let width = max(1.0, view.bounds.width)
-        let tx = max(0.0, pan.translation(in: view).x)
-        let progress = max(0.0, min(1.0, tx / width))
-        let vx = pan.velocity(in: view).x
+        let content = pan as? ChatSwipeBackPanRecognizer
+        let tx = content?.rawTranslation.x ?? pan.translation(in: view).x
+        let progress = ChatSwipeBackPolicy.progress(translationX: tx, width: width)
+        let vx = content?.motion.velocity ?? pan.velocity(in: view).x
 
         switch pan.state {
         case .began:
@@ -4536,11 +4575,19 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
             interaction.completionCurve = .easeOut
             activeInteraction = interaction
             vc.dismiss(animated: true)
+            if content != nil { interaction.update(progress) }
         case .changed:
             activeInteraction?.update(progress)
         case .ended:
             guard let interaction = activeInteraction else { return }
             activeInteraction = nil
+            if content != nil {
+                interaction.update(progress)
+                let commit = ChatSwipeBackPolicy.release(progress: progress, velocityX: vx, width: width) == .commit
+                interaction.completionSpeed = ChatSwipeBackPolicy.continuationSpeed(commit: commit, progress: progress, velocityX: vx, width: width, duration: 0.4)
+                if commit { interaction.finish() } else { interaction.cancel() }
+                return
+            }
             let shouldFinish = (progress > 0.32 && vx >= -150.0) || vx > 650.0
             if shouldFinish {
                 interaction.completionSpeed = max(0.65, min(1.35, 1.0 - progress + 0.35))

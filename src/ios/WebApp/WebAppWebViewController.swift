@@ -21,11 +21,12 @@ private let webAppWebLogger = AppLogger(category: "WebAppWeb")
 ///     launches so logged-in shortcuts stay logged in, and each shortcut's
 ///     session is walled off from every other shortcut's.
 ///   - No `WKScriptMessageHandler` registered. `window.webkit` is unset.
-final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
     private let shortcut: WebAppShortcut
     private let resolved: WebAppPathResolver.Resolved
     private var webView: WKWebView!
     private var dismissEdgeRecognizer: UIScreenEdgePanGestureRecognizer!
+    private weak var contentDismissPan: ChatSwipeBackPanRecognizer?
 
     init(shortcut: WebAppShortcut, resolved: WebAppPathResolver.Resolved) {
         self.shortcut = shortcut
@@ -95,6 +96,16 @@ final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKU
         r.edges = .left
         view.addGestureRecognizer(r)
         dismissEdgeRecognizer = r
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let pan = ChatSwipeBackPanRecognizer(target: self, action: #selector(contentPanned(_:)))
+            pan.maximumNumberOfTouches = 1
+            pan.delaysTouchesBegan = false
+            pan.delegate = self
+            pan.vetoProvider = { [weak self] point in self?.webSwipeVeto(point) ?? .noWindow }
+            pan.competingGestureProvider = { [weak self] point in self?.webSwipeHasCompetition(point) ?? true }
+            view.addGestureRecognizer(pan)
+            contentDismissPan = pan
+        }
 
         // Always-on "…" floating menu in the bottom-right. Mirrors
         // MinisSafariView's bottom-right dot menu so the two immersive
@@ -108,6 +119,56 @@ final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKU
 
     @objc private func edgePanned(_ r: UIScreenEdgePanGestureRecognizer) {
         guard r.state == .recognized else { return }
+        dismiss(animated: true)
+    }
+
+    private var canDismissFromContent: Bool {
+        !UIAccessibility.isReduceMotionEnabled && !isBeingDismissed && !isBeingPresented
+            && presentedViewController == nil && transitionCoordinator == nil
+            && view.effectiveUserInterfaceLayoutDirection != .rightToLeft
+    }
+
+    private func webSwipeVeto(_ point: CGPoint) -> ChatSwipeBackVeto {
+        guard canDismissFromContent, let scroll = webView?.scrollView else { return .excludedHit }
+        if ChatSwipeBackPolicy.beginsInSystemEdgeZone(x: point.x, width: view.bounds.width) { return .systemEdgeZone }
+        // Do not take a drag that UIKit can identify as belonging to zoom,
+        // horizontal document scrolling, a native control, or text editing.
+        let inset = scroll.adjustedContentInset
+        guard !scroll.isZooming, !scroll.isZoomBouncing, scroll.zoomScale <= scroll.minimumZoomScale + 0.01,
+              !scroll.alwaysBounceHorizontal,
+              scroll.contentSize.width + inset.left + inset.right <= scroll.bounds.width + 1 else { return .excludedHit }
+        var hit = view.hitTest(point, with: nil)
+        while let child = hit, child !== view {
+            if child is UIControl || child is UITextField || child is UITextView || child is WKWebView && child.isFirstResponder { return .excludedHit }
+            if let inner = child as? UIScrollView, inner !== scroll, inner.isScrollEnabled,
+               inner.isPagingEnabled || inner.alwaysBounceHorizontal || ChatSwipeBackPolicy.defersToHorizontalContent(contentSize: inner.contentSize, boundsSize: inner.bounds.size) { return .excludedHit }
+            hit = child.superview
+        }
+        return .none
+    }
+
+    private func webSwipeHasCompetition(_ point: CGPoint) -> Bool {
+        var hit = view.hitTest(point, with: nil)
+        while let child = hit, child !== view {
+            if child.gestureRecognizers?.contains(where: { $0.state == .began || $0.state == .changed }) == true { return true }
+            hit = child.superview
+        }
+        return false
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = contentDismissPan, gestureRecognizer === pan else { return true }
+        return pan.isFollowing && pan.veto == .none && canDismissFromContent
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === contentDismissPan && other === webView?.scrollView.panGestureRecognizer
+            && ChatSwipeBackController.isVerticalScrollerPan(other)
+    }
+
+    @objc private func contentPanned(_ pan: ChatSwipeBackPanRecognizer) {
+        guard pan === contentDismissPan, pan.state == .ended, canDismissFromContent,
+              ChatSwipeBackPolicy.commitsShortcut(translation: pan.rawTranslation, velocity: pan.motion.velocity) else { return }
         dismiss(animated: true)
     }
 

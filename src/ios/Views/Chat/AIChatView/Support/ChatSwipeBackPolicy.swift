@@ -97,6 +97,7 @@ struct ChatSwipeBackContext: Equatable {
     var rightToLeft: Bool = false
     var hasWindow: Bool = false
     var alreadyDriving: Bool = false
+    var reservesSystemEdge: Bool = true
 }
 
 enum ChatSwipeBackPolicy {
@@ -125,6 +126,11 @@ enum ChatSwipeBackPolicy {
         // Do not promote a long diagonal to navigation merely because x wins.
         if hypot(dx, dy) > metrics.maxAmbiguousTravel { return .fail }
         return .undecided
+    }
+
+    static func commitsShortcut(translation: CGPoint, velocity: CGFloat) -> Bool {
+        translation.x > abs(translation.y) * 1.25
+            && (translation.x >= 48 || (translation.x >= 18 && velocity >= 420))
     }
 
     // MARK: - Progress and release
@@ -171,7 +177,7 @@ enum ChatSwipeBackPolicy {
         if context.modalPresented { return .modalPresented }
         if context.stackTransitionActive { return .stackTransitionActive }
         if !context.isChatDirectlyAboveHome { return .notChatStack }
-        if beginsInSystemEdgeZone(x: startX, width: width, metrics: metrics) {
+        if context.reservesSystemEdge && beginsInSystemEdgeZone(x: startX, width: width, metrics: metrics) {
             return .systemEdgeZone
         }
         return .none

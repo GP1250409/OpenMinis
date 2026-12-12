@@ -99,9 +99,9 @@ chat_view = read(CHAT_VIEW)
 chrome = read(CHROME)
 
 print("chat swipe back: chat-only mount")
-check(layout.count("ChatSwipeBackInstaller()") == 1, "installer mounted exactly once (stackLayout)")
+check(layout.count("ChatSwipeBackInstaller(") == 1, "installer mounted exactly once (stackLayout)")
 stack_section = layout[layout.index("var stackLayout"):layout.index("MARK: - Detail View")]
-check("ChatSwipeBackInstaller()" in stack_section,
+check("ChatSwipeBackInstaller(" in stack_section,
       "installer sits in stackLayout, not in splitLayout / detailView")
 check("ChatSwipeBackInstaller" not in layout[layout.index("var splitLayout"):layout.index("var stackLayout")],
       "iPad split layout never mounts it")
@@ -114,8 +114,21 @@ check(".rightToLeft" in policy, "RTL keeps the native edges (explicit veto)")
 
 check("ChatSwipeBackInstaller" not in read(ROOT / "src/ios/Views/ContentView/ContentView+EmptyState.swift"),
       "other NavigationStacks (empty state) do not mount the swipe")
-check("ChatSwipeBackInstaller" not in read(ROOT / "src/ios/Views/Settings/SettingsSheet.swift"),
-      "Settings' own stack does not mount the swipe")
+settings = read(ROOT / "src/ios/Views/Settings/SettingsSheet.swift")
+web = read(ROOT / "src/ios/WebApp/WebAppWebViewController.swift")
+markdown = read(ROOT / "src/ios/Views/Chat/Markdown/TextKit/SelectableMarkdownTextView.swift")
+check("ChatSwipeBackInstaller(settingsStack: true)" in settings, "pushed Settings has a scoped installer")
+check("private func contentVeto" in chrome and "Self.canBeginRootDismiss(in: vc)" in chrome,
+      "Settings root cover has its own gated interactive driver")
+check("canOpenHome: { canOpenHomeFromContentSwipe }" in layout and "openSidebarSettings()" in layout,
+      "Home shortcut routes through its real Settings action")
+check("isPassiveChatSwipeObserver(recognizer) { continue }" in gesture
+      and "recognizer === selectionDragTracker" in markdown
+      and "(selectedTextRange?.isEmpty ?? true) && selectedRange.length == 0" in markdown,
+      "only the exact inactive Markdown selection observer is ignored")
+check("webSwipeVeto" in web and "!scroll.isZooming" in web and "webSwipeHasCompetition" in web
+      and "pan.state == .ended" in web and "UIScreenEdgePanGestureRecognizer" in web,
+      "WebApp commits on release, protects native competing content and retains edge path")
 
 check("CodeBlockContainerView: UIView, ChatSwipeBackExcluded" in read(ROOT / "src/ios/Views/Chat/Markdown/Attachments/CodeBlockAttachment.swift"),
       "whole code card vetoes content swipe")
