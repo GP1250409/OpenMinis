@@ -695,7 +695,8 @@ def check_wiring_contracts():
         ('final class NagramHorizontalSlideAnimator:' in settings_chrome
          and 'final class NagramHorizontalSlideTransitionDelegate:' in settings_chrome
          and 'func nagramHorizontalSlideCover<' in settings_chrome
-         and 'UIPercentDrivenInteractiveTransition' in settings_chrome
+         and 'NagramSettingsDismissInteraction: ChatSwipeBackDriver' in settings_chrome
+         and 'class ChatSwipeBackDriver: UIPercentDrivenInteractiveTransition' in read('Views/Chat/AIChatView/Support/ChatSwipeBackGesture.swift')
          and 'static func canBeginRootDismiss(in viewController: UIViewController) -> Bool' in settings_chrome
          and 'toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)' in settings_chrome
          and 'fromView.frame = initialFromFrame.offsetBy(dx: NagramSettingsDismissDirection.offset(width), dy: 0)' in settings_chrome

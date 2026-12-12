@@ -34,10 +34,10 @@ enum NagramSettingsDismissDirection {
     }
 }
 
-/// Settings-only release curve. Reference: Nagram-iOS 4680227,
+/// Release curve for opt-in, app-owned page gestures. Reference: Nagram-iOS 4680227,
 /// NavigationTransitionSpring.interactive (ζ=0.85, response=0.30s).
 /// Input velocity is signed progress/second, not an animation speed multiplier.
-struct NagramSettingsReleaseSpring {
+struct NagramPageReleaseSpring {
     static let dampingRatio: CGFloat = 0.85
     static let response: CGFloat = 0.30
     let start: CGFloat

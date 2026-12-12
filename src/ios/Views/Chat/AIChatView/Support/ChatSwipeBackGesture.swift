@@ -255,8 +255,63 @@ final class ChatSwipeBackPanRecognizer: UIPanGestureRecognizer {
 
 /// Percent-driven pop: 1:1 finger tracking, `finish()`/`cancel()` on release.
 @MainActor
-final class ChatSwipeBackDriver: UIPercentDrivenInteractiveTransition {
+class ChatSwipeBackDriver: UIPercentDrivenInteractiveTransition {
+    @MainActor private final class FrameTarget: NSObject {
+        weak var driver: ChatSwipeBackDriver?
+        @objc func step(_ link: CADisplayLink) {
+            guard let driver else { link.invalidate(); return }
+            driver.advancePageSpring(link)
+        }
+    }
+
+    private var springLink: CADisplayLink?
+    private var pageContinuation: (curve: NagramPageReleaseSpring, startedAt: CFTimeInterval)?
     private(set) var hasStarted = false
+    private(set) var lastProgress: CGFloat = 0
+    var isSpringSettling: Bool { springLink != nil }
+
+    override func update(_ percentComplete: CGFloat) {
+        lastProgress = percentComplete
+        super.update(percentComplete)
+    }
+
+    func settlePage(commit: Bool, velocityX: CGFloat, width: CGFloat, fallbackSpeed: CGFloat,
+                    springEnabled: Bool? = nil) {
+        guard hasStarted, !isSpringSettling else { return }
+        completionCurve = .easeOut
+        guard springEnabled ?? !UIAccessibility.isReduceMotionEnabled else {
+            completionSpeed = fallbackSpeed
+            if commit { finish() } else { cancel() }
+            return
+        }
+        let curve = NagramPageReleaseSpring(progress: lastProgress, velocityX: velocityX, width: width, commit: commit)
+        if curve.start == curve.target {
+            if commit { finish() } else { cancel() }
+            return
+        }
+        let target = FrameTarget()
+        target.driver = self
+        let link = CADisplayLink(target: target, selector: #selector(FrameTarget.step(_:)))
+        springLink = link
+        pageContinuation = (curve, CACurrentMediaTime())
+        link.add(to: .main, forMode: .common)
+    }
+
+    private func advancePageSpring(_ link: CADisplayLink) {
+        guard springLink === link, let continuation = pageContinuation else { return }
+        let sample = continuation.curve.sample(elapsed: CGFloat(link.targetTimestamp - continuation.startedAt))
+        update(sample.progress)
+        guard sample.finished, springLink === link else { return }
+        stopPageSpring()
+        if continuation.curve.target == 1 { finish() } else { cancel() }
+    }
+
+    func stopPageSpring() {
+        springLink?.invalidate()
+        springLink = nil
+        pageContinuation = nil
+    }
+
     var onStarted: (() -> Void)?
 
     override func startInteractiveTransition(_ transitionContext: UIViewControllerContextTransitioning) {
@@ -485,7 +540,11 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         restoreDelegate()
         homeDrag?.settle(commit: false, velocity: 0)
         homeDrag = nil
-        if !isReleasing { driver?.cancel() }
+        if let driver {
+            let shouldCancel = driver.hasStarted && (!isReleasing || driver.isSpringSettling)
+            driver.stopPageSpring()
+            if shouldCancel { driver.cancel() }
+        }
         feedChrome(.cancelled)
         driver = nil
         activeAnimator = nil
@@ -709,6 +768,7 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
             let speed = ChatSwipeBackPolicy.continuationSpeed(commit: commit, progress: latestProgress,
                 velocityX: pan.state == .ended ? velocityX : 0, width: width, duration: metrics.popDuration)
             let shouldUpdateTerminalPosition = pan.state == .ended
+            let releaseVelocity = shouldUpdateTerminalPosition ? velocityX : 0
             isReleasing = true
             if let firstUpdateTime {
                 let startMs = max(0, (beginTime - pan.touchDownTime) * 1000)
@@ -718,11 +778,11 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
             // A quick release may beat UIKit's start callback. Replay it only for
             // this exact driver and keep the final position in the same coordinates.
             if driver.hasStarted {
-                settle(driver, commit: commit, speed: speed, updateTerminalPosition: shouldUpdateTerminalPosition)
+                settle(driver, commit: commit, speed: speed, velocityX: releaseVelocity, width: width, updateTerminalPosition: shouldUpdateTerminalPosition)
             } else {
                 driver.onStarted = { [weak self, weak driver] in
                     guard let self, let driver, self.driver === driver else { return }
-                    self.settle(driver, commit: commit, speed: speed, updateTerminalPosition: shouldUpdateTerminalPosition)
+                    self.settle(driver, commit: commit, speed: speed, velocityX: releaseVelocity, width: width, updateTerminalPosition: shouldUpdateTerminalPosition)
                 }
             }
         default:
@@ -738,11 +798,17 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
         driver.update(latestProgress)
     }
 
-    private func settle(_ driver: ChatSwipeBackDriver, commit: Bool, speed: CGFloat, updateTerminalPosition: Bool) {
+    private func settle(_ driver: ChatSwipeBackDriver, commit: Bool, speed: CGFloat,
+                        velocityX: CGFloat, width: CGFloat, updateTerminalPosition: Bool) {
         if updateTerminalPosition { updateProgress(driver) }
-        driver.completionCurve = .easeOut
-        driver.completionSpeed = speed
-        if commit { driver.finish() } else { driver.cancel() }
+        let springEnabled = !UIAccessibility.isReduceMotionEnabled
+        if commit, springEnabled, !settingsStack, let nav, driver.lastProgress < 1 {
+            // The percent driver finishes at the endpoint; give the fixed row
+            // its release cue now, not after the page has already slid away.
+            NagramSettingsChromeBridge.chatContentSpringWillCommit(in: nav)
+        }
+        driver.settlePage(commit: commit, velocityX: velocityX, width: width,
+                          fallbackSpeed: speed, springEnabled: springEnabled)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak driver] in
             guard let self, let driver, self.driver === driver,
                   self.nav?.transitionCoordinator == nil else { return }
@@ -812,6 +878,7 @@ final class ChatSwipeBackController: NSObject, UIGestureRecognizerDelegate {
     private func transitionDidComplete(reason: String) {
         // Invalidate the session before handing control back. A reentrant or
         // late animator/driver callback no longer owns the current transition.
+        driver?.stopPageSpring()
         driver = nil
         activeAnimator = nil
         isReleasing = false

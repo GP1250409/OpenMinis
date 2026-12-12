@@ -1181,6 +1181,10 @@ enum NagramSettingsChromeBridge {
 
     /// Use the same lifecycle as the native edge observer, without touching the
     /// native recognizer. Only called by the armed Chat -> Home experiment.
+    static func chatContentSpringWillCommit(in nav: UINavigationController) {
+        NagramSettingsNavRegistry.mainPlatterCoordinator(for: nav)?.fixedChromeContentSpringWillCommit(in: nav)
+    }
+
     static func chatContentSwipe(_ state: UIGestureRecognizer.State, in nav: UINavigationController) {
         NagramSettingsNavRegistry.mainPlatterCoordinator(for: nav)?.fixedChromePopGesture(changed: state, in: nav)
     }
@@ -4424,84 +4428,43 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
 /// drive the *same* timeline with the release spring, then finish/cancel at the
 /// destination. This keeps layout, scrim and shadow on a single progress axis.
 @MainActor
-private final class NagramSettingsDismissInteraction: UIPercentDrivenInteractiveTransition {
-    @MainActor private final class FrameTarget: NSObject {
-        weak var driver: NagramSettingsDismissInteraction?
-        @objc func step(_ link: CADisplayLink) {
-            guard let driver else { link.invalidate(); return }
-            driver.frame(link)
-        }
-    }
-
-    private(set) var hasStarted = false
+private final class NagramSettingsDismissInteraction: ChatSwipeBackDriver {
     private var latest: CGFloat = 0
-    private var release: (curve: NagramSettingsReleaseSpring, springEnabled: Bool)?
-    private var link: CADisplayLink?
-    private var startTime: CFTimeInterval?
-    private var terminated = false
+    private var release: (progress: CGFloat, velocityX: CGFloat, width: CGFloat, commit: Bool)?
+    private var didSettle = false
+    private var invalidated = false
 
     override func startInteractiveTransition(_ transitionContext: UIViewControllerContextTransitioning) {
         super.startInteractiveTransition(transitionContext)
-        hasStarted = true
         update(latest)
         startReleaseIfReady()
     }
 
     func track(_ progress: CGFloat) {
-        guard release == nil, !terminated else { return }
+        guard release == nil, !invalidated else { return }
         latest = progress
         if hasStarted { update(progress) }
     }
 
     func settle(progress: CGFloat, velocityX: CGFloat, width: CGFloat, commit: Bool) {
-        guard release == nil, !terminated else { return }
+        guard release == nil, !invalidated else { return }
         track(progress)
-        release = (.init(progress: progress, velocityX: velocityX, width: width, commit: commit),
-                   !UIAccessibility.isReduceMotionEnabled)
+        release = (progress, velocityX, width, commit)
         startReleaseIfReady()
     }
 
     private func startReleaseIfReady() {
-        guard hasStarted, let release, !terminated, link == nil else { return }
-        guard release.springEnabled else {
-            completionCurve = .easeOut
-            let commit = release.curve.target == 1
-            completionSpeed = commit ? max(0.65, min(1.35, 1.35 - latest)) : 0.85
-            end(commit: commit)
-            return
-        }
-        let target = FrameTarget()
-        target.driver = self
-        let link = CADisplayLink(target: target, selector: #selector(FrameTarget.step(_:)))
-        startTime = CACurrentMediaTime()
-        self.link = link
-        link.add(to: .main, forMode: .common)
-    }
-
-    private func frame(_ link: CADisplayLink) {
-        guard self.link === link, let release, let startTime else { return }
-        let sample = release.curve.sample(elapsed: CGFloat(link.targetTimestamp - startTime))
-        update(sample.progress)
-        if sample.finished { end(commit: release.curve.target == 1) }
-    }
-
-    private func end(commit: Bool) {
-        guard !terminated else { return }
-        stop()
-        if commit { finish() } else { cancel() }
+        guard hasStarted, let release, !invalidated, !didSettle else { return }
+        didSettle = true
+        let speed = release.commit ? max(0.65, min(1.35, 1.35 - release.progress)) : 0.85
+        settlePage(commit: release.commit, velocityX: release.velocityX, width: release.width, fallbackSpeed: speed)
     }
 
     func invalidate(cancelIfActive: Bool) {
-        if cancelIfActive, hasStarted, !terminated { end(commit: false) }
-        else { stop() }
-    }
-
-    private func stop() {
-        terminated = true
-        link?.invalidate()
-        link = nil
-        startTime = nil
-        release = nil
+        let shouldCancel = cancelIfActive && !invalidated && hasStarted && (!didSettle || isSpringSettling)
+        invalidated = true
+        stopPageSpring()
+        if shouldCancel { cancel() }
     }
 }
 
@@ -4695,8 +4658,12 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         source: UIViewController
     ) -> UIViewControllerAnimatedTransitioning? {
         let animator = NagramHorizontalSlideAnimator(operation: .present)
-        if presentationDrag != nil {
-            animator.onCompleted = { [weak self] finished in self?.onPresentationEnded?(finished) }
+        if let drag = presentationDrag {
+            animator.onCompleted = { [weak self, weak drag] finished in
+                drag?.driver.stopPageSpring()
+                guard let self, let drag, self.presentationDrag === drag else { return }
+                self.onPresentationEnded?(finished)
+            }
         }
         return animator
     }
@@ -4772,10 +4739,9 @@ final class NagramCoverSwipeDrag {
     private func flush() {
         driver.update(progress)
         guard let release else { return }
-        driver.completionCurve = .easeOut
-        driver.completionSpeed = ChatSwipeBackPolicy.continuationSpeed(commit: release.commit,
+        let speed = ChatSwipeBackPolicy.continuationSpeed(commit: release.commit,
             progress: progress, velocityX: release.velocity, width: width, duration: NagramHorizontalSlideAnimator.presentDuration)
-        if release.commit { driver.finish() } else { driver.cancel() }
+        driver.settlePage(commit: release.commit, velocityX: release.velocity, width: width, fallbackSpeed: speed)
     }
 }
 
@@ -6448,7 +6414,7 @@ final class NagramMainNavPlatterCoordinator {
                           self.isFixedChromeTransition else { return }
                     self.fixedChromeIsDragging = false
                     self.refreshFixedChromeSuppression(in: nav)
-                    if !context.isCancelled {
+                    if !context.isCancelled, self.fixedChromeReleaseMorphView == nil {
                         self.commitFixedChromePop(in: nav, fromDrag: true)
                     }
                     self.armFixedChromeFallback(for: nav, delay: 0.65)
@@ -6716,6 +6682,14 @@ final class NagramMainNavPlatterCoordinator {
 
     /// Both accepted pop styles use this same renderer. Only the drag's
     /// remaining distance differs; a cancelled gesture never calls this.
+    func fixedChromeContentSpringWillCommit(in nav: UINavigationController) {
+        // Leave the original UIKit handoff in charge if a complete fixed row
+        // cannot be captured. Only custom content gestures send this cue.
+        guard fixedChromeReleaseMorphView == nil, fixedChromeHomeTitleReveal != nil,
+              fixedChromeHomeTitleChatView != nil, startFixedChromeReleaseMorph(in: nav) else { return }
+        commitFixedChromePop(in: nav, fromDrag: true)
+    }
+
     private func commitFixedChromePop(in nav: UINavigationController, fromDrag: Bool) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)

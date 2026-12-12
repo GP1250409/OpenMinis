@@ -94,10 +94,10 @@ expect(release(settingsProgress, NagramSettingsDismissDirection.offset(900)) == 
 expect(NagramSettingsDismissDirection.offset(settingsWidth) == -400, "Settings exits one width to the left")
 
 print("Settings root: release spring")
-let resting = NagramSettingsReleaseSpring(progress: 0.4, velocityX: 0, width: 400, commit: true)
-let flick = NagramSettingsReleaseSpring(progress: 0.4, velocityX: 800, width: 400, commit: true)
-let rebound = NagramSettingsReleaseSpring(progress: 0.4, velocityX: -800, width: 400, commit: false)
-let away = NagramSettingsReleaseSpring(progress: 0.4, velocityX: 800, width: 400, commit: false)
+let resting = NagramPageReleaseSpring(progress: 0.4, velocityX: 0, width: 400, commit: true)
+let flick = NagramPageReleaseSpring(progress: 0.4, velocityX: 800, width: 400, commit: true)
+let rebound = NagramPageReleaseSpring(progress: 0.4, velocityX: -800, width: 400, commit: false)
+let away = NagramPageReleaseSpring(progress: 0.4, velocityX: 800, width: 400, commit: false)
 let dt: CGFloat = 0.00001
 expect(flick.sample(elapsed: 0).progress == 0.4 && !flick.sample(elapsed: 0).finished, "no positional jump on release")
 expect(abs((flick.sample(elapsed: dt).progress - 0.4) / dt - 2) < 0.01, "commit starts at the measured velocity")
@@ -112,9 +112,9 @@ for fps in rates {
     expect(cancel.allSatisfy { (0...1).contains($0.progress) } && cancel.last?.progress == 0 && cancel.last?.finished == true, "cancel bounded and settled at \(fps) Hz")
 }
 expect(flick.sample(elapsed: 0.55).finished && rebound.sample(elapsed: 0.55).finished, "finite upper bound on settling")
-let invalid = NagramSettingsReleaseSpring(progress: .nan, velocityX: .infinity, width: .nan, commit: false)
+let invalid = NagramPageReleaseSpring(progress: .nan, velocityX: .infinity, width: .nan, commit: false)
 expect(invalid.sample(elapsed: 0).finished && invalid.initialVelocity == 0, "invalid input fails safe")
-let outlier = NagramSettingsReleaseSpring(progress: 0.2, velocityX: -100_000, width: 400, commit: false)
+let outlier = NagramPageReleaseSpring(progress: 0.2, velocityX: -100_000, width: 400, commit: false)
 expect(outlier.initialVelocity == -12, "outlier clamped without changing sign")
 
 expect(ChatSwipeBackPolicy.progress(translationX: 100, width: 400) == 0.25, "100/400 = 0.25 progress")

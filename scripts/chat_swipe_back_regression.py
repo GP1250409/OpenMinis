@@ -132,13 +132,21 @@ check('let interaction = NagramSettingsDismissInteraction()' in root_settle
       and 'activeInteraction?.track(progress)' in root_settle
       and 'activeInteraction?.settle(progress: progress, velocityX: vx, width: width, commit: commit)' in root_settle,
       'Settings root edge and content feed the same velocity-aware release driver')
-check('update(sample.progress)' in root_settle and 'if sample.finished { end(commit:' in root_settle
-      and 'if commit { finish() } else { cancel() }' in root_settle,
+check('update(sample.progress)' in gesture and 'guard sample.finished, springLink === link' in gesture
+      and 'if continuation.curve.target == 1 { finish() } else { cancel() }' in gesture,
       'UIKit retains the same interactive timeline until the spring reaches its endpoint')
-check('!UIAccessibility.isReduceMotionEnabled' in root_settle
+check('!UIAccessibility.isReduceMotionEnabled' in gesture
       and 'activeInteraction?.settle(progress: progress, velocityX: 0, width: width, commit: false)' in root_settle
       and 'self.activeInteraction === interaction' in root_settle,
       'reduced motion falls back, cancelled touches never commit, and old completions cannot clear the new driver')
+check('private final class NagramSettingsDismissInteraction: ChatSwipeBackDriver' in root_settle
+      and 'driver.settlePage(commit: release.commit' in chrome
+      and 'driver.settlePage(commit: commit' in gesture,
+      'Settings root, Home presentation, Chat and pushed Settings use the same spring driver')
+check('chatContentSpringWillCommit(in: nav)' in gesture
+      and 'if commit, springEnabled, !settingsStack' in gesture
+      and 'if !context.isCancelled, self.fixedChromeReleaseMorphView == nil' in chrome,
+      'only committed content pops may start the fixed Chat morph before UIKit finishes')
 check(".curveLinear" in chrome and "if transitionContext.isInteractive" in chrome,
       "interactive entry scrubs linear animation; gear route retains its spring")
 check("if self.itemBinding.wrappedValue == nil, self.canClaimInteractiveCover()" in chrome
@@ -231,8 +239,9 @@ check("onStarted" in gesture and "self.updateProgress(driver)" in gesture,
 check("feedChrome(.began)\n        let popped = nav.popViewController" in gesture
       and "chatContentSwipe" in chrome and "fixedChromePopGesture(changed: state" in chrome,
       "custom pan feeds the same fixed chrome lifecycle before UIKit pop")
-check(".curveLinear" in gesture and "driver.completionSpeed = speed" in gesture,
-      "drag and velocity-dependent UIKit settle use separate curves")
+check(".curveLinear" in gesture and "completionSpeed = fallbackSpeed" in gesture
+      and "let curve = NagramPageReleaseSpring(" in gesture,
+      "drag stays linear; release uses the spring or the accessibility UIKit fallback")
 check("isExcludedView" in gesture and "UITextField" in gesture and "UITextView" in gesture,
       "text fields / active text selections never start a pop")
 check("view is UIControl" in gesture, "controls keep their drags")

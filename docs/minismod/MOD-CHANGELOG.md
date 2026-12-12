@@ -119,6 +119,12 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-12｜共享页面滑动松手弹簧 A/B（父提交 `2d1a4a1`）
+
+- 首页正文右滑打开设置、设置根页左滑退出、会话正文右滑返回、设置子页正文右滑返回共用一个驱动：拖动保持原有 1:1 和阈值，松手从最后进度以有符号速度接到 ζ=.85、response=.30s 的弹簧。系统取消不提交；减少动态效果沿用 UIKit 旧收尾。
+- UIKit 仍管理完成、取消和路由交接。定时驱动按身份结束；会话正文已决定提交且素材完整时，固定顶栏在松手时启动原有形变，不等手势驱动到端点，不重复提交；原生边缘返回和点按不变。
+- 不改 WebApp 松手触发关闭、系统边缘返回、列表滚动或控件按压；不支持弹簧中二次接管。生命周期替身测试执行共享生产驱动；真实 UIKit 交接、60/120 Hz 帧感及取消后快速重试仍需真机验证。
+
 ### 2026-12-12｜设置根页松手弹簧 A/B（父提交 `b875128`）
 
 - 参考 Nagram-iOS [`4680227`](https://github.com/NextAlone/Nagram-iOS/tree/4680227) 中 `TouchEffect`、`NavigationTransitionSpring`、`NavigationContainer` 与 `NavigationTransitionCoordinator`。玻璃按钮已采用独立按下/松手参数与 presentation transform，不重复迁移；原版导航把追手目标与释放弹簧分离，并允许在弹簧途中再次接管。
