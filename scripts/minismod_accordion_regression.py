@@ -66,7 +66,7 @@ wrapped_source.write_text('import SwiftUI\n'+wrappers[wrappers.index('struct Ses
 # hides its source during dismissal, so a segment inside it left a white hole
 # around the returning card (photo_43A30060).
 stack=wrappers[wrappers.index('struct SessionStackRow:'):wrappers.index('/// MOD: long-press menu of a stack row.')]
-assert stack.index('.modifier(SessionRowContextMenu(') < stack.index('FolderMemberRowBackground(isLast: isLastInFolder)'),'member segment must sit outside the menu source'
+assert stack.index('.modifier(SessionRowContextMenu(') < stack.index('FolderMemberRowBackground(isLast: isLastInFolder, compactSidebar: compactSidebar)'),'member segment must sit outside the menu source'
 press=wrappers[wrappers.index('struct SessionRowPressStyle:'):]
 branch=press[press.index('if inFolder {'):press.index('} else {')]
 assert 'FolderMemberRowBackground' not in branch,'member segment must not be inside the menu source'
@@ -86,10 +86,10 @@ preview_shape=header_all[header_all.index('struct FolderCardPreviewShape:'):]
 header_source=out/'ProductionFolderHeaderFixture.swift'
 header_source.write_text('import SwiftUI\nimport UIKit\n'+preview_shape+'\n'+
     'struct ProductionFolderHeaderFixture: View {\n'
-    ' let group: SidebarGroup\n let searchResultsActive = false\n let searchQuery = ""\n'
+    ' let group: SidebarGroup\n var nativeAccordion = false\n let searchResultsActive = false\n let searchQuery = ""\n'
     ' var body: some View {\n'+header+
     ' .modifier(FolderCardBackground(isDropTarget: false, isExpanded: !group.isCollapsed && !group.ids.isEmpty))\n'
-    ' .padding(.horizontal, 6).padding(.top, 4)\n }\n}\n')
+    ' .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: nativeAccordion)).padding(.top, 4)\n }\n}\n')
 # The toolbar must have ONE stable owner, outside all three renderer branches.
 session_source=(ios.parent/'ContentView+SessionList.swift').read_text()
 assert session_source.count('SidebarNavigationChrome(nativeFeather: useNavigationLinks && usesIdleNativeSidebar) { sidebarToolbarContent }') == 1

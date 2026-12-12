@@ -169,7 +169,7 @@ extension ContentView {
         group.folderId == nil && group.label == "Recent"
     }
 
-    func stackRow(_ sessionId: String, group: SidebarGroup) -> SessionStackRow {
+    func stackRow(_ sessionId: String, group: SidebarGroup, compactSidebar: Bool = false) -> SessionStackRow {
         let session = sessionForRow(sessionId) ?? .missingRowPlaceholder(sessionId)
         return SessionStackRow(
             session: session,
@@ -180,6 +180,7 @@ extension ContentView {
             isRegeneratingTitle: regeneratingTitleSessionId == sessionId,
             inFolder: group.folderId != nil,
             isLastInFolder: group.isLastMemberRow(sessionId),
+            compactSidebar: compactSidebar,
             menuActions: menuActions
         )
     }

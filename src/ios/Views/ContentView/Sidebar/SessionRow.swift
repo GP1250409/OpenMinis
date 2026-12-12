@@ -49,6 +49,7 @@ func sessionCategoryIcon(for category: String?) -> (systemName: String, color: C
 struct FolderComposedIcon: View {
     let glyphs: [FolderGlyph]
     var diameter: CGFloat = 44
+    var darkerBackground = false
     @Environment(\.appTheme) private var appTheme
 
     var body: some View {
@@ -61,6 +62,12 @@ struct FolderComposedIcon: View {
         ZStack {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
                 .fill(appTheme.controlFill)
+                .overlay {
+                    if darkerBackground {
+                        RoundedRectangle(cornerRadius: corner, style: .continuous)
+                            .fill(.black.opacity(0.06))
+                    }
+                }
 
             if glyphs.isEmpty {
                 Image(systemName: "folder.fill")
@@ -148,6 +155,7 @@ struct SessionRow: View, Equatable {
             && lhs.session.category == rhs.session.category
             && lhs.session.source == rhs.session.source
             && lhs.session.remoteDeviceId == rhs.session.remoteDeviceId
+            && lhs.compactSidebar == rhs.compactSidebar
             && lhs.isHighlighted == rhs.isHighlighted
             && lhs.highlightQuery == rhs.highlightQuery
             && lhs.matchSnippet == rhs.matchSnippet
@@ -156,6 +164,7 @@ struct SessionRow: View, Equatable {
     }
 
     let session: ChatSession
+    var compactSidebar = false
     var isHighlighted: Bool = false
     var highlightQuery: String? = nil
     /// When set, replaces the generic `lastMessage` preview in the subtitle
@@ -359,7 +368,7 @@ struct SessionRow: View, Equatable {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, compactSidebar ? CompactSidebarRowMetrics.normalRowVerticalInset : 12)
         .contentShape(Rectangle())
         #if DEBUG
         // TEMPORARY height probe — confirms List self-sizing jitter source.

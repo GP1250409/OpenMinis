@@ -313,17 +313,40 @@ struct FolderCardBackground: ViewModifier {
     }
 }
 
+/// Normal compact iPhone home only. Keep the established 16pt icon grid
+/// (12pt outer + 4pt inner) while giving both sides of the card equal gutters.
+enum CompactSidebarRowMetrics {
+    static let icon: CGFloat = 44
+    static let textGap: CGFloat = 4
+    static let normalRowVerticalInset: CGFloat = 4
+    static let folderSideInset: CGFloat = 12
+    static let folderContentInset: CGFloat = 4
+    static let folderOuterGap: CGFloat = 4
+    static let folderCardHeight = icon + 2 * folderContentInset
+    static let folderHeaderHeight = folderCardHeight + folderOuterGap
+
+    static func sessionHeight(title: CGFloat, subtitle: CGFloat) -> CGFloat {
+        ceil(max(icon, title + textGap + subtitle) + 2 * normalRowVerticalInset)
+    }
+
+    static func sideInset(compact: Bool) -> CGFloat { compact ? folderSideInset : 6 }
+    static func memberPreviewInset(compact: Bool) -> CGFloat { compact ? 0 : 4 }
+}
+
 /// Middle/bottom rows of an expanded group: the SAME FolderSurface as the
 /// collapsed card, with the corner segmentation and border tiling that
 /// multi-row composition needs.
 struct FolderMemberRowBackground: View {
     let isLast: Bool
+    var compactSidebar = false
 
     var body: some View {
         Color.clear
             .modifier(FolderSurface(kind: isLast ? .bottom : .middle))
-            .padding(.horizontal, 6)
-            .padding(.bottom, isLast ? 4 : 0)
+            .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: compactSidebar))
+            // The native section already has a 4pt footer; keep the full
+            // compact last-row interior available to its 44pt avatar.
+            .padding(.bottom, isLast ? CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar) : 0)
     }
 }
 

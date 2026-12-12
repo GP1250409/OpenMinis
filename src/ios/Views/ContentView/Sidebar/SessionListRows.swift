@@ -47,6 +47,7 @@ struct SessionStackRow: View {
     let isRegeneratingTitle: Bool
     let inFolder: Bool
     let isLastInFolder: Bool
+    var compactSidebar = false
     let menuActions: SessionMenuActionChannel
 
     var body: some View {
@@ -57,6 +58,7 @@ struct SessionStackRow: View {
         } label: {
             SessionRow(
                 session: session,
+                compactSidebar: compactSidebar,
                 // [T-ios-ipad-sidebar-running-indicator-stale] Running / suspended as
                 // VALUES so a flip re-evaluates this row in place.
                 isActive: isActive,
@@ -68,7 +70,7 @@ struct SessionStackRow: View {
             // SessionRow's cheap custom ==.
             .equatable()
         }
-        .buttonStyle(SessionRowPressStyle(inFolder: inFolder, isLast: isLastInFolder))
+        .buttonStyle(SessionRowPressStyle(inFolder: inFolder, isLast: isLastInFolder, compactSidebar: compactSidebar))
         // Entry D: long-press then move drags the session id; skipped on
         // iOS 16–25 when legacy Liquid Glass is ON so UIDragInteraction does
         // not defer presenting LiquidGlassPopoverMenu until finger release.
@@ -88,7 +90,8 @@ struct SessionStackRow: View {
         .modifier(SessionRowContextMenu(
             key: MenuKey(sid: session.id, pinned: session.isPinned, title: session.title, filed: session.isFiled),
             actions: menuActions,
-            inFolder: inFolder))
+            inFolder: inFolder,
+            compactSidebar: compactSidebar))
             // MOD: the welded group segment sits OUTSIDE the context-menu
             // source. While the menu is up — and during its dismissal — the
             // system hides the source view and animates a platter snapshot.
@@ -98,7 +101,7 @@ struct SessionStackRow: View {
             // card). Out here it stays painted the whole time.
             .background {
                 if inFolder {
-                    FolderMemberRowBackground(isLast: isLastInFolder)
+                    FolderMemberRowBackground(isLast: isLastInFolder, compactSidebar: compactSidebar)
                         .allowsHitTesting(false)
                 }
             }
@@ -139,6 +142,7 @@ struct SessionRowContextMenu: ViewModifier {
     let key: MenuKey
     let actions: SessionMenuActionChannel
     let inFolder: Bool
+    var compactSidebar = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
 
     private var usesLegacyGlassMenu: Bool {
@@ -147,11 +151,13 @@ struct SessionRowContextMenu: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let side = CompactSidebarRowMetrics.sideInset(compact: compactSidebar)
+        let vertical = CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar)
         if usesLegacyGlassMenu {
             content
                 .modifier(LiquidGlassLongPressMenuModifier(
                     previewInsets: inFolder
-                        ? EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6)
+                        ? EdgeInsets(top: vertical, leading: side, bottom: vertical, trailing: side)
                         : EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8),
                     previewCornerRadius: inFolder ? 16 : 14
                 ) {
@@ -159,7 +165,7 @@ struct SessionRowContextMenu: ViewModifier {
                 })
         } else if inFolder {
             content
-                .contentShape(.contextMenuPreview, FolderLiftPreviewShape())
+                .contentShape(.contextMenuPreview, FolderLiftPreviewShape(compactSidebar: compactSidebar))
                 .contextMenu {
                     // [T-ios-crash-contextmenu-uaf] Value-only menu view, no closure captures.
                     SessionContextMenu(key: key, actions: actions).equatable()
@@ -302,6 +308,7 @@ extension ChatSession {
 struct SessionRowPressStyle: ButtonStyle {
     var inFolder = false
     var isLast = false
+    var compactSidebar = false
 
     // The context-menu preview is a snapshot of THIS view only, so the row
     // paints its own background here (listRowBackground is ignored by the
@@ -332,7 +339,10 @@ struct SessionRowPressStyle: ButtonStyle {
                 // the context-menu source; only the lifted card lives here.
                 .background {
                     if configuration.isPressed {
-                        FolderLiftedCard(bottomInset: 4).allowsHitTesting(false)
+                        FolderLiftedCard(
+                            bottomInset: CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar),
+                            compactSidebar: compactSidebar
+                        ).allowsHitTesting(false)
                     }
                 }
         } else {
@@ -367,11 +377,12 @@ struct ThemedSidebarPageBackground: View {
 struct FolderLiftedCard: View {
     var isDropTarget = false
     let bottomInset: CGFloat
+    var compactSidebar = false
     var body: some View {
         Color.clear
             .modifier(FolderCardBackground(isDropTarget: isDropTarget, isExpanded: false))
-            .padding(.horizontal, 6)
-            .padding(.top, 4)
+            .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: compactSidebar))
+            .padding(.top, CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar))
             .padding(.bottom, bottomInset)
     }
 }
@@ -384,14 +395,14 @@ struct FolderLiftedCard: View {
 /// FolderLiftedCard, with the uniform 4pt gap and rounded corners, and nothing
 /// of the welded segment around it bleeding into the lift.
 struct FolderLiftPreviewShape: Shape {
-    /// Card insets inside the 68pt accordion row (same numbers as
-    /// FolderMemberRowBackground / FolderCardBackground).
-    static let sideInset: CGFloat = 6
-    static let verticalInset: CGFloat = 4
+    var compactSidebar = false
     static let cornerRadius: CGFloat = 16
 
     func path(in rect: CGRect) -> Path {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-            .path(in: rect.insetBy(dx: Self.sideInset, dy: Self.verticalInset))
+            .path(in: rect.insetBy(
+                dx: CompactSidebarRowMetrics.sideInset(compact: compactSidebar),
+                dy: CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar)
+            ))
     }
 }

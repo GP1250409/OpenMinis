@@ -75,7 +75,30 @@ extension AccordionTestApp {
         // After the loop: the preview test replaces the window's root.
         for (style, lone) in lones { memberPreviewTest(style: style, loneCard: lone) }
         headerPreviewMaskTest()
+        compactSidebarGeometryTest()
         folderCollapseCornersCleanTest()
+    }
+
+    func compactSidebarGeometryTest() {
+        let m = CompactSidebarRowMetrics.self
+        check(m.folderCardHeight == 52 && m.folderHeaderHeight + m.folderOuterGap == 60,
+              "compact folder keeps a 52pt card plus 8pt separation")
+        check(m.folderSideInset + m.folderContentInset == 16 && m.folderContentInset == 4,
+              "compact folder keeps icon x at 16pt with equal 12pt outer gutters")
+        check(m.sessionHeight(title: 20, subtitle: 17) == 52 && m.sessionHeight(title: 30.5, subtitle: 24) == 67,
+              "compact session preserves its icon and grows for larger text")
+        let rect = CGRect(x: 0, y: 0, width: 390, height: 52)
+        let lifted = FolderLiftPreviewShape(compactSidebar: true).path(in: rect).boundingRect
+        check(lifted == rect.insetBy(dx: 12, dy: 0), "compact member lift matches the welded card sides")
+        let header = FolderCardPreviewShape(expanded: false, compactSidebar: true).path(in: rect).boundingRect
+        check(header == rect.insetBy(dx: 8, dy: 0), "compact header lift keeps a symmetric 4pt band outside the card")
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let standard = render(FolderComposedIcon(glyphs: []).background(Color.white), w: 44, h: 44, style: style)
+            let darkened = render(FolderComposedIcon(glyphs: [], darkerBackground: true).background(Color.white), w: 44, h: 44, style: style)
+            let point = CGPoint(x: 7, y: 22)
+            check(rgb(darkened, point).reduce(0, +) < rgb(standard, point).reduce(0, +),
+                  "compact icon plate is darker than the standard plate")
+        }
     }
 
     /// Folder member long-press preview. Two things are asserted:

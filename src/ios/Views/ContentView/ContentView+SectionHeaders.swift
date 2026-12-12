@@ -16,6 +16,7 @@ import SwiftUI
 /// or when Liquid Glass is OFF.
 private struct FolderHeaderContextMenuModifier<NativeMenu: View>: ViewModifier {
     let isExpanded: Bool
+    let compactSidebar: Bool
     let buildGlassSections: () -> [LiquidGlassMenuSection]
     @ViewBuilder let nativeMenu: () -> NativeMenu
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
@@ -26,16 +27,17 @@ private struct FolderHeaderContextMenuModifier<NativeMenu: View>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let sideInset = CompactSidebarRowMetrics.sideInset(compact: compactSidebar)
         if usesLegacyGlassMenu {
             content
                 .modifier(LiquidGlassLongPressMenuModifier(
-                    previewInsets: EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6),
+                    previewInsets: EdgeInsets(top: 4, leading: sideInset, bottom: 4, trailing: sideInset),
                     previewCornerRadius: 16,
                     buildSections: buildGlassSections
                 ))
         } else {
             content
-                .contentShape(.contextMenuPreview, FolderCardPreviewShape(expanded: isExpanded))
+                .contentShape(.contextMenuPreview, FolderCardPreviewShape(expanded: isExpanded, compactSidebar: compactSidebar))
                 .contextMenu {
                     nativeMenu()
                 }
@@ -270,7 +272,7 @@ extension ContentView {
         // alone; the accessibility action keeps the card activatable for
         // AX clients and the debug tap harness.
         HStack(spacing: 8) {
-                FolderComposedIcon(glyphs: group.glyphs)
+                FolderComposedIcon(glyphs: group.glyphs, darkerBackground: nativeAccordion)
                     // Same overlay corners as SessionRow: spinner ring for
                     // running, bottom-trailing badge for paused, top-trailing
                     // red dot for unread — the symbols the user already knows
@@ -369,12 +371,11 @@ extension ContentView {
                     }
                 }
             }
-            // Inner 10 + outer 6 = 16pt — the same lead as SessionRow's
-            // horizontal padding, so the folder icon's left edge and (via the
-            // shared 44pt icon frame + 8pt spacing) the folder TITLE both sit
-            // exactly on the session rows' alignment grid.
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
+            // Compact: outer 12 + inner 4 = the original 16pt leading grid.
+            // Keep the trailing cluster's original clearance from the card.
+            .padding(.leading, nativeAccordion ? CompactSidebarRowMetrics.folderContentInset : 10)
+            .padding(.trailing, 10)
+            .padding(.vertical, nativeAccordion ? CompactSidebarRowMetrics.folderContentInset : 10)
             .textCase(nil)
             .contentShape(Rectangle())
             // MOD: an EXPANDED header splits its welded card in two. The part
@@ -419,10 +420,8 @@ extension ContentView {
             // pinned header shows while its members scroll under; rows
             // passing through the 12pt gutters is the standard floating-
             // header look, not the ghosting the old opaque background fixed.)
-            // 6pt matches the splitList selection highlight's horizontal
-            // inset, so the folder container and a selected member row share
-            // the same left/right edges instead of the container overhanging.
-            .padding(.horizontal, 6)
+            // The header and welded member rows share these horizontal edges.
+            .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: nativeAccordion))
             .padding(.top, 4)
             // Expanded: no bottom gap — the card welds onto the first member
             // row's container segment.
@@ -470,20 +469,19 @@ extension ContentView {
                 dropTargetFolderId = nil
             }
         }
-        // The native row host is a fixed 68pt: 6pt side and 4pt top insets
-        // but no bottom inset (the 4pt footer gap is layout-only), so the
-        // default preview (= host bounds) hugged the card unevenly. Make the
+        // The default preview (= host bounds) hugs the card unevenly. Make the
         // preview exactly the card: same insets, card corner shape — and, for
         // an expanded header whose card is welded to its first member row, a
         // 4pt bottom gap with rounded corners instead of the flat cut the
         // mask used to leave there (FolderCardPreviewShape).
         .modifier(FolderHeaderContextMenuModifier(
             isExpanded: !group.isCollapsed && !group.ids.isEmpty,
+            compactSidebar: nativeAccordion,
             buildGlassSections: { folderGlassMenuSections(for: group) },
             nativeMenu: { folderNativeContextMenu(for: group) }
         ))
-        // MOD: the welded top segment of an EXPANDED folder (6pt sides, 4pt
-        // top, flush to the first member row). Outside the context-menu
+        // MOD: the welded top segment of an EXPANDED folder (flush to the
+        // first member row). Outside the context-menu
         // source on purpose: the menu hides its source while the platter is
         // up and during dismissal, and this keeps the group continuous then.
         .background {
@@ -515,7 +513,7 @@ extension ContentView {
                                 .padding(-FolderWeldStrip.edgeBleed)
                             }
                         }
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: nativeAccordion))
                         .padding(.top, 4)
                         .allowsHitTesting(false)
                 }
@@ -682,6 +680,7 @@ extension ContentView {
 /// card-touching-the-bottom (photo_EEB36A68) shapes.
 struct FolderCardPreviewShape: Shape {
     let expanded: Bool
+    var compactSidebar = false
     /// Uniform gap between card and preview mask; mask radius = card radius +
     /// gap, so both outlines share the same circle centres.
     static let gap: CGFloat = 4
@@ -689,8 +688,9 @@ struct FolderCardPreviewShape: Shape {
 
     func path(in rect: CGRect) -> Path {
         let g = Self.gap
-        let r = CGRect(x: rect.minX + 6 - g, y: rect.minY + 4 - g,
-                       width: max(0, rect.width - 12 + 2 * g),
+        let side = CompactSidebarRowMetrics.sideInset(compact: compactSidebar)
+        let r = CGRect(x: rect.minX + side - g, y: rect.minY + 4 - g,
+                       width: max(0, rect.width - 2 * side + 2 * g),
                        height: max(0, rect.height - 2 * (4 - g)))
         return RoundedRectangle(cornerRadius: Self.cornerRadius + g, style: .continuous).path(in: r)
     }

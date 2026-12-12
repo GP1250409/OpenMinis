@@ -9,7 +9,7 @@ extension ContentView {
         // thousands of SessionRow views. Search snippets retain the old List.
         let title = UIFont.systemFont(ofSize: accordionFontSettings.scaledApp(16), weight: .semibold).lineHeight
         let subtitle = UIFont.systemFont(ofSize: accordionFontSettings.scaledApp(14)).lineHeight
-        let rowHeight = ceil(max(44, title + 4 + subtitle) + 24)
+        let rowHeight = CompactSidebarRowMetrics.sessionHeight(title: title, subtitle: subtitle)
         let items: [AccordionRenderSection] = groups.enumerated().map { index, group in
             let folder = group.folderId != nil
             let members = folder ? group.accordionMemberIDs : group.ids
@@ -22,8 +22,9 @@ extension ContentView {
             return AccordionRenderSection(group: group, members: members,
                 geometry: AccordionSectionGeometry(id: group.id, folderID: group.folderId,
                     count: members.count, rowHeight: rowHeight,
-                    labelHeight: hasLabel ? 32 : 0, headerHeight: folder ? 68 : 0,
-                    footerHeight: folder ? 4 : 0))
+                    labelHeight: hasLabel ? 32 : 0,
+                    headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0,
+                    footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0))
         }
         return AnyView(
             FloatingSidebarSurface {
@@ -85,7 +86,7 @@ extension ContentView {
                 // [T-sidebar-recent-section] A read-but-recent Recent row is
                 // drawn dim; every other bucket's group has an EMPTY dimmedIds
                 // set, so this is opacity 1 there.
-                stackRow(id, group: group)
+                stackRow(id, group: group, compactSidebar: true)
                     .opacity(group.isDimmed(id) ? RecentSectionPlanner.dimOpacity : 1)
             )
         }

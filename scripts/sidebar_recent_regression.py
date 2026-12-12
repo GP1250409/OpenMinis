@@ -106,13 +106,13 @@ def source_checks():
 
     # --- spacing contract: one 32pt label slot, no date-bucket footer ---------
     for literal in ('labelHeight: hasLabel ? 32 : 0',
-                    'headerHeight: folder ? 68 : 0',
-                    'footerHeight: folder ? 4 : 0',
+                    'headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0',
+                    'footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0',
                     '(index > 0 || group.label == "Pinned" || group.label == "Recent")'):
         assert literal in native, f'accordion geometry drifted: {literal!r}'
         checks += 1
-    # The shipped row height is NOT shrunk by this feature.
-    assert 'max(44, title + 4 + subtitle) + 24' in native, 'session row height must stay as shipped'
+    # All normal buckets share the same compact, font-aware member height.
+    assert 'CompactSidebarRowMetrics.sessionHeight(title: title, subtitle: subtitle)' in native
     checks += 1
     # No inter-section spacing anywhere in the layout: a section contributes
     # exactly label + header + rows * reveal + footer.
