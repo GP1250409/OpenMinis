@@ -126,6 +126,19 @@ check("homeDrag = homeSwipe?.startSettings" in gesture and "drag.update(translat
       "Home starts on began and feeds raw progress while dragging")
 check("interactionControllerForPresentation" in chrome and "presentationDrag?.driver" in chrome,
       "only the gesture supplies an interactive presentation driver")
+root_settle = chrome[chrome.index('private final class NagramSettingsDismissInteraction:'):
+                     chrome.index('/// A per-ContentView route to the existing cover host')]
+check('let interaction = NagramSettingsDismissInteraction()' in root_settle
+      and 'activeInteraction?.track(progress)' in root_settle
+      and 'activeInteraction?.settle(progress: progress, velocityX: vx, width: width, commit: commit)' in root_settle,
+      'Settings root edge and content feed the same velocity-aware release driver')
+check('update(sample.progress)' in root_settle and 'if sample.finished { end(commit:' in root_settle
+      and 'if commit { finish() } else { cancel() }' in root_settle,
+      'UIKit retains the same interactive timeline until the spring reaches its endpoint')
+check('!UIAccessibility.isReduceMotionEnabled' in root_settle
+      and 'activeInteraction?.settle(progress: progress, velocityX: 0, width: width, commit: false)' in root_settle
+      and 'self.activeInteraction === interaction' in root_settle,
+      'reduced motion falls back, cancelled touches never commit, and old completions cannot clear the new driver')
 check(".curveLinear" in chrome and "if transitionContext.isInteractive" in chrome,
       "interactive entry scrubs linear animation; gear route retains its spring")
 check("if self.itemBinding.wrappedValue == nil, self.canClaimInteractiveCover()" in chrome

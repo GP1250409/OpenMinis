@@ -4420,11 +4420,96 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
     }
 }
 
+/// UIKit still owns presentation and completion. While it is interactive we
+/// drive the *same* timeline with the release spring, then finish/cancel at the
+/// destination. This keeps layout, scrim and shadow on a single progress axis.
+@MainActor
+private final class NagramSettingsDismissInteraction: UIPercentDrivenInteractiveTransition {
+    @MainActor private final class FrameTarget: NSObject {
+        weak var driver: NagramSettingsDismissInteraction?
+        @objc func step(_ link: CADisplayLink) {
+            guard let driver else { link.invalidate(); return }
+            driver.frame(link)
+        }
+    }
+
+    private(set) var hasStarted = false
+    private var latest: CGFloat = 0
+    private var release: (curve: NagramSettingsReleaseSpring, springEnabled: Bool)?
+    private var link: CADisplayLink?
+    private var startTime: CFTimeInterval?
+    private var terminated = false
+
+    override func startInteractiveTransition(_ transitionContext: UIViewControllerContextTransitioning) {
+        super.startInteractiveTransition(transitionContext)
+        hasStarted = true
+        update(latest)
+        startReleaseIfReady()
+    }
+
+    func track(_ progress: CGFloat) {
+        guard release == nil, !terminated else { return }
+        latest = progress
+        if hasStarted { update(progress) }
+    }
+
+    func settle(progress: CGFloat, velocityX: CGFloat, width: CGFloat, commit: Bool) {
+        guard release == nil, !terminated else { return }
+        track(progress)
+        release = (.init(progress: progress, velocityX: velocityX, width: width, commit: commit),
+                   !UIAccessibility.isReduceMotionEnabled)
+        startReleaseIfReady()
+    }
+
+    private func startReleaseIfReady() {
+        guard hasStarted, let release, !terminated, link == nil else { return }
+        guard release.springEnabled else {
+            completionCurve = .easeOut
+            let commit = release.curve.target == 1
+            completionSpeed = commit ? max(0.65, min(1.35, 1.35 - latest)) : 0.85
+            end(commit: commit)
+            return
+        }
+        let target = FrameTarget()
+        target.driver = self
+        let link = CADisplayLink(target: target, selector: #selector(FrameTarget.step(_:)))
+        startTime = CACurrentMediaTime()
+        self.link = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    private func frame(_ link: CADisplayLink) {
+        guard self.link === link, let release, let startTime else { return }
+        let sample = release.curve.sample(elapsed: CGFloat(link.targetTimestamp - startTime))
+        update(sample.progress)
+        if sample.finished { end(commit: release.curve.target == 1) }
+    }
+
+    private func end(commit: Bool) {
+        guard !terminated else { return }
+        stop()
+        if commit { finish() } else { cancel() }
+    }
+
+    func invalidate(cancelIfActive: Bool) {
+        if cancelIfActive, hasStarted, !terminated { end(commit: false) }
+        else { stop() }
+    }
+
+    private func stop() {
+        terminated = true
+        link?.invalidate()
+        link = nil
+        startTime = nil
+        release = nil
+    }
+}
+
 /// Manages `NagramHorizontalSlideAnimator` and the interactive left-swipe
 /// dismiss gesture on the Settings root page (`nav.viewControllers.count <= 1`).
 @MainActor
 final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerTransitioningDelegate, UIGestureRecognizerDelegate {
-    private(set) var activeInteraction: UIPercentDrivenInteractiveTransition?
+    private var activeInteraction: NagramSettingsDismissInteraction?
     private weak var presentedVC: UIViewController?
     private weak var panGesture: UIPanGestureRecognizer?
     private weak var contentPan: ChatSwipeBackPanRecognizer?
@@ -4473,6 +4558,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         contentPan = nil
         panGesture = nil
         presentedVC = nil
+        activeInteraction?.invalidate(cancelIfActive: true)
         activeInteraction = nil
     }
 
@@ -4576,37 +4662,28 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
 
         switch pan.state {
         case .began:
-            guard activeInteraction == nil, Self.canBeginRootDismiss(in: vc) else { return }
-            let interaction = UIPercentDrivenInteractiveTransition()
-            interaction.completionCurve = .easeOut
+            guard activeInteraction == nil, vc.transitionCoordinator == nil,
+                  Self.canBeginRootDismiss(in: vc) else { return }
+            let interaction = NagramSettingsDismissInteraction()
+            if content != nil { interaction.track(progress) }
             activeInteraction = interaction
             vc.dismiss(animated: true)
-            if content != nil { interaction.update(progress) }
+            DispatchQueue.main.async { [weak self, weak vc, weak interaction] in
+                guard let self, let vc, let interaction, self.activeInteraction === interaction,
+                      !interaction.hasStarted, vc.transitionCoordinator == nil else { return }
+                interaction.invalidate(cancelIfActive: false)
+                self.activeInteraction = nil
+            }
         case .changed:
-            activeInteraction?.update(progress)
+            activeInteraction?.track(progress)
         case .ended:
-            guard let interaction = activeInteraction else { return }
-            activeInteraction = nil
-            if content != nil {
-                interaction.update(progress)
-                let commit = ChatSwipeBackPolicy.release(progress: progress, velocityX: vx, width: width) == .commit
-                interaction.completionSpeed = ChatSwipeBackPolicy.continuationSpeed(commit: commit, progress: progress, velocityX: vx, width: width, duration: NagramHorizontalSlideAnimator.dismissDuration)
-                if commit { interaction.finish() } else { interaction.cancel() }
-                return
-            }
-            let shouldFinish = (progress > 0.32 && vx >= -150.0) || vx > 650.0
-            if shouldFinish {
-                interaction.completionSpeed = max(0.65, min(1.35, 1.0 - progress + 0.35))
-                interaction.finish()
-            } else {
-                interaction.completionSpeed = 0.85
-                interaction.cancel()
-            }
+            let commit = content != nil
+                ? ChatSwipeBackPolicy.release(progress: progress, velocityX: vx, width: width) == .commit
+                : (progress > 0.32 && vx >= -150.0) || vx > 650.0
+            activeInteraction?.settle(progress: progress, velocityX: vx, width: width, commit: commit)
         case .cancelled, .failed:
-            guard let interaction = activeInteraction else { return }
-            activeInteraction = nil
-            interaction.completionSpeed = 0.85
-            interaction.cancel()
+            // A system-cancelled touch carries no reliable release velocity.
+            activeInteraction?.settle(progress: progress, velocityX: 0, width: width, commit: false)
         default:
             break
         }
@@ -4634,9 +4711,15 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         forDismissed dismissed: UIViewController
     ) -> UIViewControllerAnimatedTransitioning? {
         let animator = NagramHorizontalSlideAnimator(operation: .dismiss)
-        animator.onCompleted = { [weak self] finished in
-            guard finished else { return }
-            self?.onDidDismiss?()
+        let interaction = activeInteraction
+        animator.onCompleted = { [weak self, weak interaction] finished in
+            guard let self else { return }
+            // Only the current driver can relinquish its presentation.
+            if let interaction, self.activeInteraction === interaction {
+                interaction.invalidate(cancelIfActive: false)
+                self.activeInteraction = nil
+            }
+            if finished { self.onDidDismiss?() }
         }
         return animator
     }

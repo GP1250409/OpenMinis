@@ -93,6 +93,30 @@ expect(release(settingsProgress, NagramSettingsDismissDirection.offset(-900)) ==
 expect(release(settingsProgress, NagramSettingsDismissDirection.offset(900)) == .cancel, "rightward reversal cancels")
 expect(NagramSettingsDismissDirection.offset(settingsWidth) == -400, "Settings exits one width to the left")
 
+print("Settings root: release spring")
+let resting = NagramSettingsReleaseSpring(progress: 0.4, velocityX: 0, width: 400, commit: true)
+let flick = NagramSettingsReleaseSpring(progress: 0.4, velocityX: 800, width: 400, commit: true)
+let rebound = NagramSettingsReleaseSpring(progress: 0.4, velocityX: -800, width: 400, commit: false)
+let away = NagramSettingsReleaseSpring(progress: 0.4, velocityX: 800, width: 400, commit: false)
+let dt: CGFloat = 0.00001
+expect(flick.sample(elapsed: 0).progress == 0.4 && !flick.sample(elapsed: 0).finished, "no positional jump on release")
+expect(abs((flick.sample(elapsed: dt).progress - 0.4) / dt - 2) < 0.01, "commit starts at the measured velocity")
+expect(abs((rebound.sample(elapsed: dt).progress - 0.4) / dt + 2) < 0.01, "cancel preserves reversal velocity")
+expect(away.sample(elapsed: dt).progress > 0.4, "cancel moving away does not instantaneously reverse")
+expect(flick.sample(elapsed: 0.033).progress > resting.sample(elapsed: 0.033).progress, "flick advances farther than a slow release")
+let rates = [30, 60, 120]
+for fps in rates {
+    let samples = (0...fps).map { flick.sample(elapsed: CGFloat($0) / CGFloat(fps)) }
+    expect(samples.allSatisfy { (0...1).contains($0.progress) } && samples.last?.progress == 1 && samples.last?.finished == true, "commit bounded and settled at \(fps) Hz")
+    let cancel = (0...fps).map { away.sample(elapsed: CGFloat($0) / CGFloat(fps)) }
+    expect(cancel.allSatisfy { (0...1).contains($0.progress) } && cancel.last?.progress == 0 && cancel.last?.finished == true, "cancel bounded and settled at \(fps) Hz")
+}
+expect(flick.sample(elapsed: 0.55).finished && rebound.sample(elapsed: 0.55).finished, "finite upper bound on settling")
+let invalid = NagramSettingsReleaseSpring(progress: .nan, velocityX: .infinity, width: .nan, commit: false)
+expect(invalid.sample(elapsed: 0).finished && invalid.initialVelocity == 0, "invalid input fails safe")
+let outlier = NagramSettingsReleaseSpring(progress: 0.2, velocityX: -100_000, width: 400, commit: false)
+expect(outlier.initialVelocity == -12, "outlier clamped without changing sign")
+
 expect(ChatSwipeBackPolicy.progress(translationX: 100, width: 400) == 0.25, "100/400 = 0.25 progress")
 expect(ChatSwipeBackPolicy.progress(translationX: -20, width: 400) == 0, "negative clamps to zero")
 expect(ChatSwipeBackPolicy.progress(translationX: 500, width: 400) == 1, "overshoot clamps")

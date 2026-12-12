@@ -34,6 +34,41 @@ enum NagramSettingsDismissDirection {
     }
 }
 
+/// Settings-only release curve. Reference: Nagram-iOS 4680227,
+/// NavigationTransitionSpring.interactive (ζ=0.85, response=0.30s).
+/// Input velocity is signed progress/second, not an animation speed multiplier.
+struct NagramSettingsReleaseSpring {
+    static let dampingRatio: CGFloat = 0.85
+    static let response: CGFloat = 0.30
+    let start: CGFloat
+    let target: CGFloat
+    let initialVelocity: CGFloat
+
+    init(progress: CGFloat, velocityX: CGFloat, width: CGFloat, commit: Bool) {
+        start = progress.isFinite ? min(max(progress, 0), 1) : 0
+        target = commit ? 1 : 0
+        let velocity = velocityX / (width.isFinite ? max(1, width) : 1)
+        // Keep direction, with a ceiling for pathological single-frame samples.
+        initialVelocity = velocity.isFinite ? min(max(velocity, -12), 12) : 0
+    }
+
+    func sample(elapsed: CGFloat) -> (progress: CGFloat, finished: Bool) {
+        if start == target { return (target, true) }
+        guard elapsed.isFinite else { return (target, true) }
+        if elapsed <= 0 { return (start, false) }
+        let omega = 2 * CGFloat.pi / Self.response
+        let decay = omega * Self.dampingRatio
+        let cycle = (omega * omega - decay * decay).squareRoot()
+        let distance = start - target
+        let phase = cycle * elapsed
+        let value = target + exp(-decay * elapsed) * (distance * cos(phase)
+            + ((initialVelocity + decay * distance) / cycle) * sin(phase))
+        // Stop at the destination rather than overshoot UIKit's legal range.
+        let reached = target == 1 ? value >= 0.999 : value <= 0.001
+        return reached || elapsed >= 0.55 ? (target, true) : (min(max(value, 0), 1), false)
+    }
+}
+
 /// Where a drag stands after one movement sample, checked before the recognizer
 /// hands anything to `UIPanGestureRecognizer`.
 enum ChatSwipeBackIntent: Equatable {

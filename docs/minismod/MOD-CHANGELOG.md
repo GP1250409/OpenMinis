@@ -119,6 +119,12 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-12｜设置根页松手弹簧 A/B（父提交 `b875128`）
+
+- 参考 Nagram-iOS [`4680227`](https://github.com/NextAlone/Nagram-iOS/tree/4680227) 中 `TouchEffect`、`NavigationTransitionSpring`、`NavigationContainer` 与 `NavigationTransitionCoordinator`。玻璃按钮已采用独立按下/松手参数与 presentation transform，不重复迁移；原版导航把追手目标与释放弹簧分离，并允许在弹簧途中再次接管。
+- 仅设置根页左滑关闭：内容和右缘沿用既有跟手和提交阈值；松手后把有符号的 pt/s 除以宽度，让阻尼比 0.85、响应 0.30s 的弹簧接续当前位置与速度；系统取消不提交。屏幕刷新逐帧推进同一个 UIKit 交互时间轴，端点再 finish/cancel，不更换页面或重起一段动画。
+- 不移植追手弹簧和二次接管，不改首页进设置、点「完成」、会话、菜单、子页及顶栏。减少动态效果继续走原有收尾。独立轨迹测试验证速度连续、反向、边界和有限收尾；iOS 编译和实机帧表现需另验。
+
 ### 2026-12-12｜设置根页向左关闭（父提交 `283fb7c`）
 
 - 首页仍向右拉出左侧设置面板；设置根页改为向左拖动关闭，设置向左退出，首页从右侧露出。「完成」按钮共用同方向退场，非交互 Reduce Motion 渐隐路径保留。
