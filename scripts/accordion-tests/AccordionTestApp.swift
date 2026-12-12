@@ -19,6 +19,20 @@ struct SidebarGroup {
     var isFolderPinned = false
 }
 func AppLocalized(_ s: String) -> String { s }
+
+// Accordion has neither voice capture nor the TextKit message renderer. Keep
+// the shared swipe recognizer, driver and policy real; double only these leaves.
+@MainActor
+final class VoiceModePreference {
+    static let shared = VoiceModePreference()
+    var isCapturing = false
+}
+
+@MainActor
+final class SelectableMarkdownTextView: UITextView {
+    func isPassiveChatSwipeObserver(_ recognizer: UIGestureRecognizer) -> Bool { false }
+}
+
 /// Test double for the app's ObjC breadcrumb recorder.
 enum CrashBreadcrumbs {
     static var recorded: [String] = []

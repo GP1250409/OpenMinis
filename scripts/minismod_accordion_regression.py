@@ -117,6 +117,9 @@ subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5',
  str(ios/'FloatingSidebarSurface.swift'), str(ios/'SidebarNavigationChrome.swift'),
  str(ios.parent/'Support/NagramOptics.swift'), str(ios.parent/'Support/LiquidGlassSurface.swift'), str(ios.parent/'Support/LiquidGlassPopoverMenu.swift'),
  str(ios.parent/'Support/NagramGroupedListStyle.swift'), str(ios.parent/'Support/NagramSettingsChrome.swift'),
+ # Settings chrome shares the shipping recognizer, policy and driver with Chat.
+ # Only the app-owned voice/Markdown endpoints are doubled in AccordionTestApp.
+ str(chat_toolbar.parent/'Support/ChatSwipeBackPolicy.swift'), str(chat_toolbar.parent/'Support/ChatSwipeBackGesture.swift'),
  str(chat_toolbar/'ChatFixedChromeHost.swift'), str(chat_chrome_leaves), str(fixed_pop_ui),
  str(root/'src/ios/Providers/OpenAI/SpeedTier.swift'),
  str(paint_source), str(row_source), str(header_source), str(wrapped_source),
