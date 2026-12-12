@@ -128,64 +128,6 @@ private let folderEdgeHighlight = Color(UIColor { traits in
         : UIColor(white: 0, alpha: 0.08)
 })
 
-/// Sidebar-only contrast floors. Keep a theme's edge if already legible;
-/// otherwise nudge its rendered RGB toward the higher-contrast neutral.
-enum SidebarFolderPalette {
-    static func outerEdge(_ preferred: UIColor, card: UIColor, page: UIColor) -> UIColor {
-        UIColor { traits in
-            let backdrop = opaqueCard(card, page: page, traits: traits)
-            return adjusted(preferred.resolvedColor(with: traits), over: backdrop, minimum: 1.4)
-        }
-    }
-
-    static func iconEdge(_ preferred: UIColor, plate: UIColor, card: UIColor,
-                         page: UIColor, traits: UITraitCollection) -> UIColor {
-        let backdrop = opaqueCard(card, page: page, traits: traits)
-        let fill = rgb(plate.resolvedColor(with: traits), over: backdrop) * 0.94
-        // Match the 6% black plate overlay, preserving the theme if the plate
-        // already separates well enough from the card.
-        guard contrast(fill, backdrop) < 1.25 else { return .clear }
-        return adjusted(preferred.resolvedColor(with: traits), over: fill, minimum: 1.55)
-    }
-
-    private typealias RGB = SIMD3<Double>
-    private static func opaqueCard(_ card: UIColor, page: UIColor, traits: UITraitCollection) -> RGB {
-        let base: RGB = traits.userInterfaceStyle == .dark ? .zero : RGB(repeating: 1)
-        return rgb(card.resolvedColor(with: traits), over: rgb(page.resolvedColor(with: traits), over: base))
-    }
-    private static func rgb(_ color: UIColor, over bg: RGB) -> RGB {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return bg }
-        let fg = RGB(Double(r), Double(g), Double(b))
-        return fg * Double(a) + bg * (1 - Double(a))
-    }
-    private static func contrast(_ a: RGB, _ b: RGB) -> Double {
-        func lum(_ c: RGB) -> Double {
-            func linear(_ x: Double) -> Double {
-                let t = min(1, max(0, x))
-                return t <= 0.04045 ? t / 12.92 : pow((t + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * linear(c.x) + 0.7152 * linear(c.y) + 0.0722 * linear(c.z) + 0.05
-        }
-        let x = lum(a), y = lum(b)
-        return max(x, y) / min(x, y)
-    }
-    private static func adjusted(_ preferred: UIColor, over bg: RGB, minimum: Double) -> UIColor {
-        let visible = rgb(preferred, over: bg)
-        guard contrast(visible, bg) < minimum else { return preferred }
-        let white = RGB(repeating: 1)
-        let neutral: RGB = contrast(white, bg) > contrast(.zero, bg) ? white : .zero
-        var low = 0.0, high = 1.0
-        for _ in 0..<10 {
-            let mid = (low + high) / 2
-            if contrast(visible + (neutral - visible) * mid, bg) < minimum { low = mid }
-            else { high = mid }
-        }
-        let result = visible + (neutral - visible) * high
-        return UIColor(red: CGFloat(result.x), green: CGFloat(result.y), blue: CGFloat(result.z), alpha: 1)
-    }
-}
-
 /// Background for the expanded FAB search bar. Liquid Glass capsule on iOS 26+,
 /// the original opaque capsule + hand-rolled shadow below it.
 ///
