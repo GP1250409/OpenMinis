@@ -713,11 +713,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
         didSet {
             if inputText.isEmpty && !oldValue.isEmpty {
                 voiceUsedInComposition = false
-                #if DEBUG
-                logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] inputText CLEARED (was '\(String(oldValue.prefix(30)))') sessionId=\(self.sessionId ?? "nil") draftId=\(self.draftId ?? "nil") isProcessing=\(self.isProcessing)")
-                #else
                 logger.info("🔑DRAFT [vm=\(self.vmInstanceId)] inputText CLEARED (was \(oldValue.count)ch) sessionId=\(self.sessionId ?? "nil") draftId=\(self.draftId ?? "nil") isProcessing=\(self.isProcessing)")
-                #endif
             }
             updateSlashMenuState()
             updateMentionMenuState()

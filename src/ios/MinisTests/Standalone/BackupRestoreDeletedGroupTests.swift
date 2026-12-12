@@ -125,7 +125,7 @@ check("restore emits per-record v3 upserts",
       body.contains("await store.markRestoredRecordsDirty(prior: prior)")
       && body.contains("let preRestoreConfig = local"))
 check("markRestoredRecordsDirty diffs through emitV3MarkDirty",
-      store.contains("func markRestoredRecordsDirty(prior: ProviderConfig) async {\n        let current = config\n        await Self.emitV3MarkDirty(prior: prior, current: current)"))
+      store.contains("func markRestoredRecordsDirty(prior: ProviderConfig) async {\n        let current = config\n        await databaseWrites.append {\n            await Self.emitV3MarkDirty(prior: prior, current: current)\n        }.value"))
 
 let importer = source("Agent/Backup/BackupImporter+Categories.swift")
 // [T-group-order-log] The call now also names its reason for the

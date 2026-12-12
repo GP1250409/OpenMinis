@@ -302,9 +302,7 @@ extension AIChatViewModel {
                     // line 5124 placeholder is still in `messages`.
                     let lastRoleStr = self.messages.last.map { "\($0.role)" } ?? "nil"
                     let lastBlocks = self.messages.last?.blocks.count ?? -1
-                    let lastErr = self.messages.last?.error ?? "nil"
-                    let tail3 = self.messages.suffix(3).map { "\($0.role)(\($0.blocks.count)blk err=\($0.error ?? "nil"))" }.joined(separator: " > ")
-                    AppLogger(category: "StreamError").error("[StreamError] catch displayDesc=\"\(displayDesc.prefix(120))\" msgCount=\(self.messages.count) lastRole=\(lastRoleStr) lastBlocks=\(lastBlocks) lastErr=\(lastErr) tail=\(tail3)")
+                    AppLogger(category: "StreamError").error("[StreamError] catch msgCount=\(self.messages.count) lastRole=\(lastRoleStr) lastBlocks=\(lastBlocks)")
                     // [T-ios-retry-tool-blocks-invisible / T-stream-empty-banner-trace]
                     // Resolve the streaming assistant by the last ASSISTANT row,
                     // not messages.last. A queued .user message (enqueuePrompt

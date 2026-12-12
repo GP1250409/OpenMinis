@@ -1917,14 +1917,7 @@ enum ChatStoreSyncHydrators {
     /// Calls applyMergedConfigFromSync which writes disk+DB and notifies
     /// observers WITHOUT marking dirty (inbound updates don't loop back).
     private static func performRefreshStoreFromDB() async {
-        guard let db = ProviderConfigStore.shared.db else {
-            logger.warning("[v3] refreshStoreFromDB skipped — DB not open yet")
-            return
-        }
-        let fresh = await db.dumpProviderConfig()
-        await MainActor.run {
-            ProviderConfigStore.shared.applyMergedConfigFromSync(fresh)
-        }
+        await ProviderConfigStore.shared.refreshAfterInboundRows()
     }
 }
 

@@ -87,18 +87,13 @@ extension AIChatViewModel {
                 }
             }()
             let queuedMark = m.isQueued ? " QUEUED(\(m.queuedPromptId?.uuidString.prefix(8) ?? "?"))" : ""
-            let text = m.content.isEmpty
-                ? (m.blocks.isEmpty ? "" : m.blocks.compactMap { $0.content.isEmpty ? nil : $0.content }.first ?? "")
-                : m.content
-            let preview = text.replacingOccurrences(of: "\n", with: "⏎").prefix(50)
-            msgLines.append("  msg[\(idx)] \(roleStr) blocks=\(m.blocks.count)\(queuedMark) id=\(m.id.uuidString.prefix(8)) \"\(preview)\"")
+            msgLines.append("  msg[\(idx)] \(roleStr) blocks=\(m.blocks.count)\(queuedMark) id=\(m.id.uuidString.prefix(8))")
         }
         // Prompt queue (last 20).
         let queueTail = promptQueue.suffix(20)
         var queueLines: [String] = []
         for p in queueTail {
-            let preview = p.text.replacingOccurrences(of: "\n", with: "⏎").prefix(50)
-            queueLines.append("  q[\(p.id.uuidString.prefix(8))] att=\(p.attachments.count) \"\(preview)\"")
+            queueLines.append("  q[\(p.id.uuidString.prefix(8))] att=\(p.attachments.count)")
         }
         logger.info("📋[QueueDiag] \(tag) — promptQueue=\(self.promptQueue.count) messages=\(self.messages.count) isProcessing=\(self.isProcessing)\nPROMPT-QUEUE (last \(queueTail.count)):\n\(queueLines.joined(separator: "\n"))\nMESSAGES (last \(msgTail.count)):\n\(msgLines.joined(separator: "\n"))")
     }
@@ -144,12 +139,11 @@ extension AIChatViewModel {
                 case .streaming: return "streaming"
                 case .running: return "running"
                 case .cancelled: return "cancelled"
-                default: return "\(s)"
+                default: return "other"
                 }
             }()
             let committedMark = i < so ? "C" : "·"  // C = already committed to agentHistory
-            let preview = b.content.replacingOccurrences(of: "\n", with: "⏎").prefix(40)
-            logger.info("⏹️[StopDiag]   [\(committedMark)] block[\(i)] kind=\(kindStr) status=\(statusStr) len=\(b.content.count) tuId=\(b.toolUseId?.prefix(8) ?? "-") \"\(preview)\"")
+            logger.info("⏹️[StopDiag]   [\(committedMark)] block[\(i)] kind=\(kindStr) status=\(statusStr) len=\(b.content.count) tuId=\(b.toolUseId?.prefix(8) ?? "-")")
         }
     }
 }

@@ -185,7 +185,7 @@ extension AIChatViewModel {
                         let t = result.0.trimmingCharacters(in: .whitespacesAndNewlines)
                             .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
                         if t.isEmpty {
-                            logger.error("[TitleGen] FAILED attempt \(idx + 1)/\(tries.count) — model=\(entry.model.id) reason=empty-response (raw: \"\(result.0.prefix(80))\")")
+                            logger.error("[TitleGen] FAILED attempt \(idx + 1)/\(tries.count) — model=\(entry.model.id) reason=empty-response")
                         } else {
                             trimmed = t
                             category = result.1
@@ -196,10 +196,10 @@ extension AIChatViewModel {
                         let reason: String
                         if let urlErr = error as? URLError {
                             reason = urlErr.code == .timedOut ? "timeout" : "request-error(\(urlErr.code.rawValue))"
-                        } else if let llmErr = error as? LLMError {
-                            reason = "llm-error(\(llmErr.errorDescription ?? "unknown"))"
+                        } else if error is LLMError {
+                            reason = "llm-error"
                         } else {
-                            reason = "error(\(error.localizedDescription))"
+                            reason = "error"
                         }
                         logger.error("[TitleGen] FAILED attempt \(idx + 1)/\(tries.count) — model=\(entry.model.id) reason=\(reason)")
                     }
@@ -229,7 +229,7 @@ extension AIChatViewModel {
                     self?.isTitleGenerating = false
                     SessionActivityTracker.shared.updateSessionTitle(sessionId, title: trimmed)
                 }
-                logger.info("[TitleGen] Attempt \(attempt): saved session title: \(trimmed), category: \(category ?? "nil")")
+                logger.info("[TitleGen] Attempt \(attempt): saved session title")
             } catch {
                 // Classify the failure so logs show WHY (request error / timeout /
                 // model-unavailable / parse failure all funnel here via thrown
@@ -237,10 +237,10 @@ extension AIChatViewModel {
                 let reason: String
                 if let urlErr = error as? URLError {
                     reason = urlErr.code == .timedOut ? "timeout" : "request-error(\(urlErr.code.rawValue))"
-                } else if let llmErr = error as? LLMError {
-                    reason = "llm-error(\(llmErr.errorDescription ?? "unknown"))"
+                } else if error is LLMError {
+                    reason = "llm-error"
                 } else {
-                    reason = "error(\(error.localizedDescription))"
+                    reason = "error"
                 }
                 logger.error("[TitleGen] FAILED attempt \(attempt)/3 — reason=\(reason)")
                 // Fallback so the session never stays untitled.
@@ -297,9 +297,9 @@ extension AIChatViewModel {
         guard offering, let folderName, !folderName.isEmpty else { return }
         if let folder = await ChatStore.shared.findFolderByName(folderName) {
             let applied = await ChatStore.shared.setFolderIfUnfiled(folder.id, forSession: sessionId)
-            logger.info("[TitleGen] \(logTag): '\(folderName)' -> \(folder.id.prefix(8)) applied=\(applied)")
+            logger.info("[TitleGen] \(logTag): matched folder applied=\(applied)")
         } else {
-            logger.info("[TitleGen] \(logTag): model offered '\(folderName)' but no folder matches — leaving ungrouped")
+            logger.info("[TitleGen] \(logTag): no folder matches — leaving ungrouped")
         }
     }
 
@@ -308,7 +308,7 @@ extension AIChatViewModel {
     /// attempt / regenerate may have set one in the meantime).
     private static func applyFallbackTitle(sessionId: String, firstUserRaw: String, attempt: Int) async {
         if let session = await ChatStore.shared.getSession(sessionId), session.title != nil {
-            logger.info("[TitleGen] Fallback skipped — session already titled: \(session.title ?? "")")
+            logger.info("[TitleGen] Fallback skipped — session already titled")
             return
         }
         guard let fallback = fallbackTitle(fromFirstUserMessage: firstUserRaw) else {
@@ -316,7 +316,7 @@ extension AIChatViewModel {
             return
         }
         await ChatStore.shared.updateSessionTitle(sessionId, title: fallback, category: nil)
-        logger.info("[TitleGen] Applied fallback title from first user message: \"\(fallback)\" (attempt \(attempt))")
+        logger.info("[TitleGen] Applied fallback title (attempt \(attempt))")
     }
 
     /// Build a lightweight provider for the sub model and call it to generate a title and category.
@@ -429,7 +429,7 @@ extension AIChatViewModel {
                 return
             } catch {
                 lastError = error
-                logger.warning("[TitleGen] regenerate candidate \(idx + 1)/\(min(candidates.count, maxAttempts)) (\(entry.model.id)) failed: \(error.localizedDescription) — trying next")
+                logger.warning("[TitleGen] regenerate candidate \(idx + 1)/\(min(candidates.count, maxAttempts)) (\(entry.model.id)) failed — trying next")
             }
         }
         if candidates.count > maxAttempts {
@@ -558,21 +558,21 @@ extension AIChatViewModel {
         } catch {
             // The stream error is the one the UI silently swallowed into
             // "AI Suggest (failed — try again)". Surface it verbatim.
-            logger.error("[FolderSuggest] FAILED reason=stream-error model=\(entry.model.id) error=\(error) partial=\"\(text.prefix(80))\"")
+            logger.error("[FolderSuggest] FAILED reason=stream-error model=\(entry.model.id)")
             throw error
         }
         logger.info("[FolderSuggest] stream done chars=\(text.count)")
         guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"),
               let data = String(text[start...end]).data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            logger.error("[FolderSuggest] FAILED reason=unparseable model=\(entry.model.id) raw=\"\(text.prefix(160))\"")
+            logger.error("[FolderSuggest] FAILED reason=unparseable model=\(entry.model.id)")
             throw NSError(domain: "TitleGen", code: -2, userInfo: [NSLocalizedDescriptionKey: "Unparseable suggestion: \(text.prefix(120))"])
         }
 
         let decision = (json["decision"] as? String)?.lowercased()
         if decision == "merge", let name = json["folder"] as? String,
            let folder = await ChatStore.shared.findFolderByName(name) {
-            logger.info("[FolderSuggest] OK decision=merge folder=\"\(folder.name)\"")
+            logger.info("[FolderSuggest] OK decision=merge")
             return .merge(folderId: folder.id, folderName: folder.name)
         }
         // Everything else — including a "merge" naming a folder that doesn't
@@ -581,12 +581,12 @@ extension AIChatViewModel {
         let newName = (json["name"] as? String) ?? (json["folder"] as? String) ?? ""
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            logger.error("[FolderSuggest] FAILED reason=no-folder-name json=\(json)")
+            logger.error("[FolderSuggest] FAILED reason=no-folder-name")
             throw NSError(domain: "TitleGen", code: -2, userInfo: [NSLocalizedDescriptionKey: "Suggestion carried no folder name"])
         }
         let desc = (json["description"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        logger.info("[FolderSuggest] OK decision=create name=\"\(trimmed)\" hasDesc=\(desc?.isEmpty == false)")
+        logger.info("[FolderSuggest] OK decision=create hasDesc=\(desc?.isEmpty == false)")
         return .create(name: trimmed, desc: (desc?.isEmpty == false) ? String(desc!.prefix(100)) : nil)
     }
 
@@ -707,7 +707,7 @@ extension AIChatViewModel {
             }
         }
 
-        logger.info("[TitleGen] Raw LLM response (\(responseText.count) chars): \(responseText)")
+        logger.info("[TitleGen] LLM response chars=\(responseText.count)")
         let stopStr: String
         switch stopReason {
         case .endTurn?:    stopStr = "endTurn"
@@ -756,11 +756,11 @@ extension AIChatViewModel {
                     folder = t
                 }
             }
-            logger.info("[TitleGen] Parsed JSON — title: \(title), category: \(category ?? "nil"), folder: \(folder ?? "nil")")
+            logger.info("[TitleGen] Parsed JSON")
             return (title, category, folder)
         }
 
-        logger.warning("[TitleGen] JSON parse failed for extracted: \(jsonString)")
+        logger.warning("[TitleGen] JSON parse failed")
 
         // Regex fallback: extract title value from malformed JSON
         if let titleMatch = jsonString.range(of: #""title"\s*:\s*"([^"]+)""#, options: .regularExpression) {
@@ -769,7 +769,7 @@ extension AIChatViewModel {
             if let valueStart = matchStr.range(of: #":\s*""#, options: .regularExpression)?.upperBound,
                let valueEnd = matchStr.lastIndex(of: "\""), valueStart < valueEnd {
                 let title = String(matchStr[valueStart..<valueEnd])
-                logger.info("[TitleGen] Regex fallback — title: \(title)")
+                logger.info("[TitleGen] Regex fallback")
                 return (title, nil, nil)
             }
         }
@@ -779,12 +779,12 @@ extension AIChatViewModel {
             .trimmingCharacters(in: CharacterSet(charactersIn: "\"{}"))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !raw.isEmpty && raw.count < 60 && !raw.contains("{") && !raw.contains("}") {
-            logger.info("[TitleGen] Plain text fallback — title: \(raw)")
+            logger.info("[TitleGen] Plain text fallback")
             return (raw, nil, nil)
         }
 
-        logger.error("[TitleGen] All parsing strategies failed. Response was: \(responseText)")
-        throw NSError(domain: "TitleGen", code: -2, userInfo: [NSLocalizedDescriptionKey: "Failed to parse title from response: \(responseText.prefix(200))"])
+        logger.error("[TitleGen] All parsing strategies failed")
+        throw NSError(domain: "TitleGen", code: -2, userInfo: [NSLocalizedDescriptionKey: "Failed to parse title from response"])
     }
 
     /// Build a bilingual instruction asking the title-generation model to use

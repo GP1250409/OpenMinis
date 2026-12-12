@@ -2047,6 +2047,7 @@ final class CloudSyncEngine: ObservableObject {
         // and would silently overwrite per-device-only fields (sessionBindings,
         // sessionInferenceConfigs, default pointers) if the disk was stale.
         let store = ProviderConfigStore.shared
+        await store.waitForMergeWindow()
         var local = store.config
 
         let localInstanceIds = Set(local.instances.map { $0.id })
@@ -2530,7 +2531,7 @@ final class CloudSyncEngine: ObservableObject {
             // kept it deleted. Emit the per-record v3 upserts for what the
             // restore changed, exactly as a local edit would.
             let prior = preRestoreConfig
-            Task { await store.markRestoredRecordsDirty(prior: prior) }
+            await store.markRestoredRecordsDirty(prior: prior)
             logger.info("[iCloud] mergeProviderConfigForRestore: merged and marked dirty")
             return .applied
         }

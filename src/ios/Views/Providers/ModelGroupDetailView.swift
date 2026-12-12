@@ -287,7 +287,8 @@ struct ModelGroupDetailView: View {
                         usesGlassInlineSegmented: usesGlassInlineSegmented,
                         onCommit: { clamped in
                             guard var latest = store.group(for: groupId),
-                                  latest.defaultThinkingLevel != nil,
+                                  latest.defaultThinkingLevel == persistedThinking,
+                                  groupThinkingLevels(latest).contains(clamped),
                                   latest.defaultThinkingLevel != clamped else { return }
                             latest.defaultThinkingLevel = clamped
                             var tx = Transaction()
@@ -738,16 +739,24 @@ private struct GroupThinkingIntensityControl: View {
             }
         }
         .onAppear {
+            thinkingCommitToken &+= 1
             localThinkingLevel = persistedLevel
         }
         .onChange(of: persistedLevel) { newValue in
-            if localThinkingLevel != newValue {
-                localThinkingLevel = newValue
+            // A published value supersedes any pending local write. The
+            // parent also checks the actual store before committing.
+            thinkingCommitToken &+= 1
+            localThinkingLevel = newValue
+        }
+        .onChange(of: levels) { offered in
+            if let pending = localThinkingLevel, !offered.contains(pending) {
+                thinkingCommitToken &+= 1
+                localThinkingLevel = persistedLevel
             }
         }
         .onDisappear {
+            thinkingCommitToken &+= 1
             if let pending = localThinkingLevel, pending != persistedLevel {
-                thinkingCommitToken &+= 1
                 onCommit(min(pending, maxLevel))
             }
         }

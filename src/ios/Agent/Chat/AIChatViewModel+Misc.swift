@@ -104,10 +104,8 @@ extension AIChatViewModel {
         if usingComposer { inputText = "" }
         attachments = []
         logger.info("Enqueued prompt (\(text.count)ch, \(pendingAttachments.count) attachments), queue size=\(self.promptQueue.count)")
-        // [T-ios-queued-candidate-not-onscreen] Log the queued candidate text
-        // (prefix 100) + a queue/messages snapshot so we can later correlate a
-        // queued send against whether it ever rendered.
-        logger.info("📋[QueueDiag] ENQUEUE candidate id=\(prompt.id.uuidString.prefix(8)) text(prefix100)=\"\(text.prefix(100))\"")
+        // Correlate by ID, never by a preview of the prompt.
+        logger.info("📋[QueueDiag] ENQUEUE candidate id=\(prompt.id.uuidString.prefix(8))")
         dumpQueueSnapshot("after-enqueue")
     }
 

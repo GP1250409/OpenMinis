@@ -263,6 +263,52 @@ final class ProviderConfigStore: ObservableObject {
     )
     private let jsonWriteCoalescer = JSONWriteCoalescer()
 
+    // Every store snapshot (including inbound merges) uses this one lane.
+    private func enqueueJSON(_ snapshot: ProviderConfig) {
+        let writeGen = jsonWriteCoalescer.next()
+        let targetURL = fileURL
+        let coalescer = jsonWriteCoalescer
+        jsonWriteQueue.async {
+            guard coalescer.isLatest(writeGen) else { return }
+            do {
+                let data = try JSONEncoder().encode(snapshot)
+                guard coalescer.isLatest(writeGen) else { return }
+                try data.write(to: targetURL, options: .atomic)
+            } catch {
+                logger.error("Failed to save provider config: \(error)")
+            }
+        }
+    }
+
+    // MainActor establishes enqueue order, not disk execution. The DB actor
+    // owns SQL. Chaining through the end of each operation also orders dirty
+    // notifications and explicit deletes across suspension points.
+    @MainActor private final class OrderedWrites {
+        private var tail: Task<Void, Never>?
+
+        @discardableResult
+        func append(_ operation: @escaping @MainActor @Sendable () async -> Void) -> Task<Void, Never> {
+            let previous = tail
+            let next = Task { @MainActor in
+                await previous?.value
+                await operation()
+            }
+            tail = next
+            return next
+        }
+
+        func drain() async { await tail?.value }
+    }
+    private let databaseWrites = OrderedWrites()
+
+    // Do not republish a stale disk read if another save ran while suspended.
+    private func flushMirrors() async {
+        await databaseWrites.drain()
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            jsonWriteQueue.async { done.resume() }
+        }
+    }
+
     /// [review B3] The on-disk config path, exposed so the backup importer can
     /// snapshot it before a restore. Read-only accessor — the file itself is
     /// still written exclusively through `save()`.
@@ -387,7 +433,10 @@ final class ProviderConfigStore: ObservableObject {
                     UserDefaults.standard.set(true, forKey: "cloudSync.providerV3.migrationCompleted")
                     logger.info("[GroupLoad] init: V3 DB is authoritative via inbound sync (no local JSON migration) — stamping migrationCompleted")
                 }
+                let revision = configRevision
+                await databaseWrites.drain()
                 let fresh = await db.dumpProviderConfig()
+                guard revision == configRevision else { return }
                 let jsonGroupMembers = self.config.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
                 let dbGroupMembers = fresh.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
                 // [T-icloud-provider-sync-consistency] Heal any cross-device
@@ -400,6 +449,7 @@ final class ProviderConfigStore: ObservableObject {
                 // disagree; from here on the database's order is the one used.
                 GroupOrderLog.noteAll(reason: "reload-db", before: self.config.modelGroups,
                                       after: deduped.modelGroups, detail: "stage=init json-vs-db")
+                configRevision &+= 1
                 self.config = deduped
                 self.lastSavedSnapshot = deduped
                 // [T-provider-entry-composite-key] Build the legacyUuid map from
@@ -434,14 +484,14 @@ final class ProviderConfigStore: ObservableObject {
                 self.ensureVoiceTemplateModels()
                 self.objectWillChange.send()
                 if !prunedAtLoad.isEmpty {
-                    let snapshot = deduped
+                    let snapshot = self.config // include normalization + voice templates
                     let toDelete = prunedAtLoad
-                    Task.detached {
+                    self.databaseWrites.append {
                         await db.bulkReplace(from: snapshot)
                         for eid in toDelete { await db.deleteEntryRow(id: eid) }
                     }
                     for eid in prunedAtLoad {
-                        Task { await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: eid, operation: "delete") }
+                        databaseWrites.append { await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: eid, operation: "delete") }
                     }
                 }
     }
@@ -815,19 +865,7 @@ final class ProviderConfigStore: ObservableObject {
         //    background queue with generation coalescing so rapid UI edits
         //    (e.g. segmented control / slider drags) never stall @MainActor.
         let snapshot = config
-        let writeGen = jsonWriteCoalescer.next()
-        let targetURL = fileURL
-        let coalescer = jsonWriteCoalescer
-        jsonWriteQueue.async {
-            guard coalescer.isLatest(writeGen) else { return }
-            do {
-                let data = try JSONEncoder().encode(snapshot)
-                guard coalescer.isLatest(writeGen) else { return }
-                try data.write(to: targetURL, options: .atomic)
-            } catch {
-                logger.error("Failed to save provider config: \(error)")
-            }
-        }
+        enqueueJSON(snapshot)
 
         // 2. v3 SQLite mirror — bulk-replace the whole DB from the
         //    current ProviderConfig. At single-instance-per-row sizes
@@ -836,7 +874,7 @@ final class ProviderConfigStore: ObservableObject {
         let prior = lastSavedSnapshot
         lastSavedSnapshot = snapshot
         if let db {
-            Task.detached {
+            databaseWrites.append {
                 await db.bulkReplace(from: snapshot)
                 await Self.emitV3MarkDirty(prior: prior, current: snapshot)
             }
@@ -862,7 +900,9 @@ final class ProviderConfigStore: ObservableObject {
     /// lets a peer's recently-deleted guard accept them as a genuine re-create.
     func markRestoredRecordsDirty(prior: ProviderConfig) async {
         let current = config
-        await Self.emitV3MarkDirty(prior: prior, current: current)
+        await databaseWrites.append {
+            await Self.emitV3MarkDirty(prior: prior, current: current)
+        }.value
     }
 
     /// Diff `prior` vs `current` and emit per-record V3 markDirty calls
@@ -986,6 +1026,9 @@ final class ProviderConfigStore: ObservableObject {
     /// deletions. The JSON branch remains for pre-migration / kill-switched
     /// devices.
     func reloadFromDisk() async {
+        let revision = configRevision
+        await flushMirrors()
+        guard revision == configRevision else { return }
         // [T-icloud-fresh-restore-provider-groups] Mirror the init gate: the V3
         // DB is authoritative when V3 is on AND (migration ran OR the DB is
         // non-empty). On a fresh iCloud-restore device the migrationCompleted
@@ -1004,9 +1047,11 @@ final class ProviderConfigStore: ObservableObject {
         if let db, dbAuthoritative {
             let priorMembers = config.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
             let fresh = await db.dumpProviderConfig()
+            guard revision == configRevision else { return }
             let freshMembers = fresh.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
             GroupOrderLog.noteAll(reason: "reload-db", before: config.modelGroups,
                                   after: fresh.modelGroups, detail: "stage=reloadFromDisk")   // [T-group-order-log]
+            configRevision &+= 1
             config = fresh
             lastSavedSnapshot = fresh
             logger.info("[GroupLoad] reloadFromDisk: V3 DB dump — groups=\(fresh.modelGroups.count) groupMembers(\(priorMembers)→\(freshMembers))")
@@ -1014,10 +1059,13 @@ final class ProviderConfigStore: ObservableObject {
             return
         }
         logger.info("[GroupLoad] reloadFromDisk: V2 JSON path (no DB / v3 disabled / not migrated)")
+        guard revision == configRevision else { return }
         let reloadedFromJSON = Self.load(from: fileURL)
         GroupOrderLog.noteAll(reason: "reload-json", before: config.modelGroups,
                               after: reloadedFromJSON.modelGroups, detail: "stage=reloadFromDisk")   // [T-group-order-log]
+        configRevision &+= 1
         config = reloadedFromJSON
+        lastSavedSnapshot = reloadedFromJSON
         objectWillChange.send()
     }
 
@@ -1294,7 +1342,7 @@ final class ProviderConfigStore: ObservableObject {
         // emit their own delete record here.
         let entryIds = removedEntryIds
         let groupIds = removedGroupIds
-        Task {
+        databaseWrites.append {
             await ChatStore.shared.markDirty(recordType: "ProviderInstanceV3", recordId: instanceId, operation: "delete")
             for eid in entryIds {
                 await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: eid, operation: "delete")
@@ -1889,7 +1937,7 @@ final class ProviderConfigStore: ObservableObject {
         // [T-icloud-provider-sync-consistency] emitV3MarkDirty no longer
         // infers deletes from the snapshot diff, so an explicit removal must
         // emit its own V3 delete tombstone here.
-        Task { await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: entryId, operation: "delete") }
+        databaseWrites.append { await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: entryId, operation: "delete") }
     }
 
     /// Replace model entries for an instance with fresh ones (e.g. after API fetch).
@@ -2234,7 +2282,7 @@ final class ProviderConfigStore: ObservableObject {
         save()
         // [T-icloud-provider-sync-consistency] Explicit V3 delete tombstone —
         // emitV3MarkDirty no longer diff-infers group deletions.
-        Task { await ChatStore.shared.markDirty(recordType: "ProviderModelGroupV3", recordId: groupId, operation: "delete") }
+        databaseWrites.append { await ChatStore.shared.markDirty(recordType: "ProviderModelGroupV3", recordId: groupId, operation: "delete") }
     }
 
     func group(for id: String) -> ModelGroup? {
@@ -2442,11 +2490,39 @@ final class ProviderConfigStore: ObservableObject {
     /// pushed back to iCloud (via the existing "localHasUnique" re-upload path).
     // [T-provider-sync-apply-interaction-defer] Deferral plumbing for
     // applyMergedConfigFromSync — see the gate comment inside it.
+    // V3 readback can race local commits. Re-read after a conflicting
+    // publication instead of applying a dump from before the edit.
+    func refreshAfterInboundRows() async {
+        guard let db else { return }
+        let revision = configRevision
+        await databaseWrites.drain()
+        let fresh = await db.dumpProviderConfig()
+        guard !Task.isCancelled else { return }
+        guard revision == configRevision else {
+            if pendingSyncApply == nil { needsRowRefresh = true; armSyncApplyRetry() }
+            return
+        }
+        applyMergedConfigFromSync(fresh)
+    }
+
+    private var needsRowRefresh = false
     private var pendingSyncApply: ProviderConfig?
+    private var pendingSource = ""
+    private var pendingRevision: UInt = 0
     private var syncApplyRetryTimer: Timer?
     var syncApplyForegroundObserver: NSObjectProtocol?
     private var lastDidBecomeActiveAt: Date = .distantPast
     private static let postForegroundSettleSeconds: TimeInterval = 1.5
+
+    // Wait BEFORE capturing the merge base. A restore must not report
+    // success or emit its diff against an unpublished deferred snapshot.
+    func waitForMergeWindow() async {
+        while shouldDeferSyncApply() {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { done.resume() }
+            }
+        }
+    }
 
     private func shouldDeferSyncApply() -> Bool {
         // Backgrounded: apply immediately as before. Rendering is suspended
@@ -2474,9 +2550,18 @@ final class ProviderConfigStore: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.syncApplyRetryTimer = nil
+                if self.needsRowRefresh {
+                    self.needsRowRefresh = false
+                    await self.refreshAfterInboundRows()
+                    return
+                }
                 guard let pending = self.pendingSyncApply else { return }
                 self.pendingSyncApply = nil
-                self.applyMergedConfigFromSync(pending, source: "deferred")
+                if self.pendingSource == "v3-db-refresh", self.pendingRevision != self.configRevision {
+                    await self.refreshAfterInboundRows()
+                    return
+                }
+                self.applyMergedConfigFromSync(pending, source: self.pendingSource)
             }
         }
         syncApplyRetryTimer = timer
@@ -2486,8 +2571,7 @@ final class ProviderConfigStore: ObservableObject {
     /// - Parameter source: [T-group-order-log] who produced `newConfig`, for
     ///   the `[GroupOrder] reason=sync-apply` line only: `v3-db-refresh` (the
     ///   row-level inbound merges, read back from the database),
-    ///   `legacy-merge`, `restore`, or `deferred` for an apply that was held
-    ///   back and is replayed.
+    ///   `legacy-merge` or `restore`. Deferred applies retain their source.
     func applyMergedConfigFromSync(_ newConfig: ProviderConfig, source: String = "v3-db-refresh") {
         // Compute the set of instances that ended up with zero model
         // entries after the merge. The remote ProviderConfig snapshot
@@ -2535,6 +2619,9 @@ final class ProviderConfigStore: ObservableObject {
         // refresh, skip the publish + disk + DB write entirely — the poll was
         // genuinely a no-op. Any real change (diff, prune, empty-picker
         // instance) still falls through to the full apply below.
+        // A newer inbound result supersedes any waiting timer, even on no-op.
+        pendingSyncApply = nil
+        needsRowRefresh = false
         if deduped == config, prunedEntryIds.isEmpty, instancesNeedingRefresh.isEmpty {
             return
         }
@@ -2555,7 +2642,9 @@ final class ProviderConfigStore: ObservableObject {
         // invisible to the user and keeps the giant graph update out of the
         // fragile frames. Latest snapshot wins while deferred; DB/disk
         // mirrors move with the apply, so state stays consistent.
-        if shouldDeferSyncApply() {
+        if source == "v3-db-refresh", shouldDeferSyncApply() {
+            pendingSource = source
+            pendingRevision = configRevision
             pendingSyncApply = newConfig
             armSyncApplyRetry()
             return
@@ -2573,25 +2662,9 @@ final class ProviderConfigStore: ObservableObject {
         // group counts plus total group members actually present.
         let groupMembers = deduped.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
         logger.info("[v3sync] applyMergedConfigFromSync: instances=\(deduped.instances.count) entries=\(deduped.modelEntries.count) groups=\(deduped.modelGroups.count) groupMembers=\(groupMembers) prunedDup=\(prunedEntryIds.count)")
-        // [T-icloud-provider-sync-apply-offmain] Persist to disk WITHOUT going
-        // through `save()` (which would markDirty) — and do the encode + atomic
-        // write OFF the main thread. Encoding the full provider config (hundreds
-        // of model entries) + a synchronous file write was a measurable chunk of
-        // the per-apply main-thread cost behind the scroll stalls. The in-memory
-        // `config` (@Published) is already assigned above, so the disk mirror is
-        // a fire-and-forget snapshot write with no ordering dependency; a later
-        // apply simply overwrites it atomically. The SQLite mirror below is
-        // likewise already off-main.
-        let snapshotForDisk = config
-        let diskURL = fileURL
-        Task.detached(priority: .utility) {
-            do {
-                let data = try JSONEncoder().encode(snapshotForDisk)
-                try data.write(to: diskURL, options: .atomic)
-            } catch {
-                AppLogger(category: "ProviderConfigStore").error("Failed to persist merged provider config: \(error)")
-            }
-        }
+        // Inbound writes share ordering, never the local upsert policy.
+        configRevision &+= 1
+        enqueueJSON(config)
         // Mirror the merged config into SQLite too — but suppress v3
         // markDirty emission since this update originated INBOUND from
         // sync (re-emitting it would round-trip the same payload back
@@ -2602,7 +2675,7 @@ final class ProviderConfigStore: ObservableObject {
         if let db {
             let snapshot = config
             let toDelete = prunedEntryIds
-            Task.detached {
+            databaseWrites.append {
                 // [T-icloud-agentloop-wipe] INBOUND path — turn on the
                 // local-only preserve guard. agentLoopModelEntryIds is
                 // per-device state that a peer's config knows nothing about, so
@@ -2622,7 +2695,7 @@ final class ProviderConfigStore: ObservableObject {
             logger.info("[ModelList] applyMergedConfigFromSync: collapsed \(prunedEntryIds.count) cross-device duplicate entry/entries; rewrote group refs to representatives")
             // Tombstone the pruned uuids so the fold propagates to peers.
             for eid in prunedEntryIds {
-                Task { await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: eid, operation: "delete") }
+                databaseWrites.append { await ChatStore.shared.markDirty(recordType: "ProviderModelEntryV3", recordId: eid, operation: "delete") }
             }
         }
 

@@ -81,7 +81,7 @@ extension AIChatView {
         for (i, item) in pending.items.enumerated() {
             switch item.kind {
             case .inlineText:
-                minisLogger.info("[Share] item[\(i)] inlineText: \(String(item.value.prefix(100)))")
+                minisLogger.info("[Share] item[\(i)] inlineBytes=\(item.value.utf8.count)")
                 // [T-share-one-link] The same text already sitting in the
                 // composer as a line of its own is not added a second time.
                 guard ShareItemRules.shouldInject(item.value, into: vm.inputText) else {
@@ -103,7 +103,7 @@ extension AIChatView {
                 }
                 let fileURL = dir.appendingPathComponent(item.value)
                 let exists = FileManager.default.fileExists(atPath: fileURL.path)
-                minisLogger.info("[Share] item[\(i)] attachment: \(item.value) exists=\(exists) path=\(fileURL.path)")
+                minisLogger.info("[Share] item[\(i)] attachment exists=\(exists)")
                 guard exists else { continue }
                 // [T-ios-json-open-provider-import-prompt] If this is a JSON
                 // Provider export, don't silently attach it — ask the user
@@ -128,7 +128,7 @@ extension AIChatView {
         // Clean up shared files after ingestion
         SharedContainerStore.cleanSharedFiles()
 
-        minisLogger.info("[Share] Injection complete. inputText='\(String(self.vm.inputText.prefix(100)))' attachments=\(self.vm.attachments.count)")
+        minisLogger.info("[Share] Injection complete. inputBytes=\(self.vm.inputText.utf8.count) attachments=\(self.vm.attachments.count)")
 
         hasInjectedShareContent = true
 
@@ -175,7 +175,7 @@ extension AIChatView {
         }
 
         ViewModelCache.pendingTransfer = nil
-        minisLogger.info("[MoveTo] Injecting transfer: text='\(String(transfer.inputText.prefix(50)))' attachments=\(transfer.attachments.count) existing=\(vm.attachments.count)")
+        minisLogger.info("[MoveTo] Injecting transfer: bytes=\(transfer.inputText.utf8.count) attachments=\(transfer.attachments.count) existing=\(vm.attachments.count)")
         // Clean up any stale unsent attachments on the target VM before injecting
         if !vm.attachments.isEmpty {
             minisLogger.info("[MoveTo] Clearing \(vm.attachments.count) stale attachments from target session")

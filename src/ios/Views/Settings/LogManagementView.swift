@@ -29,8 +29,12 @@ class LogManagementViewModel: ObservableObject {
         formatter.string(fromByteCount: bytes)
     }
 
+    private var loadGeneration: UInt = 0
+
     @MainActor
     func loadAsync() async {
+        loadGeneration &+= 1
+        let request = loadGeneration
         let result = await Task.detached(priority: .userInitiated) { () -> ([LogFile], [LogFile], [LogFile], Int64) in
             let files = LoggingManager.shared.logFiles()
             var mapped: [LogFile] = []
@@ -50,6 +54,7 @@ class LogManagementViewModel: ObservableObject {
             }
             return (mapped, running, crash, total)
         }.value
+        guard !Task.isCancelled, request == loadGeneration else { return }
         logFiles = result.0
         runningFiles = result.1
         crashFiles = result.2
@@ -77,6 +82,10 @@ struct LogManagementView: View {
     @State private var tabSwitchToken: UInt = 0
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
     @Environment(\.appTheme) private var appTheme
+
+    static func resolvedTab(_ value: String) -> String {
+        value == "config-audit" ? value : "logs"
+    }
 
     private var usesGlassPillSwitcher: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -145,7 +154,7 @@ struct LogManagementView: View {
                     .accessibilityHidden(displayedTab != "logs")
 
                 if hasMountedAuditTab {
-                    ConfigAuditView()
+                    ConfigAuditView(isActive: displayedTab == "config-audit")
                         .opacity(displayedTab == "config-audit" ? 1 : 0)
                         .allowsHitTesting(displayedTab == "config-audit")
                         .accessibilityHidden(displayedTab != "config-audit")
@@ -172,14 +181,16 @@ struct LogManagementView: View {
         .onAppear {
             // "crashes" is no longer a tab — crash reports now live in a
             // section of the Logs body. Fall back to "logs" for stale deep links.
-            let resolved = (initialTab == "crashes") ? "logs" : initialTab
+            tabSwitchToken &+= 1
+            let resolved = Self.resolvedTab(initialTab)
             tab = resolved
             displayedTab = resolved
             if resolved == "config-audit" {
                 hasMountedAuditTab = true
             }
         }
-        .task {
+        .task(id: displayedTab) {
+            guard displayedTab == "logs" else { return }
             await vm.loadAsync()
         }
     }
