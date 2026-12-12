@@ -35,6 +35,13 @@ enum SettingsDestination: Hashable {
     case about
     case permissions
     case environments
+    // [T-net-ios-phase2]
+    case network
+    // [T-ios-network-section]
+    case tailscale
+    case proxies
+    case proxyDetail(proxyId: String)
+    case containerDns
     // [T-mcp-oauth-deeplink]
     case mcpIntegrations
     case mcpServerDetail(serverId: String)
@@ -202,7 +209,13 @@ struct SettingsSheet: View {
                         MountedFoldersSettingsView()
                     } label: {
                         Label {
-                            Text("Mount External Folders")
+                            // [FIX-261024-07] Red dot while a mount needs its
+                            // folder re-selected (new device / restored backup).
+                            HStack {
+                                Text("Mount External Folders")
+                                Spacer()
+                                MountReauthorizationDot()
+                            }
                         } icon: {
                             NagramSettingsIconBadge(systemName: "externaldrive.badge.plus", color: .orange)
                         }
@@ -237,6 +250,32 @@ struct SettingsSheet: View {
                         }
                     }
                     .nagramPreseedNavTitle(AppLocalized("Backup & Restore"))
+                }
+
+                // [T-net-ios-phase2] Built-in Tailscale + proxies.
+                // [T-ios-network-section] Its own section below Storage (it
+                // was one "Network" row in Agent Runtime): routing, proxies,
+                // Tailscale, and the Shell Container's DNS, which the Rootfs
+                // Management page also keeps.
+                Section {
+                    NavigationLink(value: SettingsDestination.network) {
+                        settingsRow("Network Routing", symbol: "network", color: .indigo)
+                    }
+                    .nagramPreseedNavTitle(AppLocalized("Network Routing"))
+                    NavigationLink(value: SettingsDestination.proxies) {
+                        settingsRow("Proxies", symbol: "arrow.triangle.branch", color: .orange)
+                    }
+                    .nagramPreseedNavTitle(AppLocalized("Proxies"))
+                    NavigationLink(value: SettingsDestination.tailscale) {
+                        settingsRow("Tailscale", symbol: "point.3.connected.trianglepath.dotted", color: .blue)
+                    }
+                    .nagramPreseedNavTitle(AppLocalized("Tailscale"))
+                    NavigationLink(value: SettingsDestination.containerDns) {
+                        settingsRow("Shell Container DNS", symbol: "server.rack", color: .teal)
+                    }
+                    .nagramPreseedNavTitle(AppLocalized("Shell Container DNS"))
+                    // [FEAT-261019-10] minis-bonjour on/off (default on).
+                    LocalDiscoveryToggle()
                 }
 
                 Section {
@@ -377,6 +416,16 @@ struct SettingsSheet: View {
                     AboutView()
                 case .environments:
                     EnvironmentVariablesView()
+                case .network:
+                    NetworkSettingsView(page: .routing)
+                case .tailscale:
+                    NetworkSettingsView(page: .tailscale)
+                case .proxies:
+                    NetworkSettingsView(page: .proxies)
+                case .proxyDetail(let proxyId):
+                    NetworkSettingsView(page: .proxies, initialEditProxyId: proxyId)
+                case .containerDns:
+                    ContainerDnsSettingsView()
                 case .permissions:
                     OffloadPermissionSettingsView()
                 // [T-mcp-oauth-deeplink] Detail = the list view told to open
@@ -443,7 +492,19 @@ struct SettingsSheet: View {
                     .accessibilityHidden(true)
             }
         }
+        // [FEAT-261105-11] Mirrored in Arabic / Persian; a no-op otherwise.
+        .settingsLayoutDirection()
         .appFontScale()
+    }
+
+    /// A settings row: a title and a white symbol in a coloured circle, like
+    /// every other row on this page.
+    private func settingsRow(_ title: LocalizedStringKey, symbol: String, color: Color) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            NagramSettingsIconBadge(systemName: symbol, color: color)
+        }
     }
 
     /// Translate `DeepLinkCoordinator.pendingSettingsTarget` into a
@@ -507,6 +568,16 @@ struct SettingsSheet: View {
             navPath.append(SettingsDestination.permissions)
         case .environments:
             navPath.append(SettingsDestination.environments)
+        case .network:
+            navPath.append(SettingsDestination.network)
+        case .tailscale:
+            navPath.append(SettingsDestination.tailscale)
+        case .proxies:
+            navPath.append(SettingsDestination.proxies)
+        case .proxyDetail(let id):
+            navPath.append(SettingsDestination.proxyDetail(proxyId: id))
+        case .containerDns:
+            navPath.append(SettingsDestination.containerDns)
         case .mcpIntegrations:
             navPath.append(SettingsDestination.mcpIntegrations)
         case .mcpServerDetail(let id):

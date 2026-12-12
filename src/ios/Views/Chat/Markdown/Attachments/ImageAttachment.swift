@@ -213,7 +213,7 @@ final class ImageAttachment: NSTextAttachment {
 
         if let img = loadedImage {
             return ImageAttachmentGeometry.bounds(img.size, availableWidth: width,
-                                                  maxHeight: UIScreen.main.bounds.height / 2)
+                                                  maxHeight: SceneMetrics.bounds.height / 2)
         }
         // No `loadedImage` yet — but if we've ever loaded this source before
         // we have its pixel size recorded globally. Use that to compute the
@@ -234,7 +234,7 @@ final class ImageAttachment: NSTextAttachment {
         let canonicalSrc = Self.canonicalizeMarkdownImageSource(source)
         if let knownSize = NativeMediaImageCache.shared.size(forSource: canonicalSrc) {
             return ImageAttachmentGeometry.bounds(knownSize, availableWidth: width,
-                                                  maxHeight: UIScreen.main.bounds.height / 2)
+                                                  maxHeight: SceneMetrics.bounds.height / 2)
         }
         // [T-attach-bounds-probe-kick] First time we see this source. Ask for a
         // header probe before returning the 200pt box, so the NEXT layout pass
@@ -425,7 +425,7 @@ final class ImageAttachment: NSTextAttachment {
         imgLogger.info("[MinisImage][Load] dispatching async load src=\(src) isMinisURL=\(isMinisURL)")
         // [T-ios-image-single-writer] Captured on the caller's (main) thread;
         // `displayTargetPixels` needs it off-main where UIScreen is off-limits.
-        let screenScale = UIScreen.main.scale
+        let screenScale = SceneMetrics.displayScale
         Task.detached(priority: .userInitiated) {
             var fileURL: URL?
             let img: UIImage?
@@ -569,7 +569,7 @@ final class ImageAttachment: NSTextAttachment {
         // attachment box so the shadow renders fully within the text view's
         // clip bounds (it used to be cut off left/right on full-width images).
         let display = ImageAttachmentGeometry.imageSize(img.size, availableWidth: width,
-                                                        maxHeight: UIScreen.main.bounds.height / 2)
+                                                        maxHeight: SceneMetrics.bounds.height / 2)
         let imgWidth = display.width, h = display.height
 
         let shadowInset: CGFloat = Self.imageShadowInset

@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 // MARK: - View Model
 
@@ -71,6 +75,9 @@ class LogManagementViewModel: ObservableObject {
 struct LogManagementView: View {
     @StateObject private var vm = LogManagementViewModel()
     @State private var showShareSheet = false
+    /// [FIX-261106-07] Sanitised copies for the share sheet (LogRedaction).
+    @State private var shareURLs: [URL] = []
+    @State private var preparingShare = false
 
     /// Selected top-level tab. Bound to a deep-link query string so
     /// `minis://settings/logs?tab=config-audit` lands users straight on
@@ -141,6 +148,7 @@ struct LogManagementView: View {
                     Text("Config Changes").tag("config-audit")
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
                 .padding(.horizontal)
                 .padding(.vertical, 8)
             }
@@ -167,16 +175,33 @@ struct LogManagementView: View {
         .nagramSettingsTrailingBar {
             if !vm.logFiles.isEmpty && displayedTab == "logs" {
                 Button {
-                    showShareSheet = true
+                    // [FIX-261106-07] Share the same redaction Export
+                    // Diagnostics applies, not the raw files.
+                    preparingShare = true
+                    let urls = vm.logFiles.map(\.url)
+                    Task.detached(priority: .userInitiated) {
+                        let copies = LogRedaction.sanitizedCopies(of: urls)
+                        await MainActor.run {
+                            preparingShare = false
+                            shareURLs = copies
+                            showShareSheet = !copies.isEmpty
+                        }
+                    }
                 } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 15, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
+                    if preparingShare {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
+                    }
                 }
+                .disabled(preparingShare)
+                .accessibilityLabel(Text("Share Logs (redacted)"))
             }
         }
         .sheet(isPresented: $showShareSheet) {
-            LogShareSheet(urls: vm.logFiles.map(\.url))
+            LogShareSheet(urls: shareURLs)
         }
         .onAppear {
             // "crashes" is no longer a tab — crash reports now live in a
@@ -343,22 +368,30 @@ struct LogDetailView: View {
     let name: String
     @State private var content: String = ""
     @State private var isLoading = true
+    /// [FIX-261106-07] The redacted copy ShareLink sends (LogRedaction).
+    @State private var shareCopy: URL?
 
     var body: some View {
         Group {
             if isLoading {
                 ProgressView()
             } else {
+                // [FEAT-261105-11] Log output stays left-to-right.
                 LogTextView(text: content)
+                    .keepsLeftToRight()
             }
         }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .nagramSettingsTrailingBar {
-            ShareLink(item: url) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 15, weight: .medium))
-                    .modifier(LiquidGlassNavBarIconChrome())
+            if let shareCopy {
+                ShareLink(item: shareCopy) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .medium))
+                        .modifier(LiquidGlassNavBarIconChrome())
+                }
+            } else {
+                ProgressView()
             }
         }
         .task {
@@ -368,12 +401,16 @@ struct LogDetailView: View {
             }.value
             content = loaded
             isLoading = false
+            shareCopy = await Task.detached(priority: .utility) {
+                LogRedaction.sanitizedCopies(of: [fileURL]).first
+            }.value
         }
     }
 }
 
 // MARK: - UITextView wrapper (TextKit 2 lazy layout)
 
+#if os(iOS)
 private struct LogTextView: UIViewRepresentable {
     let text: String
 
@@ -395,9 +432,33 @@ private struct LogTextView: UIViewRepresentable {
         }
     }
 }
+#else
+/// The Mac's read-only log text: a scrollable NSTextView.
+private struct LogTextView: NSViewRepresentable {
+    let text: String
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSTextView.scrollableTextView()
+        let textView = scrollView.documentView as! NSTextView
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        textView.textColor = .labelColor
+        textView.textContainerInset = NSSize(width: 12, height: 12)
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        guard let textView = scrollView.documentView as? NSTextView, textView.string != text else { return }
+        textView.string = text
+    }
+}
+#endif
 
 // MARK: - Share Sheet
 
+#if os(iOS)
 private struct LogShareSheet: UIViewControllerRepresentable {
     let urls: [URL]
     func makeUIViewController(context: Context) -> UIActivityViewController {
@@ -407,3 +468,7 @@ private struct LogShareSheet: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
+#else
+/// The Mac's share menu and Show in Finder (src/macos/Settings/Pages/ProviderPageShims.swift).
+private typealias LogShareSheet = FilesShareSheet
+#endif

@@ -1023,6 +1023,9 @@ final class NoAnimationCollectionView: UICollectionView {
             }
         }
 
+        // [FEAT-261025-03] The last line may have moved or grown.
+        owningViewController?.onListLayout?()
+
         #if DEBUG
         let elapsed = (CFAbsoluteTimeGetCurrent() - t0) * 1000
         // [T-scroll-cell-build-diag] Whole layout pass: on a pass that brings
@@ -1218,6 +1221,10 @@ final class MessageListViewController: UIViewController {
         onSafeAreaInsetsChanged?()
     }
 
+    /// [FEAT-261025-03] Told after each layout pass of the collection view
+    /// (the coordinator's preview tuck check, which defers its own work).
+    var onListLayout: (() -> Void)?
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
@@ -1349,6 +1356,8 @@ final class CellStateBridgeV2: ObservableObject {
     @Published var onDeleteFrom: (() -> Void)?
     @Published var onWithdraw: (() -> Void)?
     @Published var autoRetryAttempt: Int = 0
+    /// [FIX-261106-07] Length of the running retry ladder (vm.autoRetryMax).
+    @Published var autoRetryMax: Int = 0
     @Published var autoRetryCountdown: Int = 0
     @Published var canResume: Bool = false
     @Published var onResume: (() -> Void)?

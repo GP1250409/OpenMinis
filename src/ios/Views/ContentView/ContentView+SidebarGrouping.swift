@@ -102,7 +102,13 @@ extension ContentView {
         // aggregation below is skipped and the previous array instance is
         // returned.
         let unreadIds = sidebarBadgeStore.unreadSessionIds
+        // [FEAT-261024-04] The Unread section's mirror rows come from its
+        // applied snapshot, not the live store: the coalescer hands changes
+        // to the list in animated batches (UnreadSectionModel). The rows'
+        // dots and the group cards keep reading the store, as before.
+        let unreadSnapshot = unreadSection.snapshot
         let freshCornerIds = sidebarBadgeStore.freshCornerBadgeSessionIds(within: 24 * 3600)
+        let awaitingAnswerIds = sidebarUserAskIndex.sessionIds
         // Folder-header aggregates use the same rule as the rows, or a folder
         // holding only sub-agent work would read as quiet while its rows spin.
         // [T-scheduled-active-session] The tracker's ACTIVE conversations: own
@@ -113,51 +119,23 @@ extension ContentView {
         // [T-ios-listsessions-perf] Same set the rows need; publish it so each
         // row is an O(1) lookup instead of two per-row tracker queries.
         noteRunningSessionIds(activeIds)
-        // [T-sidebar-recent-section] The Recent bucket's membership, planned
-        // BEFORE the memo check, because its result is part of the key: that is
-        // what makes the bucket react to a badge flip, a loop starting, a read
-        // chat crossing the 1-hour window and the 3-5-10 cap, without inventing
-        // a timer. `now` is shared with the day stamp below.
-        //
-        // OFF in a search result set: the list already IS the answer, and a
-        // duplicate block on top of it would be noise (same rule as the folded
-        // chevron there). Multi-select keeps the bucket — its rows are still
-        // rows to select.
-        let recentEnabled = RecentSectionSettings.isEnabled && !isSearching
         let now = Date()
-        // ONE pass builds both the memo key's session projection and the Recent
-        // candidates: this runs on every AttributeGraph flush during streaming,
-        // so a second full walk of the library is not acceptable here. A
-        // candidate is only constructed for a session that can actually enter
-        // the bucket (unread / running / inside the window).
-        //
-        // [T-sidebar-recent-pinned-copy] PINNED sessions are candidates too:
-        // the official sidebar shows a pinned chat in 最近 as well as in 置顶,
-        // so the pin flag no longer filters here (it used to, which is exactly
-        // the row the user pointed at in the reference screenshot). The pin
-        // still decides where the session sits in its OWN bucket; it no longer
-        // hides it from this copy.
-        let recentWindow = RecentSectionPlanner.activityWindow
         var sessionKeys: [SidebarSessionKey] = []
         sessionKeys.reserveCapacity(list.count)
-        var recentCandidates: [RecentCandidate] = []
         for session in list {
             sessionKeys.append(SidebarSessionKey(
                 id: session.id, updatedAt: session.updatedAt, pinnedAt: session.pinnedAt,
                 isPinned: session.isPinned, folderId: session.folderId,
                 category: session.category, title: session.title))
-            guard recentEnabled else { continue }
-            let isUnread = unreadIds.contains(session.id)
-            let isRunning = activeIds.contains(session.id)
-            if !isUnread, !isRunning, now.timeIntervalSince(session.updatedAt) >= recentWindow {
-                continue
-            }
-            recentCandidates.append(RecentCandidate(
-                id: session.id, updatedAt: session.updatedAt, isPinned: session.isPinned,
-                isUnread: isUnread, isRunning: isRunning))
         }
-        let recentPlan = RecentSectionPlanner.plan(
-            candidates: recentCandidates, limit: RecentSectionSettings.limit, now: now)
+        // [T-folder-pages] Rows a paged folder must never hide: the selected
+        // (iPad) or open (iPhone) session, and a "New Chat in Group" draft.
+        // Only read by the normal list outside select mode, so it is keyed
+        // only there and a selection change in search costs no regroup.
+        let pagesNormalList = !searchResultsActive && !isSelecting
+        let revealIds: Set<String> = pagesNormalList
+            ? Set([selectedSessionId, currentStackSessionId, pendingFolderDraft?.draftId].compactMap { $0 })
+            : []
         let key = SidebarGroupsMemoKey(
             sessions: sessionKeys,
             folders: folders,
@@ -168,18 +146,28 @@ extension ContentView {
             searchResultsActive: searchResultsActive,
             searchMatchedFolderIds: searchResultsActive ? searchMatchedFolderIds : [],
             searchFolderPages: searchResultsActive ? searchFolderPages : [:],
+            folderPages: pagesNormalList ? folderPages : [:],
+            searchCollapsedFolderIds: searchResultsActive ? searchCollapsedFolderIds : [],
+            isSelecting: isSelecting,
+            revealIds: revealIds,
             unreadIds: unreadIds,
+            unreadSnapshot: unreadSnapshot,
+            usesWideLayout: isWideLayout,
+            unreadSectionEnabled: unreadSection.isEnabled,
+            unreadMaxVisible: unreadSection.maxVisible,
+            unreadCollapsed: unreadSection.isCollapsed,
+            unreadShowAll: unreadSection.showAll,
             freshCornerIds: freshCornerIds,
+            awaitingAnswerIds: awaitingAnswerIds,
             activeIds: activeIds,
-            dayStamp: Calendar.current.startOfDay(for: now),
-            recentPlan: recentPlan,
-            recentEnabled: recentEnabled)
+            dayStamp: Calendar.current.startOfDay(for: now))
         if sidebarGroupsMemo.key == key {
             return sidebarGroupsMemo.groups
         }
         let groups = computeGroupedSessionIDs(
-            list, unreadIds: unreadIds, freshCornerIds: freshCornerIds, activeIds: activeIds,
-            recentPlan: recentPlan, recentEnabled: recentEnabled)
+            list, unreadIds: unreadIds, unreadSnapshot: unreadSnapshot,
+            freshCornerIds: freshCornerIds, awaitingAnswerIds: awaitingAnswerIds,
+            activeIds: activeIds, revealIds: revealIds)
         sidebarGroupsMemo.key = key
         sidebarGroupsMemo.groups = groups
         #if DEBUG
@@ -216,12 +204,24 @@ extension ContentView {
     private func computeGroupedSessionIDs(
         _ list: [ChatSession],
         unreadIds: Set<String>,
+        unreadSnapshot: UnreadSnapshot,
         freshCornerIds: Set<String>,
+        awaitingAnswerIds: Set<String>,
         activeIds: Set<String>,
-        recentPlan: RecentPlan,
-        recentEnabled: Bool
+        revealIds: Set<String>
     ) -> [SidebarGroup] {
         let folderById = Dictionary(folders.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+        // [FEAT-261024-04] The Unread section: which chats it mirrors.
+        // [FEAT-261024-06] A mirror, not a move - the rest of the list below
+        // is laid out exactly as without it. Only the unread chats go in
+        // (looked up by id), so this costs O(unread), not O(list). Hidden in
+        // search and in select mode (one selectable row per chat).
+        let unreadPartition = Self.partitionUnread(
+            list: list, folders: folders, snapshot: unreadSnapshot,
+            searchActive: isSearching || isSelecting, enabled: unreadSection.isEnabled,
+            maxVisible: unreadSection.maxVisible, collapsed: isWideLayout && unreadSection.isCollapsed,
+            showAll: unreadSection.showAll, aboveFoldCount: unreadSnapshot.aboveFold)
 
         var filed: [(fid: String, session: ChatSession)] = []
         var unfiled: [ChatSession] = []
@@ -317,39 +317,60 @@ extension ContentView {
             let displayOrdered = m.filter(\.isPinned) + m.filter { !$0.isPinned }
             var g = SidebarGroup(label: folder.name, ids: displayOrdered.map(\.id), folderId: fid)
             g.totalCount = m.count
-            // Top-4 member category glyphs by recency (m is recency-sorted),
-            // matching the 2×2 folder icon grid without category deduplication.
-            g.glyphs = m.prefix(4).map {
-                let icon = sessionCategoryIcon(for: $0.category)
-                return FolderGlyph(systemName: icon.systemName, color: icon.color)
-            }
+            g.glyphs = FolderGlyph.memberTile(m)
             // Status passthrough as ONE early-exiting pass of hash lookups
             // (was three `contains` passes entering the observed stores per
             // member). anyPaused carries only FRESH corner badges (entered in
             // the last 24h; covers paused and every future non-unread kind) —
             // rows keep rendering their badges unfiltered; the window only
             // stops long-stale states from flagging the whole group forever.
-            if !unreadIds.isEmpty || !activeIds.isEmpty || !freshCornerIds.isEmpty {
+            if !unreadIds.isEmpty || !activeIds.isEmpty || !freshCornerIds.isEmpty || !awaitingAnswerIds.isEmpty {
                 for s in m {
                     if !g.anyUnread, unreadIds.contains(s.id) { g.anyUnread = true }
-                    if !g.anyActive, activeIds.contains(s.id) { g.anyActive = true }
+                    if !g.anyActive, activeIds.contains(s.id) {
+                        // [UI-261023-05] `m` is newest-first: the first
+                        // running member found is the newest one.
+                        g.anyActive = true
+                        g.activeTint = FolderGlyph.loadingTint(for: s.category)
+                    }
                     if !g.anyPaused, freshCornerIds.contains(s.id) { g.anyPaused = true }
-                    if g.anyUnread, g.anyActive, g.anyPaused { break }
+                    if !g.anyAwaitingAnswer, awaitingAnswerIds.contains(s.id) { g.anyAwaitingAnswer = true }
+                    if g.anyUnread, g.anyActive, g.anyPaused, g.anyAwaitingAnswer { break }
                 }
             }
             // [T-search-folder-expand] While search results are on screen,
-            // every folder in them is shown open with its matching members —
-            // a collapsed card would hide exactly the rows that explain the
+            // every folder in them opens with its matching members — a
+            // collapsed card would hide exactly the rows that explain the
             // match. The user's saved collapse state is not touched, so
             // leaving search restores it.
-            g.isCollapsed = searchResultsActive ? false : collapsedFolderIds.contains(fid)
-            // [T-search-folder-pages] A search-expanded folder shows its
-            // matches a page (20) at a time, so one busy folder cannot push
-            // every other result off screen; "Show more" adds the next page.
-            if searchResultsActive {
-                let page = Self.searchFolderPage(total: displayOrdered.count, pages: searchFolderPages[fid] ?? 1)
-                g.ids = displayOrdered.prefix(page.shown).map(\.id)
-                g.hiddenMatchCount = page.remaining
+            // [T-search-folder-collapse] The user can still fold a result
+            // folder away for this search; that lives in a separate, unsaved
+            // set that the next query or leaving search clears.
+            g.isCollapsed = searchResultsActive
+                ? searchCollapsedFolderIds.contains(fid)
+                : collapsedFolderIds.contains(fid)
+            // [T-search-folder-pages] [T-folder-pages] An open folder shows its
+            // members a page (20) at a time, so one busy folder cannot push
+            // everything else off screen; "Show more" adds the next page.
+            // Display only: the aggregates above, totalCount and the delete
+            // count all read the full `m`. Select mode shows every member, so
+            // select-all covers the whole folder.
+            if !g.isCollapsed || (!isWideLayout && !isSearching && !isSelecting) {
+                var pages = 0
+                if searchResultsActive {
+                    pages = max(1, searchFolderPages[fid] ?? 1)
+                } else if !isSelecting {
+                    // Widen to the page holding a row that must stay visible.
+                    let revealIndex = revealIds.isEmpty
+                        ? nil : displayOrdered.lastIndex { revealIds.contains($0.id) }
+                    pages = Self.folderPagesRevealing(index: revealIndex, stored: folderPages[fid] ?? 1)
+                }
+                if pages > 0 {
+                    let page = Self.folderPage(total: displayOrdered.count, pages: pages)
+                    g.ids = displayOrdered.prefix(page.shown).map(\.id)
+                    g.hiddenMatchCount = page.remaining
+                    g.pagesShown = pages
+                }
             }
             g.isFolderPinned = folder.isPinned
             // m is recency-sorted, so .first is the newest member.
@@ -357,7 +378,8 @@ extension ContentView {
             g.summaryTitle = m.first?.title
             g.summarySessionId = m.first?.id
             g.accordionMemberIDs = g.ids
-            if g.isCollapsed { g.ids = [] }
+            g.accordionHiddenCount = g.hiddenMatchCount
+            if g.isCollapsed { g.ids = []; g.hiddenMatchCount = 0 }
             folderGroups.append(g)
         }
         // Pinned folders float above unpinned ones. Within each half the
@@ -369,37 +391,68 @@ extension ContentView {
         // above it at a glance.
         if !folderGroups.isEmpty { folderGroups[0].showsGroupsHeader = true }
 
+        // [FEAT-261028-02] The Unread section shows only when the pinned chats
+        // and group cards above the date buckets outnumber
+        // UnreadPartition.enableAbove. Counted here, where both are laid out;
+        // it reaches the section with the next batch (UnreadSectionModel), so
+        // this pass still lays out the snapshot's count. Not in search or
+        // select mode: those lists are not the home list's layout.
+        if !isSearching && !isSelecting {
+            let pinnedCount = dateGroups.first?.label == "Pinned" ? dateGroups[0].ids.count : 0
+            unreadSection.reportAboveFold(pinned: pinnedCount, groups: folderGroups.count)
+        }
+
         // Assembly: Pinned → folders (by activity) → date buckets. This is the
         // design doc's simplified layout — a fixed folder block rather than
         // folders mixed into the date buckets — chosen because interleaving
         // would push cross-bucket decisions into groupedSessions, a function
         // already implicated in [T-ios-session-list-equatable-jank].
-        var assembled: [SidebarGroup] = folderGroups + dateGroups
+        // [FEAT-261024-04] The Unread section's group always comes first,
+        // empty or not - see SidebarGroup.unreadSectionId.
+        var unreadGroup = SidebarGroup.unreadSection(unreadPartition.section)
+        if !isWideLayout { unreadGroup.isCollapsed = unreadSection.isCollapsed }
         if let first = dateGroups.first, first.label == "Pinned" {
-            assembled = [first] + folderGroups + dateGroups.dropFirst()
+            return [unreadGroup, first] + folderGroups + dateGroups.dropFirst()
         }
-        // [T-sidebar-recent-section] "最近" opens the list, above "置顶" — the
-        // official order. Its rows are DUPLICATES that stay in their own bucket
-        // below ("同时保留在原来的位置"), so this section is the only place in
-        // the sidebar where one session id appears twice; every consumer keys
-        // rows per section, not globally.
-        //
-        // Gated exactly like the official setting says: pinned CONVERSATIONS
-        // plus GROUPS must together exceed four, otherwise a short list does not
-        // need a shortcut to its own top. An empty plan hides it too — a header
-        // with nothing under it would be worse than no header.
-        if recentEnabled, !recentPlan.isEmpty {
-            let pinnedCount = assembled
-                .first(where: { $0.folderId == nil && $0.label == "Pinned" })?.ids.count ?? 0
-            if RecentSectionPlanner.isVisible(pinnedCount: pinnedCount,
-                                              groupCount: folderGroups.count) {
-                var recent = SidebarGroup(label: "Recent", ids: recentPlan.ids)
-                recent.dimmedIds = recentPlan.dimmedIds
-                recent.accordionMemberIDs = recentPlan.ids
-                assembled.insert(recent, at: 0)
+        return [unreadGroup] + folderGroups + dateGroups
+    }
+
+
+    /// [FEAT-261024-04] `UnreadPartition.partition` over the home list: only
+    /// the chats in the snapshot are converted.
+    static func partitionUnread(list: [ChatSession], folders: [ChatFolder], snapshot: UnreadSnapshot,
+                                searchActive: Bool, enabled: Bool, maxVisible: Int,
+                                collapsed: Bool, showAll: Bool,
+                                aboveFoldCount: Int? = nil) -> UnreadPartition.Output {
+        // [FEAT-261025-01] Plus the read chats still kept in the section.
+        // [FEAT-261107-09] Recent mode: plus the active and running chats.
+        let wanted = Set(snapshot.unread.keys).union(snapshot.readAt.keys)
+            .union(snapshot.activeAt.keys).union(snapshot.running)
+        var candidates: [UnreadPartition.Session] = []
+        if !wanted.isEmpty {
+            for s in list where wanted.contains(s.id) {
+                candidates.append(UnreadPartition.Session(
+                    id: s.id, updatedAt: s.updatedAt.timeIntervalSince1970, isPinned: s.isPinned,
+                    folderId: s.folderId, isChild: s.isChild))
             }
         }
-        return assembled
+        let partFolders = folders.map { UnreadPartition.Folder(id: $0.id, name: $0.name) }
+        if UnreadPartition.mode == .recent {
+            return UnreadPartition.partitionRecent(
+                sessions: candidates, folders: partFolders,
+                unread: snapshot.unread.mapValues(\.timeIntervalSince1970),
+                activeAt: snapshot.activeAt.mapValues(\.timeIntervalSince1970),
+                running: snapshot.running,
+                searchActive: searchActive, enabled: enabled, maxVisible: maxVisible,
+                collapsed: collapsed, showAll: showAll, aboveFoldCount: aboveFoldCount)
+        }
+        return UnreadPartition.partition(
+            sessions: candidates,
+            folders: partFolders,
+            unread: snapshot.unread.mapValues(\.timeIntervalSince1970),
+            readAt: snapshot.readAt.mapValues(\.timeIntervalSince1970),
+            searchActive: searchActive, enabled: enabled, maxVisible: maxVisible,
+            collapsed: collapsed, showAll: showAll, aboveFoldCount: aboveFoldCount)
     }
 
     /// Toggle a folder section collapsed/expanded and persist the set.
@@ -407,10 +460,23 @@ extension ContentView {
     /// other one — only one folder interior is on screen at a time, which
     /// keeps the wrapped-container look unambiguous and the list short.
     func toggleFolderCollapsed(_ folderId: String, scrollProxy: ScrollViewProxy? = nil) {
-        // [T-search-folder-expand] Search results show every folder open;
-        // toggling would only flip the saved state the list is ignoring and
-        // surprise the user after the search ends.
-        guard !searchResultsActive else { return }
+        // [T-search-folder-collapse] In search results the tap folds only
+        // this result folder, for this search: the saved collapse state is
+        // left alone (flipping it would surprise the user after the search
+        // ends) and nothing is written to UserDefaults. No accordion here —
+        // every result folder opens by default, so closing the others would
+        // hide results the user did not touch. Its pages are kept, so
+        // reopening shows the same rows.
+        if searchResultsActive {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                if searchCollapsedFolderIds.contains(folderId) {
+                    searchCollapsedFolderIds.remove(folderId)
+                } else {
+                    searchCollapsedFolderIds.insert(folderId)
+                }
+            }
+            return
+        }
         // [T-ios-folder-accordion-scroll-anchor] Keep the tapped folder in view
         // across the swap.
         //
@@ -439,6 +505,7 @@ extension ContentView {
         } else {
             collapsedFolderIds.insert(folderId)
         }
+        folderPages = folderPages.filter { !collapsedFolderIds.contains($0.key) }
         UserDefaults.standard.set(Array(collapsedFolderIds), forKey: "collapsedFolderIds")
 
         // Deferred one runloop turn on purpose: the rows removed by the collapse
@@ -467,29 +534,19 @@ extension ContentView {
         // longer triggers it.
         if willExpand, let scrollProxy {
             DispatchQueue.main.async {
-                let topEdge = folderMiniBarTopY
-                let bottomEdge = folderListBottomY
-                guard let headerY = folderHeaderTopY[folderId], bottomEdge > topEdge else {
-                    // No probe reading yet (header never rendered, e.g. expanded
-                    // programmatically while off screen). Fall back to the old
-                    // unconditional behaviour rather than risk leaving the user
-                    // staring at the wrong part of the list.
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        scrollProxy.scrollTo("folderHeader-\(folderId)", anchor: .top)
-                    }
-                    return
-                }
-
-                // Keep a little slack at the top so a header sitting *exactly* on
-                // the boundary isn't judged off-screen by a sub-point rounding
-                // difference, and so a corrected header lands visibly inside the
-                // edge rather than flush against it.
-                let slack: CGFloat = 8
-                let isAboveViewport = headerY < topEdge + slack
-                let isBelowViewport = headerY > bottomEdge - slack
-
-                guard isAboveViewport || isBelowViewport else {
-                    // In place — the whole point of this refinement.
+                // No reading yet (header never rendered, e.g. expanded
+                // programmatically while off screen) falls back to the old
+                // unconditional scroll rather than risk leaving the user
+                // staring at the wrong part of the list. Otherwise only a
+                // header that left the viewport is scrolled back (8 pt slack:
+                // a header exactly on the boundary is not judged off screen by
+                // a sub-point rounding difference, and a corrected one lands
+                // visibly inside the edge).
+                guard FolderAccordionScroll.needsCorrection(
+                    headerY: folderHeaderY(folderId),
+                    topEdge: folderMiniBarTopY,
+                    bottomEdge: folderListBottomY) else {
+                    // In place - the whole point of this refinement.
                     return
                 }
                 withAnimation(.easeInOut(duration: 0.25)) {
@@ -499,11 +556,90 @@ extension ContentView {
         }
     }
 
+    /// [FIX-261107-10] A folder header's latest global minY. iOS 16 keeps it
+    /// in a box that publishes nothing, written synchronously from the
+    /// geometry callback, so a tap reads the newest value without the write
+    /// ever starting an update; iOS 17+ keeps the @State dictionary.
+    func noteFolderHeaderTopY(_ folderId: String, _ y: CGFloat) {
+        if #unavailable(iOS 17) {
+            IOS16TxnProbe.tag(.headerTopY)
+            folderGeometryBox.headerTopY[folderId] = y
+            return
+        }
+        folderHeaderTopY[folderId] = y
+    }
+
+    func folderHeaderY(_ folderId: String) -> CGFloat? {
+        if #unavailable(iOS 17) { return folderGeometryBox.headerTopY[folderId] }
+        return folderHeaderTopY[folderId]
+    }
+
+    /// [FIX-261107-10] The list's visible top / bottom edges from the mini-bar
+    /// overlay. iOS 17+ writes them at once, as before. iOS 16 writes on the
+    /// next main-loop turn (outside the update that measured them), only on
+    /// a change of 1 pt or more, with no animation: the top edge is every
+    /// header probe's threshold, and the mini-bar's own transition can move
+    /// it, so a write inside the update could feed the transaction it ran in.
+    func noteFolderListEdges(top: CGFloat?, bottom: CGFloat?) {
+        if #unavailable(iOS 17) {
+            DispatchQueue.main.async {
+                let newTop = top.flatMap { IOS16GeometryPolicy.shouldWrite(old: folderMiniBarTopY, new: $0) ? $0 : nil }
+                let newBottom = bottom.flatMap { IOS16GeometryPolicy.shouldWrite(old: folderListBottomY, new: $0) ? $0 : nil }
+                guard newTop != nil || newBottom != nil else { return }
+                IOS16TxnProbe.tag(.miniBarGeometry)
+                withTransaction(Transaction(animation: nil)) {
+                    if let newTop { folderMiniBarTopY = newTop }
+                    if let newBottom { folderListBottomY = newBottom }
+                }
+            }
+            return
+        }
+        if let top { folderMiniBarTopY = top }
+        if let bottom { folderListBottomY = bottom }
+    }
+
+    /// [T-folder-pages] A reveal widens a folder past its stored pages only
+    /// while the revealed row is selected. Store that width when the
+    /// selection moves on, so the rows the user was looking at do not vanish
+    /// under them. Reads the last grouping pass, which still describes the
+    /// outgoing selection's layout. Gated on that pass's own key, not the
+    /// live state, so a pass built for search or select mode (whose
+    /// `pagesShown` means something else) is never stored as normal pages.
+    func commitRevealedFolderPages() {
+        guard let key = sidebarGroupsMemo.key,
+              !key.searchResultsActive, !key.isSelecting else { return }
+        for g in sidebarGroupsMemo.groups {
+            guard let fid = g.folderId, !g.isCollapsed,
+                  g.pagesShown > (folderPages[fid] ?? 1) else { continue }
+            folderPages[fid] = g.pagesShown
+        }
+    }
+
     /// Probe report sink. Animated so the mini-bar's insertion/removal
     /// transition actually plays; guarded so the (per-frame-capable) probe
     /// only ever mutates state on a real transition.
     func setFolderHeaderOffscreen(_ folderId: String, _ offscreen: Bool) {
         guard offscreenFolderHeaderIds.contains(folderId) != offscreen else { return }
+        // [FIX-261107-07] iOS 16 only (INV-261104-04, crash B): the probe
+        // reports from inside a SwiftUI update, and a `withAnimation` there
+        // builds on the update's own transaction. If the mini-bar's insertion
+        // moves the header back across the edge, each round trip adds another
+        // layer to that transaction - a chain thousands long whose release
+        // overflows the main stack on iOS 16. There the write is made on the
+        // next main-loop turn, outside any update, without the 0.2 s fade.
+        // iOS 17+ is unchanged.
+        if #unavailable(iOS 17) {
+            DispatchQueue.main.async {
+                guard offscreenFolderHeaderIds.contains(folderId) != offscreen else { return }
+                IOS16TxnProbe.tag(.headerProbe)
+                if offscreen {
+                    offscreenFolderHeaderIds.insert(folderId)
+                } else {
+                    offscreenFolderHeaderIds.remove(folderId)
+                }
+            }
+            return
+        }
         withAnimation(.easeInOut(duration: 0.2)) {
             if offscreen {
                 offscreenFolderHeaderIds.insert(folderId)
@@ -523,7 +659,9 @@ extension ContentView {
         guard !isSelecting else { return nil }
         return folders.first {
             offscreenFolderHeaderIds.contains($0.id)
-                && (searchResultsActive || !collapsedFolderIds.contains($0.id))
+                && !(searchResultsActive
+                     ? searchCollapsedFolderIds.contains($0.id)
+                     : collapsedFolderIds.contains($0.id))
         }
     }
 
@@ -544,12 +682,9 @@ extension ContentView {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .top)
-            .onAppear {
-                folderMiniBarTopY = topY
-                folderListBottomY = geo.frame(in: .global).maxY
-            }
-            .onChange(of: topY) { folderMiniBarTopY = $0 }
-            .onChange(of: geo.frame(in: .global).maxY) { folderListBottomY = $0 }
+            .onAppear { noteFolderListEdges(top: topY, bottom: geo.frame(in: .global).maxY) }
+            .onChange(of: topY) { noteFolderListEdges(top: $0, bottom: nil) }
+            .onChange(of: geo.frame(in: .global).maxY) { noteFolderListEdges(top: nil, bottom: $0) }
         }
     }
 
@@ -588,28 +723,26 @@ extension ContentView {
             }
             .buttonStyle(.plain)
 
-            // [T-search-folder-expand] No collapse while search results are on
-            // screen — folders stay open there (see toggleFolderCollapsed).
-            if !searchResultsActive {
-                Button {
-                    // Retract the mark ourselves: if the header cell is culled
-                    // there is no probe alive to do it, and the display guard
-                    // alone would leave a stale entry pinning the NEXT
-                    // expansion's bar on.
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        _ = offscreenFolderHeaderIds.remove(folder.id)
-                    }
-                    toggleFolderCollapsed(folder.id)
-                } label: {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color(UIColor.secondaryLabel))
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(Color(UIColor.tertiarySystemFill)))
+            // [T-search-folder-collapse] In search this folds the result
+            // folder for the current search only (see toggleFolderCollapsed).
+            Button {
+                // Retract the mark ourselves: if the header cell is culled
+                // there is no probe alive to do it, and the display guard
+                // alone would leave a stale entry pinning the NEXT
+                // expansion's bar on.
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    _ = offscreenFolderHeaderIds.remove(folder.id)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Collapse Group"))
+                toggleFolderCollapsed(folder.id)
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(UIColor.secondaryLabel))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color(UIColor.tertiarySystemFill)))
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Collapse Group"))
         }
         .padding(.leading, 10)
         .padding(.trailing, 8)

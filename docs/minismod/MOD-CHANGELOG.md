@@ -119,6 +119,20 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-13 · 官方 OpenMinis 1.16 正式三方合并（`mod-upstream-116-integration`，双父 `cf87b36` + `91901db`，未合入正式 `mod`）
+
+- **目的与基线**：按方案 C 在独立集成分支以真实双父 Git 三方合并同步官方 OpenMinis 1.16（`91901db`，含 v1.16 `57175b98`，共同祖先 1.15 `6eda552`），完整保留上游历史与 MinisMod 全部视觉/交互/稳定性定制。
+- **冲突与审查范围**：81/81 显式冲突（79 `UU` + 2 `UD`：删除已迁至 `Shared/Platform/MinisToast.swift` 的旧 `Markdown/Support/MinisToast.swift`，保留 `DraggableFAB.swift`）全部语义合并，116/116 自动合并双改文件全部人工核查完毕（共 197 项，逐项决策见 `docs/minismod/upgrade-1.16/DECISIONS.md`）。
+- **核心合并变更**：
+  - **身份与工程**：4 目标 / 12 配置（含 `Release-AppStore`）、Handoff 云容器、代理/挂载钥匙串严格保持 `com.minismod.*` / `minismod://` 独立共存；`Localizable.xcstrings` 合并为 4648 条（官方 4592 + Mod 56）；`build-ios.yml` 对齐 1.16 `ish-arm64 8a61cd5d` / `aot-bd14aa62` 25 项镜像校验。
+  - **聊天、V3 列表与工具折叠**：融合首屏尾部预览、首填回调、原位测高、键盘跟随叠加 `composerDrop`/`previewTuck`、FNV 稳定 `foldKey`、`resumedFloor` + Mod 双开关（结束后默认开、实时默认关、0–3 尾项可见）、手动折叠锚点与孤儿块显式标记（`restoredWithoutToolResult`）；同步分享导出与 V3 列表。
+  - **首页与侧栏**：统一以 1.16 `UnreadPartition`/`UnreadSectionModel` 为单源最近/未读分区，单向迁移旧 Mod 偏好键；保留原生手风琴、52pt 行/卡、顶部搜索栏、`DraggableFAB`（含 `homeFAB` 避让）与玻璃胶囊顶栏；玻璃右键菜单补齐标记已读/未读与移出分组。
+  - **浏览器与浮窗**：`BrowserWebView` 迁至 `WebViewSlotView` + `WebViewPlacement` 并新增 `onRelinquish` 移交前恢复阅读器内边距；`BrowserSheetView` 融合 Mod 浮动阅读器与 1.16 标签页概览/全屏/接管交还；`BrowserUseManager` 4 处 KVO 回调补齐 `webView === wv` 校验；`WebPreviewSheet` 玻璃与原生菜单均接浮窗入口。
+  - **外观、服务商与回归脚本**：承接 1.16 全部 25 项语言选项、100K–1M 上下文阶梯、`UsageReport`、自定义音色弹窗（补齐 `LiquidGlassNavBarPillChrome`）与跨平台权限列表；同步适配 `appearance_secondary_regression.py`（25 语种与 1.16 桥接）、`streaming_resume_regression.py`（宿主切片 `#if os(iOS)`）、`toolfold_fixture_lint.py`（本文件同名嵌套类型过滤）、`toolfold_uikit_regression.py`（切片边界与 5 项 1.16 桩）及分页/外观独立测试。
+- **验证状态与阻断**：
+  - Linux 已通过：全量 `src/ios` 898 份 Swift 文件 Swift 5/6 解析、`project.pbxproj` 引用核验、`bundle_identity_check.py`（`targets=4 legacy_entries=14`）、`nagram_optics_menu_regression` 118 项接线、`mod_stability`、`browser_reader_chrome`、`browser_tab_ui`、`sidebar_recent`、`image_geometry`(2251)、`ask_card_anchor`(30)、`statusbar_scroll`、`genui_fold_barrier`(188)、`toolfold_live_thinking_flash`、`attachment_url`、`streaming_resume`(70+30+selftest)、`streaming_resume_scope`(34)、`toolgroup_accordion`(27+284+48)、`toolfold_fixture_lint`、`toolfold_uikit --source-only`、`chart_layout`(3291)、`showui_interaction`(372)、`map_regression`(1294)、`accordion` 静态与 3 子脚本，以及折叠/分享/收缩/标题间隙/导航 UAF/FAB/分页/未读/外观/朗读浮囊/浮窗图文等全部独立单测（详见 `docs/minismod/upgrade-1.16/TESTS.md`）。
+  - 待后续完成：macOS Xcode 全量编译与 UIKit 模拟器验收、**私仓 AOT `aot-bd14aa62` 真实录制产出（当前 404，严禁复用旧 `aot-1f3bb5a0`）**、隔离数据升级/回退演练及真机验收。尚未推送、未修改正式 `mod`、未安装。
+
 ### 2026-12-12 · 朗读悬浮喇叭锚点稳定（父 73f7cbf，独立候选）
 
 - 录屏 video_41EBC725 中页面静止而喇叭跨过预览和麦克风；旧版本位置恢复吃到自动抬升后的坐标，产生重复限幅风险。

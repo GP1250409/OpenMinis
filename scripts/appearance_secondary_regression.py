@@ -96,7 +96,7 @@ def run_source_checks() -> tuple[str, str, str, str]:
     checks += 1
 
     assert appearance.count('AppIconOption(id:') == 5
-    assert appearance.count('LanguageOption(id:') == 19
+    assert appearance.count('LanguageOption(id:') == 25
     checks += 1
 
     lang_view = appearance[appearance.index('struct LanguageSettingsView: View {'):]
@@ -172,6 +172,29 @@ enum AlwaysOnController {
 enum StopConfirmPolicy {
     static let settingsKey = "chat.confirmBeforeStopping"
     static let defaultValue = false
+}
+
+enum ToolFoldPlanner {
+    static let settingsKey = "chat.foldConsecutiveTools"
+    static let defaultValue = true
+}
+
+enum FloatingWindowSettings {
+    static let enabledKey = "chat.floatingWindowsEnabled"
+}
+
+enum UnreadPartition {
+    enum Mode { case unread, recent }
+    static let mode: Mode = .recent
+    static let enableAbove = 4
+}
+
+@MainActor
+final class UnreadSectionModel: ObservableObject {
+    static let shared = UnreadSectionModel()
+    static let sizeChoices = [3, 5, 10]
+    @Published var isEnabled: Bool = true
+    @Published var maxVisible: Int = 5
 }
 
 extension Notification.Name {

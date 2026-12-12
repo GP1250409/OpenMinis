@@ -70,7 +70,8 @@ def source_checks():
         checks += 1
     # [T-sidebar-recent-pinned-copy] the pin no longer excludes anything.
     assert 'if candidate.isPinned { return nil }' not in groups, 'a pinned chat must ride along in 最近'
-    assert 'guard recentEnabled else { continue }' in grouping, 'the candidate walk must not filter pins out'
+    store = read(SIDEBAR / 'UnreadSectionModel.swift')
+    assert 'for s in list where wanted.contains(s.id)' in grouping and 'isPinned: s.isPinned,' in grouping
     assert '!session.isPinned else { continue }' not in grouping, 'the pin filter is gone from the candidate walk'
     assert 'isPinned: session.isPinned,' in grouping, 'the candidate carries the real pin flag'
     assert 'isPinned: false,' not in grouping, 'the candidate must not hard-code "unpinned"'
@@ -79,36 +80,30 @@ def source_checks():
     checks += 1
 
     # --- memo wiring ---------------------------------------------------------
-    for literal in ('let recentPlan: RecentPlan', 'let recentEnabled: Bool',
-                    'recentPlan: recentPlan,\n            recentEnabled: recentEnabled)',
-                    'recentPlan: recentPlan, recentEnabled: recentEnabled)'):
-        assert literal in groups + grouping, f'memo wiring drifted: {literal!r}'
+    # 1.16 owns the mirrored section; its snapshot (not a stale second plan) drives memo invalidation.
+    for literal in ('let unreadSnapshot: UnreadSnapshot', 'let usesWideLayout: Bool',
+                    'unreadSnapshot: unreadSnapshot,', 'unreadSectionEnabled: unreadSection.isEnabled,',
+                    'unreadMaxVisible: unreadSection.maxVisible,', 'unreadShowAll: unreadSection.showAll,',
+                    'unreadCollapsed: unreadSection.isCollapsed,', 'usesWideLayout: isWideLayout,'):
+        assert literal in groups + grouping, literal
         checks += 1
-
-    # --- grouping: above Pinned, gated, never in a result set ----------------
-    for literal in (
-        'let recentEnabled = RecentSectionSettings.isEnabled && !isSearching',
-        'if recentEnabled, !recentPlan.isEmpty {',
-        'RecentSectionPlanner.isVisible(pinnedCount: pinnedCount,',
-        'groupCount: folderGroups.count)',
-        'var recent = SidebarGroup(label: "Recent", ids: recentPlan.ids)',
-        'recent.dimmedIds = recentPlan.dimmedIds',
-        'recent.accordionMemberIDs = recentPlan.ids',
-        'assembled.insert(recent, at: 0)',
-    ):
-        assert literal in grouping, f'recent bucket assembly drifted: {literal!r}'
+    for literal in ('searchActive: isSearching || isSelecting, enabled: unreadSection.isEnabled,',
+                    'aboveFoldCount: unreadSnapshot.aboveFold', 'unreadSection.reportAboveFold(pinned: pinnedCount, groups: folderGroups.count)',
+                    'SidebarGroup.unreadSection(unreadPartition.section)', 'return [unreadGroup, first] + folderGroups + dateGroups.dropFirst()',
+                    'return [unreadGroup] + folderGroups + dateGroups', 'UnreadPartition.partitionRecent(',
+                    'running: snapshot.running', 'unread: snapshot.unread.mapValues', 'activeAt: snapshot.activeAt.mapValues'):
+        assert literal in grouping, literal
         checks += 1
-    # The duplicate rows must not touch the buckets they are copied from.
-    tail = grouping[grouping.index('var assembled: [SidebarGroup]'):]
-    assert 'assemble =' not in tail
-    assert 'ids = []' not in tail, 'the recent bucket must not empty any other bucket'
-    checks += 1
+    assert 'section?.rows.map(\\.rowId)' in groups and session_list.count('UnreadPartition.sessionId(ofRow: rowId)') == 2
+    assert 'if group.unreadHiddenCount > 0' in native and 'folderShowMoreRow(group)' in native
+    assert 'UnreadFlashBackground(sessionId: session.id)' in read(SIDEBAR / 'SessionRow.swift')
+    checks += 3
 
     # --- spacing contract: one 32pt label slot, no date-bucket footer ---------
     for literal in ('labelHeight: hasLabel ? 32 : 0',
                     'headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0',
                     'footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0',
-                    '(index > 0 || group.label == "Pinned" || group.label == "Recent")'):
+                    '(group.showsUnreadHeader || index > 0 || group.label == "Pinned" || group.label == "Recent")'):
         assert literal in native, f'accordion geometry drifted: {literal!r}'
         checks += 1
     # All normal buckets share the same compact, font-aware member height.
@@ -121,7 +116,8 @@ def source_checks():
     checks += 1
 
     # --- fold state + accordion ---------------------------------------------
-    assert 'nonisolated static let defaultsKey = "recentSectionCollapsed"' in surfaces
+    assert 'nonisolated static let defaultsKey = "unreadSectionCollapsed"' in surfaces
+    assert 'd.object(forKey: "recentSectionCollapsed")' in store
     assert 'Notification.Name("RecentSectionStateDidChange")' in surfaces
     assert 'if group.folderId == nil, group.label == "Recent" {\n            return !RecentSectionState.isCollapsedNow' in accordion
     assert 'forName: RecentSectionState.didChange' in accordion
@@ -190,8 +186,8 @@ def source_checks():
     assert 'sidebarBadgeStore' in headers, 'the store must be the source, not a local counter'
     # Folded: rows disappear, membership does not — the count is built from
     # group.ids, which a fold never empties (only FOLDER groups are emptied).
-    assert 'recent.accordionMemberIDs = recentPlan.ids' in grouping
-    assert 'if g.isCollapsed { g.ids = [] }' in grouping, 'only folder groups may drop their ids'
+    assert 'unreadCount: group.unreadTotal' in native and 'g.unreadTotal = section.totalUnread' in groups
+    assert 'if g.isCollapsed { g.ids = []; g.hiddenMatchCount = 0 }' in grouping, 'only folder groups may drop their ids'
     checks += 1
     # "全部已读" uses the EXISTING mark-read primitive only: it removes the
     # transient `.unread` hint. It must not clear other badge states, delete a
@@ -200,7 +196,8 @@ def source_checks():
     assert 'Text("Mark All as Read")' in recent_row, 'the button label is a catalog key'
     mark = headers[headers.index('func markAllSessionsRead()'):]
     mark = mark[:mark.index('\n    }')]
-    assert 'sidebarBadgeStore.remove(.unread, for: id)' in mark, 'marking read = remove(.unread)'
+    assert 'unreadSection.markAllRead' in mark and 'badgeStore.markAllRead()' in store
+    assert 'restoreUnread(snapshot, excluding: viewingIds(), exists: alive.contains)' in store
     assert 'clearAll' not in mark, 'marking read must NOT wipe paused/other badge states'
     for forbidden in ('deleteSession', 'ChatStore', 'deleteMessage', 'updatedAt =', 'setFolder'):
         assert forbidden not in mark, f'全部已读 must not touch session content ({forbidden})'
@@ -209,7 +206,7 @@ def source_checks():
     # leading child, the button is its sibling, so no gesture race can fold the
     # bucket while the user meant to mark everything read.
     tap = recent_row[recent_row.index('THE FOLD TAP AREA'):recent_row.index('if let markAllRead')]
-    assert '.onTapGesture { if folds { state.toggle() } }' in tap, 'the fold tap stays on the leading region'
+    assert '.onTapGesture { if folds { state.toggleCollapsed() } }' in tap, 'the fold tap stays on the leading region'
     assert 'Button(action: markAllRead)' in recent_row, 'the button is a sibling of that region'
     after_button = recent_row[recent_row.index('if let markAllRead'):]
     assert '.onTapGesture' not in after_button, 'the button must not carry the fold gesture'
@@ -226,13 +223,12 @@ def source_checks():
     checks += 1
 
     # --- settings ------------------------------------------------------------
-    assert '@AppStorage("sidebarRecentSectionEnabled") private var showsRecentSection: Bool = true' in settings
-    assert '@AppStorage("sidebarRecentSectionCount") private var recentSectionCount: Int = 5' in settings
-    assert 'Toggle("Show Recent Section", isOn: $showsRecentSection)' in settings
-    assert 'Picker("Recent Section Chats", selection: $recentSectionCount)' in settings
-    assert 'ForEach([3, 5, 10], id: \\.self)' in settings
-    assert 'static let enabledKey = "sidebarRecentSectionEnabled"' in groups
-    assert 'static let limitKey = "sidebarRecentSectionCount"' in groups
+    assert '@ObservedObject private var unreadSection = UnreadSectionModel.shared' in settings
+    assert 'isOn: $unreadSection.isEnabled' in settings and 'selection: $unreadSection.maxVisible' in settings
+    assert 'ForEach(UnreadSectionModel.sizeChoices' in settings and 'static let sizeChoices = [3, 5, 10]' in store
+    for key, old in [('enabledKey','sidebarRecentSectionEnabled'),('maxVisibleKey','sidebarRecentSectionCount')]:
+        assert f'd.object(forKey: Self.{key}) == nil' in store and f'd.object(forKey: "{old}")' in store
+        assert f'd.set(old, forKey: Self.{key})' in store
     # The appearance gate counts the six legacy gray menu pickers: the new
     # picker must not join that pattern.
     assert len(re.findall(r'\.pickerStyle\(\.menu\)\s*\.tint\(Color\(uiColor: \.secondaryLabel\)\)',
@@ -241,16 +237,16 @@ def source_checks():
 
     # --- catalog: every new key is translated, the footer key matches the view -
     for key, zh in (('Show Recent Section', '显示最近分区'),
-                    ('Recent Section Chats', '最近分区条数')):
+                    ('Recent Section Size', '最近分区条数')):
         assert key in catalog, f'missing catalog key {key!r}'
         assert catalog[key]['localizations']['zh-Hans']['stringUnit']['value'] == zh
         checks += 1
     assert catalog['Recent']['localizations']['zh-Hans']['stringUnit']['value'] == '最近'
-    footer_literal = re.search(r'Text\("(Unread, running and recently active[^"]*)"\)', settings)
-    assert footer_literal, 'recent-section footer text is missing'
-    footer_key = footer_literal.group(1)
-    assert footer_key in catalog, 'the footer Text literal is not a catalog key'
-    assert '超过 4 个' in catalog[footer_key]['localizations']['zh-Hans']['stringUnit']['value']
+    footer_literal = re.search(r'Text\("(Unread chats, running chats[^"]*)"\)', settings)
+    assert footer_literal
+    footer_key = footer_literal.group(1).replace(r'\(UnreadPartition.enableAbove)', '%lld')
+    assert '超过 %lld 个' in catalog[footer_key]['localizations']['zh-Hans']['stringUnit']['value']
+    assert 'static let enableAbove = 4' in read(ROOT / 'src/ios/Shared/UnreadPartition.swift')
     checks += 1
     for key, zh in (('Mark All as Read', '全部已读'),):
         assert key in catalog, f'missing catalog key {key!r}'

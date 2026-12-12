@@ -49,7 +49,7 @@ struct FolderHeaderVisibilityProbe: View {
     var body: some View {
         GeometryReader { geo in
             let maxY = geo.frame(in: .global).maxY
-            let hidden = maxY < thresholdY
+            let hidden = FolderHeaderVisibility.isHidden(headerMaxY: maxY, thresholdY: thresholdY)
             Color.clear
                 .onAppear {
                     lastMaxY = maxY
@@ -62,7 +62,7 @@ struct FolderHeaderVisibilityProbe: View {
                     onVisibilityChange(folderId, newValue)
                 }
                 .onDisappear {
-                    onVisibilityChange(folderId, lastMaxY < thresholdY)
+                    onVisibilityChange(folderId, FolderHeaderVisibility.isHidden(headerMaxY: lastMaxY, thresholdY: thresholdY))
                 }
         }
     }
@@ -272,6 +272,48 @@ private struct FolderSurface: ViewModifier {
     }
 }
 
+/// [PAR-261022-01] The group card's fill, for what is ringed in it (the
+/// collapsed tile's corner badges).
+var folderCardFill: Color {
+    if #available(iOS 26.0, *) { return FolderSurface.sampledGlassColor }
+    return Color(UIColor.secondarySystemBackground)
+}
+
+/// [FIX-261026-04] The card's fill as a ring behind a badge on it.
+struct FolderCardRing: View {
+    @Environment(\.appTheme) private var appTheme
+    var body: some View {
+        Circle().fill(appTheme.isDefault ? folderCardFill : appTheme.secondaryBg)
+    }
+}
+
+/// [FIX-261026-04] The split view's list column in dark mode: an opaque
+/// near-black background of its own, one step above the chat's black. The
+/// group cards keep the single-column fill (UI-261027-02).
+///
+/// Left alone, the column shows the system sidebar's material, which in dark
+/// mode renders a light, bluish grey (about 60/61/64 on the iPhone Duo) -
+/// three to four times brighter than the chat beside it and brighter than the
+/// group cards, whose fill was sampled over a black page. Light mode keeps
+/// the system's own background: nothing changes there.
+struct SplitColumnSurface: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// #0E0E10: distinguishable from the chat's black without reading grey.
+    static let darkBackground = Color(red: 14/255.0, green: 14/255.0, blue: 16/255.0)
+
+    func body(content: Content) -> some View {
+        let dark = colorScheme == .dark
+        content
+            .scrollContentBackground(dark ? .hidden : .automatic)
+            .background {
+                if dark {
+                    Self.darkBackground.ignoresSafeArea()
+                }
+            }
+    }
+}
+
 struct FolderCardBackground: ViewModifier {
     let isDropTarget: Bool
     let isExpanded: Bool
@@ -395,6 +437,23 @@ struct FolderWeldStrip: Shape {
             .insetBy(dx: FolderCardFill.edgeInset, dy: FolderCardFill.edgeInset)
         p.addPath(RoundedRectangle(cornerRadius: 16 - FolderCardFill.edgeInset, style: .continuous).path(in: body))
         return p
+    }
+}
+
+/// [FIX-261103-10] The drop highlight of a member row, in the shape of its
+/// FolderMemberRowBackground segment, so the whole card lights up while a
+/// drag is over the folder (FolderCardBackground does the header).
+struct FolderMemberRowDropTint: View {
+    let isLast: Bool
+    var compactSidebar = false
+
+    var body: some View {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 0, bottomLeadingRadius: isLast ? 16 : 0,
+            bottomTrailingRadius: isLast ? 16 : 0, topTrailingRadius: 0, style: .continuous)
+            .fill(Color.accentColor.opacity(0.15))
+            .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: compactSidebar))
+            .padding(.bottom, isLast ? 4 : 0)
     }
 }
 
@@ -633,28 +692,12 @@ final class PinnedSectionState: ObservableObject {
 /// hence a store outside `ContentView`'s @State.
 @MainActor
 final class RecentSectionState: ObservableObject {
-    static let shared = RecentSectionState()
-    nonisolated static let defaultsKey = "recentSectionCollapsed"
-    static let didChange = Notification.Name("RecentSectionStateDidChange")
-
-    @Published private(set) var isCollapsed: Bool
-
-    /// Actor-free read for the accordion's geometry path (same reason as the
-    /// pinned bucket's).
+    nonisolated static let defaultsKey = "unreadSectionCollapsed"
+    nonisolated static let didChange = Notification.Name("RecentSectionStateDidChange")
     nonisolated static var isCollapsedNow: Bool {
         UserDefaults.standard.bool(forKey: defaultsKey)
     }
 
-    private init() {
-        isCollapsed = Self.isCollapsedNow
-    }
-
-    func toggle() {
-        let next = !isCollapsed
-        isCollapsed = next
-        UserDefaults.standard.set(next, forKey: Self.defaultsKey)
-        NotificationCenter.default.post(name: Self.didChange, object: self)
-    }
 }
 
 // [T-sidebar-title-glyph-removal] The leading-glyph geometry block used to live
@@ -781,7 +824,7 @@ struct RecentSectionHeaderRow: View {
     /// "全部已读". Optional so a caller with nothing to clear (and the UIKit
     /// fixture) renders the header without the button.
     var markAllRead: (() -> Void)? = nil
-    @ObservedObject private var state = RecentSectionState.shared
+    @ObservedObject private var state = UnreadSectionModel.shared
     @Environment(\.appTheme) private var appTheme
 
     var body: some View {
@@ -809,7 +852,7 @@ struct RecentSectionHeaderRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture { if folds { state.toggle() } }
+            .onTapGesture { if folds { state.toggleCollapsed() } }
 
             if let markAllRead, unreadCount > 0 {
                 Button(action: markAllRead) {
@@ -839,7 +882,7 @@ struct RecentSectionHeaderRow: View {
 /// [T-sidebar-recent-section] Rows of the Recent bucket for the plain-List
 /// paths — same contract as `PinnedBucketRows`, different flag.
 struct RecentBucketRows<Rows: View>: View {
-    @ObservedObject private var state = RecentSectionState.shared
+    @ObservedObject private var state = UnreadSectionModel.shared
     let active: Bool
     @ViewBuilder var rows: () -> Rows
 

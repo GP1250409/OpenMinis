@@ -83,7 +83,7 @@ check("AppIconSettingsView preserves setAlternateIconName", appIconView.contains
 check("AppIconSettingsView keeps themed accent checkmark", appIconView.contains(".foregroundStyle(appTheme.controlTint)"))
 let iconCount = appearance.components(separatedBy: "AppIconOption(id:").count - 1
 check("AppIconSettingsView preserves all 5 icon options", iconCount == 5 && appearance.contains("id: 0, title: \"Automatic\"") && appearance.contains("id: 4, title: \"Dark (Legacy)\""))
-check("LanguageSettingsView preserves all 19 entries (System + 18 langs)", appearance.components(separatedBy: "LanguageOption(id:").count - 1 == 19)
+check("LanguageSettingsView preserves all 25 entries (System + 24 langs)", appearance.components(separatedBy: "LanguageOption(id:").count - 1 == 25)
 check("LanguageSettingsView keeps themed accent checkmark", languageView.contains(".foregroundStyle(appTheme.controlTint)"))
 
 let reopenCall = "\(userDefaultsToken).set(\"appearance-language\", forKey: \"pendingSettingsReopen\")"
@@ -131,7 +131,7 @@ for m in langRegex.matches(in: appearance, range: NSRange(appearance.startIndex.
         parsedLangNames[String(appearance[r1])] = String(appearance[r2])
     }
 }
-check("parsed all 19 language entries from production source", parsedLangNames.count == 19 && parsedLangNames[""] == "System" && parsedLangNames["zh-Hans"] == "简体中文" && parsedLangNames["zh-Hant"] == "繁體中文" && parsedLangNames["ja"] == "日本語" && parsedLangNames["pt-BR"] == "Português (Brasil)")
+check("parsed all 25 language entries from production source", parsedLangNames.count == 25 && parsedLangNames[""] == "System" && parsedLangNames["zh-Hans"] == "简体中文" && parsedLangNames["zh-Hant"] == "繁體中文" && parsedLangNames["ja"] == "日本語" && parsedLangNames["pt-BR"] == "Português (Brasil)" && parsedLangNames["nl"] == "Nederlands" && parsedLangNames["ar"] == "العربية")
 
 print("\n▶️  5. Localization catalog coverage (20 keys x 18 languages)")
 let required18Langs: Set<String> = [

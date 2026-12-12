@@ -13,9 +13,9 @@ sheet = (browser / 'BrowserSheetView.swift').read_text()
 bridge = (browser / 'BrowserWebView.swift').read_text()
 history = (browser / 'BrowserHistory.swift').read_text()
 catalog = json.loads((ios / 'Localizable.xcstrings').read_text())['strings']
-page = sheet.split('// Live webview + agent overlay', 1)[1].split('// Download progress banner', 1)[0]
+page = sheet.split('NavigationStack {', 1)[1].split('// Download progress banner', 1)[0]
 page_surface = sheet.split('private var readerPage:', 1)[1].split('private var readerControls:', 1)[0]
-assert sheet.count('BrowserWebView(') == 1 and '.id(ObjectIdentifier(manager.webView))' in page_surface
+assert sheet.count('BrowserWebView(') == 2 and sheet.count('.id(ObjectIdentifier(manager.webView))') >= 2 and '.id(ObjectIdentifier(manager.webView))' in page_surface
 assert 'readerPage' in page and 'usesFloatingChrome && !readerBusy' in page_surface
 assert 'usesReaderPadding: extendsUnderBottom' in page_surface
 assert 'topViewportOffset: topViewportOffset' in page_surface and '.padding(.top, topViewportOffset)' in page_surface
@@ -28,8 +28,10 @@ exit_button = sheet.split('if isFullscreen {\n                Button {', 1)[1].s
 assert 'BrowserReaderCircleIcon(symbol: "arrow.down.right.and.arrow.up.left")' in exit_button
 assert '.accessibilityLabel(Text("Exit Fullscreen"))' in exit_button
 assert 'Label("Exit Fullscreen"' not in exit_button and 'Text("Exit Fullscreen")' not in exit_button.split('.accessibilityLabel', 1)[0]
-assert 'if !usesFloatingChrome && isFullscreen' in page and 'AgentBrowsingOverlay(onTakeover:' in page
-assert 'takeoverRequested: readerTakeoverRequested' in page
+assert 'BrowserFullscreenPage(pool: pool,' in sheet and 'BrowserAgentActivityCard(activity:' in page
+assert 'WebViewPlacement.shared.claim(slot)' in bridge and 'WebViewPlacement.shared.release(slot)' in bridge
+assert 'slot.onRelinquish =' in bridge and 'slot.webView.superview === slot' in bridge
+assert 'takeoverPending: isTakeoverActive || readerTakeoverRequested' in page and 'requestReaderTakeover' in page
 assert 'BrowserDownloadBanner(manager: manager, bottomClearance:' in sheet and 'tab.manager.restoreViewportFrame()' in sheet
 assert 'return legacyGlassEnabled' in sheet and 'if #available(iOS 26.0, *) { return true }' in sheet
 assert 'dismantleUIView' in bridge and 'enabled: false' in bridge

@@ -60,6 +60,7 @@ def check_wiring_contracts():
     env_vars = read('Views/Settings/EnvironmentVariablesView.swift')
     helper_settings = read('Views/Settings/HelperSettingsView.swift')
     provider_instances = read('Views/Providers/ProviderInstancesView.swift')
+    provider_row_cache = read('Providers/ProviderRowCredentialCache.swift')
     delete_sheet = read('Views/ContentView/Sheets/DeleteConfirmSheet.swift')
     export_sheet = read('Views/ContentView/Sheets/ExportPreviewSheet.swift')
     selection_toolbar = read('Views/ContentView/ContentView+SelectionToolbar.swift')
@@ -85,7 +86,7 @@ def check_wiring_contracts():
     minis_media = read('Views/Chat/MinisMediaViews.swift')
     web_preview = read('Views/Chat/WebPreviewSheet.swift')
     table_att = read('Views/Chat/Markdown/Attachments/Table/TableAttachment.swift')
-    minis_toast = read('Views/Chat/Markdown/Support/MinisToast.swift')
+    minis_toast = read('Shared/Platform/MinisToast.swift')
     nav_title = read('Views/Chat/AIChatView/AIChatView+NavigationTitle.swift')
     composer_surface = read('Views/Chat/AIChatView/Composer/ComposerSurface.swift')
     toolbar_host = read('Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift')
@@ -829,9 +830,15 @@ def check_wiring_contracts():
         # 35. Uniform fast Settings push latency (snapshot-cropped trailing platter slices, off-main Provider Keychain prewarm, cached/lazy wallpaper tiles, off-main Settings disk I/O)
         ('private var cachedContentOnlySnapshot: (size: CGSize, image: UIImage)?' in settings_chrome
          and 'snapshotContainsVisiblePixels(' in settings_chrome
-         and 'func cachedValue(for instanceId: String, revision: UInt) -> Display?' in provider_instances
-         and 'func prewarmAsync(instances: [ProviderInstance], revision: UInt)' in provider_instances
+         and 'func cachedValue(for instanceId: String, revision: UInt) -> Display?' in provider_row_cache
+         and 'func prewarmAsync(instances: [ProviderInstance], revision: UInt)' in provider_row_cache
          and 'ProviderRowCredentialCache.shared.prewarmAsync(' in settings_sheet
+         and 'ProviderRowCredentialCache.shared.prewarmAsync(' in provider_instances
+         and 'credentialCache.cachedValue(for: instance.id, revision: store.authRevision)' in provider_instances
+         and 'guard batch == generation else { return false }' in provider_row_cache
+         and 'in results where inFlight[id] == revision' in provider_row_cache
+         and 'ProviderKeychainHelper.loadAPIKey(' not in provider_instances
+         and r'ForEach(shadowVoiceRows, id: \.voiceRowID)' in provider_instances
          and 'tileCache: NSCache<NSString, UIImage>' in wallpaper
          and 'LazyHStack(spacing: 10)' in appearance_settings
          and 'private func loadFilesAsync() async' in memory_mgmt
@@ -943,7 +950,7 @@ def check_wiring_contracts():
          and 'private var isIridescentCapsuleFallbackActive: Bool' in surface,
          'AppearanceSettingsView exposes Iridescent Glow Capsules toggle under iOS < 26 Liquid Glass section, and NagramGlassUIView/LiquidGlassSurface render cyan-lavender radial glow + 1pt 4-stop gradient rim when enabled'),
         # 45. Title timing has two independent inputs: known title and usable overlay geometry.
-        ('_titlePillSession = State(initialValue: initialSession)' in ai_chat
+        ('_titlePillSession = State(initialValue: initialSession ?? sessionId.flatMap { ViewModelCache.sessionSeeds[$0] })' in ai_chat
          and 'initialSession: initialSession,' in content_layout
          and 'NagramChatTitleLayoutProbe()' in toolbar_host
          and 'private(set) static var shouldStartNewChatBarHeld' in settings_chrome

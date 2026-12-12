@@ -470,7 +470,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 if keyboardFollowsBottom {
                     if let live = composerLiveHeight?.value, live > 0, composerShrink.committed > 0 {
                         keyboardComposerHeight = abs(live - composerShrink.committed) > 0.5 ? live : nil
-                        baseBottomInset = live + floatingBarHeightForKeyboard + 8 - composerShrink.absorbed
+                        baseBottomInset = max(0, live + floatingBarHeightForKeyboard + 8 - appliedComposerDrop - composerShrink.absorbed - previewTuck.applied)
                     }
                     let height = finished ? cv.bounds.height : visibleHeight
                     let base = effectiveBottomInsetBase(cv, rawBase: baseBottomInset)
@@ -661,13 +661,14 @@ extension CollectionViewMessageListV3.Coordinator {
                   composerShrink.pending(live: live) > 0.5 else { return }
             // Only from the plain pinned state: with sub-viewport compensation
             // inflating the inset, that function owns it.
-            guard abs(cv.contentInset.bottom - baseBottomInset) <= 0.5 else { return }
+            let available = effectiveBottomInsetBase(cv, rawBase: baseBottomInset)
+            guard !hasKeyboardBottomPin, abs(cv.contentInset.bottom - available) <= 0.5 else { return }
             let reach = cv.contentSize.height - cv.bounds.height
                 + cv.adjustedContentInset.bottom - cv.contentOffset.y
-            let take = composerShrink.absorb(live: live, reach: reach)
+            let take = composerShrink.absorb(live: live, reach: min(available, reach))
             guard take > 0 else { return }
             baseBottomInset -= take
-            cv.contentInset.bottom = baseBottomInset
+            cv.contentInset.bottom = effectiveBottomInsetBase(cv, rawBase: baseBottomInset)
             AppLogger(category: "ScrollDiag").info("[ScrollDiag][composerShrinkAbsorb] from=\(caller) took=\(String(format: "%.1f", take)) of reach=\(String(format: "%.1f", reach)) live=\(String(format: "%.1f", live)) committed=\(String(format: "%.1f", composerShrink.committed)) absorbed=\(String(format: "%.1f", composerShrink.absorbed)) base=\(String(format: "%.1f", baseBottomInset))")
         }
 
@@ -679,11 +680,21 @@ extension CollectionViewMessageListV3.Coordinator {
                   let live = composerLiveHeight?.value else { return }
             let give = composerShrink.release(live: live)
             guard give > 0 else { return }
-            let wasPlain = abs(cv.contentInset.bottom - baseBottomInset) <= 0.5
+            let wasPlain = !hasKeyboardBottomPin && abs(cv.contentInset.bottom - effectiveBottomInsetBase(cv, rawBase: baseBottomInset)) <= 0.5
             baseBottomInset += give
-            if wasPlain { cv.contentInset.bottom = baseBottomInset }
+            if wasPlain { cv.contentInset.bottom = effectiveBottomInsetBase(cv, rawBase: baseBottomInset) }
             AppLogger(category: "ScrollDiag").info("[ScrollDiag][composerShrinkRelease] gave=\(String(format: "%.1f", give)) live=\(String(format: "%.1f", live)) committed=\(String(format: "%.1f", composerShrink.committed)) base=\(String(format: "%.1f", baseBottomInset))")
             if scrollMode == .autoScrolling, !hasKeyboardBottomPin { scrollToBottomNow(animated: false) }
+        }
+
+        /// [FIX-261027-32] How long the glide below takes: a base inset that
+        /// shrank because the composer's vertical-bar drop changed moves with
+        /// the composer - its 0.2 s ease-in-out (`.easeInOut(duration: 0.2)`
+        /// on `verticalBarComposerOffset`, the same curve as
+        /// `kCAMediaTimingFunctionEaseInEaseOut`) - not the 0.25 s used for a
+        /// composer that shrank.
+        static func composerDropGlideDuration(previousDrop: CGFloat, newDrop: CGFloat) -> CFTimeInterval {
+            abs(previousDrop - newDrop) > 0.5 ? 0.2 : 0.25
         }
 
         /// A pinned list just followed a composer shrink: `contentOffset` is
@@ -691,7 +702,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// `oldY` instead of a one-frame drop. Additive, so a pin that lands
         /// while it runs is not fought, and presentation-only: nothing is laid
         /// out here (this is called from updateUIViewController).
-        func glideContentDown(fromOffsetY oldY: CGFloat) {
+        func glideContentDown(fromOffsetY oldY: CGFloat, duration: CFTimeInterval = 0.25) {
             guard !hasKeyboardBottomPin else { return }
             guard let cv = viewController?.collectionView, cv.window != nil,
                   !UIAccessibility.isReduceMotionEnabled,
@@ -702,7 +713,7 @@ extension CollectionViewMessageListV3.Coordinator {
             glide.isAdditive = true
             glide.fromValue = NSValue(cgPoint: CGPoint(x: 0, y: dy))
             glide.toValue = NSValue(cgPoint: .zero)
-            glide.duration = 0.25
+            glide.duration = duration
             glide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             cv.layer.add(glide, forKey: "composerShrinkGlide")
         }

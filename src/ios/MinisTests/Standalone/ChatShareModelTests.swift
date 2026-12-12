@@ -248,7 +248,7 @@ do {
     let inputs: [ToolFoldPlanner.Input] = [.thinking, .tool(.succeeded), .text(isEmpty: false), .tool(.failed),
                                            .text(isEmpty: false), .tool(.succeeded), .text(isEmpty: false)]
     let marked = ToolFoldPlanner.markingNotes(inputs) { $0 == 2 }  // only the remark is one line
-    let groups = ToolFoldPlanner.plan(marked, enabled: true)
+    let groups = ToolFoldPlanner.plan(marked, enabled: true, ended: true)
     let folds = groups.map { g in
         ChatShareFold(memberIds: Array(ids[g.range]), toolCount: g.toolCount, failedCount: g.failedCount,
                       cancelledCount: g.cancelledCount, duration: 9)
@@ -353,7 +353,8 @@ let (cc, ccOut) = run("/usr/bin/xcrun", ["swiftc", tmp.appendingPathComponent("m
                                          tmp.appendingPathComponent("main.swift").path, "-o", bin.path])
 check("model block + tests compile standalone", cc == 0)
 if cc != 0 { print(ccOut); exit(1) }
-let (_, out) = run(bin.path, [])
+let (runStatus, out) = run(bin.path, [])
+check("share model ran to completion", runStatus == 0 && out.contains("RESULT pass"))
 for line in out.split(separator: "\n") where line.hasPrefix("RESULT") {
     let pass = line.hasPrefix("RESULT pass")
     check(String(line.dropFirst(pass ? 12 : 12)), pass)
@@ -371,8 +372,11 @@ check("the list's Share… opens the picker for that message",
       list.contains("self?.onShareMessages?(message.id)"))
 let chat = chatViewSource()
 check("long-press and the … menu open the same picker",
-      chat.contains("onShareMessages: { messageId in openSharePicker(selecting: messageId) }")
-      && chat.contains("onShare: { openSharePicker(selecting: nil) }")
+      chat.contains("onShareMessages: { [composerActions] messageId in _ = composerActions.send(.shareMessage(messageId)) }")
+      && chat.contains("case .shareMessage(let id): openSharePicker(selecting: id); return true")
+      && chat.contains("onShare: { [composerActions] in _ = composerActions.send(.menu(.share)) }")
+      && chat.contains("case .menu(let menuAction): handleMenuAction(menuAction); return true")
+      && chat.contains("case .share: openSharePicker(selecting: nil)")
       && chat.contains("coordinator.parent.onShare()"))
 check("the picker is built from the grouping above",
       chat.contains("ChatShareUnits.group(messages.map(ChatShareUnitSource.init(message:)))"))
@@ -418,8 +422,8 @@ check("none of the four preview options (width / tables / appearance / title) is
       !picker.contains("@AppStorage(\"chatShare.wideLayout\")") && !picker.contains("@AppStorage(\"chatShare.hideTitle\")")
       && picker.contains("@State private var wideLayout = ChatShareDefaults.wideLayoutForDevice") && picker.contains("@State private var adaptiveTables = false")
       && picker.contains("@State private var darkChoice: Bool?"))
-check("width starts at the device's own: iPad width on iPad / Mac, phone width on iPhone",
-      picker.contains("static var wideLayoutForDevice: Bool {\n        let idiom = UIDevice.current.userInterfaceIdiom\n        return idiom == .pad || idiom == .mac\n    }"))
+check("width follows the current window size class, not idiom",
+      picker.contains("static var wideLayoutForDevice: Bool {\n        SceneMetrics.isRegularWidth\n    }"))
 check("keys earlier builds stored for share options are purged when the preview opens",
       shareModelSrc.contains("static let keys = [\"chatShare.hideTitle\", \"chatShare.wideLayout\", \"chatShare.fullWidthTables\",")
       && shareModelSrc.contains("\"chatShare.hideTools\", \"chatShare.includeToolCalls\", \"chatShare.includeThinking\"]")
@@ -427,13 +431,16 @@ check("keys earlier builds stored for share options are purged when the preview 
 check("debug render accepts hideHeader", renderer.contains("options.hideHeader = params[\"hideHeader\"] as? Bool ?? false"))
 let plannerFile = source("Agent/MessageList/ToolFoldPlanner.swift")
 check("ONE fold rule: the chat list and the share export both use ToolFoldPlanner.foldedRuns",
-      list.contains("let folded = ToolFoldPlanner.foldedRuns(in: Array(message.blocks.prefix(horizon)),")
+      // [FEAT-261105-06] Both pass whether the message's turn has ended.
+      list.contains("var folded = ToolFoldPlanner.foldedRuns(in: Array(message.blocks.prefix(horizon)),")
+      && list.contains("ended: !isRunning,")
       && renderer.contains("let runs = ToolFoldPlanner.foldedRuns(in: Array(m.blocks.prefix(horizon)),")
-      && plannerFile.contains("static func foldedRuns(in blocks: [AssistantBlock], ended: Bool) -> [FoldedRun] {\n        plan(inputs(for: blocks), enabled: true, ended: ended)"))
+      && renderer.contains("ended: m.id != runningMessageId, occurrences: &keyOccurrences,")
+      && plannerFile.contains("plan(inputs(for: blocks), enabled: true, ended: ended,"))
 check("…with the same fold horizon for a reply still being written",
       list.contains("ToolFoldPlanner.foldHorizon(for: message, runningMessageId: runningId,")
       && renderer.contains("ToolFoldPlanner.foldHorizon(for: m, runningMessageId: runningMessageId,")
-      && chat.contains("runningMessageId: vm.toolFoldRunningMessageId,\n                                             separators: vm.toolFoldSeparators)"))
+      && chat.contains("runningMessageId: vm.toolFoldRunningMessageId,\n                                             separators: vm.toolFoldSeparators,\n                                             resumedFloor: vm.toolFoldResumedFloor)"))
 check("the folded row is drawn with the chat's own ToolGroupRowView, closed",
       renderer.contains("ToolGroupRowView(firstBlockId: first, toolCount: fold.toolCount,")
       && renderer.contains("duration: fold.duration, isExpanded: false)"))

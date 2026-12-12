@@ -3,6 +3,11 @@ import UIKit
 import WebKit
 
 /// UIViewRepresentable wrapper that displays a `BrowserUseManager`'s WKWebView.
+///
+/// [FEAT-261108-05] The view is a slot: WebViewPlacement moves the tab's web
+/// view in while this slot is the newest one in a window, and back to the
+/// hidden composer anchor when it leaves - so the tab never drops out of the
+/// window and is never reloaded.
 struct BrowserWebView: UIViewRepresentable {
     let manager: BrowserUseManager
     var usesReaderPadding = false
@@ -14,11 +19,30 @@ struct BrowserWebView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> WKWebView { manager.webView }
+    func makeUIView(context: Context) -> WebViewSlotView {
+        let slot = WebViewSlotView(kind: .sheet, webView: manager.webView)
+        configure(slot, coordinator: context.coordinator)
+        WebViewPlacement.shared.claim(slot)
+        return slot
+    }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
+    func updateUIView(_ slot: WebViewSlotView, context: Context) {
+        configure(slot, coordinator: context.coordinator)
+        WebViewPlacement.shared.claim(slot)
+        if slot.webView.superview === slot { apply(slot.webView, coordinator: context.coordinator) }
+    }
+
+    private func configure(_ slot: WebViewSlotView, coordinator: Coordinator) {
+        slot.onAdopt = { [weak coordinator] view in
+            if let coordinator { apply(view, coordinator: coordinator) }
+        }
+        slot.onRelinquish = { [weak coordinator] view in
+            if let coordinator { Self.reset(view, coordinator: coordinator) }
+        }
+    }
+
+    private func apply(_ webView: WKWebView, coordinator: Coordinator) {
         let scrollView = webView.scrollView
-        let coordinator = context.coordinator
         if onReaderScroll == nil { coordinator.scrollProbe.stop() }
         // Keep WKWebView's layout viewport below the folded domain capsule so
         // webpage `position: sticky/fixed; top: 0` headers (e.g. GitHub's issue
@@ -37,7 +61,14 @@ struct BrowserWebView: UIViewRepresentable {
         }
     }
 
-    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+    static func dismantleUIView(_ slot: WebViewSlotView, coordinator: Coordinator) {
+        if slot.webView.superview === slot { reset(slot.webView, coordinator: coordinator) }
+        slot.onAdopt = nil
+        slot.onRelinquish = nil
+        WebViewPlacement.shared.release(slot)
+    }
+
+    private static func reset(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.scrollProbe.stop()
         webView.clipsToBounds = true
         webView.scrollView.clipsToBounds = true

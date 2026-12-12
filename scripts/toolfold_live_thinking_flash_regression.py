@@ -150,6 +150,7 @@ def slice_between(text, start, end, label):
 # ------------------------------------------------------------------ harness ---
 FIXTURE = r'''
 // ---- production model surface the sliced streaming body talks to ----------
+typealias AssistantBlockKind = AssistantBlock.Kind
 final class AssistantBlock {
     enum Kind { case text, thinking, info, delegateTool, userAskTool, genuiTool, shellTool,
                 fileReadTool, fileWriteTool, fileEditTool, browserTool, readImageTool, memoryTool }
@@ -159,6 +160,8 @@ final class AssistantBlock {
     var content: String
     var thinkingContentBuffer = ""
     var toolStatus: Status?
+    var restoredWithoutToolResult = false
+    var toolInputArgs: String? = nil
     var toolUseId: String?
     var toolDuration: TimeInterval?
     var contentUpdateSeq = 0

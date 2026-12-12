@@ -87,6 +87,8 @@ extension CollectionViewMessageListV3.Coordinator {
             // only when a not-yet-folded run is met while browsing (never on
             // the common paths: not browsing, or every run already folded).
             var shownRows: Set<MessageListItem>?
+            // [FIX-261030-11 F4] Fold keys are numbered across the conversation.
+            var keyOccurrences: [String: Int] = [:]
             func isShownUnfolded(_ messageId: UUID, _ blockId: UUID) -> Bool {
                 if shownRows == nil { shownRows = Set(previousSnapshotIds) }
                 return shownRows?.contains(.assistantBlock(messageId, blockId)) ?? false
@@ -95,7 +97,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 let isRunning = message.id == runningId
                 let horizon = ToolFoldPlanner.foldHorizon(for: message, runningMessageId: runningId,
                                                           separators: vm.toolFoldSeparators,
-                                                          liveFolding: settings.live)
+                                                          resumedFloor: vm.toolFoldResumedFloor, liveFolding: settings.live)
                 guard horizon > 0 else { continue }
                 // [T-share-fold-tools] The same runs the share export folds.
                 // [T-fold-stopped-tools] `ended` is the TASK's end, not the
@@ -103,8 +105,9 @@ extension CollectionViewMessageListV3.Coordinator {
                 // run that has no reply after it. A running message whose
                 // horizon stops on a tool must leave it open — those calls are
                 // about to run.
+                var liveOccurrences = keyOccurrences
                 var folded = ToolFoldPlanner.foldedRuns(in: Array(message.blocks.prefix(horizon)),
-                                                        ended: !isRunning,
+                                                        ended: !isRunning, occurrences: &liveOccurrences,
                                                         liveFolding: settings.live,
                                                         endFolding: settings.end,
                                                         liveVisibleCount: settings.liveVisibleCount)
@@ -117,16 +120,21 @@ extension CollectionViewMessageListV3.Coordinator {
                 // exactly the runs the automatic rule would have folded.
                 if !settings.end {
                     let settled = ToolFoldPlanner.foldedRuns(in: Array(message.blocks.prefix(horizon)),
-                                                             ended: !isRunning,
+                                                             ended: !isRunning, occurrences: &keyOccurrences,
                                                              liveFolding: settings.live,
                                                              endFolding: true,
                                                              liveVisibleCount: settings.liveVisibleCount)
+                    let canonical = Dictionary(settled.map { ($0.firstBlockId, $0) },
+                                               uniquingKeysWith: { first, _ in first })
+                    folded = folded.map { canonical[$0.firstBlockId] ?? $0 }
                     let planned = Set(folded.map(\.firstBlockId))
                     folded += settled.filter { run in
                         !planned.contains(run.firstBlockId)
                             && run.matchKeys.contains(where: { toolGroupManuallyFolded.contains($0) })
                     }
                     folded.sort { $0.group.range.lowerBound < $1.group.range.lowerBound }
+                } else {
+                    keyOccurrences = liveOccurrences
                 }
                 guard !folded.isEmpty else { continue }
                 var runs: [ToolFoldRun] = []
@@ -142,7 +150,11 @@ extension CollectionViewMessageListV3.Coordinator {
                         deferred = true
                         continue
                     }
-                    runs.append(ToolFoldRun(messageId: message.id, key: run.key, matchKeys: run.matchKeys,
+                    // A push preview numbers only the suffix. Keep provisional identities
+                    // local until the first full snapshot promotes them by block id.
+                    let displayKey = pushPreviewApplying ? run.firstBlockId.uuidString : run.key
+                    let displayAliases = pushPreviewApplying ? [displayKey] : run.matchKeys
+                    runs.append(ToolFoldRun(messageId: message.id, key: displayKey, matchKeys: displayAliases,
                                             firstBlockId: run.firstBlockId,
                                             anchorBlockId: run.anchorBlockId, visibleIds: run.visibleIds,
                                             memberIds: run.memberIds, group: run.group,

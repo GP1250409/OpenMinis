@@ -1,0 +1,56 @@
+# 1.16 回归记录
+
+## CP01 · 2026-12-13，Linux Swift 6.4.2
+
+- `git diff --no-renames` 双侧路径交集精确等于预演 197；真实 U 79 UU + 2 UD。`git diff AUTO_MERGE --check` 用于逐段增量；`git diff --cached --check` 全树仍有 14 个上游空白问题（Android、跨端手册和生成的 MinisManualPayload），不改测试样本/生成文件掩盖，不计为通过。
+- `bundle_identity_check.py` 源码通过，四目标 × Debug/Release/Release-AppStore，原有旧身份 14 条不增；新增 URL、Handoff、代理、网络盘、文件域和虚拟地址检查。IPA 另验版本 1.16/11601、部署目标、签名权限；不可沿用旧签名模板。
+- 首轮 31 个已改 Swift 文件逐目标 Swift 5/6 parse 过；后补 12 文件逐个双版本过。最初混合多份顶层脚本的语法调用无效，已按入口分开。解析不是类型检查或 iOS 编译。
+- `mod_stability_regression.py` 起初命中发送 Debug 泄露，修后 80 快照、160 有序事件、过期读回、5 路日志、设置和诊断通过。`mod_sheet_readback_regression.py` 几何、回读、选区、编辑、IME 通过。
+- 官方 `BackupRestoreSemanticsGuardTests`（新增等待与 dirty 顺序断言）、`TTSRateShownVsPlayedTests` 直接运行通过。SkillTriggers 初次提取签名不匹配，适配 Sendable 加保护断言后，嵌套 Process 等待超时。另有测试依赖本机不存在的 /usr/bin/xcrun。`split.py` 只在临时副本中拆分生成、swiftc 真编译、实际执行、再交原断言；SkillTriggers、ShortcutSpeechMode、NetworkMount、BackupRestoreDeletedGroup 四组各阶段均退出 0。macOS 上原入口仍须跑。
+- 词典三份输入及结果 JSON 重复键检测，官方键全覆盖，Mod 新增全覆盖；英文工具复数、中文新建标签页和葡语过滤词已审。未跑 Xcode 字符串编译。
+
+## 仍须执行（不得跳过）
+1. 所有 U 消失后检查冲突标记、双亲差异、全工程 Swift 5/6 解析、全量 CI、所有官方改动相关测试和 Mod UIKit、主题、Nagram、侧栏、浏览器、消息折叠/提问/重入/截图、启动、附件、手势、语音几何；另查独立脚本历史失败，不能削弱断言。检查 `Thinking & list transaction` 是否实际执行。原生依赖键应覆盖 iSH 和 rclone-mobile，确认 AOJIT 镜像可用性。须另验干净 1.16 对照。
+2. 数据：按 ROLLBACK.md 用隔离快照验迁移、失败恢复、重启、锁机、空/损坏 JSON、跨库顺序、V3 双向、同名组、删除墓碑、凭据冲突、恢复覆盖、Handoff 范围及排除项。检查新增入口是否绕开保护、跨端重复/丢失。禁连正式数据。
+3. 网络：代理、DNS、Tailscale 路由切换/故障/诊断、MCP OAuth、Wi-Fi/蜂窝、文件夹重授权、网络盘读写和离线，两类容量互不阻塞。分享扩展/文件域、后台任务、音频抢占。
+4. 真机首选 13 Pro 16.6；另测 iPad、新系统、RTL、减弱动态与透明、VoiceOver。首页折叠和下拉搜索首字、未读、切页首击、连续侧滑取消、设置返回、长中文回读、工具折叠与流式回读、朗读浮钮、浮窗拖动/交还/键盘和浏览器净空，逐项记录。未获安装授权。
+
+## CP02 · 新增
+- 朗读生产几何和原测试、4 个页脚/列表相关文件及 UsageStampRow、3 个移动来源与 3 个对应新文件均 Swift 5/6 解析过。`multisplit.py` 按原输入分进程编译、执行、核验退出码和输出；Linux 几何只用 Foundation 提供的 CGRect；日志临时副本只加非 ObjC 的 autoreleasepool 直接执行闭包，不等于验证了 Darwin 内存行为。首次 Swift 前端异常，复跑成功。`SpeechCapsuleGeometryTests` 含 1 万组随机 `PROP=0,0`、拖动、吸边和原断言通过；FAB 仍有冲突，不能视作首页接线通过。`ModelsLogsChannelTests` 初次命中静态重试分母，修复真实 V3 页脚后再次运行各步成功，含单文件与列表脱敏。日志改后稳定性回归通过。
+- AOJIT 目录解析 25 项，空目录拒绝；无实物镜像，未完成头部核验；工程依赖缺口见 PROGRESS。`git diff --check AUTO_MERGE` 通过。全量缓存区空白检查的 14 处涉及 8 个文件，逐文件确认与第二父完全相同，仍需最终处理。源码四目标身份门禁再过。
+
+## CP03 · 2026-12-13 00:51
+3 个 Swift 文件双版本 parse；生产导入导出 + 原测试向量在 Linux 临时补 CoreFoundation 后 37+41 通过；缓存生产 publish/lookup + 假 Display 九断言过。身份、稳定性、AUTO_MERGE 增量空白检查过。尚未 UIKit 编译。
+
+## CP04
+Swift 5/6 parse（bare slash）；拆跑原始生成片段、逻辑输出回输断言：折叠261项、分享104项、收缩45项、标题间隙33项、导航UAF50项，243向量56适配器15接线、genui 188步、直播防闪、稳定性及身份过。未跑 UIKit。旧 wiring 9358 ps 仍 RW，未复用；脚本内子进程改先排空管道。scroll_bottom_regression 旧字面 !isAnimatingScrollToBottom 与策略冲突；Nagram 在未决 FAB 失败，待处理。
+
+## CP05 · 2026-12-13 07:33 +08（Linux 全量扫测结果，非 macOS/真机验收）
+- **全量语法与工程引用**：`src/ios` 全部 898 个非独立测试 `.swift` 文件通过 Swift 5 与 Swift 6 `-frontend -parse -enable-bare-slash-regex`；`project.pbxproj` 核验所有非同步目录生产文件无缺失、无断链。
+- **源码契约与身份门禁**：
+  - `scripts/bundle_identity_check.py`：PASS（`targets=4 legacy_entries=14`）
+  - `scripts/nagram_optics_menu_regression.py` (`check_wiring_contracts`)：PASS（`NAGRAM_WIRING_CONTRACTS_OK checks=118`）
+  - `scripts/appearance_secondary_regression.py` 源码门禁：PASS（`checks=9 keys=20 langs=18`，已同步至 25 语种并补齐 CI 夹具桥接）
+  - `scripts/settings_menu_regression.py --source-only`：PASS（`checks=11 keys=29 langs=18`）
+  - `scripts/card_dark_regression.py --source-only`：PASS
+  - `scripts/chart_render_regression.py --source-only`：PASS
+  - `scripts/toolfold_fixture_lint.py`：PASS（`files=5 failed=0`）
+  - `scripts/toolfold_uikit_regression.py --source-only`：PASS（`TOOLFOLD_UIKIT_SLICE_OK`，已修切片终点与 5 项 1.16 依赖桩）
+  - `scripts/minismod_accordion_regression.py` 静态与子脚本：`fixed_pop` 52 项、`home_settings_tap` 15 项、`chat_back_reliability` 15 项、`TITLE_GLYPH_REMOVAL_OK` 与源码切片全部 PASS
+- **Linux 可执行逻辑与切片回归**：
+  - `scripts/mod_stability_regression.py`：PASS
+  - `scripts/browser_reader_chrome_regression.py`：PASS；`scripts/browser_tab_ui_regression.py`：PASS
+  - `scripts/sidebar_recent_regression.py`：PASS；`scripts/image_geometry_regression.py`：PASS（`checks=2251 wiring=9`）
+  - `scripts/ask_card_anchor_regression.py`：PASS（`checks=30`）；`scripts/statusbar_scroll_regression.py`：PASS（纯逻辑）
+  - `scripts/genui_fold_barrier_regression.py`：PASS（188 步）；`scripts/toolfold_live_thinking_flash_regression.py`：PASS
+  - `scripts/attachment_url_regression.py`：PASS（`url=124 xml=86 source=28`）
+  - `scripts/streaming_resume_regression.py`：PASS（`logic=70 wiring=30 + selftest`）；`scripts/streaming-resume-tests/scope_contract.py`：PASS（`checks=34`）
+  - `scripts/toolgroup_accordion_regression.py`：PASS（`math=27 static=284 + original_toggle=48`）
+  - `scripts/chart_layout_regression.py`：PASS（`source=84 checks=3291`）；`scripts/showui_interaction_regression.py`：PASS（`role_token=372`，UIKit 需 macOS）
+  - `scripts/map_regression.py`：PASS（`packs=15 checks=1294`）
+- **独立 Swift 单元测试**：`ToolFoldPlannerTests` 261、`ChatShareModelTests` 104、`ComposerShrinkAbsorptionTests` 45、`ChatNavTitleGapTests` 33、`NavMenuInstallerUAFTests` 50、`FABLabelSelfCaptureTests` 12、`FolderPagesTests` 60、`SearchFolderPagesTests` 40、`UnreadPartitionTests` 182、`AppearanceSecondarySettingsTests` 全过、`SpeechCapsuleGeometryTests`（含已解 `ContentView+FAB` 接线）与 `ModelsLogsChannelTests` 全过、`FloatingWebImageTests` 17、`SidebarSectionPositionKeyTests` 全过、`UsageStatsPageWiringTests` / `UsageToggleAnchorTests` / `BackupRestoreSemanticsGuardTests` / `SyncTypeWiringParityTests` 全过。
+- **已知非回归差异说明**：
+  - `scripts/scroll_bottom_regression.py` 为 1.15 已废弃分支工作流脚本（`mod-scroll-bottom-animation`），`HEAD`（`cf87b36`）早已由 `StatusBarScrollToTopPolicy` 取代，实际 CI 门禁 `statusbar_scroll_regression.py` 已通过。
+  - `ModelsRefreshWindowTests.swift` 中 2 项源码字面检查源自上游 1.16 自身新增 `!versionChanged` 条件（未改动）；`UnreadSectionWiringTests` 50/56 通过，余 6 项为预期 Mod 适配（第三原生手风琴列表、主题色、`Recent` 标题分支及 1.16 自身 `unreadMirrorSelection` 签名更新）。
+  - `git diff --cached --check` 报出的空白项全部来自上游 1.16 原生文件（Android 测试夹具与 `MinisManualPayload.swift` 等），非本轮引入。
+- **未在 Linux 验证（必须由 macOS CI + 隔离设备验收）**：Xcode 全量类型检查与签名打包、所有 UIKit/Simulator 渲染与像素回归、AOT `aot-bd14aa62` 镜像二进制校验、SQLite/Keychain 升级迁移与回退演练、iOS 16.6/Tailscale/网络挂载/浮窗/Handoff 真机实测。

@@ -28,7 +28,10 @@ struct MCPIntegrationsView: View {
 
     var body: some View {
         List {
-            if store.servers.isEmpty {
+            // [FIX-261019-19] Not "no servers": servers.json was not readable yet.
+            if store.waitingForProtectedData {
+                ProtectedDataWaitingNotice()
+            } else if store.servers.isEmpty {
                 emptyState
             } else {
                 ForEach(store.servers) { server in
@@ -86,11 +89,13 @@ struct MCPIntegrationsView: View {
         .nagramSettingsTrailingBar {
             if #available(iOS 26.0, *) {
                 mcpAddMenu
+                    .disabled(store.waitingForProtectedData)
             } else if liquidGlassEnabled {
                 LiquidGlassAnchorMenuButton(
                     horizontalAnchor: .trailing,
                     buildSections: {
-                        [
+                        guard !store.waitingForProtectedData else { return [] }
+                        return [
                             LiquidGlassMenuSection(items: [
                                 LiquidGlassMenuItem(title: AppLocalized("Add Server"), systemImage: "plus") {
                                     showAddForm = true
@@ -106,8 +111,10 @@ struct MCPIntegrationsView: View {
                         .font(.system(size: 16, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
                 }
+                .disabled(store.waitingForProtectedData)
             } else {
                 mcpAddMenu
+                    .disabled(store.waitingForProtectedData)
             }
         }
         .sheet(isPresented: $showAddForm) {
@@ -150,7 +157,14 @@ struct MCPIntegrationsView: View {
                 .foregroundStyle(.secondary)
             Text("No MCP Servers")
                 .font(.headline)
-            Text("Add an MCP server to give the agent extra tools. Tap + to add one manually or import a JSON config.")
+            Group {
+                // The Mac's + is clicked, not tapped.
+                #if os(macOS)
+                Text("Add an MCP server to give the agent extra tools. Click + to add one manually or import a JSON config.")
+                #else
+                Text("Add an MCP server to give the agent extra tools. Tap + to add one manually or import a JSON config.")
+                #endif
+            }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
