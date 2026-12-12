@@ -114,6 +114,18 @@ extension AccordionTestApp {
         let header = FolderCardPreviewShape(expanded: false, compactSidebar: true).path(in: rect).boundingRect
         check(header == rect.insetBy(dx: 8, dy: 0), "compact header lift keeps a symmetric 4pt band outside the card")
         for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let card = UIColor(white: style == .dark ? 0.18 : 0.88, alpha: 1)
+            let weak = card.withAlphaComponent(0.15)
+            let strong: UIColor = style == .dark ? .white : .black
+            let floor = SidebarFolderPalette.outerEdge(weak, card: card, page: card).resolvedColor(with: traits)
+            check(!floor.isEqual(weak), "custom outer edge strengthens when it blends into the card")
+            check(SidebarFolderPalette.outerEdge(strong, card: card, page: card).resolvedColor(with: traits).isEqual(strong),
+                  "a legible outer edge keeps the theme color")
+            check(SidebarFolderPalette.iconEdge(weak, plate: card, card: card, page: card, traits: traits).cgColor.alpha > 0,
+                  "low-contrast custom icon plate gets an outline")
+            check(SidebarFolderPalette.iconEdge(weak, plate: strong, card: card, page: card, traits: traits).cgColor.alpha == 0,
+                  "a clearly separated icon plate does not get an added outline")
             let standard = render(FolderComposedIcon(glyphs: []).background(Color.white), w: 44, h: 44, style: style)
             let darkened = render(FolderComposedIcon(glyphs: [], darkerBackground: true).background(Color.white), w: 44, h: 44, style: style)
             let point = CGPoint(x: 7, y: 22)

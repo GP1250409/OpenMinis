@@ -53,6 +53,15 @@ struct FolderComposedIcon: View {
     @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
 
+    private var plateEdge: Color {
+        guard !appTheme.isDefault else { return .clear }
+        return Color(SidebarFolderPalette.iconEdge(
+            appTheme.cardEdgeUIColor, plate: appTheme.controlFillUIColor,
+            card: appTheme.secondaryBgUIColor, page: appTheme.pageBgUIColor,
+            traits: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+        ))
+    }
+
     var body: some View {
         let corner = diameter * (11.0 / 44.0)
         let pad = diameter * (4.0 / 44.0)
@@ -67,9 +76,9 @@ struct FolderComposedIcon: View {
                     if darkerBackground {
                         RoundedRectangle(cornerRadius: corner, style: .continuous)
                             .fill(.black.opacity(0.06))
-                        if colorScheme == .dark {
+                        if !appTheme.isDefault {
                             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                                .strokeBorder(.white.opacity(0.24), lineWidth: 1)
+                                .strokeBorder(plateEdge, lineWidth: 1)
                         }
                     }
                 }

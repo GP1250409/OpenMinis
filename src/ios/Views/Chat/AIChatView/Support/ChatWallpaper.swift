@@ -977,7 +977,9 @@ enum NagramOpticsBridgeInstaller {
                         : UIColor(white: 0, alpha: 0.08)
                 }
             }
-            return theme.toolBorder.uiColor
+            return SidebarFolderPalette.outerEdge(theme.toolBorder.uiColor,
+                                                  card: theme.secondaryBg.uiColor,
+                                                  page: theme.background.uiColor)
         }
         NagramOpticsThemeBridge.primaryTextColor = {
             ChatColors.primaryTextUIColor

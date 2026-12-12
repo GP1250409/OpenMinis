@@ -651,7 +651,8 @@ def check_wiring_contracts():
         ('NagramOpticsThemeBridge.sidebarCardEdgeColor()' in accordion
          and 'refreshVisible()' in accordion
          and '@Environment(\\.appTheme) private var appTheme' in sidebar_surfaces
-         and 'appTheme.isDefault ? folderEdgeHighlight : appTheme.cardEdge' in sidebar_surfaces
+         and 'if appTheme.isDefault { return folderEdgeHighlight }' in sidebar_surfaces
+         and 'SidebarFolderPalette.outerEdge(appTheme.cardEdgeUIColor,' in sidebar_surfaces
          and '@Environment(\\.appTheme) private var appTheme' in session_row
          and '@Environment(\\.appTheme) private var appTheme' in browser_sheet
          and '@Environment(\\.appTheme) private var appTheme' in unified_model_picker
