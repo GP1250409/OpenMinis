@@ -4,16 +4,17 @@
 
 ---
 
-## 一、仓库拓扑与当前基线（2026-12-09）
+## 一、仓库拓扑与当前基线（2026-12-12）
 
 | 项目 | 当前值 |
 | --- | --- |
 | 本地路径 | `/home/iphone/OpenMinis` |
 | 远端 `origin` | `https://github.com/GP1250409/OpenMinis.git`（私人魔改仓） |
 | 远端 `upstream` | `https://github.com/OpenMinis/OpenMinis.git`（上游官方仓） |
-| 主维护分支 | `mod`（最新合并提交 `fc45d6b`，与 `origin/mod` 同步） |
+| 主维护分支 | `mod`（构建源码基线 `c9df90c`，随后为本次双文档更新） |
 | 上游共同基线 | `upstream` tag `1.15`（`6eda552`，`OpenMinis/v1.15`） |
-| 实机验收绿包 | CI Run `#48204884675`（commit `53f0800`，全部 30 步全绿通过，IPA 已验证） |
+| 最近全量 CI 绿包 | [#48965232828](https://github.com/GP1250409/OpenMinis/actions/runs/48965232828)（`c9df90c`；主题托管、MOD UIKit、IPA bundle 身份门禁通过；不等于最终配色真机验收） |
+| 历史真机基线 | CI Run `#48204884675`（commit `53f0800`，原验收记录） |
 | 代码规模参考 | Swift 1,074 文件 / 42.9 万行（纯 SwiftUI 137 文件 / 5.8 万行，混编 150 文件 / 9.0 万行，纯 UIKit 140 文件 / 8.0 万行） |
 | 架构原则 | **SwiftUI 壳子 + UIKit 关键热路径混编**：低频表单/配置页保留 SwiftUI 以保持上游可合并性；高频滚动、手势、光学、转场与顶栏胶囊采用 UIKit |
 | Git 提交作者 | `git -c user.name="GP1250409" -c user.email="GP1250409@users.noreply.github.com"` |
@@ -81,6 +82,8 @@
 - **关键机制与防回归红线**：
   - **「最近」与「置顶」手风琴分组**：`NativeAccordionList`（`UICollectionView`）驱动折叠动画；`FloatingSidebarSurface` 延伸内容至 `[.top, .bottom]` 穿透透明导航栏；`StickySectionLabelBackdrop` 液态玻璃下保持 `Color.clear` 透明吸顶（禁用 `.ultraThinMaterial`）。
   - **章节标题精准居中**：`ContentView+NativeAccordion.swift` 中「置顶 / 最近 / 分组 / 本周」统一使用 **`.padding(.leading, 22)`**，四组左缘垂直对齐，双字标题（`30pt` 宽）中心落在 `37.0pt`，精准对齐左上角 `44pt` `⚙️` 胶囊正下方（不受「最近 / 置顶」右侧 `>` / `⌄` 影响）。
+  - **紧凑卡片、行距与对齐**：`CompactSidebarRowMetrics` 只接入普通手机原生首页；分组卡片可见高 52 pt，外侧 12 pt + 图标内侧 4 pt 保持原网格，44 pt 图标不动。普通字号单会话本体高 52 pt，相邻独立会话额外留 8 pt，和相邻分组图标一样得到 16 pt 边到边距离。会话行随 App 字号增高，额外间距不计入末行高度；展开成员与卡片连续，不插行间空档。不要把 60 pt 起点距离当成行内容高度。
+  - **分组描边与折叠几何**：折叠过程的遮罩和底弧走 `AccordionSectionGeometry.liveCardRect`，从分组参数读取同一套侧距、顶部和末成员底边，避免旧 6 pt 侧距导致两侧露线。外卡描边和动画底弧共用 1 pt；默认主题保持原描边，非默认主题用 `SidebarFolderPalette` 对比不足才增强；内侧方形只在底色与卡片太接近时补线，不动小圆和全局主题色。该策略须在 `NagramOptics.swift` 保持可用，独立主题回归不编译侧栏渲染文件。
   - **Nagram 下拉顶部搜索栏**（开关 `sidebarTopSearchBarEnabled`，位于外观设置液态玻璃下方，默认 `false`；开启时自动隐藏底部搜索 FAB）：
     - 默认隐藏于导航栏上方，通过 `NativeAccordionList` 的 `restoreInitialOffsetIfNeeded()`（同时在 `viewDidLayoutSubviews` 与 `receive(_:)` 调用）和 `hasOldInset = oldTop > 1.0` 保证冷启动及异步载入后稳定停靠在收起态，下滑展开、上滑按 Nagram 曲线（`innerContentAlpha: 0.77...1.0`，`outerBackgroundAlpha: 0.0...0.30`）平滑折叠。
     - 激活态自动隐藏顶部导航栏、全中文「搜索」占位（已补齐 18 种语言本地化）、空白遮罩点击退出。
