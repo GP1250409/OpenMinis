@@ -87,6 +87,27 @@ extension AccordionTestApp {
               "compact folder keeps icon x at 16pt with equal 12pt outer gutters")
         check(m.sessionHeight(title: 20, subtitle: 17) == 52 && m.sessionHeight(title: 30.5, subtitle: 24) == 67,
               "compact session preserves its icon and grows for larger text")
+        let rowHeight = m.sessionHeight(title: 20, subtitle: 17)
+        let sessions = AccordionSectionGeometry(id: "sessions", folderID: nil, count: 3, rowHeight: rowHeight,
+                                                labelHeight: 0, headerHeight: 0, footerHeight: 0,
+                                                rowSpacing: m.sessionRowSpacing)
+        let layout = AccordionCollectionLayout()
+        let collection = UICollectionView(frame: CGRect(x: 0, y: 0, width: 390, height: 400), collectionViewLayout: layout)
+        layout.sections = [sessions]
+        layout.reveal = [1]
+        layout.prepare()
+        let rows = (0..<3).compactMap { layout.layoutAttributesForItem(at: IndexPath(item: $0, section: 0))?.frame }
+        check(collection.collectionViewLayout === layout && rows.map(\.minY) == [0, 60, 120]
+              && rows.allSatisfy { $0.height == 52 }, "52pt session frames have 8pt between them")
+        check(sessions.fullHeight == 172 && sessions.rowStride - m.icon == 2 * m.folderContentInset + 2 * m.folderOuterGap,
+              "no trailing gap; avatar separation matches the folder squares")
+        let folder = AccordionSectionGeometry(id: "folder", folderID: "folder", count: 2, rowHeight: rowHeight,
+                                              labelHeight: 0, headerHeight: m.folderHeaderHeight,
+                                              footerHeight: m.folderOuterGap, cardSideInset: m.folderSideInset,
+                                              cardTopInset: m.folderOuterGap, lastMemberBottomInset: 0)
+        check(folder.liveCardRect(width: 390, headerY: 20, reveal: 0) == CGRect(x: 12, y: 24, width: 366, height: 52)
+              && folder.liveCardRect(width: 390, headerY: 20, reveal: 1) == CGRect(x: 12, y: 24, width: 366, height: 156),
+              "compact animation rect matches the outer border at both ends")
         let rect = CGRect(x: 0, y: 0, width: 390, height: 52)
         let lifted = FolderLiftPreviewShape(compactSidebar: true).path(in: rect).boundingRect
         check(lifted == rect.insetBy(dx: 12, dy: 0), "compact member lift matches the welded card sides")

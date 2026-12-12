@@ -11,9 +11,22 @@ struct AccordionSectionGeometry: Equatable {
     var labelHeight: CGFloat
     var headerHeight: CGFloat
     var footerHeight: CGFloat
+    var rowSpacing: CGFloat = 0
+    var cardSideInset: CGFloat = 6
+    var cardTopInset: CGFloat = 4
+    var lastMemberBottomInset: CGFloat = 4
     var prefixCount: Int { (labelHeight > 0 ? 1 : 0) + (headerHeight > 0 ? 1 : 0) }
     var itemCount: Int { prefixCount + count }
-    var fullHeight: CGFloat { CGFloat(count) * rowHeight }
+    var rowStride: CGFloat { rowHeight + rowSpacing }
+    var fullHeight: CGFloat { CGFloat(count) * rowHeight + CGFloat(max(0, count - 1)) * rowSpacing }
+
+    func liveCardRect(width: CGFloat, headerY: CGFloat, reveal: CGFloat) -> CGRect {
+        let cardTop = headerY + cardTopInset
+        let cardBottom = headerY + headerHeight
+            + max(0, min(fullHeight * reveal, fullHeight - lastMemberBottomInset))
+        return CGRect(x: cardSideInset, y: cardTop,
+                      width: max(0, width - 2 * cardSideInset), height: max(32, cardBottom - cardTop))
+    }
 }
 
 final class AccordionCollectionLayout: UICollectionViewLayout {
@@ -85,8 +98,9 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
         }
         let row = indexPath.item - s.prefixCount
         let p = indexPath.section < reveal.count ? min(1, max(0, reveal[indexPath.section])) : 1
-        let height = min(s.rowHeight, max(0, s.fullHeight * p - CGFloat(row) * s.rowHeight))
-        a.frame = CGRect(x: 0, y: y + s.headerHeight + CGFloat(row) * s.rowHeight,
+        let rowOffset = CGFloat(row) * s.rowStride
+        let height = min(s.rowHeight, max(0, s.fullHeight * p - rowOffset))
+        a.frame = CGRect(x: 0, y: y + s.headerHeight + rowOffset,
                          width: width, height: height)
         let frac = s.rowHeight > 0 ? min(1, max(0, height / s.rowHeight)) : 1
         a.alpha = (s.folderID == nil) ? AccordionMotion.rowRevealAlpha(frac) : 1
@@ -105,10 +119,10 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
                     result.append(a)
                 }
             }
-            guard s.count > 0, s.rowHeight > 0 else { continue }
+            guard s.count > 0, s.rowStride > 0 else { continue }
             let y = starts[i] + translation + s.labelHeight + s.headerHeight
-            let first = max(0, min(s.count - 1, Int(floor((rect.minY - y) / s.rowHeight))))
-            let last = max(0, min(s.count - 1, Int(floor((rect.maxY - y) / s.rowHeight))))
+            let first = max(0, min(s.count - 1, Int(floor((rect.minY - y) / s.rowStride))))
+            let last = max(0, min(s.count - 1, Int(floor((rect.maxY - y) / s.rowStride))))
             if first <= last {
                 for row in first...last {
                     if let a = layoutAttributesForItem(at: IndexPath(item: s.prefixCount + row, section: i)),

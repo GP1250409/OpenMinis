@@ -195,9 +195,7 @@ private struct FolderSurface: ViewModifier {
         // follow theme cardEdge in custom themes.
         appTheme.isDefault ? folderEdgeHighlight : appTheme.cardEdge
     }
-    private var edgeWidth: CGFloat {
-        0.75
-    }
+    private var edgeWidth: CGFloat { CompactSidebarRowMetrics.folderEdgeWidth }
 
     /// Collapsed card fill matching official Minis in dark mode (28/255/28/255/30/255,
     /// i.e. secondarySystemBackground) and clean light surface (252/252/252).
@@ -322,6 +320,8 @@ enum CompactSidebarRowMetrics {
     static let folderSideInset: CGFloat = 12
     static let folderContentInset: CGFloat = 4
     static let folderOuterGap: CGFloat = 4
+    static let sessionRowSpacing: CGFloat = 2 * folderOuterGap
+    static let folderEdgeWidth: CGFloat = 1
     static let folderCardHeight = icon + 2 * folderContentInset
     static let folderHeaderHeight = folderCardHeight + folderOuterGap
 
@@ -355,7 +355,7 @@ struct FolderMemberRowBackground: View {
 /// segment's outline stays visible in the list. On iOS 26 the welded segment
 /// behind it is masked to the area OUTSIDE this body (FolderWeldStrip).
 struct FolderCardFill: View {
-    static let edgeInset: CGFloat = 0.5
+    static let edgeInset: CGFloat = CompactSidebarRowMetrics.folderEdgeWidth / 2
     @Environment(\.appTheme) private var appTheme
     var body: some View {
         Group {
@@ -381,7 +381,7 @@ struct FolderCardFill: View {
 /// geometry, `bottomGap` short of the segment's bottom). Use with eoFill.
 ///
 /// The outer boundary is pushed `edgeBleed` past the segment frame: the
-/// 0.75pt edge hairline is centred on the frame edge, so a mask clipped AT
+/// outer edge stroke is centred on the frame edge, so a mask clipped AT
 /// the frame kept only its inner half and the header's top/side walls read
 /// thinner than the member rows' unmasked walls (photo_AFC030AE).
 struct FolderWeldStrip: Shape {

@@ -24,7 +24,11 @@ extension ContentView {
                     count: members.count, rowHeight: rowHeight,
                     labelHeight: hasLabel ? 32 : 0,
                     headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0,
-                    footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0))
+                    footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0,
+                    rowSpacing: folder ? 0 : CompactSidebarRowMetrics.sessionRowSpacing,
+                    cardSideInset: CompactSidebarRowMetrics.folderSideInset,
+                    cardTopInset: CompactSidebarRowMetrics.folderOuterGap,
+                    lastMemberBottomInset: CompactSidebarRowMetrics.memberPreviewInset(compact: true)))
         }
         return AnyView(
             FloatingSidebarSurface {

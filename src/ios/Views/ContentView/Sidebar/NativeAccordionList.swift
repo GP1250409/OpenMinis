@@ -102,7 +102,7 @@ final class AccordionHostingCell: UICollectionViewCell {
         let cr = min(r, card.width / 2, card.height / 2)
         let tr = cr + bleed
         // Top + upper side walls bleed outward by `bleed` with concentric top
-        // arcs (cr + bleed) so the outer half of the 0.75pt top/side border
+        // arcs (cr + bleed) so the outer half of the top/side border
         // stroke survives unclipped while any rectangular spandrel outside the
         // top corners is still masked off; the bottom corners follow `card` at
         // exact `cr` so .top/.middle fills never leave residue while folding.
@@ -253,7 +253,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         liveBottomCapView.backgroundColor = .clear
         liveBottomCapView.isHidden = true
         liveBottomCapLayer.fillColor = nil
-        liveBottomCapLayer.lineWidth = 0.75
+        liveBottomCapLayer.lineWidth = CompactSidebarRowMetrics.folderEdgeWidth
         liveBottomCapView.layer.addSublayer(liveBottomCapLayer)
         collection.addSubview(liveBottomCapView)
         view.addSubview(collection)
@@ -865,8 +865,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     private func updateLiveCardClips() {
         guard link != nil else { clearLiveCardClips(); return }
         let width = collection.bounds.width
-        let cardWidth = max(0, width - 12)
-        guard cardWidth > 32, accordionLayout.starts.count == sections.count else {
+        guard accordionLayout.starts.count == sections.count else {
             clearLiveCardClips()
             return
         }
@@ -881,10 +880,10 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
             let changing = i < from.count && i < to.count && from[i] != to[i]
             guard changing || (p > 0 && p < 1) else { continue }
             let headerY = accordionLayout.starts[i] + accordionLayout.translation + s.geometry.labelHeight
-            let cardTopY = headerY + 4
-            let cardBottomY = headerY + s.geometry.headerHeight
-                + max(0, min(s.geometry.fullHeight * p, s.geometry.fullHeight - 4))
-            let cardRect = CGRect(x: 6, y: cardTopY, width: cardWidth, height: max(32, cardBottomY - cardTopY))
+            // Mask and animated bottom outline must use the same horizontal
+            // insets as the rendered header and welded member segments.
+            let cardRect = s.geometry.liveCardRect(width: width, headerY: headerY, reveal: p)
+            guard cardRect.width > 2 * r else { continue }
             activeCards[i] = cardRect
             if p < 0.999 {
                 let yArc = cardRect.maxY - r

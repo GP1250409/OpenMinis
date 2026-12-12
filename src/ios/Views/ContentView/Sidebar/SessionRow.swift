@@ -51,6 +51,7 @@ struct FolderComposedIcon: View {
     var diameter: CGFloat = 44
     var darkerBackground = false
     @Environment(\.appTheme) private var appTheme
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let corner = diameter * (11.0 / 44.0)
@@ -66,6 +67,10 @@ struct FolderComposedIcon: View {
                     if darkerBackground {
                         RoundedRectangle(cornerRadius: corner, style: .continuous)
                             .fill(.black.opacity(0.06))
+                        if colorScheme == .dark {
+                            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                                .strokeBorder(.white.opacity(0.24), lineWidth: 1)
+                        }
                     }
                 }
 
