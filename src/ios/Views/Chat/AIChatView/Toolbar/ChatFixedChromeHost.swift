@@ -691,6 +691,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
             showFastModeToggle: false,
             speedTier: .standard,
             showUltrafast: false,
+            overlayCloseEpoch: 0,
             keepAwakeEnabled: false,
             screenSaverNowEnabled: false
         )

@@ -119,7 +119,15 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### 2026-12-13 · 补齐 `minismod_regression` 侧栏桩与 `MessageListLayout` `AppLogger.fault` 桩（`mod-upstream-116-integration`，父 `abb47315`，未合入正式 `mod`）
+### 2026-12-13 · 修复 `ChatFixedChromeHost.placeholderKey` 缺少 1.16 `overlayCloseEpoch` 参数（`mod-upstream-116-integration`，父 `886f7ad1`，未合入正式 `mod`）
+
+- **目的**：Run `49054947322`（`886f7ad1`）已通过步骤 1–15 与 `MINISMOD_REGRESSION_PASS 10`，并在步骤 16 `minismod_accordion_regression.py` 全量编译 26 份真实 UIKit 生产/测试源码时暴露出唯一 1 处真实生产编译缺口：Mod 独有文件 `ChatFixedChromeHost.swift` 中的 `placeholderKey = ChatToolbarKey(...)` 未传入 1.16 `[FIX-261107-16]` 新增的 `overlayCloseEpoch: Int`。
+- **改动文件**：
+  - `src/ios/Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift`：`placeholderKey` 补齐 `overlayCloseEpoch: 0`。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：已排查全部 43 份 Mod 独有 Swift 文件的 1.16 构造器引用无其他遗漏；`ChatFixedChromeHost.swift` 通过 Swift 5/6 `-frontend -parse -enable-bare-slash-regex`，`TerminalCloseToolbarTests.swift`、`chat_swipe_back_regression.py`（86 项）与 `bundle_identity_check.py` 全通过；即将推送并重触发 `build-ios.yml`（`scope=full`）。
+
+### 2026-12-13 · 补齐 `minismod_regression` 侧栏桩与 `MessageListLayout` `AppLogger.fault` 桩（`mod-upstream-116-integration`，父 `abb47315`，提交 `886f7ad1`，未合入正式 `mod`）
 
 - **目的**：Run `49051994884`（`abb47315`）已通过步骤 1–15（含 `Card dark`、`Layered theme` + `appearance_secondary`、`Attachment URL`、`Status-bar scroll`、`Streaming resume`、`ShowUI interaction`、`Map` 模拟器渲染），但在步骤 16 `minismod_regression.py` 报 `cannot find 'UnreadSectionModel' in scope`（1.16 融合后 `SidebarSurfaces.swift` 末尾新增的 `RecentSectionHeaderRow` / `RecentBucketRows` 引用 `UnreadSectionModel.shared`）。同步全量静态闭包审计步骤 16–20，提前发现 `MessageListLayout.deinit`（1.16 `[INV-261109-03]`）调用的 `AppLogger.fault(_:)` 在 `genui-height-tests` 与 `thinking-transaction-tests`（被 `thinking_transaction_regression` 和 `ask_card_anchor_uikit` 共用）的 `ProductionStubs.swift` 中缺失，一并补齐，零改动生产代码。
 - **改动文件**：
