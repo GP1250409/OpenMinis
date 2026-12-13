@@ -119,7 +119,18 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### 2026-12-13 · 同步 1.16 AOT `aot-bd14aa62` 目录与 CI 下载配置（`mod-upstream-116-integration`，父 `e9597c01`，未合入正式 `mod`）
+### 2026-12-13 · 补齐 macOS UIKit 回归夹具 1.16 符号依赖（`mod-upstream-116-integration`，父 `c08fe26c`，未合入正式 `mod`）
+
+- **目的**：修复首轮 macOS CI（Run `49045525362`）在 `theme_matrix_regression.py` 暴露的 `SceneMetrics` 缺漏，并顺带审计并一次性补齐全部其余 macOS UIKit 回归夹具在 1.16 生产代码演进后新增的符号与切片边界，零修改生产业务逻辑。
+- **改动文件**：
+  - `scripts/theme_matrix_regression.py`：编译列表加入生产 `SceneMetrics.swift`（供 `ImageAttachment.swift` 的 `SceneMetrics.bounds.height / 2` 使用）。
+  - `scripts/appearance_secondary_regression.py`：`bridges` 补齐 1.16 新增的 `AIChatViewModel.autoCompactKey`、`AutoGroupingSetting` 与 `ProtectedDataGate`。
+  - `scripts/minismod_accordion_regression.py`、`scripts/accordion-tests/RowClippingTests.swift`、`WrappedRowGeometryTests.swift`、`AccordionTestApp.swift`：修正 `ProductionUsageCapsule` 切片终点（避开 1.16 文件末尾新增的 `CompletedAtFormat`）、在 `ProductionStackRow` 补齐 `dropRole` 与 `SessionRowInsets`、链接真实 `UnreadPartition.swift`，并补齐 1.16 侧栏测试替身与 `ChatSession`/`MenuKey`/`SidebarGroup` 新增字段。
+  - `scripts/genui-height-tests/ProductionStubs.swift`、`scripts/thinking-transaction-tests/ProductionStubs.swift`：补齐 `AssistantTextVisibility` 供 `MessageListLayout.swift` 编译（同时覆盖 `genui_height`、`thinking_transaction` 与 `ask_card_anchor_uikit`）。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：修改的 3 份 Python 脚本语法编译、`theme_matrix_regression.py --source-only`、`bundle_identity_check.py`、Nagram 118 项接线以及全部生成切片与测试桩 Swift 5 parse 通过；即将推送并重跑 macOS CI（`scope=full`）。
+
+### 2026-12-13 · 同步 1.16 AOT `aot-bd14aa62` 目录与 CI 下载配置（`mod-upstream-116-integration`，父 `e9597c01`，提交 `c08fe26c`，未合入正式 `mod`）
 
 - **目的**：接入在独立分支 `aot-record-bd14aa62`（Run `49043292785`，`ef6a6f63`）真实录制并发布的 `OpenMinis/ish-arm64` `8a61cd5d`（`JIT_CODE_VERSION 10`，ABI `bd14aa62`）全 6 组 25 项 AOT 镜像 Release `aot-bd14aa62`，同步 15 项 Alpine 3.21 最新 `apk add` 包的真实包版本与 40 位 build-id，解除 1.16 远端构建阻断。
 - **改动文件**：

@@ -10,8 +10,10 @@ struct SidebarGroup {
     var isCollapsed: Bool
     var glyphs: [FolderGlyph] = [FolderGlyph()]
     var anyActive = false
+    var anyAwaitingAnswer = false
     var anyPaused = false
     var anyUnread = false
+    var activeTint: Color = .accentColor
     var totalCount = 5
     var summaryTitle: String? = nil
     var summarySessionId: String? = nil

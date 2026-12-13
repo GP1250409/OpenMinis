@@ -100,6 +100,19 @@ final class NoAnimationCollectionView: UICollectionView {
     var streamingGrowAnimationEnabled = false
 }
 
+enum AssistantTextVisibility {
+    static let maxInvisibleLength = 256
+    static func rendersNothing(_ content: String) -> Bool {
+        if content.isEmpty { return true }
+        guard content.utf8.count <= maxInvisibleLength else { return false }
+        var rest = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let r = rest.range(of: #"\[\s*\]\(\s*\)"#, options: .regularExpression) {
+            rest.removeSubrange(r)
+        }
+        return rest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 /// Diagnostic only: stdout can be truncated when simctl detaches or the app
 /// dies. This append+fsync journal records which assertions REALLY executed.
 /// A journal completion is NOT used to bypass the runner's stdout PASS gate.

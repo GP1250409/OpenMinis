@@ -183,6 +183,22 @@ enum FloatingWindowSettings {
     static let enabledKey = "chat.floatingWindowsEnabled"
 }
 
+enum AIChatViewModel {
+    static let autoCompactKey = "autoCompactOnThreshold"
+}
+
+enum AutoGroupingSetting {
+    static let key = "autoGroupingEnabled"
+    static let defaultValue = false
+}
+
+enum ProtectedDataGate {
+    static var isAvailable: Bool { true }
+    static func whenAvailable(_ label: String, _ body: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { body() } }
+    }
+}
+
 enum UnreadPartition {
     enum Mode { case unread, recent }
     static let mode: Mode = .recent

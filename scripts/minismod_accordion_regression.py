@@ -59,7 +59,9 @@ row_text=row_text.replace('.contentShape(Rectangle())', '.contentShape(Rectangle
 row_source.write_text(row_text)
 wrappers=(ios/'SessionListRows.swift').read_text()
 wrapped_source=out/'ProductionStackRow.swift'
-wrapped_source.write_text('import SwiftUI\n'+wrappers[wrappers.index('struct SessionStackRow:'):wrappers.index('/// iPad / Mac')]+wrappers[wrappers.index('struct SessionRowPressStyle:'):])
+drop_role_slice=wrappers[wrappers.index('extension SessionStackRow {'):wrappers.index('extension SessionSplitRow {')]
+insets_slice=wrappers[wrappers.index('enum SessionRowInsets {'):wrappers.index('struct SessionRowPressStyle:')]
+wrapped_source.write_text('import SwiftUI\n'+wrappers[wrappers.index('struct SessionStackRow:'):wrappers.index('/// iPad / Mac')]+'\n'+drop_role_slice+'\n'+insets_slice+'\n'+wrappers[wrappers.index('struct SessionRowPressStyle:'):])
 # Regression: a held folder member row's welded segment lives OUTSIDE the
 # context-menu source (SessionStackRow background after SessionRowContextMenu);
 # inside the source (the ButtonStyle) only the lifted card is drawn. The menu
@@ -101,7 +103,7 @@ v3=root/'src/ios/Agent/MessageList/CollectionViewMessageListV3/Cells'
 footer=(v3/'BridgedAssistantFooterV3.swift').read_text()
 assert 'UsageStampRow(' in footer and 'CompletionStampParts(' in footer,'footer must use UsageStampRow'
 assert 'completedAtText' not in footer,'old single-line stamp formatter must be gone'
-cap=footer[footer.index('    @ViewBuilder\n    private func usageCapsule('):footer.rindex('}')]
+cap=footer[footer.index('    @ViewBuilder\n    private func usageCapsule('):footer.rindex('}', 0, footer.index('\n// MARK: - Reply time'))]
 usage_source=out/'ProductionUsageCapsule.swift'
 usage_source.write_text('import SwiftUI\nstruct ProductionUsageCapsule: View {\n let usage: TokenUsage\n var body: some View { usageCapsule(usage) }\n'+cap+'}\n')
 # The production navigation coordinator references the fixed Chat chrome host.
@@ -114,7 +116,8 @@ chat_chrome_leaves.write_text('import SwiftUI\nimport UIKit\nimport OSLog\n'+
     chat_toolbar_text[chat_toolbar_text.index('struct NavTitleKey:'):chat_toolbar_text.index('/// [T-ios-navbar-toolbar-host] Zero-footprint host')]+
     chat_toolbar_text[chat_toolbar_text.index('struct NagramChatBackCapsuleButton:'):chat_toolbar_text.index('/// [T-ios-navbar-uikit-menu] UIKit-owned replacement')])
 subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5','-O','-sdk',sdk,
- '-target',arch+'-apple-ios16.0-simulator',str(ios/'AccordionCollectionLayout.swift'),str(ios/'NativeAccordionList.swift'),
+ '-target',arch+'-apple-ios16.0-simulator',str(root/'src/ios/Shared/UnreadPartition.swift'),
+ str(ios/'AccordionCollectionLayout.swift'),str(ios/'NativeAccordionList.swift'),
  str(ios/'FloatingSidebarSurface.swift'), str(ios/'SidebarNavigationChrome.swift'),
  str(ios.parent/'Support/NagramOptics.swift'), str(ios.parent/'Support/LiquidGlassSurface.swift'), str(ios.parent/'Support/LiquidGlassPopoverMenu.swift'),
  str(ios.parent/'Support/NagramGroupedListStyle.swift'), str(ios.parent/'Support/NagramSettingsChrome.swift'),
