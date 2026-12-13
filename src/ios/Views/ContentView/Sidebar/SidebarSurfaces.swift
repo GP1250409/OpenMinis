@@ -885,7 +885,6 @@ struct RecentSectionHeaderRow: View {
                 .accessibilityLabel(Text("Mark All as Read"))
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: state.isCollapsed)
         .textCase(nil)
         .accessibilityAddTraits(folds ? .isButton : [])
     }

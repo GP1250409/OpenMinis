@@ -119,6 +119,20 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · 修复「最近」分组展开闪现置顶首条 + 用量页玻璃分段与非默认主题胶囊对比度（`mod-nagram-composer-focus-20261213`，父 `4e81ef0d`，未合入正式 `mod`）
+
+- **问题与根因**：
+  1. **「最近」展开瞬间闪现「置顶」首条再淡变**（60fps 录屏 `video_1AB84EA3.mp4` + 13P 真机数据实证）：1.16 合并时 `RecentSectionHeaderRow` 改接官方 `UnreadSectionModel.shared.toggleCollapsed()`（带 `withAnimation(.easeInOut(duration: 0.25))`）；同时 `NativeAccordionList.canStartReveal` 仅豁免了 `"Pinned"` 漏了 `"Recent"` 导致点击落入无动画瞬切兜底，`AccordionHostingCell.set` 未隔离复用身份与外部动画事务，使复用池中刚收起的置顶第 1 行 cell 继承了 0.25s crossfade 事务，展开瞬间先画置顶首条再花 0.250s 交叉淡变成真正的最近会话。
+  2. **用量页分段控件未适配玻璃 + 顶部分割线闪现 + 胶囊过大与非默认主题偏暗**（截图 `photo_D8F0A340.jpeg`/`photo_EC58B5C7.jpg` + 录屏 `video_17BA721A.mp4` 实证）：`UsageStatsView` 两处 `.pickerStyle(.segmented)`（时间范围、按服务商/按模型）未接入 `LiquidGlassSegmentedControl`；`vm.load()` 本地 SQLite 仅需 ~20ms 却立即把 `vm.isLoading` 置 `true`，导致顶栏下方 `.overlay(alignment: .top)` 的线性 `ProgressView().padding(.horizontal)` 每点一次就闪现 1 帧横线；`LiquidGlassSegmentedControl.Size.pageHeader` 为 52pt 过大，且非默认深色主题（如 Night Tinted）把滑块填成 `appTheme.groupedCardBgUIColor`、轨道填成 `controlFill`，导致在卡片内滑块与底卡同色几乎看不清。
+- **核心改动**：
+  - `src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`：`canStartReveal` 与 `dateBucketFoldChanged`、`AccordionRenderSection.expanded` 同步覆盖 `"Recent"` / `isUnreadSection`；`AccordionHostingCell` 新增 `reuseIdentity` 追踪，`.id(reuseIdentity)` + `.transition(.identity)` + `.transaction { $0.animation = nil }` + `UIView.performWithoutAnimation` + `CATransaction.setDisableActions(true)` 同步刷布局，彻底杜绝复用 cell 跨行残影/淡变。
+  - `src/ios/Views/ContentView/Sidebar/AccordionCollectionLayout.swift`：`clipsMembersFromTop` 扩展覆盖 `"u:unread"` 与 `"b:Recent"`，使「最近」与「置顶」共享顶部锚定平滑裁剪展开。
+  - `src/ios/Views/ContentView/Sidebar/UnreadSectionModel.swift` & `SidebarSurfaces.swift`：`toggleCollapsed()` 仅在挂载了 `UnreadListProbe` 的普通 SwiftUI `List` 路径包 `withAnimation(.easeInOut(duration: 0.25))`，手风琴路径直接改态交由 0.36s UIKit 手风琴驱动；移除 `RecentSectionHeaderRow` 外层多余 `.animation(.easeInOut(duration: 0.25))`。
+  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`：`LiquidGlassSegmentedControl.Size.pageHeader` 统一对齐 `.inline` 推理强度胶囊参数（`40pt` 高、`3pt` 内边距、`13.5pt` 字号）；深色模式统一采用高对比度半透明磨砂玻璃（轨道 `white 0.10` + 描边 `0.15`，滑块 `white 0.24` + 描边 `0.22` + 阴影 `black 0.34`），非默认浅色主题采用 `black 0.08` 凹槽 + `white 0.94` 滑块，在 `groupedPageBg` 与 `groupedCardBg` 上均清晰可辨。
+  - `src/ios/Views/Chat/UsageStatsView.swift`：时间范围与按服务商/按模型两处接入 `LiquidGlassSegmentedControl(..., size: .inline)`（保留 iOS 26+ / 关闭旧玻璃时的原生 `.pickerStyle(.segmented)` 降级）；`UsageStatsViewModel` 增加带 `loadGeneration` 的 200ms 防抖 `showLoadingBar`，消除快速切换时顶部 1 帧进度条闪现。
+  - 回归门禁同步扩展：`scripts/pinned_motion_regression.py`、`scripts/nagram_optics_menu_regression.py`。
+- **验证状态**：6 份改动 Swift 文件全过 Swift 5 & 6 解析；`pinned_motion_regression.py`（32/722/2166）、`sidebar_recent_regression.py`（56 源码 + 42 逻辑）、`composer_focus_handoff_regression.py`（Swift 5/6 + 9 接线）、`UsageStatsPageWiringTests.swift`、`nagram_optics_menu_regression.py`（118 项）、`bundle_identity_check.py`（4/14）、`git diff --check` 全部通过；推送至 `mod-nagram-composer-focus-20261213` 并触发 `build-ios.yml`（`scope=full`、`macos-latest`），真机待复测。
+
 ### 2026-12-14 · 修复紧凑输入框收起后半段外壳回正（严格底边锚定 + 160ms 有限收拢，`mod-nagram-composer-focus-20261213`，父 `a678832a`，未合入正式 `mod`）
 
 - **真机实证（13P `a678832a` 日志 `00:29:55` & `00:29:58`）**：

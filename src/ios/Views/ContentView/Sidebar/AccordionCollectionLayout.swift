@@ -20,9 +20,12 @@ struct AccordionSectionGeometry: Equatable {
     var rowStride: CGFloat { rowHeight + rowSpacing }
     var fullHeight: CGFloat { CGFloat(count) * rowHeight + CGFloat(max(0, count - 1)) * rowSpacing }
 
-    // Pinned has folder motion but no welded card. All other dates keep
-    // their own slide/alpha treatment, including Recent.
-    var clipsMembersFromTop: Bool { folderID != nil || id == "b:Pinned" }
+    // Pinned and Recent share folder-style top-anchored reveal clipping (no
+    // welded card) so expanding/collapsing never slides or crossfades rows.
+    // All other date buckets keep their own slide/alpha treatment.
+    var clipsMembersFromTop: Bool {
+        folderID != nil || id == "b:Pinned" || id == "u:unread" || id == "b:Recent"
+    }
 
     func visibleMemberHeight(row: Int, reveal: CGFloat) -> CGFloat {
         min(rowHeight, max(0, fullHeight * reveal - CGFloat(row) * rowStride))

@@ -4,6 +4,16 @@
 
 ---
 
+### 2026-12-14 · 「最近」手风琴防串行复用 + 统一 40pt 玻璃分段胶囊与用量页适配（`mod-nagram-composer-focus-20261213`，父 `4e81ef0d`，未合入 `mod`）
+
+- **「最近」分组手风琴隔离（`NativeAccordionList.swift`、`AccordionCollectionLayout.swift`、`UnreadSectionModel.swift`、`SidebarSurfaces.swift`）**：
+  - `canStartReveal` 与 `dateBucketFoldChanged`、`clipsMembersFromTop` 均同步覆盖 `"Recent"` / `isUnreadSection`（`"u:unread"`），使「最近」与「置顶」共用 0.36s 手风琴顶部裁剪展开；
+  - `AccordionHostingCell.set` 按唯一 `reuseIdentity` 设 `.id(...)` + `.transition(.identity)` + `.transaction { $0.animation = nil }` 并在无动画事务内同步刷新宿主视图，严禁复用 cell 把旧置顶行内容 crossfade 到新展开的最近行；
+  - `UnreadSectionModel.toggleCollapsed()` 仅在挂载 `UnreadListProbe` 的普通 SwiftUI `List` 路径使用 `withAnimation(.easeInOut(duration: 0.25))`，手风琴路径不向 UIKit cell 泄漏 SwiftUI 事务。
+- **玻璃分段胶囊与用量页（`LiquidGlassSurface.swift`、`UsageStatsView.swift`）**：
+  - `LiquidGlassSegmentedControl.Size` 全部统一为推理强度胶囊参数（`40pt` 高、`3pt` 内边距、`13.5pt` 字号）；严禁在非默认主题将滑块色硬映射到 `appTheme.groupedCardBgUIColor`（会与所在分组卡片融为一体），改为深色透明白磨砂（轨道 `white 0.10` / 滑块 `white 0.24`）与浅色凹槽白胶囊（轨道 `black 0.08` / 滑块 `white 0.94`）；
+  - `UsageStatsView` 两处分段控件（Range、Group by）均接入 `LiquidGlassSegmentedControl(..., size: .inline)` 与原生降级，且顶部线性加载条经 200ms 防抖（`showLoadingBar` + `loadGeneration`）避免快速切换时 1 帧横线闪现。
+
 ### 2026-12-14 · 微信键盘一次收起焦点仲裁 + 紧凑输入严格底边锚定形变（`mod-nagram-composer-focus-20261213`，父 `2c2a2023`，未合入 `mod`）
 
 - **焦点仲裁（`ChatInputBar.swift`）**：新增 `ComposerFocusSyncGate`（单调 `syncGeneration` + `awaitingResignEcho`）与可取消 `pendingFocusWorkItem`，已于 13P 真机日志实证拦截微信键盘 `dismissKeyboard()` 后 `~10ms` 的陈旧 `updateUIView(true)`，实现微信键盘收起键一次彻底收起；同步补齐外部 resign 异步绑定写回兜底，并将 `isSyncingFocus` 收窄至真实 responder 调用期间。

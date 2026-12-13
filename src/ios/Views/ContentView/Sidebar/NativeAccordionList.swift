@@ -20,6 +20,9 @@ struct AccordionRenderSection {
         if group.folderId == nil, group.label == "Recent" {
             return !RecentSectionState.isCollapsedNow
         }
+        if group.isUnreadSection {
+            return !RecentSectionState.isCollapsedNow
+        }
         return group.folderId == nil || !group.isCollapsed
     }
 }
@@ -86,6 +89,7 @@ final class AccordionHostingCell: UICollectionViewCell {
     private var fullHeight: CGFloat = 0
     private var slidesDuringReveal = false
     private var cardClipMask: CAShapeLayer?
+    private var contentIdentity: String?
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
@@ -96,6 +100,7 @@ final class AccordionHostingCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         slidesDuringReveal = false
+        contentIdentity = nil
         applyCardClip(nil)
     }
     static func liveCardClipPath(for card: CGRect, radius r: CGFloat = 16, bleed: CGFloat = 1.0) -> CGPath {
@@ -141,13 +146,15 @@ final class AccordionHostingCell: UICollectionViewCell {
             contentView.layer.mask = mask
         }
     }
-    func set(_ content: AnyView, height: CGFloat, overflow: CGFloat = 0, slidesDuringReveal: Bool = false, owner: UIViewController) {
+    func set(_ content: AnyView, height: CGFloat, overflow: CGFloat = 0, slidesDuringReveal: Bool = false, reuseIdentity: String? = nil, owner: UIViewController) {
         // `overflow` lets a collapsed folder card own its 4pt bottom gap (the
         // empty footer slot below it) so the context-menu preview can have
         // equal margins on all four sides. Nothing else lives in that slot.
         let height = height + overflow
+        let identityChanged = reuseIdentity == nil || contentIdentity != reuseIdentity
         fullHeight = height
         self.slidesDuringReveal = slidesDuringReveal
+        contentIdentity = reuseIdentity
         contentView.clipsToBounds = overflow == 0
         clipsToBounds = overflow == 0
         // The collection owns screen safe areas. A row host is only a local
@@ -156,26 +163,65 @@ final class AccordionHostingCell: UICollectionViewCell {
         // the outer cell still clips to the invariant row height (iOS 16).
         // Ignore container safe areas at the host root, not at the collection;
         // keep the full-height frame and cell clipping for accordion reveal.
-        let root = AnyView(
-            content.frame(maxWidth: .infinity)
-                .frame(height: height, alignment: .top)
-                .ignoresSafeArea(.container, edges: .all)
-        )
-        if let host { host.rootView = root }
-        else {
-            let next = AccordionRowHostingController(rootView: root)
-            // Collection layout owns the viewport safe area. Forwarding it
-            // again into a fixed-height row can shift its SwiftUI body upward.
-            if #available(iOS 16.4, *) { next.safeAreaRegions = [] }
-            next.view.backgroundColor = .clear
-            owner.addChild(next)
-            contentView.addSubview(next.view)
-            next.didMove(toParent: owner)
-            host = next
+        //
+        // Scope recycled cells by `reuseIdentity` and strip inherited outer
+        // SwiftUI transactions so a dequeued cell that previously rendered a
+        // collapsed Pinned row can never flash or crossfade its stale content
+        // into a newly revealed Recent row.
+        let baseRoot = content.frame(maxWidth: .infinity)
+            .frame(height: height, alignment: .top)
+            .ignoresSafeArea(.container, edges: .all)
+        let root: AnyView
+        if let reuseIdentity {
+            root = AnyView(
+                baseRoot
+                    .id(reuseIdentity)
+                    .transition(.identity)
+                    .transaction { $0.animation = nil }
+            )
+        } else {
+            root = AnyView(
+                baseRoot
+                    .transaction { $0.animation = nil }
+            )
+        }
+        let slideY: CGFloat = (slidesDuringReveal && bounds.height < fullHeight - 0.5)
+            ? -min(14, (fullHeight - bounds.height) * 0.25)
+            : 0
+        UIView.performWithoutAnimation {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            if let host {
+                host.rootView = root
+                if identityChanged {
+                    host.view.frame = CGRect(x: 0, y: slideY, width: bounds.width, height: fullHeight)
+                    host.view.setNeedsLayout()
+                    host.view.layoutIfNeeded()
+                }
+            } else {
+                let next = AccordionRowHostingController(rootView: root)
+                // Collection layout owns the viewport safe area. Forwarding it
+                // again into a fixed-height row can shift its SwiftUI body upward.
+                if #available(iOS 16.4, *) { next.safeAreaRegions = [] }
+                next.view.backgroundColor = .clear
+                owner.addChild(next)
+                contentView.addSubview(next.view)
+                next.didMove(toParent: owner)
+                host = next
+                next.view.frame = CGRect(x: 0, y: slideY, width: bounds.width, height: fullHeight)
+                next.view.layoutIfNeeded()
+            }
         }
         setNeedsLayout()
     }
-    func clear() { applyCardClip(nil); host?.rootView = AnyView(EmptyView()) }
+    func clear() {
+        applyCardClip(nil)
+        contentIdentity = nil
+        UIView.performWithoutAnimation {
+            host?.rootView = AnyView(EmptyView())
+        }
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
         // The host never sees the partially-revealed cell height. Text is NOT
@@ -328,7 +374,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     /// same duration, same easing, same scroll anchor, same reduce-motion /
     /// tracking guards.
     private func dateBucketFoldChanged(_ label: String, collapsed: Bool) {
-        guard let index = sections.firstIndex(where: { $0.group.folderId == nil && $0.group.label == label }),
+        guard let index = sections.firstIndex(where: {
+            $0.group.folderId == nil && ($0.group.label == label || (label == "Recent" && $0.group.isUnreadSection))
+        }),
               accordionLayout.reveal.indices.contains(index) else { return }
         // Change just this bucket's destination. Another section may already
         // be mid-reveal; its current fraction is not its destination.
@@ -341,11 +389,13 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
         guard canStartReveal(from: accordionLayout.reveal, to: target),
               collection.bounds.height > 0 else {
-            accordionLayout.reveal = target
-            accordionLayout.invalidateLayout()
-            collection.layoutIfNeeded()
-            refreshVisible()
-            updateMiniBar()
+            UIView.performWithoutAnimation {
+                accordionLayout.reveal = target
+                accordionLayout.invalidateLayout()
+                collection.layoutIfNeeded()
+                refreshVisible(skippingLabels: true)
+                updateMiniBar()
+            }
             return
         }
         beginMotion(from: accordionLayout.reveal, to: target)
@@ -737,13 +787,18 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
 
     private func canStartReveal(from old: [CGFloat], to target: [CGFloat]) -> Bool {
         guard view.window != nil, old.count == target.count else { return false }
-        // The Pinned store posts synchronously from the tap, whereas folder
-        // changes normally reach receive() after touch-up. A passive tracking
-        // flag alone must not send that tap to the immediate-layout fallback.
-        let pinnedTap = target.indices.allSatisfy { i in
-            old[i] == target[i] || (sections[i].group.folderId == nil && sections[i].group.label == "Pinned")
+        // The Pinned and Recent stores post synchronously from the tap, whereas
+        // folder changes normally reach receive() after touch-up. A passive
+        // tracking flag alone must not send either date-bucket tap to the
+        // immediate-layout fallback.
+        let dateBucketTap = target.indices.allSatisfy { i in
+            old[i] == target[i]
+                || (sections[i].group.folderId == nil
+                    && (sections[i].group.label == "Pinned"
+                        || sections[i].group.label == "Recent"
+                        || sections[i].group.isUnreadSection))
         }
-        return AccordionMotion.allowsReveal(pinnedTap: pinnedTap, tracking: collection.isTracking,
+        return AccordionMotion.allowsReveal(pinnedTap: dateBucketTap, tracking: collection.isTracking,
             dragging: collection.isDragging, decelerating: collection.isDecelerating,
             reduceMotion: UIAccessibility.isReduceMotionEnabled)
     }
@@ -1034,14 +1089,18 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
         let role: AccordionCellRole
         let height: CGFloat
+        let reuseIdentity: String
         if s.geometry.labelHeight > 0 && path.item == 0 {
             role = .label; height = s.geometry.labelHeight
+            reuseIdentity = "label:\(s.group.id)"
         } else if s.geometry.headerHeight > 0 && path.item == s.geometry.prefixCount - 1 {
             role = .folder; height = s.geometry.headerHeight
+            reuseIdentity = "folder:\(s.group.id)"
         } else {
             let index = path.item - s.geometry.prefixCount
             guard s.members.indices.contains(index) else { return }
             role = .member(index); height = s.geometry.rowHeight
+            reuseIdentity = "member:\(s.group.id):\(s.members[index])"
         }
         var overflow: CGFloat = 0
         if case .folder = role, group.isCollapsed || group.ids.isEmpty { overflow = s.geometry.footerHeight }
@@ -1049,7 +1108,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
             if case .member = role { return !s.geometry.clipsMembersFromTop }
             return false
         }()
-        cell.set(renderer(group, path.section, role), height: height, overflow: overflow, slidesDuringReveal: slidesDuringReveal, owner: self)
+        cell.set(renderer(group, path.section, role), height: height, overflow: overflow, slidesDuringReveal: slidesDuringReveal, reuseIdentity: reuseIdentity, owner: self)
         // Prevent navigation through a partially clipped row. Header taps stay
         // active so a new request can replace the pending intent.
         if case .member = role {

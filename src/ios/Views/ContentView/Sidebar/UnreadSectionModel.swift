@@ -410,7 +410,16 @@ final class UnreadSectionModel: ObservableObject {
     // MARK: - Actions
 
     func toggleCollapsed() {
-        withAnimation(.easeInOut(duration: 0.25)) { isCollapsed.toggle() }
+        // Plain SwiftUI List paths mount `UnreadListProbe` (`listScrollView` in a
+        // live window) and rely on `withAnimation` for row insert/remove.
+        // NativeAccordionList runs its own 0.36s UIKit reveal via
+        // `RecentSectionStateDidChange`; wrapping that toggle in SwiftUI's 0.25s
+        // `withAnimation` leaks a crossfade transaction into recycled cells.
+        if listScrollView?.window != nil {
+            withAnimation(.easeInOut(duration: 0.25)) { isCollapsed.toggle() }
+        } else {
+            isCollapsed.toggle()
+        }
     }
 
     func expandAll() {

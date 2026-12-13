@@ -27,11 +27,16 @@ final class UsageStatsViewModel: ObservableObject {
     /// False when no stored row counts in ANY range (the first-run empty state).
     @Published private(set) var hasAnyUsage = true
     @Published private(set) var isLoading = false
+    /// Debounced top linear progress visibility: avoids a 1-frame divider-like
+    /// flash under the nav bar during fast (<200 ms) local range/dimension reloads.
+    @Published private(set) var showLoadingBar = false
 
     private static let rangeKey = "usageStats.range"
     private static let groupByKey = "usageStats.groupBy"
     private static let exactKey = "usageStats.exactModelIds"
     private var loadTask: Task<Void, Never>?
+    private var loadingIndicatorTask: Task<Void, Never>?
+    private var loadGeneration: UInt = 0
 
     init() {
         let d = UserDefaults.standard
@@ -53,8 +58,25 @@ final class UsageStatsViewModel: ObservableObject {
     }
 
     func load() async {
+        loadGeneration &+= 1
+        let generation = loadGeneration
         isLoading = true
-        defer { isLoading = false }
+        loadingIndicatorTask?.cancel()
+        loadingIndicatorTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled, let self,
+                  self.loadGeneration == generation,
+                  self.isLoading else { return }
+            self.showLoadingBar = true
+        }
+        defer {
+            if loadGeneration == generation {
+                isLoading = false
+                loadingIndicatorTask?.cancel()
+                loadingIndicatorTask = nil
+                showLoadingBar = false
+            }
+        }
         var query = UsageQuery(range: range, timeZone: .current, now: Date())
         query.groupBy = groupBy
         query.exactModelId = exactModelIds
@@ -124,22 +146,44 @@ enum UsageFormat {
 // MARK: - View
 
 struct UsageStatsView: View {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
     @StateObject private var vm = UsageStatsViewModel()
     @State private var selectedBucket: Date?
     @State private var showAllGroups = false
 
+    private var usesGlassSegmented: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassLegacyEnabled
+    }
+
     var body: some View {
         List {
             Section {
-                Picker("Range", selection: $vm.range) {
-                    Text("Today").tag(UsageRange.today)
-                    Text("7 Days").tag(UsageRange.last7Days)
-                    Text("30 Days").tag(UsageRange.last30Days)
-                    Text("All").tag(UsageRange.all)
+                if usesGlassSegmented {
+                    LiquidGlassSegmentedControl(
+                        selection: $vm.range,
+                        segments: [
+                            .init(option: .today, title: "Today"),
+                            .init(option: .last7Days, title: "7 Days"),
+                            .init(option: .last30Days, title: "30 Days"),
+                            .init(option: .all, title: "All"),
+                        ],
+                        size: .inline
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                } else {
+                    Picker("Range", selection: $vm.range) {
+                        Text("Today").tag(UsageRange.today)
+                        Text("7 Days").tag(UsageRange.last7Days)
+                        Text("30 Days").tag(UsageRange.last30Days)
+                        Text("All").tag(UsageRange.all)
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
             }
 
             if !vm.hasAnyUsage {
@@ -164,7 +208,7 @@ struct UsageStatsView: View {
         }
         .navigationTitle("Usage")
         .overlay(alignment: .top) {
-            if vm.isLoading && vm.report != nil {
+            if vm.showLoadingBar && vm.report != nil {
                 ProgressView().progressViewStyle(.linear).padding(.horizontal)
             }
         }
@@ -331,11 +375,23 @@ struct UsageStatsView: View {
         let shown = showAllGroups ? r.groups : Array(r.groups.prefix(8))
         let hidden = r.groups.count - shown.count
         Section {
-            Picker("Group by", selection: $vm.groupBy) {
-                Text("By provider").tag(UsageGroupBy.provider)
-                Text("By model").tag(UsageGroupBy.model)
+            if usesGlassSegmented {
+                LiquidGlassSegmentedControl(
+                    selection: $vm.groupBy,
+                    segments: [
+                        .init(option: .provider, title: "By provider"),
+                        .init(option: .model, title: "By model"),
+                    ],
+                    size: .inline
+                )
+                .padding(.vertical, 4)
+            } else {
+                Picker("Group by", selection: $vm.groupBy) {
+                    Text("By provider").tag(UsageGroupBy.provider)
+                    Text("By model").tag(UsageGroupBy.model)
+                }
+                .pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
             if vm.groupBy == .model {
                 Toggle("Exact model IDs", isOn: $vm.exactModelIds)
             }

@@ -456,9 +456,15 @@ def check_wiring_contracts():
          and 'LiquidGlassSegmentedControl(' in model_group_detail
          and 'LiquidGlassSegmentedControl(' in helper_settings
          and 'LiquidGlassSegmentedControl(' in skills_mgmt
+         and usage_stats.count('LiquidGlassSegmentedControl(') >= 2
          and '.pickerStyle(.segmented)' in backup_restore_container
-         and '.pickerStyle(.segmented)' in log_mgmt,
-         'All segmented controls (Backup & Restore, Logs, ModelGroupDetail, HelperSettings, ImportSkillSheet) use shared LiquidGlassSegmentedControl with native fallback'),
+         and '.pickerStyle(.segmented)' in log_mgmt
+         and usage_stats.count('.pickerStyle(.segmented)') >= 2
+         and 'case .pageHeader: return 40' in surface
+         and 'UIColor(white: 1.0, alpha: 0.24)' in surface
+         and 'UIColor(white: 1.0, alpha: 0.94)' in surface
+         and 'if vm.showLoadingBar && vm.report != nil' in usage_stats,
+         'All segmented controls (Backup & Restore, Logs, ModelGroupDetail, HelperSettings, ImportSkillSheet, UsageStatsView) share unified 40pt LiquidGlassSegmentedControl with crisp dark/light non-default theme contrast, native fallback, and debounced Usage loading bar'),
         ('enum NagramSystemMenuInterceptor' in popover
          and 'nagramMenu_controlContextMenuInteraction' in popover
          and 'nagramMenu_buttonContextMenuInteraction' in popover

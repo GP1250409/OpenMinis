@@ -1537,10 +1537,11 @@ struct LiquidGlassFloatingActionCircle: View {
 // MARK: - Nagram Capsule Segmented Control (Shared across Settings & Forms)
 
 /// Shared Nagram-style capsule segmented control for iOS 16–25 Liquid Glass:
-/// - `.pageHeader`: `52pt` height / `26pt` continuous outer radius, `4pt` track padding,
-///   `44pt` / `22pt` concentric sliding thumb (used by Backup & Restore and Logs).
-/// - `.inline`: `40pt` height / `20pt` continuous outer radius, `3pt` track padding,
-///   `34pt` / `17pt` concentric sliding thumb (used by Reasoning Intensity & Import Method).
+/// Both `.pageHeader` (Backup & Restore, Logs) and `.inline` (Reasoning
+/// Intensity, Usage, Import Method) share the sleek `40pt` / `20pt` continuous
+/// capsule geometry (`3pt` track padding, `34pt` / `17pt` concentric sliding
+/// thumb, `13.5pt` label) so page-level and card-level switchers never look
+/// oversized.
 struct LiquidGlassSegmentedControl<Option: Hashable>: View {
     enum Size {
         case pageHeader
@@ -1548,21 +1549,21 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
 
         var trackHeight: CGFloat {
             switch self {
-            case .pageHeader: return 52
+            case .pageHeader: return 40
             case .inline: return 40
             }
         }
 
         var trackPadding: CGFloat {
             switch self {
-            case .pageHeader: return 4
+            case .pageHeader: return 3
             case .inline: return 3
             }
         }
 
         var fontSize: CGFloat {
             switch self {
-            case .pageHeader: return 15
+            case .pageHeader: return 13.5
             case .inline: return 13.5
             }
         }
@@ -1597,29 +1598,31 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
         let outerRadius = size.trackHeight * 0.5
         let innerRadius = max(8, outerRadius - size.trackPadding)
         let trackShape = RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
-        let trackFill: Color = !appTheme.isDefault
-            ? appTheme.controlFill.opacity(colorScheme == .dark ? 0.85 : 0.90)
-            : (colorScheme == .dark
-                ? Color.white.opacity(0.10)
-                : Color(uiColor: .secondarySystemFill).opacity(0.75))
-        let trackStroke: Color = !appTheme.isDefault
-            ? appTheme.separator.opacity(0.55)
-            : (colorScheme == .dark
-                ? Color.white.opacity(0.10)
-                : Color.black.opacity(0.06))
-        let thumbFillUIColor: UIColor = !appTheme.isDefault
-            ? appTheme.groupedCardBgUIColor
-            : (colorScheme == .dark
-                ? UIColor(white: 1.0, alpha: 0.19)
-                : UIColor.secondarySystemGroupedBackground)
-        let thumbStrokeUIColor: UIColor = !appTheme.isDefault
-            ? appTheme.separatorUIColor.withAlphaComponent(0.45)
-            : (colorScheme == .dark
-                ? UIColor(white: 1.0, alpha: 0.16)
-                : UIColor(white: 0.0, alpha: 0.05))
+        // Use translucent glass surfaces in dark & custom themes so both the
+        // outer capsule trough and the elevated sliding thumb keep clear
+        // separation over `groupedPageBg` AND inside `groupedCardBg` cards
+        // (mapping thumb to `groupedCardBg` made it disappear on non-default
+        // dark cards such as Night Tinted, while `fieldBg` matched light
+        // `groupedPageBg` almost identically).
+        let trackFill: Color = colorScheme == .dark
+            ? Color.white.opacity(0.10)
+            : (appTheme.isDefault
+                ? Color(uiColor: .secondarySystemFill).opacity(0.80)
+                : Color.black.opacity(0.08))
+        let trackStroke: Color = colorScheme == .dark
+            ? Color.white.opacity(0.15)
+            : Color.black.opacity(appTheme.isDefault ? 0.08 : 0.09)
+        let thumbFillUIColor: UIColor = colorScheme == .dark
+            ? UIColor(white: 1.0, alpha: 0.24)
+            : (appTheme.isDefault
+                ? UIColor.secondarySystemGroupedBackground
+                : UIColor(white: 1.0, alpha: 0.94))
+        let thumbStrokeUIColor: UIColor = colorScheme == .dark
+            ? UIColor(white: 1.0, alpha: 0.22)
+            : UIColor(white: 0.0, alpha: appTheme.isDefault ? 0.07 : 0.08)
         let thumbShadowUIColor: UIColor = colorScheme == .dark
-            ? UIColor(white: 0.0, alpha: 0.28)
-            : UIColor(white: 0.0, alpha: 0.08)
+            ? UIColor(white: 0.0, alpha: 0.34)
+            : UIColor(white: 0.0, alpha: appTheme.isDefault ? 0.10 : 0.12)
 
         ZStack(alignment: .leading) {
             // Pure UIKit render-server GPU sliding thumb (`CASpringAnimation` on
