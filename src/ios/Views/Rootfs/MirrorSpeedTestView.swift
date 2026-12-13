@@ -21,11 +21,7 @@ struct MirrorsSectionView: View {
                 Label {
                     Text(AppLocalized("Detect Fast Mirrors"))
                 } icon: {
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.white)
-                        .frame(width: 21, height: 21)
-                        .background(.orange, in: Circle())
+                    NagramSettingsIconBadge(systemName: "bolt.fill", color: .orange)
                 }
             }
             .disabled(vm.isTesting)
@@ -40,11 +36,7 @@ struct MirrorsSectionView: View {
                     MirrorCategoryDetailView(category: category)
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: category.systemImage)
-                            .font(.system(size: 9))
-                            .foregroundStyle(.white)
-                            .frame(width: 21, height: 21)
-                            .background(category.iconColor, in: Circle())
+                        NagramSettingsIconBadge(systemName: category.systemImage, color: category.iconColor)
                         Text(category.displayName)
                         Spacer()
                         if vm.isActive(for: category),
@@ -139,11 +131,7 @@ struct MirrorCategoryDetailView: View {
                     Label {
                         Text(AppLocalized("Test Speed"))
                     } icon: {
-                        Image(systemName: "bolt.fill")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.white)
-                            .frame(width: 21, height: 21)
-                            .background(.orange, in: Circle())
+                        NagramSettingsIconBadge(systemName: "bolt.fill", color: .orange)
                     }
                 }
                 .disabled(vm.isTesting)

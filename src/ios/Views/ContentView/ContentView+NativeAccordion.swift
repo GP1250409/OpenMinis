@@ -10,6 +10,7 @@ extension ContentView {
         let title = UIFont.systemFont(ofSize: accordionFontSettings.scaledApp(16), weight: .semibold).lineHeight
         let subtitle = UIFont.systemFont(ofSize: accordionFontSettings.scaledApp(14)).lineHeight
         let rowHeight = CompactSidebarRowMetrics.sessionHeight(title: title, subtitle: subtitle)
+        let folderRowHeight = CompactSidebarRowMetrics.folderMemberHeight(title: title, subtitle: subtitle)
         let items: [AccordionRenderSection] = groups.enumerated().map { index, group in
             var group = group
             group.hiddenMatchCount = group.accordionHiddenCount
@@ -27,7 +28,7 @@ extension ContentView {
                 : (group.showsUnreadHeader || index > 0 || group.label == "Pinned" || group.label == "Recent")
             return AccordionRenderSection(group: group, members: members,
                 geometry: AccordionSectionGeometry(id: group.id, folderID: group.folderId,
-                    count: members.count, rowHeight: rowHeight,
+                    count: members.count, rowHeight: folder ? folderRowHeight : rowHeight,
                     labelHeight: hasLabel ? 32 : 0,
                     headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0,
                     footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0,

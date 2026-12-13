@@ -274,6 +274,11 @@ struct AIChatView: View {
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @Environment(\.dismiss) private var dismiss
     @State var inputFocused: Bool = false
+    /// True while the software keyboard is animating down on iPhone so the
+    /// compact composer begins shrinking smoothly in lockstep with the keyboard
+    /// instead of waiting up to ~500ms for UIKit's late `textViewDidEndEditing`
+    /// (e.g. `UIScrollView.keyboardDismissMode = .onDrag`) and snapping abruptly.
+    @State var composerKeyboardHiding: Bool = false
     /// [MOD composer-compact-20261210] What the composer looked like when its
     /// model capsule opened the SHARED picker sheet (`showModelPicker`), so the
     /// dismissal can put the keyboard and the caret back. Nil when the sheet
@@ -885,6 +890,12 @@ struct AIChatView: View {
                         // [UI-261025-06] verticalBarComposerOffset: also in voice mode.
                         .offset(y: verticalBarComposerOffset)
                         .animation(.easeInOut(duration: 0.2), value: verticalBarComposerOffset)
+                        .animation(
+                            composerCompactEnabled && !UIAccessibility.isReduceMotionEnabled
+                                ? .spring(response: 0.28, dampingFraction: 0.94)
+                                : nil,
+                            value: composerCompactState.isEditingLayout
+                        )
                         // [T-p1-delegate-task] Hosted on the stable VStack, not on
                         // the capsule itself: the capsule unmounts the moment the
                         // helper finishes, which would yank an open sheet away.
@@ -1117,12 +1128,12 @@ struct AIChatView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         // [FIX-261107-16] Say the bar is visible instead of leaving it to
-        // SwiftUI's automatic choice. In the iPad / wide layout this page is
-        // the ROOT of the detail column, and a root whose toolbar resolves to
-        // nothing gets its bar hidden on a presentation event and never shown
-        // again - the trap HelperSheet's transcript page pins the same way
-        // (T-agent-transcript-navbar-lost). A pushed chat shows it anyway.
-        .toolbar(.visible, for: .navigationBar)
+        // SwiftUI's automatic choice when the system bar owns the chrome (iPad /
+        // wide layout, iOS 26+, or legacy glass OFF). When the legacy fixed chat
+        // chrome owns the top bar on compact iOS 16–25, keep the system bar
+        // explicitly `.hidden` so pushing into chat never flashes native `< Back`
+        // or pushes the fixed glass capsules down by 44pt.
+        .toolbar(usesFixedChatChrome ? .hidden : .visible, for: .navigationBar)
         // [T-ios-navbar-toolbar-host] The ENTIRE toolbar now lives inside an
         // equatable-gated host child. Root cause of the mid-streaming "..."
         // menu refresh (4th attempt, this one from instrumentation): with
@@ -2037,6 +2048,7 @@ struct AIChatView: View {
             // with the keyboard. Releasing the responder at the source is correct
             // and is a no-op when nothing is focused.
             inputFocused = false
+            composerKeyboardHiding = false
             let keyWindow = UIApplication.shared.connectedScenes
                 .compactMap { $0 as? UIWindowScene }
                 .flatMap(\.windows)
@@ -2083,9 +2095,27 @@ struct AIChatView: View {
         // [FIX-261027-32] The composer focused again: its keyboard is coming
         // back and must be avoided, whatever the send released.
         .onChange(of: inputFocused) { focused in
+            if composerKeyboardHiding {
+                composerKeyboardHiding = false
+            }
             if sendReleasedKeyboardRoom,
                ComposerKeyboardRules.endKeyboardRoomRelease(inputFocused: focused, elapsed: 0) {
                 sendReleasedKeyboardRoom = false
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+            guard composerCompactEnabled, inputFocused, !voiceInputActive,
+                  !composerKeyboardHiding else { return }
+            let rawDuration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.26
+            let duration = min(max(rawDuration, 0.22), 0.32)
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: duration)) {
+                composerKeyboardHiding = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            guard composerKeyboardHiding else { return }
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .spring(response: 0.28, dampingFraction: 0.94)) {
+                composerKeyboardHiding = false
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in

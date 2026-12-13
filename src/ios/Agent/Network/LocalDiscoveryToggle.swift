@@ -24,18 +24,13 @@ struct LocalDiscoveryToggle: View {
     }
 }
 
-/// The 21pt white-on-colour circle the rest of Settings uses (`settingsRow` in
-/// SettingsSheet, `settingsIcon` in CloudSyncSettingsView), so these pages
-/// look like the Settings rows that open them.
+/// Unified Settings icon badge used by Settings › Network rows and subpages,
+/// matching `settingsRow` in `SettingsSheet` (`29×29pt` continuous rounded square).
 struct NetworkIcon: View {
     let symbol: String
     let color: Color
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 9))
-            .foregroundStyle(.white)
-            .frame(width: 21, height: 21)
-            .background(color, in: Circle())
+        NagramSettingsIconBadge(systemName: symbol, color: color)
     }
 }

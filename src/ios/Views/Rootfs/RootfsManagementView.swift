@@ -62,11 +62,7 @@ struct RootfsManagementView: View {
                         Label {
                             Text("Browse Files")
                         } icon: {
-                            Image(systemName: "folder.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.blue, in: Circle())
+                            NagramSettingsIconBadge(systemName: "folder.fill", color: .blue)
                         }
                     }
                     #if os(macOS)
@@ -104,11 +100,7 @@ struct RootfsManagementView: View {
                         Label {
                             Text("Install Rootfs")
                         } icon: {
-                            Image(systemName: "arrow.down.circle.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.green, in: Circle())
+                            NagramSettingsIconBadge(systemName: "arrow.down.circle.fill", color: .green)
                         }
                     }
                     .disabled(viewModel.isProcessing)
@@ -117,11 +109,7 @@ struct RootfsManagementView: View {
                         Label {
                             Text("Reset Rootfs")
                         } icon: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.orange, in: Circle())
+                            NagramSettingsIconBadge(systemName: "arrow.clockwise", color: .orange)
                         }
                     }
                     .disabled(viewModel.isProcessing)
@@ -130,11 +118,7 @@ struct RootfsManagementView: View {
                         Label {
                             Text("Reset & Backup User Data")
                         } icon: {
-                            Image(systemName: "archivebox.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.indigo, in: Circle())
+                            NagramSettingsIconBadge(systemName: "archivebox.fill", color: .indigo)
                         }
                     }
                     .disabled(viewModel.isProcessing)
@@ -145,11 +129,7 @@ struct RootfsManagementView: View {
                         Label {
                             Text("Restore User Data")
                         } icon: {
-                            Image(systemName: "arrow.up.circle.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white)
-                                .frame(width: 21, height: 21)
-                                .background(.teal, in: Circle())
+                            NagramSettingsIconBadge(systemName: "arrow.up.circle.fill", color: .teal)
                         }
                     }
                     .disabled(viewModel.isProcessing || !viewModel.isInstalled)

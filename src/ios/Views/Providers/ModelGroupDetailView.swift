@@ -266,13 +266,7 @@ struct ModelGroupDetailView: View {
                     }
                 )) {
                     HStack {
-                        Image("ThinkingIcon")
-                            .resizable()
-                            .renderingMode(.template)
-                            .foregroundStyle(.white)
-                            .frame(width: 11, height: 11)
-                            .frame(width: 21, height: 21)
-                            .background(.purple, in: Circle())
+                        NagramSettingsAssetIconBadge(assetName: "ThinkingIcon", color: .purple)
                         Text("Enable Reasoning")
                     }
                 }
@@ -550,11 +544,7 @@ struct ModelGroupDetailView: View {
     // MARK: - Settings Icon
 
     private func settingsIcon(_ systemName: String, color: Color) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 9))
-            .foregroundStyle(.white)
-            .frame(width: 21, height: 21)
-            .background(color, in: Circle())
+        NagramSettingsIconBadge(systemName: systemName, color: color)
     }
 
     // MARK: - Actions

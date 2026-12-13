@@ -108,11 +108,7 @@ struct NetworkMountEditorView: View {
                     selectBackend(b)
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: b.icon)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 28, height: 28)
-                            .background(backend?.type == b.type ? Color.blue : Color.gray, in: Circle())
+                        NagramSettingsIconBadge(systemName: b.icon, color: backend?.type == b.type ? .blue : .gray)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AppLocalized(String.LocalizationValue(b.title))).foregroundStyle(.primary)
                             Text(AppLocalized(String.LocalizationValue(b.subtitle)))

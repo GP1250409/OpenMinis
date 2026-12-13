@@ -605,11 +605,7 @@ private struct SettingsActionIcon: View {
     let color: Color
 
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 9))
-            .foregroundStyle(.white)
-            .frame(width: 21, height: 21)
-            .background(color, in: Circle())
+        NagramSettingsIconBadge(systemName: systemImage, color: color)
     }
 }
 

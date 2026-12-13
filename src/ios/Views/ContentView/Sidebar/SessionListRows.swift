@@ -73,8 +73,8 @@ struct SessionStackRow: View {
                 isSuspended: isSuspended,
                 highlightQuery: highlightQuery,
                 matchSnippet: matchSnippet,
-                topInset: SessionRowInsets.top(inFolder: inFolder),
-                bottomInset: SessionRowInsets.bottom(inFolder: inFolder, isLast: isLastInFolder),
+                topInset: SessionRowInsets.top(inFolder: inFolder, compactSidebar: compactSidebar),
+                bottomInset: SessionRowInsets.bottom(inFolder: inFolder, isLast: isLastInFolder, compactSidebar: compactSidebar),
                 unreadSource: unreadSource
             )
             // [T-ios-session-list-equatable-jank] Gate parent-driven re-eval on
@@ -348,14 +348,22 @@ extension ChatSession {
 }
 
 /// [PAR-261022-01] A row's space above and below the avatar (see
-/// `SessionRow.topInset`): the avatar sits 10pt from its fill on the left,
-/// top and bottom alike, loose or in a group card.
+/// `SessionRow.topInset`): keeps inter-avatar vertical spacing identical inside
+/// expanded folder cards and outside in ungrouped sections.
 enum SessionRowInsets {
-    static func top(inFolder: Bool) -> CGFloat { inFolder ? 10 : 12 }
-    /// The last member's 4 extra is the card's bottom gutter
+    static func top(inFolder: Bool, compactSidebar: Bool = false) -> CGFloat {
+        if compactSidebar {
+            return inFolder ? CompactSidebarRowMetrics.folderMemberVerticalInset : CompactSidebarRowMetrics.normalRowVerticalInset
+        }
+        return 12
+    }
+    /// The last member's 4 extra (non-compact List) is the card's bottom gutter
     /// (`FolderMemberRowBackground` ends 4pt above the row).
-    static func bottom(inFolder: Bool, isLast: Bool) -> CGFloat {
-        inFolder ? (isLast ? 14 : 10) : 12
+    static func bottom(inFolder: Bool, isLast: Bool, compactSidebar: Bool = false) -> CGFloat {
+        if compactSidebar {
+            return inFolder ? CompactSidebarRowMetrics.folderMemberVerticalInset : CompactSidebarRowMetrics.normalRowVerticalInset
+        }
+        return inFolder ? (isLast ? 16 : 12) : 12
     }
 }
 

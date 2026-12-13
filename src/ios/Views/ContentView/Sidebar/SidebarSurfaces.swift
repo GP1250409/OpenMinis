@@ -364,12 +364,21 @@ enum CompactSidebarRowMetrics {
     static let folderContentInset: CGFloat = 4
     static let folderOuterGap: CGFloat = 4
     static let sessionRowSpacing: CGFloat = 2 * folderOuterGap
+    /// Vertical inset for session rows inside an expanded folder card:
+    /// `normalRowVerticalInset + sessionRowSpacing / 2` (`8pt`), so adjacent
+    /// folder-member avatars sit `16pt` apart (`8 + 0 + 8`), matching loose
+    /// rows (`4 + 8 + 4`) while keeping `rowSpacing = 0` for seamless card walls.
+    static let folderMemberVerticalInset: CGFloat = normalRowVerticalInset + sessionRowSpacing / 2
     static let folderEdgeWidth: CGFloat = 1
     static let folderCardHeight = icon + 2 * folderContentInset
     static let folderHeaderHeight = folderCardHeight + folderOuterGap
 
     static func sessionHeight(title: CGFloat, subtitle: CGFloat) -> CGFloat {
         ceil(max(icon, title + textGap + subtitle) + 2 * normalRowVerticalInset)
+    }
+
+    static func folderMemberHeight(title: CGFloat, subtitle: CGFloat) -> CGFloat {
+        ceil(max(icon, title + textGap + subtitle) + 2 * folderMemberVerticalInset)
     }
 
     static func sideInset(compact: Bool) -> CGFloat { compact ? folderSideInset : 6 }

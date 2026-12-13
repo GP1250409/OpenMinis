@@ -52,9 +52,10 @@ check("the terminal cover's onDismiss bumps the epoch",
 check("the toolbar host is still gated by its key",
       chat.contains("ChatToolbarHost(key: chatToolbarKey,") && chat.contains(".equatable()"))
 check("DEBUG diff names the field", host.contains("diffs.append(\"overlayCloseEpoch\")"))
-check("chat pins the navigation bar visible",
+check("chat pins the navigation bar visible when not using fixed glass chrome",
       chat.contains(".navigationBarTitleDisplayMode(.inline)\n        // [FIX-261107-16]")
-        && chat.contains(".toolbar(.visible, for: .navigationBar)"))
+        && (chat.contains(".toolbar(.visible, for: .navigationBar)")
+            || chat.contains(".toolbar(usesFixedChatChrome ? .hidden : .visible, for: .navigationBar)")))
 
 print("[2] the epoch breaks the equatable gate")
 // Copy of how ChatToolbarHost decides to re-run: synthesized Equatable on the

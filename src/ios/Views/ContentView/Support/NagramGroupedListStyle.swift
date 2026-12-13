@@ -347,10 +347,12 @@ enum NagramGroupedListStyler {
     private final class RearCorner {
         weak var layer: CALayer?
         let original: CGFloat
-        let applied: CGFloat
+        let originalCurve: CALayerCornerCurve
+        var applied: CGFloat
         init(_ layer: CALayer, target: CGFloat) {
             self.layer = layer
             original = layer.cornerRadius
+            originalCurve = layer.cornerCurve
             applied = target
         }
     }
@@ -361,7 +363,7 @@ enum NagramGroupedListStyler {
         var didApplyConcentricTopInset: Bool = false
         var rearCorners: [RearCorner] = []
         var settled = false
-
+        var isDismissing = false
 
         init(originalRadius: CGFloat?, originalAdditionalTopInset: CGFloat) {
             self.originalRadius = originalRadius
@@ -461,6 +463,12 @@ enum NagramGroupedListStyler {
             on: UISheetPresentationController.self,
             original: #selector(UIPresentationController.containerViewWillLayoutSubviews),
             swizzled: #selector(UISheetPresentationController.nagramGrouped_containerViewWillLayoutSubviews),
+            from: UISheetPresentationController.self
+        )
+        swizzleInstanceMethod(
+            on: UISheetPresentationController.self,
+            original: #selector(UIPresentationController.containerViewDidLayoutSubviews),
+            swizzled: #selector(UISheetPresentationController.nagramGrouped_containerViewDidLayoutSubviews),
             from: UISheetPresentationController.self
         )
         swizzleInstanceMethod(
@@ -1114,31 +1122,199 @@ enum NagramGroupedListStyler {
         return target / scale
     }
 
-    static func refreshRearIfSettled(_ sheet: UISheetPresentationController) {
-        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup,
-              backup.settled else { return }
-        settleRear(sheet, visible: true)
+    /// Pure decision helper for live-transition rear-corner retargeting:
+    /// returns `true` when an active non-additive `"cornerRadius"` animation is
+    /// still aiming at a different radius (e.g. UIKit's 10pt default) and should
+    /// be retargeted in place while preserving its native `fromValue` and spring
+    /// physics.
+    static func shouldRetargetRearCornerAnimation(
+        existingTo: CGFloat?,
+        modelRadius: CGFloat,
+        target: CGFloat
+    ) -> Bool {
+        if let existingTo {
+            return abs(existingTo - target) > 0.01
+        }
+        return abs(modelRadius - target) > 0.01
     }
 
-    static func settleRear(_ sheet: UISheetPresentationController, visible: Bool) {
-        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
-        backup.settled = visible
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        if !visible {
-            for entry in backup.rearCorners {
-                if let layer = entry.layer, abs(layer.cornerRadius - entry.applied) < 0.01 {
-                    layer.cornerRadius = entry.original
-                }
-            }
-            backup.rearCorners.removeAll()
-            return
+    /// Computes retargeted `(from, to)` values for BOTH non-additive and
+    /// additive (`UIViewPropertyAnimator` / `CASpringAnimation`) `"cornerRadius"`
+    /// animations, preserving the visible starting radius while moving the
+    /// destination directly to `target` with zero snap. Returns `nil` when the
+    /// animation already targets `target`.
+    static func retargetRearCornerAnimationValues(
+        isAdditive: Bool,
+        existingFrom: CGFloat?,
+        existingTo: CGFloat?,
+        modelRadius: CGFloat,
+        presentationRadius: CGFloat?,
+        target: CGFloat
+    ) -> (from: CGFloat, to: CGFloat)? {
+        if isAdditive {
+            let oldToDelta = existingTo ?? 0
+            guard abs((modelRadius + oldToDelta) - target) > 0.01 else { return nil }
+            let startVisible = existingFrom.map { modelRadius + $0 }
+                ?? presentationRadius
+                ?? modelRadius
+            return (from: startVisible - target, to: 0)
         }
+        guard shouldRetargetRearCornerAnimation(
+            existingTo: existingTo,
+            modelRadius: modelRadius,
+            target: target
+        ) else { return nil }
+        let startVisible = existingFrom ?? presentationRadius ?? modelRadius
+        return (from: startVisible, to: target)
+    }
+
+    /// Pure decision helper for dismissal transitions: if UIKit explicitly seeded
+    /// a dismissal `"cornerRadius"` animation (non-additive or additive) from
+    /// `original` (10pt) instead of our applied concentric radius, patch
+    /// `fromValue` so dismissal smoothly interpolates back to full-screen corners.
+    static func patchedDismissalFromValue(
+        isAdditive: Bool = false,
+        existingFrom: CGFloat?,
+        modelRadius: CGFloat = 0,
+        original: CGFloat,
+        applied: CGFloat
+    ) -> CGFloat? {
+        guard let existingFrom, abs(applied - original) > 0.5 else { return nil }
+        if isAdditive {
+            let startVisible = modelRadius + existingFrom
+            guard abs(startVisible - original) < 0.5 else { return nil }
+            return applied - modelRadius
+        }
+        guard abs(existingFrom - original) < 0.5 else { return nil }
+        return applied
+    }
+
+    static func refreshRearIfSettled(_ sheet: UISheetPresentationController) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup,
+              backup.settled, !backup.isDismissing else { return }
+        syncRear(sheet, preserveAnimation: true)
+    }
+
+    static func beginRearPresentation(_ sheet: UISheetPresentationController) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
+        backup.isDismissing = false
+        backup.settled = true
+        syncRear(sheet, preserveAnimation: true)
+        sheet.presentedViewController.transitionCoordinator?.animate(alongsideTransition: { _ in
+            syncRear(sheet, preserveAnimation: true)
+        }, completion: nil)
+        DispatchQueue.main.async { [weak sheet] in
+            guard let sheet else { return }
+            refreshRearIfSettled(sheet)
+        }
+    }
+
+    static func beginRearDismissal(_ sheet: UISheetPresentationController) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
+        backup.isDismissing = true
+        // Keep the concentric rear radius during dismissal instead of snapping
+        // back to UIKit's 10pt before the sheet slides down; if UIKit seeds a
+        // dismissal animation from 10pt, patch its `fromValue` to our applied
+        // concentric radius so it un-rounds seamlessly.
+        sheet.presentedViewController.transitionCoordinator?.animate(alongsideTransition: { _ in
+            patchDismissalRearAnimations(sheet)
+        }, completion: nil)
+        DispatchQueue.main.async { [weak sheet] in
+            guard let sheet else { return }
+            patchDismissalRearAnimations(sheet)
+        }
+    }
+
+    static func finishRearDismissal(_ sheet: UISheetPresentationController, completed: Bool) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
+        backup.isDismissing = false
+        if completed {
+            settleRear(sheet, visible: false)
+        } else {
+            backup.settled = true
+            syncRear(sheet, preserveAnimation: true)
+        }
+    }
+
+    private static func patchDismissalRearAnimations(_ sheet: UISheetPresentationController) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup,
+              backup.isDismissing else { return }
+        for entry in backup.rearCorners {
+            guard let layer = entry.layer, let keys = layer.animationKeys() else { continue }
+            for key in keys {
+                guard let anim = layer.animation(forKey: key) as? CABasicAnimation,
+                      anim.keyPath == "cornerRadius",
+                      let fromNum = anim.fromValue as? NSNumber,
+                      let patchedFrom = patchedDismissalFromValue(
+                        isAdditive: anim.isAdditive,
+                        existingFrom: CGFloat(fromNum.doubleValue),
+                        modelRadius: layer.cornerRadius,
+                        original: entry.original,
+                        applied: entry.applied
+                      ),
+                      let copy = anim.copy() as? CABasicAnimation else { continue }
+                copy.fromValue = patchedFrom
+                layer.add(copy, forKey: key)
+            }
+        }
+    }
+
+    private static func applyRearCornerRadius(
+        _ target: CGFloat,
+        to layer: CALayer,
+        preserveAnimation: Bool
+    ) {
+        var retargeted = false
+        if preserveAnimation, let keys = layer.animationKeys() {
+            for key in keys {
+                guard let anim = layer.animation(forKey: key) as? CABasicAnimation,
+                      anim.keyPath == "cornerRadius" else { continue }
+                let existingFrom = (anim.fromValue as? NSNumber).map { CGFloat($0.doubleValue) }
+                let existingTo = (anim.toValue as? NSNumber).map { CGFloat($0.doubleValue) }
+                guard let retargetedValues = retargetRearCornerAnimationValues(
+                    isAdditive: anim.isAdditive,
+                    existingFrom: existingFrom,
+                    existingTo: existingTo,
+                    modelRadius: layer.cornerRadius,
+                    presentationRadius: layer.presentation()?.cornerRadius,
+                    target: target
+                ), let copy = anim.copy() as? CABasicAnimation else {
+                    retargeted = true
+                    continue
+                }
+                copy.fromValue = retargetedValues.from
+                copy.toValue = retargetedValues.to
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.cornerRadius = target
+                layer.cornerCurve = .continuous
+                CATransaction.commit()
+                layer.add(copy, forKey: key)
+                retargeted = true
+            }
+        }
+        guard !retargeted else { return }
+        if abs(layer.cornerRadius - target) > 0.01 || layer.cornerCurve != .continuous {
+            if preserveAnimation && UIView.inheritedAnimationDuration > 0 {
+                layer.cornerCurve = .continuous
+                layer.cornerRadius = target
+            } else {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.cornerRadius = target
+                layer.cornerCurve = .continuous
+                CATransaction.commit()
+            }
+        }
+    }
+
+    private static func syncRear(_ sheet: UISheetPresentationController, preserveAnimation: Bool) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
         guard LiquidGlassLegacySettings.isEnabledNow,
               UIDevice.current.userInterfaceIdiom == .phone,
               let front = sheet.presentedView, let window = front.window,
               let rear = sheet.presentingViewController.viewIfLoaded, rear.window === window,
+              !backup.isDismissing,
               !sheet.presentedViewController.isBeingDismissed else { return }
         let frontFrame = front.convert(front.bounds, to: window)
         guard frontFrame.width >= window.bounds.width - 2 else { return }
@@ -1156,12 +1332,32 @@ enum NagramGroupedListStyler {
                     window: window.bounds.width, top: frame.minY, frontTop: frontFrame.minY,
                     target: LiquidGlassSheetMetrics.cornerRadius) else { continue }
             if let entry = backup.rearCorners.first(where: { $0.layer === layer }) {
-                guard abs(r - entry.applied) < 0.5 else { continue }
+                entry.applied = r
             } else {
                 backup.rearCorners.append(RearCorner(layer, target: r))
             }
-            if abs(layer.cornerRadius - r) > 0.01 { layer.cornerRadius = r }
+            applyRearCornerRadius(r, to: layer, preserveAnimation: preserveAnimation)
         }
+    }
+
+    static func settleRear(_ sheet: UISheetPresentationController, visible: Bool) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
+        backup.settled = visible
+        if !visible {
+            backup.isDismissing = false
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            for entry in backup.rearCorners {
+                if let layer = entry.layer, abs(layer.cornerRadius - entry.applied) < 0.01 {
+                    layer.cornerRadius = entry.original
+                    layer.cornerCurve = entry.originalCurve
+                }
+            }
+            backup.rearCorners.removeAll()
+            return
+        }
+        syncRear(sheet, preserveAnimation: false)
     }
 
     private static func restoreSheetPresentationIfNeeded(_ sheet: UISheetPresentationController) {
@@ -2221,11 +2417,17 @@ private extension UISheetPresentationController {
     @objc func nagramGrouped_presentationTransitionWillBegin() {
         NagramGroupedListStyler.styleSheetPresentationIfNeeded(self)
         self.nagramGrouped_presentationTransitionWillBegin()
+        NagramGroupedListStyler.beginRearPresentation(self)
     }
 
     @objc func nagramGrouped_containerViewWillLayoutSubviews() {
         NagramGroupedListStyler.styleSheetPresentationIfNeeded(self)
         self.nagramGrouped_containerViewWillLayoutSubviews()
+        NagramGroupedListStyler.refreshRearIfSettled(self)
+    }
+
+    @objc func nagramGrouped_containerViewDidLayoutSubviews() {
+        self.nagramGrouped_containerViewDidLayoutSubviews()
         NagramGroupedListStyler.refreshRearIfSettled(self)
     }
 
@@ -2235,13 +2437,13 @@ private extension UISheetPresentationController {
     }
 
     @objc func nagramGrouped_dismissalTransitionWillBegin() {
-        NagramGroupedListStyler.settleRear(self, visible: false)
         self.nagramGrouped_dismissalTransitionWillBegin()
+        NagramGroupedListStyler.beginRearDismissal(self)
     }
 
     @objc func nagramGrouped_dismissalTransitionDidEnd(_ completed: Bool) {
         self.nagramGrouped_dismissalTransitionDidEnd(completed)
-        NagramGroupedListStyler.settleRear(self, visible: !completed)
+        NagramGroupedListStyler.finishRearDismissal(self, completed: completed)
     }
 }
 

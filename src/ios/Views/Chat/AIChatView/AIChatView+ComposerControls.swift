@@ -673,7 +673,7 @@ extension AIChatView {
     /// The compact card's layout state, resolved in one place.
     var composerCompactState: ComposerCompactState {
         ComposerCompactState.resolve(isEnabled: composerCompactEnabled,
-                                     isFocused: inputFocused,
+                                     isFocused: inputFocused && !composerKeyboardHiding,
                                      isVoiceActive: voiceInputActive)
     }
 
@@ -701,6 +701,7 @@ extension AIChatView {
                             }
                         }
                             .padding(.leading, ComposerCompactLayout.hitSlotInset)
+                            .transition(.opacity)
                     }
                 }
                 .overlay(alignment: .trailing) {
@@ -713,6 +714,7 @@ extension AIChatView {
                             }
                         }
                             .padding(.trailing, ComposerCompactLayout.hitSlotInset)
+                            .transition(.opacity)
                     }
                 }
             if state.isEditingLayout {
@@ -729,6 +731,7 @@ extension AIChatView {
                     }
                     .padding(.horizontal, ComposerCompactLayout.hitSlotInset)
                     .padding(.bottom, ComposerCompactLayout.hitSlotInset)
+                    .transition(.opacity)
             }
         }
         // Idle: the single row is centred in the 54pt stadium, so the "+" and

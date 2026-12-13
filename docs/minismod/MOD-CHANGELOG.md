@@ -119,6 +119,25 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-13 · 真机首轮实测 8 项 UI 与输入交互修复（`mod-upstream-116-integration`，父 `5b69c365`，未合入正式 `mod`）
+
+- **目的**：基于 Run `#49063729740`（`b4b52b6d`）真机实测截图与录屏，一次修复 8 项视觉与交互回归：
+  1. **分组内会话与未分组会话间距不一致**：为紧凑侧栏新增 `CompactSidebarRowMetrics.folderMemberVerticalInset = normalRowVerticalInset + sessionRowSpacing / 2`（8pt）与 `folderMemberHeight(title:subtitle:)`（默认字号 60pt），与未分组行 `52pt + 8pt rowSpacing = 60pt` 步距完全对齐，头像间距同为 16pt 且保留分组卡片无缝焊接。
+  2. **长按展开分组标题下方边框截断**：`FolderHeaderContextMenuModifier` 的 `previewInsets.bottom` 由硬编码 `4` 改为 `isExpanded ? 0 : 4`，避免展开态 `padding(.bottom, 0)` 下被多裁掉 4pt 切入图标底部。
+  3. **Sheet 底层页面圆角先保持 10pt 结束后再跳变同心圆角**：重构 `NagramGroupedListStyle.swift` 的 Sheet 底层圆角接管机制——新增 `containerViewDidLayoutSubviews` swizzle 与 `beginRearPresentation` / `beginRearDismissal` / `finishRearDismissal` / `applyRearCornerRadius` / `retargetRearCornerAnimationValues` / `patchedDismissalFromValue`，在弹出首帧即同步并原地重定目标 UIKit 的非加性/加性（`UIViewPropertyAnimator` / `CASpringAnimation`）`"cornerRadius"` 动画，同时在关闭时修补 `fromValue` 避免先回跳 10pt。
+  4. **移除分组图标圆角正方形边框线**：`FolderComposedIcon` 移除静态 `plateEdge` 描边（保留底板填充与动态 `FolderLoadingBorder` 加载环）。
+  5. **设置与网络/Rootfs/服务商/技能子页图标统一为 29×29 圆角方形**：将残留的 21×21 / 28×28 圆形图标统一迁移为 `NagramSettingsIconBadge` / `NagramSettingsAssetIconBadge`。
+  6. **聊天页顶部胶囊下移且出现原生 `< 返回`**：`AIChatView.swift` 将 `.toolbar(.visible, for: .navigationBar)` 改为 `.toolbar(usesFixedChatChrome ? .hidden : .visible, for: .navigationBar)`，紧凑 iOS 16–25 固定玻璃顶栏下彻底隐藏系统导航栏，同时保留 iPad / iOS 26+ / 玻璃关闭时的 `.visible` 保护（同步更新 `TerminalCloseToolbarTests.swift`）。
+  7. **紧凑输入框收缩动画生硬卡顿**：在 `AIChatView` 增加 `composerKeyboardHiding` 与 `composerCompactState.isEditingLayout` 弹簧动画（`.spring(response: 0.28, dampingFraction: 0.94)`）及子元素 `.transition(.opacity)`，监听 `keyboardWillHideNotification` / `keyboardWillShowNotification`（并在 `onDisappear` 清理）使输入框与键盘同步平滑收缩而非延迟 300ms 瞬切。
+  8. **点击第三方输入法收起键盘按钮需点两次**：`PastableUITextView` 覆写 `resignFirstResponder()` 立即关闭 `allowsFirstResponder = false`、`textViewDidEndEditing` 双重关闸、`hitTest` 仅在 `event?.type == .touches` 时开闸、`textViewDidBeginEditing` 同步刷新 `lastRequestedFocus` 并补充异步回写保护，阻断第三方键盘（微信输入法等）`dismissKeyboard()` 期间随紧凑输入框重排触发的 UIKit 响应链二次回弹。
+- **改动文件**：
+  - 分组间距、预览与图标：`SidebarSurfaces.swift`、`ContentView+NativeAccordion.swift`、`SessionListRows.swift`、`SessionRow.swift`、`ContentView+SectionHeaders.swift`、`scripts/accordion-tests/FolderAppearanceTests.swift`。
+  - Sheet 底层圆角重定目标：`NagramGroupedListStyle.swift`、`scripts/mod_sheet_readback_regression.py`。
+  - 设置子页图标统一：`LocalDiscoveryToggle.swift`、`ContainerDnsSettingsView.swift`、`RootfsManagementView.swift`、`MirrorSpeedTestView.swift`、`ModelGroupDetailView.swift`、`ShadowVoiceProviderDetailView.swift`、`SkillsManagementView.swift`、`NetworkMountEditorView.swift`。
+  - 聊天顶栏与输入框：`AIChatView.swift`、`AIChatView+ComposerControls.swift`、`ChatInputBar.swift`、`TerminalCloseToolbarTests.swift`。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：17 份非脚本改动 Swift 文件全部通过 Swift 5 与 Swift 6 `-frontend -parse -enable-bare-slash-regex`；`mod_sheet_readback_regression.py`（新增非加性/加性重定目标与关闭修补用例）、`nagram_optics_menu_regression.py`（118 项）、`bundle_identity_check.py`（4 目标 14 项）、`sidebar_recent_regression.py`（56+42）、`toolfold_fixture_lint.py`、`mod_stability_regression.py`、手风琴 Python 子脚本与 14 份切片解析、`TerminalCloseToolbarTests`、`AppearanceSecondarySettingsTests`、`SendButtonReturnModeMenuTests` 全部通过；待推送后触发 `build-ios.yml`（`scope=full`）做 macOS/Simulator 全量验证与出包。
+
 ### 2026-12-13 · 记录 1.16 集成全量 CI 绿包验收（`mod-upstream-116-integration`，仅文档提交，父 `b4b52b6d`，未合入正式 `mod`）
 
 - **目的**：补记源码提交 `b4b52b6d` 的全量 macOS CI 构建结果，不改任何构建源码。

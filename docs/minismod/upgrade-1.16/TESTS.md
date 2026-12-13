@@ -70,3 +70,23 @@ Swift 5/6 parse（bare slash）；拆跑原始生成片段、逻辑输出回输�
   - 五轮 Run `49054947322`（`886f7ad1`）：步骤 1–15、步骤 16 `MINISMOD_REGRESSION_PASS 10` 及手风琴前 3 项子脚本全通过；`minismod_accordion_regression.py` 编译 26 份真实 UIKit 源码时检出唯一真实生产代码编译缺口——Mod 独有文件 `ChatFixedChromeHost.swift` 的 `placeholderKey` 缺少 1.16 `ChatToolbarKey.overlayCloseEpoch`。已补齐 `overlayCloseEpoch: 0` 并排查全部 43 份 Mod 独有 Swift 文件，本地校验通过后重触发 macOS CI。
   - 六轮 Run `49056760361`（`2da970b7`，`scope=full`）：步骤 1–24 全绿（含步骤 9–16、18–20 全部回归，步骤 21 25 项 `aot-bd14aa62` 校验，步骤 22 全量编译 `lame`/`ffmpeg`/`ish`+`libish_aot.a`/`alpine-rootfs`/`rclone`，步骤 23 发布预编译原生依赖缓存 Release `native-deps-1b6045e5468b660a`；注：步骤 17 `Thinking & list transaction` 按 `ci_validation_scope.py` 默认 `full` 模式 `not_in_default_full_workflow` 设计跳过，与 `cf87b36` 一致）。步骤 25 `Build app` 报 27 处编译错：1 处 `BrowserSheetView.swift:614` 缺 `tabLabel(for:)`；26 处系 GitHub 托管 `macos-latest`（Xcode 26.6 / iPhoneOS 26.5 SDK）缺少上游 1.16 的 iOS 27.0/27.1 iPhone Duo API。已恢复 `tabLabel(for:)`、为 5 文件 14 处引用添加 `#if !NO_IOS27_SDK` 守卫并在 `build-ios.yml` 自动按 SDK 主版本注入 `NO_IOS27_SDK`；本地双模式 Swift 5/6 解析、守卫扫描（`matches=14 unguarded=0`）、浏览器阅读/标签回归（436+27）、`TerminalCloseToolbarTests`、Nagram 118 项接线与身份门禁全绿，重触发 macOS CI。
   - 七轮 Run `49063729740`（`b4b52b6d`，`scope=full`，`macos-latest`）：**全量绿包通过（`completed/success`）**！`BUNDLE_ID_SOURCE_PASS targets=4 legacy_entries=14`；`PREBUILT_DEPS_HIT tag=native-deps-1b6045e5468b660a size=70825452 sha256=7ac1e58e0a5b`；步骤 9–16、18–20 全部 macOS/Simulator 回归通过（步骤 17 按 `full` 默认配置跳过）；步骤 25 `[SDK] iPhoneOS SDK 26.5 < 27.0: passing NO_IOS27_SDK guard for iOS 27 Duo APIs` → `** BUILD SUCCEEDED **`；步骤 26 打包 `Minis-mod-unsigned.ipa`（147,900,473 字节）；步骤 27 `BUNDLE_ID_IPA_PASS signed=False`（`com.minismod` / `AgentWidget` / `FileProvider` / `ShareExtension` 四目标全通过）；上传工件 `Minis-mod-unsigned`（146,822,310 字节）与 `mod-validation-logs`（108,374,381 字节）。仍待用户安排隔离数据迁移演练与真机验收（本轮不代表真机实测通过）。
+
+## 2026-12-13 · 真机首轮反馈 8 项 UI 与输入交互修复（Linux 本地全门禁）
+- **修复范围**：
+  1. 分组内会话与未分组会话间距对齐（`CompactSidebarRowMetrics.folderMemberVerticalInset = 8pt` / `folderMemberHeight = 60pt`）。
+  2. 长按展开分组标题下方边框截断（`FolderHeaderContextMenuModifier` `previewInsets.bottom = isExpanded ? 0 : 4`）。
+  3. Sheet 底层页面圆角弹出与关闭全程动画原地重定目标（`NagramGroupedListStyle.swift` `containerViewDidLayoutSubviews`、`beginRearPresentation` / `beginRearDismissal` / `finishRearDismissal`、`retargetRearCornerAnimationValues` 同时支持非加性与加性 `CABasicAnimation`/`CASpringAnimation`、`patchedDismissalFromValue`）。
+  4. 移除分组圆角正方形图标静态边框线（`FolderComposedIcon` 去 `plateEdge` 描边，保留填充与加载环）。
+  5. 设置与网络/Rootfs/服务商/技能子页图标统一为 29×29 圆角方形（`NagramSettingsIconBadge` / `NagramSettingsAssetIconBadge`）。
+  6. 聊天页固定玻璃顶栏隐藏系统导航栏（`.toolbar(usesFixedChatChrome ? .hidden : .visible, for: .navigationBar)`），消除顶栏胶囊下移与 `< 返回` 闪现。
+  7. 紧凑输入框随键盘平滑收缩（`composerKeyboardHiding` + `keyboardWillHideNotification`/`keyboardWillShowNotification` + `isEditingLayout` 弹簧动画与子元素 `.transition(.opacity)`）。
+  8. 点击第三方输入法收起键盘按钮一次彻底收起（`PastableUITextView.resignFirstResponder()` 立即置 `allowsFirstResponder = false`、`textViewDidEndEditing` 双重关闸、`hitTest` 仅 `event?.type == .touches` 开闸、`textViewDidBeginEditing` 同步 `lastRequestedFocus` 与异步写回保护）。
+- **本地验证**：
+  - 全部 17 份非脚本改动 Swift 文件通过 Swift 5 与 Swift 6 `-frontend -parse -enable-bare-slash-regex`。
+  - `scripts/mod_sheet_readback_regression.py`：PASS（几何 + 非加性/加性重定目标 + 关闭修补 + 回读/选区/IME）。
+  - `scripts/nagram_optics_menu_regression.py` (`check_wiring_contracts`)：PASS（`checks=118`）。
+  - `scripts/bundle_identity_check.py`：PASS（`targets=4 legacy_entries=14`）。
+  - `scripts/sidebar_recent_regression.py`：PASS（`56+42`）；`scripts/toolfold_fixture_lint.py`：PASS（`files=5 failed=0`）；`scripts/mod_stability_regression.py`：PASS。
+  - 手风琴 `fixed_pop`（52）/ `home_settings_tap`（15）/ `chat_back_reliability`（15）/ `TITLE_GLYPH_REMOVAL_OK` + 14 份切片 Swift 5 解析：PASS。
+  - `TerminalCloseToolbarTests`、`AppearanceSecondarySettingsTests`、`SendButtonReturnModeMenuTests`：ALL PASSED。
+- **待 CI 与真机复验**：推送 `mod-upstream-116-integration` 并触发 `build-ios.yml`（`scope=full`）完成 macOS/Simulator 实测与出包，随后由用户真机逐项复验上述 8 项修复。

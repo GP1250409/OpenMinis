@@ -93,15 +93,6 @@ struct FolderComposedIcon: View {
     @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
 
-    private var plateEdge: Color {
-        guard !appTheme.isDefault else { return .clear }
-        return Color(SidebarFolderPalette.iconEdge(
-            appTheme.cardEdgeUIColor, plate: appTheme.controlFillUIColor,
-            card: appTheme.secondaryBgUIColor, page: appTheme.pageBgUIColor,
-            traits: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
-        ))
-    }
-
     static func cells(_ n: Int) -> [(x: CGFloat, y: CGFloat, side: CGFloat)] {
         let pad: CGFloat = 4, gap: CGFloat = 2
         let inner = 44 - 2 * pad
@@ -125,7 +116,6 @@ struct FolderComposedIcon: View {
                 .overlay {
                     if darkerBackground {
                         shape.fill(.black.opacity(0.06))
-                        if !appTheme.isDefault { shape.strokeBorder(plateEdge, lineWidth: 1) }
                     }
                 }
             if glyphs.isEmpty {
@@ -340,13 +330,14 @@ struct SessionRow: View, Equatable {
          isSuspended: Bool? = nil,
          highlightQuery: String? = nil,
          matchSnippet: String? = nil,
-         topInset: CGFloat = 12,
-         bottomInset: CGFloat = 12,
+         topInset: CGFloat? = nil,
+         bottomInset: CGFloat? = nil,
          unreadSource: UnreadPartition.Source? = nil) {
+        let defaultInset: CGFloat = compactSidebar ? CompactSidebarRowMetrics.normalRowVerticalInset : 12
         self.session = session
         self.compactSidebar = compactSidebar
-        self.topInset = topInset
-        self.bottomInset = bottomInset
+        self.topInset = topInset ?? defaultInset
+        self.bottomInset = bottomInset ?? defaultInset
         self.unreadSource = unreadSource
         self.isHighlighted = isHighlighted
         self.isActiveOverride = isActive
@@ -590,8 +581,8 @@ struct SessionRow: View, Equatable {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, compactSidebar ? CompactSidebarRowMetrics.normalRowVerticalInset : topInset)
-        .padding(.bottom, compactSidebar ? CompactSidebarRowMetrics.normalRowVerticalInset : bottomInset)
+        .padding(.top, topInset)
+        .padding(.bottom, bottomInset)
         .contentShape(Rectangle())
         // [FEAT-261024-04] The one-off highlight of a mirror row that just
         // landed in the Unread section.

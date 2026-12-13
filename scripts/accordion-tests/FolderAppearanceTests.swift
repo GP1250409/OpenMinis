@@ -101,12 +101,15 @@ extension AccordionTestApp {
               && rows.allSatisfy { $0.height == 52 }, "52pt session frames have 8pt between them")
         check(sessions.fullHeight == 172 && sessions.rowStride - m.icon == 2 * m.folderContentInset + 2 * m.folderOuterGap,
               "no trailing gap; avatar separation matches the folder squares")
-        let folder = AccordionSectionGeometry(id: "folder", folderID: "folder", count: 2, rowHeight: rowHeight,
+        let folderRowHeight = m.folderMemberHeight(title: 20, subtitle: 17)
+        let folder = AccordionSectionGeometry(id: "folder", folderID: "folder", count: 2, rowHeight: folderRowHeight,
                                               labelHeight: 0, headerHeight: m.folderHeaderHeight,
                                               footerHeight: m.folderOuterGap, cardSideInset: m.folderSideInset,
                                               cardTopInset: m.folderOuterGap, lastMemberBottomInset: 0)
+        check(folder.rowStride == sessions.rowStride && folderRowHeight == 60,
+              "expanded folder member stride matches loose session row stride")
         check(folder.liveCardRect(width: 390, headerY: 20, reveal: 0) == CGRect(x: 12, y: 24, width: 366, height: 52)
-              && folder.liveCardRect(width: 390, headerY: 20, reveal: 1) == CGRect(x: 12, y: 24, width: 366, height: 156),
+              && folder.liveCardRect(width: 390, headerY: 20, reveal: 1) == CGRect(x: 12, y: 24, width: 366, height: 172),
               "compact animation rect matches the outer border at both ends")
         let rect = CGRect(x: 0, y: 0, width: 390, height: 52)
         let lifted = FolderLiftPreviewShape(compactSidebar: true).path(in: rect).boundingRect

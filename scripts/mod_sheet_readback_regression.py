@@ -38,8 +38,29 @@ for w in [358.0,364.0,375.0] {
 for w in [100.0,390.0,410.0] {
     precondition(Demo.rearRadius(width:390,rendered:w,window:390,top:18,frontTop:28,target:38)==nil)
 }
-print("PASS: rear geometry, manual read, selection, editing, IME")
+precondition(Demo.shouldRetargetRearCornerAnimation(existingTo:nil,modelRadius:10.0,target:41.5)==true)
+precondition(Demo.shouldRetargetRearCornerAnimation(existingTo:10.0,modelRadius:10.0,target:41.5)==true)
+precondition(Demo.shouldRetargetRearCornerAnimation(existingTo:41.5,modelRadius:41.5,target:41.5)==false)
+precondition(Demo.shouldRetargetRearCornerAnimation(existingTo:nil,modelRadius:41.5,target:41.5)==false)
+let nonAdd = Demo.retargetRearCornerAnimationValues(isAdditive:false,existingFrom:47.33,existingTo:10.0,modelRadius:10.0,presentationRadius:47.33,target:41.5)!
+precondition(abs(nonAdd.from - 47.33) < 0.001 && abs(nonAdd.to - 41.5) < 0.001)
+let addBezel = Demo.retargetRearCornerAnimationValues(isAdditive:true,existingFrom:37.33,existingTo:0.0,modelRadius:10.0,presentationRadius:47.33,target:41.5)!
+precondition(abs((41.5 + addBezel.from) - 47.33) < 0.001 && abs(addBezel.to) < 0.001)
+precondition(Demo.retargetRearCornerAnimationValues(isAdditive:true,existingFrom:5.83,existingTo:0.0,modelRadius:41.5,presentationRadius:45.0,target:41.5) == nil)
+let addZero = Demo.retargetRearCornerAnimationValues(isAdditive:true,existingFrom:-10.0,existingTo:0.0,modelRadius:10.0,presentationRadius:0.0,target:41.5)!
+precondition(abs((41.5 + addZero.from) - 0.0) < 0.001 && abs(addZero.to) < 0.001)
+precondition(Demo.patchedDismissalFromValue(existingFrom:10.0,original:10.0,applied:41.5)==41.5)
+precondition(Demo.patchedDismissalFromValue(existingFrom:41.5,original:10.0,applied:41.5)==nil)
+precondition(Demo.patchedDismissalFromValue(existingFrom:nil,original:10.0,applied:41.5)==nil)
+let addDismiss = Demo.patchedDismissalFromValue(isAdditive:true,existingFrom:-37.33,modelRadius:47.33,original:10.0,applied:41.5)!
+precondition(abs((47.33 + addDismiss) - 41.5) < 0.001)
+precondition(Demo.patchedDismissalFromValue(isAdditive:true,existingFrom:-5.83,modelRadius:47.33,original:10.0,applied:41.5)==nil)
+print("PASS: rear geometry, live additive/non-additive retargeting, dismissal patching, manual read, selection, editing, IME")
 '''
+assert 'NagramGroupedListStyler.beginRearPresentation(self)' in b
+assert 'nagramGrouped_containerViewDidLayoutSubviews' in b
+assert 'NagramGroupedListStyler.beginRearDismissal(self)' in b
+assert 'NagramGroupedListStyler.finishRearDismissal(self, completed: completed)' in b
 with tempfile.TemporaryDirectory() as t:
     Path(t,'main.swift').write_text(source)
     subprocess.run(['swiftc','main.swift','-o','run'],cwd=t,check=True)

@@ -32,7 +32,7 @@ private struct FolderHeaderContextMenuModifier<NativeMenu: View>: ViewModifier {
         if usesLegacyGlassMenu {
             content
                 .modifier(LiquidGlassLongPressMenuModifier(
-                    previewInsets: EdgeInsets(top: 4, leading: sideInset, bottom: 4, trailing: sideInset),
+                    previewInsets: EdgeInsets(top: 4, leading: sideInset, bottom: isExpanded ? 0 : 4, trailing: sideInset),
                     previewCornerRadius: 16,
                     buildSections: buildGlassSections
                 ))

@@ -39,11 +39,7 @@ struct ContainerNetworkSection: View {
                     Text("DNS Mode")
                 } icon: {
                     // Same icon as the Settings > Network row that opens this page.
-                    Image(systemName: "server.rack")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.white)
-                        .frame(width: 21, height: 21)
-                        .background(.teal, in: Circle())
+                    NagramSettingsIconBadge(systemName: "server.rack", color: .teal)
                 }
             }
             if mode == .custom {

@@ -1225,6 +1225,16 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
         allowsFirstResponder && super.canBecomeFirstResponder
     }
 
+    override func resignFirstResponder() -> Bool {
+        let wasAllowed = allowsFirstResponder
+        allowsFirstResponder = false
+        let resigned = super.resignFirstResponder()
+        if !resigned {
+            allowsFirstResponder = wasAllowed
+        }
+        return resigned
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         // A direct touch is an unambiguous focus intent — open the gate before
         // UIKit's tap-to-focus runs, then let super drive the tap handling.
@@ -1282,7 +1292,8 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     // stays shut.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
-        if hit === self || (hit.map { $0.isDescendant(of: self) } ?? false) {
+        if event?.type == .touches,
+           hit === self || (hit.map { $0.isDescendant(of: self) } ?? false) {
             allowsFirstResponder = true
         }
         return hit
@@ -2922,6 +2933,7 @@ struct PastableTextView: UIViewRepresentable {
                     if activation {
                         // [FIX-261030-14] Double-tap on the landing strip.
                         pasteLog.info("[VoiceOver] composer focus from landing strip")
+                        (textView as? PastableUITextView)?.allowsFirstResponder = true
                         if !textView.isFirstResponder { textView.becomeFirstResponder() }
                         UIAccessibility.post(notification: .layoutChanged, argument: textView)
                     } else {
@@ -3166,7 +3178,16 @@ struct PastableTextView: UIViewRepresentable {
             // Focus is back (user tap or restore): no transition hold applies.
             holdFocusForTransition = false
             if !isSyncingFocus {
+                lastRequestedFocus = true
                 parent.isFocused = true
+                // Guard against SwiftUI dropping a synchronous binding write if
+                // UIKit triggered begin-editing during a layout/update pass.
+                DispatchQueue.main.async { [weak self, weak textView] in
+                    guard let self, let textView, textView.isFirstResponder,
+                          !self.isSyncingFocus, !self.parent.isFocused else { return }
+                    self.lastRequestedFocus = true
+                    self.parent.isFocused = true
+                }
             }
             // [T-ios-composer-placeholder-rotation] Focus gain is the sole
             // trigger. Fired here rather than off the `isFocused` binding
@@ -3178,6 +3199,7 @@ struct PastableTextView: UIViewRepresentable {
 
         func textViewDidEndEditing(_ textView: UITextView) {
             (textView as? PastableUITextView)?.endManualReading()
+            (textView as? PastableUITextView)?.allowsFirstResponder = false
             pasteLog.debug("[Coordinator] textViewDidEndEditing isSyncing=\(self.isSyncingFocus) forSync=\(self.isResigningForSync)")
             // [T-pop-keyboard-flash-home] Any resign the focus sync did not
             // make (SwiftUI on viewWillDisappear, endEditing, another
