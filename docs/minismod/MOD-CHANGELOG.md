@@ -119,7 +119,16 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### 2026-12-13 · 补齐 `appearance_secondary_regression.py` 的 `SettingsList.swift` 依赖（`mod-upstream-116-integration`，父 `fe60e7fb`，未合入正式 `mod`）
+### 2026-12-13 · 补齐 `minismod_regression` 侧栏桩与 `MessageListLayout` `AppLogger.fault` 桩（`mod-upstream-116-integration`，父 `abb47315`，未合入正式 `mod`）
+
+- **目的**：Run `49051994884`（`abb47315`）已通过步骤 1–15（含 `Card dark`、`Layered theme` + `appearance_secondary`、`Attachment URL`、`Status-bar scroll`、`Streaming resume`、`ShowUI interaction`、`Map` 模拟器渲染），但在步骤 16 `minismod_regression.py` 报 `cannot find 'UnreadSectionModel' in scope`（1.16 融合后 `SidebarSurfaces.swift` 末尾新增的 `RecentSectionHeaderRow` / `RecentBucketRows` 引用 `UnreadSectionModel.shared`）。同步全量静态闭包审计步骤 16–20，提前发现 `MessageListLayout.deinit`（1.16 `[INV-261109-03]`）调用的 `AppLogger.fault(_:)` 在 `genui-height-tests` 与 `thinking-transaction-tests`（被 `thinking_transaction_regression` 和 `ask_card_anchor_uikit` 共用）的 `ProductionStubs.swift` 中缺失，一并补齐，零改动生产代码。
+- **改动文件**：
+  - `scripts/minismod_regression.py`：`Pinned.swift` 切片加入最小 `UnreadSectionModel` 测试替身。
+  - `scripts/genui-height-tests/ProductionStubs.swift`、`scripts/thinking-transaction-tests/ProductionStubs.swift`：`AppLogger` 补齐 `func fault(_ m: String)`。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：`minismod_regression --generate-only`、生成切片与两份 `ProductionStubs.swift` 的 Swift 5/6 `-parse`、`ask_card_anchor_uikit --selftest`（26 项）、`toolfold_uikit_regression --source-only`、`chat_swipe_back_regression`（86 项）、`home_settings_swipe_regression`（17 项）与 `bundle_identity_check.py` 全通过；即将推送并重触发 `build-ios.yml`（`scope=full`）。
+
+### 2026-12-13 · 补齐 `appearance_secondary_regression.py` 的 `SettingsList.swift` 依赖（`mod-upstream-116-integration`，父 `fe60e7fb`，提交 `abb47315`，未合入正式 `mod`）
 
 - **目的**：修复 Run `49049892778` 中 `appearance_secondary_regression.py` 唯一剩余编译报错 `value of type 'some View' has no member 'settingsRowButton'`（1.16 `LanguageSettingsView` 调用了 `src/ios/Shared/Platform/SettingsList.swift` 中的跨平台扩展）。
 - **改动文件**：`scripts/appearance_secondary_regression.py`（加入 `SettingsList.swift`）；同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。

@@ -10,7 +10,13 @@ method=bridge[start:end].replace('private static func','static func',1)
 assert 'fadeAnimator.cancelAll()\n            textView.attributedText = attributed' in bridge
 assert 'oldPrefix.enumerateAttributes(in: range' in method
 pinned=(ios/'Views/ContentView/Sidebar/SidebarSurfaces.swift').read_text().split('// MARK: - MOD stable pinned-title presentation')[1]
-(out/'Pinned.swift').write_text('import UIKit\nimport SwiftUI\nfunc AppLocalized(_ s: String) -> String { s }\n'+pinned)
+(out/'Pinned.swift').write_text(
+    'import UIKit\nimport SwiftUI\nfunc AppLocalized(_ s: String) -> String { s }\n'
+    '@MainActor final class UnreadSectionModel: ObservableObject {\n'
+    '    static let shared = UnreadSectionModel()\n'
+    '    @Published var isCollapsed = false\n'
+    '    func toggleCollapsed() { isCollapsed.toggle() }\n'
+    '}\n' + pinned)
 (out/'Prefix.swift').write_text('import UIKit\nenum PrefixTest {\n static let nsOriginalFontKey = NSAttributedString.Key("NSOriginalFont")\n'+method+'}\n')
 (out/'main.swift').write_text('''import UIKit
 import Foundation

@@ -28,6 +28,7 @@ final class AppLogger {
     func info(_ m: String) { record("INFO", m) }
     func warning(_ m: String) { record("WARN", m) }
     func error(_ m: String) { record("ERROR", m) }
+    func fault(_ m: String) { record("FAULT", m) }
     private func record(_ level: String, _ m: String) {
         AppLogger.lock.lock()
         AppLogger.lines.append("[\(category)][\(level)] \(m)")
