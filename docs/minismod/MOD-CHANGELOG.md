@@ -119,6 +119,17 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · iOS 16 安全恢复分组方形流动边框（纯 CoreAnimation GPU 渲染，`mod-nagram-composer-focus-20261213`，父 `56a26c23`，未合入正式 `mod`）
+
+- **问题与背景**：官方 OpenMinis 1.16 在 `[FIX-261107-07]` 中为规避 iOS 16 侧边栏常驻 SwiftUI `TimelineView(.animation)` 引发的 `PropertyList` 栈溢出崩溃（`INV-261104-04`），将 `FolderLoadingBorder` 在 iOS 16 强制设为静态常亮边框（`stillOnThisOS = true`），导致 iOS 16 折叠分组卡片有运行中会话时方形边框不再流动（而头像圆环 `SpinningRing` 仍在转）。
+- **核心改动**：
+  - `src/ios/Views/ContentView/Sidebar/SessionRow.swift`：
+    - 保留 `if #available(iOS 17, *)` 门禁，确保 SwiftUI `TimelineView(.animation)` 严格仅在 iOS 17+ 运行，iOS 16 保持零 `TimelineView`、零 SwiftUI 逐帧失效（完全守住 `[FIX-261107-07]` 崩溃防线）；
+    - 为 iOS 16 新增 `FolderLoadingBorderCoreAnimationArc` + `FolderLoadingBorderCAView`：使用纯 UIKit/CoreAnimation `CAGradientLayer(type: .conic)`（起止点 `(0.5, 0.5) → (1.0, 0.5)`，透明/高亮色标 `[0.0, 0.55, 0.97, 1.0]`，尺寸取 `ceil(hypot(w, h)) + 4` 居中防旋转裁角）+ `CAShapeLayer` 连续圆角 `strokeBorder` 遮罩 + `CABasicAnimation(keyPath: "transform.rotation.z")`（1.4s 顺时针匀速循环，60–120Hz `preferredFrameRateRange`，零主线程/AttributeGraph 消耗）；
+    - 完整遵守 `accessibilityReduceMotion`（静置 `0.9` 常亮环）、`scenePhase != .active` 暂停、`didMoveToWindow` 离屏停动画、`dismantleUIView` 清理，并同步支持浅/深色外观切换与自定义 `AppTheme.accentUIColor` / `tintColorDidChange()`。
+  - 回归门禁同步更新：`src/ios/MinisTests/Standalone/IOS16PropertyListMitigationTests.swift`、`scripts/nagram_optics_menu_regression.py`（118 项接线契约）。
+- **验证状态**：`SessionRow.swift` 通过 Swift 5 & 6 `-frontend -parse`；`IOS16PropertyListMitigationTests.swift`（`swiftc` 实编 9/9）全通过；`FolderLoadingBorderTests.swift` 瓦片与边框 9/9 项全通过；`sidebar_recent_regression.py --source-only`（56 项）、`nagram_optics_menu_regression.py`（118 项）、`bundle_identity_check.py`（4/14）、`git diff --check` 全通过；推至 `mod-nagram-composer-focus-20261213` 并触发全量构建，真机待验。
+
 ### 2026-12-14 · 修复「最近」分组展开闪现置顶首条 + 用量页玻璃分段与非默认主题胶囊对比度（`mod-nagram-composer-focus-20261213`，父 `4e81ef0d`，未合入正式 `mod`）
 
 - **问题与根因**：

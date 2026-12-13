@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // MARK: - Session Row
 
@@ -167,45 +168,278 @@ struct FolderLoadingBorder: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appTheme) private var appTheme
 
     private static let period: TimeInterval = 1.4
 
-    /// [FIX-261107-07] No per-frame timeline on iOS 16.
-    private static var stillOnThisOS: Bool {
-        if #available(iOS 17, *) { return false }
-        return true
+    private var resolvedIOS16UIColor: UIColor {
+        if color == .accentColor && !appTheme.isDefault {
+            return appTheme.accentUIColor
+        }
+        return UIColor(color)
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        // [FIX-261107-07] iOS 16 (INV-261104-04, crash B): the ring stays lit
-        // and still, as with Reduce Motion. It was the only per-frame driver
-        // always on screen in the iPad sidebar, ticking through every row
-        // removal and scene-phase change - the two moments iOS 16 users
-        // report the crash at. iOS 17+ is unchanged.
-        let still = reduceMotion || Self.stillOnThisOS
         ZStack {
-            shape.strokeBorder(color.opacity(still ? 0.9 : 0.25), lineWidth: lineWidth)
-            if !still {
-                TimelineView(.animation(minimumInterval: nil, paused: scenePhase != .active)) { timeline in
-                    let t = timeline.date.timeIntervalSinceReferenceDate
-                        .truncatingRemainder(dividingBy: Self.period) / Self.period
-                    shape.strokeBorder(
-                        AngularGradient(
-                            gradient: Gradient(stops: [
-                                .init(color: color.opacity(0), location: 0),
-                                .init(color: color.opacity(0), location: 0.55),
-                                .init(color: color, location: 0.97),
-                                .init(color: color.opacity(0), location: 1),
-                            ]),
-                            center: .center,
-                            angle: .degrees(t * 360)),
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+            shape.strokeBorder(color.opacity(reduceMotion ? 0.9 : 0.25), lineWidth: lineWidth)
+            if !reduceMotion {
+                if #available(iOS 17, *) {
+                    TimelineView(.animation(minimumInterval: nil, paused: scenePhase != .active)) { timeline in
+                        let t = timeline.date.timeIntervalSinceReferenceDate
+                            .truncatingRemainder(dividingBy: Self.period) / Self.period
+                        shape.strokeBorder(
+                            AngularGradient(
+                                gradient: Gradient(stops: [
+                                    .init(color: color.opacity(0), location: 0),
+                                    .init(color: color.opacity(0), location: 0.55),
+                                    .init(color: color, location: 0.97),
+                                    .init(color: color.opacity(0), location: 1),
+                                ]),
+                                center: .center,
+                                angle: .degrees(t * 360)),
+                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    }
+                } else {
+                    // [FIX-261107-07] [MOD ios16-folder-border-ca] Keep iOS 16 free of
+                    // per-frame SwiftUI timeline ticks (crash B / INV-261104-04
+                    // PropertyList stack overflow), and drive the exact 1.4 s conic
+                    // border sweep purely on the CoreAnimation GPU render server.
+                    FolderLoadingBorderCoreAnimationArc(
+                        cornerRadius: cornerRadius,
+                        lineWidth: lineWidth,
+                        uiColor: resolvedIOS16UIColor,
+                        usesViewTint: color == .accentColor && appTheme.isDefault,
+                        period: Self.period,
+                        isPaused: scenePhase != .active
+                    )
                 }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// iOS 16-safe CoreAnimation sweep arc matching `FolderLoadingBorder`'s iOS 17+
+/// `AngularGradient` stroke with zero SwiftUI per-frame invalidation.
+private struct FolderLoadingBorderCoreAnimationArc: UIViewRepresentable {
+    let cornerRadius: CGFloat
+    let lineWidth: CGFloat
+    let uiColor: UIColor
+    let usesViewTint: Bool
+    let period: TimeInterval
+    let isPaused: Bool
+
+    func makeUIView(context: Context) -> FolderLoadingBorderCAView {
+        let view = FolderLoadingBorderCAView()
+        view.configure(
+            cornerRadius: cornerRadius,
+            lineWidth: lineWidth,
+            color: uiColor,
+            usesViewTint: usesViewTint,
+            period: period,
+            isPaused: isPaused
+        )
+        return view
+    }
+
+    func updateUIView(_ uiView: FolderLoadingBorderCAView, context: Context) {
+        uiView.configure(
+            cornerRadius: cornerRadius,
+            lineWidth: lineWidth,
+            color: uiColor,
+            usesViewTint: usesViewTint,
+            period: period,
+            isPaused: isPaused
+        )
+    }
+
+    static func dismantleUIView(_ uiView: FolderLoadingBorderCAView, coordinator: ()) {
+        uiView.stopAnimation()
+    }
+}
+
+private final class FolderLoadingBorderCAView: UIView {
+    private static let rotationKey = "minismod.folderLoadingBorder.rotation"
+
+    private let maskContainerLayer = CALayer()
+    private let gradientLayer = CAGradientLayer()
+    private let borderMaskLayer = CAShapeLayer()
+
+    private var cornerRadius: CGFloat = 12
+    private var lineWidth: CGFloat = 2
+    private var tintColorValue: UIColor = .tintColor
+    private var usesViewTint = false
+    private var period: TimeInterval = 1.4
+    private var isPaused = false
+    private var activePeriod: TimeInterval = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+
+        let noActions: [String: CAAction] = [
+            "bounds": NSNull(),
+            "position": NSNull(),
+            "frame": NSNull(),
+            "path": NSNull(),
+            "lineWidth": NSNull(),
+            "colors": NSNull(),
+            "transform": NSNull(),
+        ]
+        maskContainerLayer.actions = noActions
+        gradientLayer.actions = noActions
+        borderMaskLayer.actions = noActions
+
+        gradientLayer.type = .conic
+        gradientLayer.startPoint = CGPoint(x: 0.5, y: 0.5)
+        gradientLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
+        gradientLayer.locations = [0.0, 0.55, 0.97, 1.0]
+
+        borderMaskLayer.fillColor = nil
+        borderMaskLayer.strokeColor = UIColor.white.cgColor
+        borderMaskLayer.lineCap = .round
+
+        maskContainerLayer.addSublayer(gradientLayer)
+        maskContainerLayer.mask = borderMaskLayer
+        layer.addSublayer(maskContainerLayer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(
+        cornerRadius: CGFloat,
+        lineWidth: CGFloat,
+        color: UIColor,
+        usesViewTint: Bool,
+        period: TimeInterval,
+        isPaused: Bool
+    ) {
+        let geometryChanged = abs(self.cornerRadius - cornerRadius) > 0.05
+            || abs(self.lineWidth - lineWidth) > 0.05
+        self.cornerRadius = cornerRadius
+        self.lineWidth = lineWidth
+        self.tintColorValue = color
+        self.usesViewTint = usesViewTint
+        self.period = period
+        self.isPaused = isPaused
+
+        updateColors()
+        if geometryChanged {
+            updateGeometry()
+        }
+        syncAnimation()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateGeometry()
+        syncAnimation()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            stopAnimation()
+        } else {
+            updateGeometry()
+            updateColors()
+            syncAnimation()
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            updateColors()
+        }
+    }
+
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        if usesViewTint {
+            updateColors()
+        }
+    }
+
+    private func updateGeometry() {
+        let scale = window?.screen.scale ?? (traitCollection.displayScale > 0 ? traitCollection.displayScale : 2.0)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        maskContainerLayer.contentsScale = scale
+        gradientLayer.contentsScale = scale
+        borderMaskLayer.contentsScale = scale
+
+        guard bounds.width > lineWidth, bounds.height > lineWidth else {
+            borderMaskLayer.path = nil
+            return
+        }
+
+        maskContainerLayer.frame = bounds
+        borderMaskLayer.frame = bounds
+        let inset = lineWidth * 0.5
+        let insetRect = bounds.insetBy(dx: inset, dy: inset)
+        let innerRadius = max(0, cornerRadius - inset)
+        borderMaskLayer.lineWidth = lineWidth
+        borderMaskLayer.path = UIBezierPath(roundedRect: insetRect, cornerRadius: innerRadius).cgPath
+
+        // Size the rotating conic gradient to the bounding diagonal so all four
+        // corners stay covered at every rotation angle without clipping.
+        let side = ceil(hypot(bounds.width, bounds.height)) + 4
+        gradientLayer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        gradientLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+
+    private func updateColors() {
+        let base = usesViewTint ? (tintColor ?? tintColorValue) : tintColorValue
+        let resolved = base.resolvedColor(with: traitCollection)
+        let clear = resolved.withAlphaComponent(0).cgColor
+        let solid = resolved.cgColor
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.colors = [clear, clear, solid, clear]
+        CATransaction.commit()
+    }
+
+    private func syncAnimation() {
+        let shouldRun = !isPaused
+            && window != nil
+            && bounds.width > lineWidth
+            && bounds.height > lineWidth
+            && period > 0
+        guard shouldRun else {
+            stopAnimation()
+            return
+        }
+        if gradientLayer.animation(forKey: Self.rotationKey) != nil,
+           abs(activePeriod - period) < 0.001 {
+            return
+        }
+        let anim = CABasicAnimation(keyPath: "transform.rotation.z")
+        anim.fromValue = 0
+        anim.toValue = CGFloat.pi * 2
+        anim.duration = period
+        anim.repeatCount = .infinity
+        anim.isRemovedOnCompletion = false
+        anim.timingFunction = CAMediaTimingFunction(name: .linear)
+        if #available(iOS 15.0, *) {
+            anim.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        }
+        gradientLayer.add(anim, forKey: Self.rotationKey)
+        activePeriod = period
+    }
+
+    func stopAnimation() {
+        gradientLayer.removeAnimation(forKey: Self.rotationKey)
+        activePeriod = 0
     }
 }
 

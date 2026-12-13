@@ -8,8 +8,11 @@
 //   [1] setFolderHeaderOffscreen: on iOS 16 the write happens on the next
 //       main-loop turn, outside the SwiftUI update, without withAnimation;
 //       on iOS 17+ the animated write is unchanged
-//   [2] FolderLoadingBorder: on iOS 16 the ring is lit and still (as with
-//       Reduce Motion); on iOS 17+ the TimelineView animation is unchanged
+//   [2] FolderLoadingBorder: on iOS 16, zero SwiftUI TimelineView ticks (the
+//       crash B driver is strictly iOS 17+ only), while the flowing comet
+//       border runs safely on the CoreAnimation GPU render server
+//       (CAGradientLayer .conic + CABasicAnimation) and honours Reduce Motion,
+//       scenePhase, and off-window cleanup; on iOS 17+ TimelineView is unchanged
 //
 // Run: swift IOS16PropertyListMitigationTests.swift
 import Foundation
@@ -47,11 +50,23 @@ if let fn = between(grouping, "func setFolderHeaderOffscreen(_ folderId: String,
 print("\n[2] FolderLoadingBorder")
 let row = find("SessionRow.swift")
 if let border = between(row, "struct FolderLoadingBorder: View {", "\nstruct SessionRow") {
-    check("still only on iOS 16: iOS 17+ returns false",
-          border.contains("private static var stillOnThisOS: Bool {\n        if #available(iOS 17, *) { return false }\n        return true\n    }"))
-    check("still = Reduce Motion OR iOS 16 (Reduce Motion behaviour kept)", border.contains("let still = reduceMotion || Self.stillOnThisOS"))
-    check("the animated TimelineView is still there for iOS 17+", border.contains("if !still {\n                TimelineView(.animation(minimumInterval: nil, paused: scenePhase != .active))"))
-    check("the base ring uses the same lit opacity as Reduce Motion when still", border.contains("color.opacity(still ? 0.9 : 0.25)"))
+    let timelineGate = between(border, "if #available(iOS 17, *) {", "} else {") ?? ""
+    let ios16Branch = between(border, "} else {", "            }\n        }\n        .allowsHitTesting(false)") ?? ""
+    check("TimelineView is strictly gated behind iOS 17+ (never runs on iOS 16)",
+          timelineGate.contains("TimelineView(.animation(minimumInterval: nil, paused: scenePhase != .active))")
+          && !ios16Branch.contains("TimelineView"))
+    check("iOS 16 restores the flowing border via GPU CoreAnimation conic gradient",
+          ios16Branch.contains("FolderLoadingBorderCoreAnimationArc(")
+          && border.contains("gradientLayer.type = .conic")
+          && border.contains("CABasicAnimation(keyPath: \"transform.rotation.z\")")
+          && border.contains("gradientLayer.locations = [0.0, 0.55, 0.97, 1.0]"))
+    check("iOS 16 CoreAnimation border pauses off-scene and stops off-window / on dismantle",
+          ios16Branch.contains("isPaused: scenePhase != .active")
+          && border.contains("if window == nil {\n            stopAnimation()")
+          && border.contains("static func dismantleUIView(_ uiView: FolderLoadingBorderCAView, coordinator: ()) {\n        uiView.stopAnimation()\n    }"))
+    check("Reduce Motion keeps the static lit ring with no animation on all OS versions",
+          border.contains("shape.strokeBorder(color.opacity(reduceMotion ? 0.9 : 0.25), lineWidth: lineWidth)")
+          && border.contains("if !reduceMotion {"))
 } else { check("FolderLoadingBorder found", false) }
 
 print(failures == 0 ? "\n🎉 all iOS 16 mitigation checks passed" : "\n❌ \(failures) check(s) failed")

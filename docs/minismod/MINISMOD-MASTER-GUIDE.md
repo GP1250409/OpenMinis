@@ -4,6 +4,11 @@
 
 ---
 
+### 2026-12-14 · iOS 16 分组方形流动边框安全恢复（`mod-nagram-composer-focus-20261213`，父 `56a26c23`，未合入 `mod`）
+
+- **核心机制（`SessionRow.swift`）**：`FolderLoadingBorder` 将 SwiftUI `TimelineView(.animation)` 严格限定在 `if #available(iOS 17, *)` 之内（守住 `[FIX-261107-07]` / `INV-261104-04` 防 iOS 16 `PropertyList` 栈溢出红线）；iOS 16 分支改由 `FolderLoadingBorderCoreAnimationArc` + `FolderLoadingBorderCAView` 以纯 CoreAnimation `CAGradientLayer(type: .conic)` + 连续圆角 `CAShapeLayer` 遮罩 + `CABasicAnimation("transform.rotation.z")`（1.4s 周期，GPU 渲染，零 SwiftUI 逐帧失效）还原一致的顺时针流动光带，并严格遵守 Reduce Motion、`scenePhase != .active` 暂停、离屏/卸载停动画与 `AppTheme`/深浅模式同步。
+- **合上游红线**：严禁在 iOS 16 重新放开 `TimelineView`；保留 `IOS16PropertyListMitigationTests.swift` 与 `nagram_optics_menu_regression.py` 对应校验。
+
 ### 2026-12-14 · 「最近」手风琴防串行复用 + 统一 40pt 玻璃分段胶囊与用量页适配（`mod-nagram-composer-focus-20261213`，父 `4e81ef0d`，未合入 `mod`）
 
 - **「最近」分组手风琴隔离（`NativeAccordionList.swift`、`AccordionCollectionLayout.swift`、`UnreadSectionModel.swift`、`SidebarSurfaces.swift`）**：

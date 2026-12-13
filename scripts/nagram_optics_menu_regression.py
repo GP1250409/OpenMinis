@@ -661,6 +661,9 @@ def check_wiring_contracts():
          and 'if appTheme.isDefault { return folderEdgeHighlight }' in sidebar_surfaces
          and 'SidebarFolderPalette.outerEdge(appTheme.cardEdgeUIColor,' in sidebar_surfaces
          and '@Environment(\\.appTheme) private var appTheme' in session_row
+         and 'FolderLoadingBorderCoreAnimationArc(' in session_row
+         and 'gradientLayer.type = .conic' in session_row
+         and 'CABasicAnimation(keyPath: "transform.rotation.z")' in session_row
          and '@Environment(\\.appTheme) private var appTheme' in browser_sheet
          and '@Environment(\\.appTheme) private var appTheme' in unified_model_picker
          and '.foregroundStyle(.blue)' not in unified_model_picker
