@@ -119,7 +119,17 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### 2026-12-13 · 修复 `ChatFixedChromeHost.placeholderKey` 缺少 1.16 `overlayCloseEpoch` 参数（`mod-upstream-116-integration`，父 `886f7ad1`，未合入正式 `mod`）
+### 2026-12-13 · 补回 `BrowserSheetView.tabLabel` 与 Xcode 26.6 SDK 下的 `#if !NO_IOS27_SDK` 编译守卫（`mod-upstream-116-integration`，父 `2da970b7`，未合入正式 `mod`）
+
+- **目的**：Run `49056760361`（`2da970b7`，`scope=full`）已完整通过步骤 1–24（含全部回归测试、25 项 `aot-bd14aa62` 校验、`lame`/`ffmpeg`/`ish`+`libish_aot.a`/`alpine-rootfs`/`rclone` 全量编译并发布缓存 Release `native-deps-1b6045e5468b660a`），在步骤 25 `Build app` 暴露 27 处 Swift 编译报错：1) `BrowserSheetView.swift:614` 调用 `tabLabel(for:)`（1.16 合并时漏留）；2) GitHub 托管 `macos-latest` 最高为 Xcode 26.6 / iPhoneOS 26.5 SDK，不含上游 1.16 新增的 iOS 27.0/27.1 iPhone Duo API（`GeometryProxy.reservedRegions(kind: .division)`、`ToolbarItemVisibilityPriority`、`UIBarButtonItem.visibilityPriority`、`UIBarButtonItemVisibilityPriority`、`UITraitCollection.verticalBarEdge`、`UITraitCollection.systemTraitsAffectingVerticalBarEdge`）。
+- **改动文件**：
+  - `src/ios/Agent/BrowserUse/BrowserSheetView.swift`：恢复 `private func tabLabel(for tab: BrowserTabPool.Tab) -> String`（与合并前逻辑一致）。
+  - `src/ios/Views/ContentView/Support/FoldAvoidance.swift`、`ToolbarVisibilityPriority.swift`、`VerticalBarProbe.swift`、`src/ios/Views/Chat/AIChatView/Floating/FloatingWindowChrome.swift`、`src/ios/Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift`：以 `#if !NO_IOS27_SDK` 包裹全部 14 处 iOS 27.0/27.1 API 调用，在 iOS < 27 上等价保持原运行期 no-op 返回值，且完整保留上游源码供 Xcode 27+ 无损编译。
+  - `.github/workflows/build-ios.yml`：`Build app` 自动检测 `xcrun --sdk iphoneos --show-sdk-version`，SDK 主版本 < 27 时附加 `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) NO_IOS27_SDK'`，且在构建失败时直接打印 `build.log` 前 80 行 `: error:` 便于排障。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：全工程 iOS 27 API 守卫扫描 `matches=14 unguarded=0`；6 份 Swift 文件在默认与 `-D NO_IOS27_SDK` 双模式下均通过 Swift 5/6 `-frontend -parse -enable-bare-slash-regex`；`build-ios.yml` YAML 合法；`bundle_identity_check.py`、Nagram 118 项接线、`browser_reader_chrome_regression.py`（436 项）、`browser_tab_ui_regression.py`（27 项）、`TerminalCloseToolbarTests.swift` 与 `ci_validation_scope.py --self-test-pbxproj` 全绿；即将推送并重触发 `build-ios.yml`（`scope=full`，预计命中 `PREBUILT_DEPS_HIT`）。
+
+### 2026-12-13 · 修复 `ChatFixedChromeHost.placeholderKey` 缺少 1.16 `overlayCloseEpoch` 参数（`mod-upstream-116-integration`，父 `886f7ad1`，提交 `2da970b7`，未合入正式 `mod`）
 
 - **目的**：Run `49054947322`（`886f7ad1`）已通过步骤 1–15 与 `MINISMOD_REGRESSION_PASS 10`，并在步骤 16 `minismod_accordion_regression.py` 全量编译 26 份真实 UIKit 生产/测试源码时暴露出唯一 1 处真实生产编译缺口：Mod 独有文件 `ChatFixedChromeHost.swift` 中的 `placeholderKey = ChatToolbarKey(...)` 未传入 1.16 `[FIX-261107-16]` 新增的 `overlayCloseEpoch: Int`。
 - **改动文件**：

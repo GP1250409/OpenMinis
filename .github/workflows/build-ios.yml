@@ -269,10 +269,23 @@ jobs:
       - name: Build app
         run: |
           set -o pipefail
-          xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          SDK_MAJOR=${SDK_VER%%.*}
+          EXTRA_ARGS=()
+          if [ "${SDK_MAJOR:-0}" -lt 27 ]; then
+            echo "[SDK] iPhoneOS SDK $SDK_VER < 27.0: passing NO_IOS27_SDK guard for iOS 27 Duo APIs"
+            EXTRA_ARGS+=(SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) NO_IOS27_SDK')
+          else
+            echo "[SDK] iPhoneOS SDK $SDK_VER >= 27.0: compiling full iOS 27 Duo APIs"
+          fi
+          if ! xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            CURRENT_PROJECT_VERSION=11601 CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log | tail -n 100
+            CURRENT_PROJECT_VERSION=11601 CODE_SIGN_IDENTITY="" "${EXTRA_ARGS[@]}" build 2>&1 | tee build.log | tail -n 100; then
+            echo "=== Compiler errors from build.log ==="
+            grep -n ': error:' build.log | head -n 80 || true
+            exit 1
+          fi
       - name: Package
         run: |
           APP=$(python3 -c 'from pathlib import Path; print(next(Path("build/Build/Products").glob("*/Minis.app")))')

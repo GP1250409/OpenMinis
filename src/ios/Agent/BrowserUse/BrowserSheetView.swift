@@ -822,6 +822,14 @@ struct BrowserSheetView: View {
         .overlay(alignment: .top) { Divider() }
         .disabled(agentDriving)
     }
+
+    private func tabLabel(for tab: BrowserTabPool.Tab) -> String {
+        let title = tab.manager.pageTitle
+        if !title.isEmpty { return String(title.prefix(20)) }
+        let url = tab.manager.currentURL
+        if !url.isEmpty { return String(url.prefix(20)) }
+        return "Tab \(tab.id)"
+    }
 }
 
 // MARK: - Page stage
