@@ -119,7 +119,13 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### 2026-12-13 · 适配 `appearance_secondary_regression.py` 到 1.16 `BundleLanguageOverride.swift`（`mod-upstream-116-integration`，父 `bf842878`，未合入正式 `mod`）
+### 2026-12-13 · 补齐 `appearance_secondary_regression.py` 的 `SettingsList.swift` 依赖（`mod-upstream-116-integration`，父 `fe60e7fb`，未合入正式 `mod`）
+
+- **目的**：修复 Run `49049892778` 中 `appearance_secondary_regression.py` 唯一剩余编译报错 `value of type 'some View' has no member 'settingsRowButton'`（1.16 `LanguageSettingsView` 调用了 `src/ios/Shared/Platform/SettingsList.swift` 中的跨平台扩展）。
+- **改动文件**：`scripts/appearance_secondary_regression.py`（加入 `SettingsList.swift`）；同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：已核查 `Shared/Platform/` 全部扩展在侧栏/MinisUI/外观页无其他遗漏引用，`py_compile` 通过；即将推送并重触发 `build-ios.yml`（`scope=full`）。
+
+### 2026-12-13 · 适配 `appearance_secondary_regression.py` 到 1.16 `BundleLanguageOverride.swift`（`mod-upstream-116-integration`，父 `bf842878`，提交 `fe60e7fb`，未合入正式 `mod`）
 
 - **目的**：修复 Run `49049002161` 中 `appearance_secondary_regression.py` 仍从 `MinisApp.swift` 切片 `extension Bundle {` 的问题（1.16 已将其独立移至 `src/ios/Shared/BundleLanguageOverride.swift`）。Run `49049002161` 中 `Card dark`、`image_geometry`、`theme_matrix`（720 项 + 99 张 PNG + `IMAGE_REFLOW_UIKIT_PASS`）、`settings_menu`、`AppearanceSecondarySettingsTests`、`SendButtonReturnModeMenuTests` 与 `APPEARANCE_SECONDARY_SOURCE_PASS` 均已通过。
 - **改动文件**：`scripts/appearance_secondary_regression.py`（改为直接编译 `src/ios/Shared/BundleLanguageOverride.swift`）；同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。

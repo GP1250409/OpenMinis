@@ -261,6 +261,7 @@ final class ViewModelCache {
         IOS / 'Shared/FontSettings.swift',
         IOS / 'Shared/AppLocalization.swift',
         IOS / 'Shared/BundleLanguageOverride.swift',
+        IOS / 'Shared/Platform/SettingsList.swift',
         IOS / 'Views/Settings/AppearanceSettingsView.swift',
         harness_path,
     ]

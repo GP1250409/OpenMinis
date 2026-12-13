@@ -25,7 +25,7 @@
   - 浏览器迁移至 `WebViewSlotView` / `WebViewPlacement`（新增 `onRelinquish` 移交前恢复阅读器内边距），融合浮动阅读器与官方 1.16 标签页概览/全屏/接管交还；KVO 回调补齐 `webView === wv` 防竞态。
   - 完整承接 1.16 浮窗系统、Tailscale/网络挂载、25 语种、100K–1M 上下文阶梯、UsageReport、自定义音色弹窗（补齐玻璃胶囊按钮）与 Handoff 能力。
 - **AOT 原生依赖（`aot-bd14aa62`）**：已在独立分支 `aot-record-bd14aa62`（Run `49043292785`）基于 `deps/ish` `8a61cd5d`（`JIT_CODE_VERSION 10`，ABI `bd14aa62`）完成 6 组 25 项镜像录制并发布私仓 Release `aot-bd14aa62`；10 项核心/未变包与官方 build-id 一致，15 项 `apk add` 包同步至当前 Alpine 3.21 新版（`python3 3.12.16-r0`、`nodejs 22.23.5-r0`、`pcre2 10.43-r1`、`openssh 9.9_p2-r1`），目录/测试/工作流已 100% 对齐（`AOJITTests` 107/107 通过）。
-- **验证与待办**：全量 `src/ios` 898 份 Swift 文件通过 Swift 5/6 解析；Linux 可执行回归与独立测试全绿（详见 `docs/minismod/upgrade-1.16/TESTS.md`）。Run `49049002161`（`bf842878`）已通过 `Card dark`、`image_geometry`、`theme_matrix`（720 项 + 99 PNG）、`settings_menu` 及外观独立单测，`appearance_secondary_regression.py` 检出 `extension Bundle` 已迁至 `BundleLanguageOverride.swift`；已改为直接编译该文件并重触发 `build-ios.yml`（`scope=full`）；隔离迁移演练与真机实测完成后再决定合入正式 `mod`（当前 `4acb160` 未修改）。
+- **验证与待办**：全量 `src/ios` 898 份 Swift 文件通过 Swift 5/6 解析；Linux 可执行回归与独立测试全绿（详见 `docs/minismod/upgrade-1.16/TESTS.md`）。Run `49049892778`（`fe60e7fb`）中 `appearance_secondary_regression.py` 仅余 1 处缺少 1.16 `SettingsList.swift`（`settingsRowButton()`），已加入编译列表并重触发 `build-ios.yml`（`scope=full`）；隔离迁移演练与真机实测完成后再决定合入正式 `mod`（当前 `4acb160` 未修改）。
 
 ### 2026-12-12 稳定性候选（基于 mod 4acb160，未合入）
 本候选不动导航、手势、布局。ProviderConfigStore 本地与入站快照共用 JSON 串行代次和 SQL 顺序任务链；不要合并掉本地与入站不同的 dirty / 本机字段保留策略。V3 读回需检查 revision；旧合并及恢复先等渲染安全窗口再取本机基线。两镜像不是跨库原子事务，直接行同步、进程中断及磁盘故障另验。审计仅可见时按版本取数；推理提交重新校验基线与档位。诊断不回填草稿、分享、排队及标题正文。合上游请跑 `python3 scripts/mod_stability_regression.py`、恢复规则、Nagram 和 iOS 编译；真机验连续编辑重启、恢复及跨设备同步。
