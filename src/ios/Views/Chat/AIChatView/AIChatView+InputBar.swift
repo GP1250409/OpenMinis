@@ -107,7 +107,7 @@ extension AIChatView {
             // [T-ios-chat-body-stack-erase] Same as body: erase the composer
             // before its modifier chain so each opaque step copies a pointer,
             // not the whole composer (30 dynamic stack buffers in this closure).
-            AnyView(VStack(spacing: 5) {
+            let cardContent = AnyView(VStack(spacing: 5) {
                 // [T-paste-placeholder] Stashed long pastes referenced by the
                 // draft. Removal also strips the literal from the input text.
                 if !vm.pastedTexts.isEmpty {
@@ -193,22 +193,36 @@ extension AIChatView {
                     .padding(.trailing, 10)
                 }
             }
-            .modifier(ComposerSurface(cornerRadius: composerShapeRadius))
-            // [T-ios-context-usage-hint] Inner glow along the glass wall.
-            // An overlay ABOVE the material (so the Liquid Glass backdrop
-            // sampler never sees it) that clips itself to the same shape, so
-            // it cannot spill past the outline (see ComposerContextGlow).
-            .overlay {
-                ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal,
-                                    cornerRadius: composerShapeRadius)
+
+            Group {
+                if composerCompactState.isEnabled {
+                    let state = composerCompactState
+                    ComposerBottomAnchoredMorphContainer(
+                        progress: state.isEditingLayout ? 1 : 0,
+                        isEditing: state.isEditingLayout,
+                        enabled: true,
+                        targetMinHeight: state.minHeight,
+                        surface: Color.clear.modifier(ComposerSurface(cornerRadius: composerShapeRadius)),
+                        content: cardContent,
+                        glow: ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal,
+                                                  cornerRadius: composerShapeRadius)
+                    )
+                    .animation(composerCompactMorphAnimation(expanding: state.isEditingLayout),
+                               value: state.isEditingLayout)
+                } else {
+                    cardContent
+                        .modifier(ComposerSurface(cornerRadius: composerShapeRadius))
+                        // [T-ios-context-usage-hint] Inner glow along the glass wall.
+                        // An overlay ABOVE the material (so the Liquid Glass backdrop
+                        // sampler never sees it) that clips itself to the same shape, so
+                        // it cannot spill past the outline (see ComposerContextGlow).
+                        .overlay {
+                            ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal,
+                                                cornerRadius: composerShapeRadius)
+                        }
+                }
             }
             .frame(maxWidth: maxContentWidth)
-            // Critically damped inner card morph (54pt ↔ 92pt): animates the
-            // card surface, glow, editor padding and middle controls together
-            // with zero overshoot, while the outer dock in AIChatView.swift
-            // stays strictly owned by UIKit's keyboard safe area.
-            .animation(composerCompactEnabled ? composerCompactMorphAnimation : nil,
-                       value: composerCompactState.isEditingLayout)
             .background(
                 LiquidGlassAnchorProbeView(probe: composerAnchorProbe)
                     .allowsHitTesting(false)

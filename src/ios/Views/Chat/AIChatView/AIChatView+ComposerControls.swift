@@ -677,15 +677,15 @@ extension AIChatView {
                                      isVoiceActive: voiceInputActive)
     }
 
-    /// Critically damped spring for the compact card's inner 54pt ↔ 92pt morph
-    /// (card surface height, editor insets, middle-tool fade/scale). Zero
-    /// overshoot keeps the bottom edge locked to the keyboard/dock while
-    /// UIKit's keyboard safe area owns outer vertical position.
-    var composerCompactMorphAnimation: Animation? {
-        UIAccessibility.isReduceMotionEnabled
-            ? nil
-            : .spring(response: ComposerCompactLayout.morphSpringResponse,
-                      dampingFraction: ComposerCompactLayout.morphSpringDamping)
+    /// Finite ease-out curve for the compact card's bottom-anchored 54pt ↔ 92pt
+    /// morph. Collapse finishes in 160ms (ahead of iOS 16's ~250ms keyboard
+    /// drop) with zero spring tail so the shell never keeps settling after "+"
+    /// has already come to rest.
+    func composerCompactMorphAnimation(expanding: Bool) -> Animation? {
+        guard !UIAccessibility.isReduceMotionEnabled else { return nil }
+        return expanding
+            ? .timingCurve(0.22, 1.0, 0.36, 1.0, duration: ComposerCompactMorphGeometry.expandDuration)
+            : .easeOut(duration: ComposerCompactMorphGeometry.collapseDuration)
     }
 
     /// The compact card's content: one persistent editor above one persistent
@@ -700,8 +700,20 @@ extension AIChatView {
     /// the editing-only middle controls fade/scale in place.
     var composerCompactBody: some View {
         let state = composerCompactState
+        let isSingleLine = !voiceInputActive
+            && speechManager.state != .recording
+            && !inputIsScrollable
+            && vm.attachments.isEmpty
+            && vm.loadingVideoCount == 0
+            && vm.pastedTexts.isEmpty
+            && composerFieldProbe.height <= 32
         return ZStack(alignment: .bottom) {
             inputFieldOrWaveform
+                .modifier(ComposerCompactEditorGlideModifier(
+                    isEditing: state.isEditingLayout,
+                    enabled: state.isEnabled,
+                    isSingleLine: isSingleLine
+                ))
                 .frame(maxWidth: .infinity,
                        minHeight: state.minHeight,
                        alignment: state.isEditingLayout ? .top : .center)
@@ -741,13 +753,14 @@ extension AIChatView {
             }
             HStack(spacing: ComposerCompactLayout.toolRowSpacing) {
                 if vm.editingMessageIndex != nil { editExitButton }
-                if state.showsModelCapsule { composerModelCapsule.transition(.opacity) }
+                ComposerCompactMorphMiddleSlot(showsInSteadyState: state.showsModelCapsule) {
+                    composerModelCapsule
+                }
                 Spacer(minLength: 0).layoutPriority(-1)
                 compactRoundButton("speaker.wave.2", label: "Read replies", action: { readLatestComposerReply() })
                     .disabled(vm.messages.isEmpty)
             }
-            .opacity(showMiddle ? 1 : 0)
-            .scaleEffect(showMiddle ? 1 : ComposerCompactLayout.middleControlsHiddenScale, anchor: .bottom)
+            .modifier(ComposerCompactMiddleFadeModifier(enabled: state.isEnabled))
             .allowsHitTesting(showMiddle)
             .accessibilityHidden(!showMiddle)
 
@@ -1086,5 +1099,165 @@ enum ComposerResizeMath {
                            defaultHeight: CGFloat, maxHeight: CGFloat) -> CGFloat {
         let floor = min(origin, defaultHeight)
         return min(max(origin + dragUp, floor), max(maxHeight, floor))
+    }
+}
+
+// MARK: - Bottom-anchored compact composer morph
+
+private struct ComposerCompactMorphProgressKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    var composerCompactMorphProgress: CGFloat {
+        get { self[ComposerCompactMorphProgressKey.self] }
+        set { self[ComposerCompactMorphProgressKey.self] = newValue }
+    }
+}
+
+/// Strictly bottom-anchored 3-layer layout (shell surface, foreground content,
+/// context glow) that keeps `shell.maxY == bounds.maxY` on every frame of the
+/// compact 54pt ↔ 92pt morph so the outer card can never overshoot past the
+/// dock bottom or retract after "+" has stopped.
+struct ComposerBottomAnchoredShellLayout: Layout {
+    var extraTopHeight: CGFloat
+    var targetMinHeight: CGFloat
+    var idleMinHeight: CGFloat = ComposerCompactLayout.idleMinHeight
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count >= 2 else { return .zero }
+        let contentFit = subviews[1].sizeThatFits(proposal)
+        return CGSize(width: contentFit.width, height: max(contentFit.height, targetMinHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count >= 2 else { return }
+        let shellH = max(idleMinHeight, bounds.height + extraTopHeight)
+        let shellOrigin = CGPoint(
+            x: bounds.minX,
+            y: ComposerCompactMorphGeometry.shellOriginY(boundsMaxY: bounds.maxY, shellHeight: shellH)
+        )
+        let shellProposal = ProposedViewSize(width: bounds.width, height: shellH)
+
+        subviews[0].place(at: shellOrigin, proposal: shellProposal)
+        subviews[1].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        if subviews.count > 2 {
+            subviews[2].place(at: shellOrigin, proposal: shellProposal)
+        }
+    }
+}
+
+/// Drives the compact composer's 54pt ↔ 92pt morph through a single scalar
+/// `progress` (`0` = idle, `1` = editing). Disables implicit child animations
+/// so `NagramGlassUIView` / `clipShape` and `PastableUITextView` never fight
+/// the keyboard safe-area transition with separate center-anchored CA bounds
+/// animations or per-frame TextKit width relayouts.
+struct ComposerBottomAnchoredMorphContainer<Surface: View, Content: View, Glow: View>: View, Animatable {
+    var progress: CGFloat
+    let isEditing: Bool
+    let enabled: Bool
+    let targetMinHeight: CGFloat
+    let surface: Surface
+    let content: Content
+    let glow: Glow
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let extraTop = ComposerCompactMorphGeometry.shellExtraTop(
+            progress: progress,
+            isEditing: isEditing,
+            enabled: enabled
+        )
+        ComposerBottomAnchoredShellLayout(
+            extraTopHeight: extraTop,
+            targetMinHeight: targetMinHeight
+        ) {
+            surface
+                .transaction { txn in
+                    if enabled { txn.animation = nil }
+                }
+            content
+                .environment(\.composerCompactMorphProgress, progress)
+                .transaction { txn in
+                    if enabled { txn.animation = nil }
+                }
+            glow
+                .allowsHitTesting(false)
+                .transaction { txn in
+                    if enabled { txn.animation = nil }
+                }
+        }
+    }
+}
+
+/// Keeps `floatingToolPreview` visually seated directly on the compact card's
+/// live top edge throughout the 54pt ↔ 92pt morph without animating the outer
+/// dock `VStack`.
+struct ComposerFloatingPreviewLiftModifier: ViewModifier, Animatable {
+    var progress: CGFloat
+    let isEditing: Bool
+    let enabled: Bool
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let liftY = ComposerCompactMorphGeometry.floatingPreviewOffsetY(
+            progress: progress,
+            isEditing: isEditing,
+            enabled: enabled
+        )
+        content.offset(y: liftY)
+    }
+}
+
+struct ComposerCompactMiddleFadeModifier: ViewModifier {
+    let enabled: Bool
+    @Environment(\.composerCompactMorphProgress) private var morphProgress
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(ComposerCompactMorphGeometry.middleControlsOpacity(
+                progress: morphProgress,
+                enabled: enabled
+            ))
+            .scaleEffect(ComposerCompactMorphGeometry.middleControlsScale(
+                progress: morphProgress,
+                enabled: enabled
+            ), anchor: .bottom)
+    }
+}
+
+struct ComposerCompactMorphMiddleSlot<Content: View>: View {
+    let showsInSteadyState: Bool
+    @ViewBuilder let content: () -> Content
+    @Environment(\.composerCompactMorphProgress) private var morphProgress
+
+    var body: some View {
+        if showsInSteadyState || morphProgress > 0.01 {
+            content()
+        }
+    }
+}
+
+struct ComposerCompactEditorGlideModifier: ViewModifier {
+    let isEditing: Bool
+    let enabled: Bool
+    let isSingleLine: Bool
+    @Environment(\.composerCompactMorphProgress) private var morphProgress
+
+    func body(content: Content) -> some View {
+        content.offset(y: ComposerCompactMorphGeometry.editorVerticalOffset(
+            progress: morphProgress,
+            isEditing: isEditing,
+            enabled: enabled,
+            isSingleLine: isSingleLine
+        ))
     }
 }

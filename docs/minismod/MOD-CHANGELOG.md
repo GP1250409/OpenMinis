@@ -119,6 +119,22 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · 修复紧凑输入框收起后半段外壳回正（严格底边锚定 + 160ms 有限收拢，`mod-nagram-composer-focus-20261213`，父 `a678832a`，未合入正式 `mod`）
+
+- **真机实证（13P `a678832a` 日志 `00:29:55` & `00:29:58`）**：
+  - `[FocusGate]` 两次精准拦截了微信键盘 `dismissKeyboard()` 外部 resign 后 `~10ms` 到达的陈旧 `updateUIView(wants=true)`，确认微信键盘收起键已一次彻底收回。
+  - 同时日志揭露了外壳后半段“回正”的三重实证根因：
+    1. `.animation(spring, value: isEditingLayout)` 挂在 `inputBar` 内层，外层 `VStack` 在第 0 帧（`00:29:55.629`，`+380ms = 00:29:56.024` 恰好打印 `settled=74.0`）已瞬切到 `54pt` 槽位、`+` 按钮直接随键盘安全区动画（`~250ms`）落底停住；而内层 `ComposerSurface` 围绕中心点 `(0.5, 0.5)` 按弹簧慢缩，导致外壳底边先向下偏移 `+19·(p_kb - p_morph)` 越底，后半段 `+` 已停住而外壳还在往回缩。
+    2. 临界阻尼弹簧（`response: 0.30, dampingFraction: 1.0`）物理长尾远超键盘下落时长（真机实测 `+0.48s` 仍有残余，`+1.06s` 仍在回调）。
+    3. `.animation` 同时包住 `PastableTextView` 水平 padding，每帧改宽触发 12+ 次 `TextContainerGuard` 告警与 TextKit 重排。
+- **核心改动**：
+  - `src/ios/Views/Chat/AIChatView/Composer/ComposerCompactLayout.swift`：移除长尾弹簧参数，新增纯 Foundation 的 `ComposerCompactMorphGeometry`（`collapseDuration = 0.16s` 严格先于/同步键盘落底、`expandDuration = 0.24s`、严格底边锚定 `shellOriginY = boundsMaxY - shellHeight`、`floatingPreviewOffsetY`、中间控件渐隐与单行垂直纯 GPU 滑移，所有量在任意进度打断均数学 C0 连续）。
+  - `src/ios/Views/Chat/AIChatView/AIChatView+ComposerControls.swift`：新增 `ComposerBottomAnchoredShellLayout: Layout`（3 层：`surface`、`content`、`glow`）、`ComposerBottomAnchoredMorphContainer: View, Animatable`（内部 `.transaction { txn.animation = nil }` 消除子 UIKit/CALayer 中心缩放残留动画与 `PastableUITextView` 逐帧宽重排）、`ComposerFloatingPreviewLiftModifier`、以及由 `Environment` 进度驱动的中间控件淡入淡出与单行纯 GPU 位移修饰器（带附件/多行时自动归零）。
+  - `src/ios/Views/Chat/AIChatView/AIChatView+InputBar.swift`：iPhone 紧凑模式切入 `ComposerBottomAnchoredMorphContainer`（iPad/Mac 零改动）。
+  - `src/ios/Views/Chat/AIChatView/AIChatView.swift`：仅在 `floatingToolPreview` 上同步挂载 `ComposerFloatingPreviewLiftModifier`，外层 dock `VStack` 保持零 `isEditingLayout` 弹簧。
+  - 同步增强 `scripts/composer_focus_handoff_regression.py`（Swift 5 & 6 真编译校验 101 步零底边漂移与双向打断连续性 + 9 项接线）、`ComposerCompactLayoutTests.swift` 及三份文档。
+- **验证状态**：Swift 5/6 解析、`composer_focus_handoff_regression.py`（Swift 5/6 + 9 接线）、`chat_keyboard_viewport_regression.py`、`pinned_motion_regression.py`、`ComposerCompactLayoutTests`、`ListDrawerAutoFocusTests`、`ComposerKeyboardRulesTests`、`bundle_identity_check.py`（4/14）、Nagram 118 项接线、`git diff --check` 全部通过；推送至 `mod-nagram-composer-focus-20261213` 并触发 `build-ios.yml`（`scope=full`、`macos-latest`），真机效果待实测。
+
 ### 2026-12-13 · 微信键盘一次收起焦点仲裁 + Claude 单实例内层形变与 Nagram 外层同步（`mod-nagram-composer-focus-20261213`，父 `2c2a2023`，未合入正式 `mod`）
 
 - **根因定位（经官方 Minis 与 MinisMod 真机日志交叉验证）**：第三方输入法 `UIInputViewController.dismissKeyboard()`（微信键盘收起键）触发外部 resign 后，`PastableTextView.Coordinator.textViewDidEndEditing` 同步将 `lastRequestedFocus` 置 `false` 而 `parent.isFocused = false` 异步送达 SwiftUI；同一安全区更新周期内落入的旧 `updateUIView(isFocused: true)` 将其误判为新 `false → true` 上升沿，派发未取消且未复核状态的 `DispatchQueue.main.async { tv.allowsFirstResponder = true; tv.becomeFirstResponder() }`，同时因 `isSyncingFocus == true` 跳过回写 `parent.isFocused = true`，导致首击键盘复活、SwiftUI 却落回 `inputFocused == false`，直到第二击才真正收起。

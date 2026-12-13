@@ -848,6 +848,15 @@ struct AIChatView: View {
                                     toolPreviewYielded = yielded
                                 }
                                 .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.25) : UIColor(white: 0, alpha: 0) }), radius: 6, x: 0, y: 4)
+                                .modifier(ComposerFloatingPreviewLiftModifier(
+                                    progress: composerCompactState.isEditingLayout ? 1 : 0,
+                                    isEditing: composerCompactState.isEditingLayout,
+                                    enabled: composerCompactState.isEnabled
+                                ))
+                                .animation(composerCompactEnabled
+                                           ? composerCompactMorphAnimation(expanding: composerCompactState.isEditingLayout)
+                                           : nil,
+                                           value: composerCompactState.isEditingLayout)
                                 .zIndex(1)
                             #if DEBUG
                             if isReadOnly {

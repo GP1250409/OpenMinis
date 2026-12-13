@@ -66,13 +66,6 @@ enum ComposerCompactLayout {
     /// idle ↔ editing without unmounting or cross-fading.
     static var editingFieldBottomInset: CGFloat { hitSlotInset + hitSlot + editingFieldToolGap }
 
-    /// Critically damped inner card morph timing (Claude-style continuous
-    /// single-identity morph, zero overshoot so the bottom edge never clips
-    /// past the keyboard or screen bottom while UIKit/SwiftUI owns the outer
-    /// keyboard position).
-    static let morphSpringResponse: Double = 0.30
-    static let morphSpringDamping: Double = 1.0
-
     /// Subtle scale on the editing-only middle controls (model capsule, read
     /// aloud, edit exit) as they fade in/out between idle and editing.
     static let middleControlsHiddenScale: CGFloat = 0.94
@@ -90,6 +83,102 @@ enum ComposerCompactLayout {
     /// "+" slot, the gap, then the text.
     static var compactFieldInset: CGFloat { hitSlotInset + hitSlot + fieldGap }
 }
+
+// BEGIN ComposerCompactMorphGeometry
+/// Pure bottom-anchored morph arithmetic for the iPhone compact composer card
+/// (54pt idle ↔ 92pt editing).
+///
+/// Why explicit bottom anchoring instead of SwiftUI's default `.animation` on
+/// the card frame:
+/// - SwiftUI animates a child's `bounds.height` around its geometric center
+///   while the outer dock follows UIKit's keyboard safe area. Whenever the
+///   keyboard drop finishes ahead of a long-tail spring, the card's bottom edge
+///   overshoots below the dock by `(delta / 2) * (p_kb - p_morph)` and visibly
+///   retracts back up after "+" has already stopped.
+/// - Anchoring `shellOriginY = boundsMaxY - shellHeight` guarantees `0.0pt`
+///   bottom drift on every frame, and a finite 160ms collapse finishes ahead
+///   of the ~250ms keyboard drop with zero spring tail.
+enum ComposerCompactMorphGeometry {
+    /// Finite collapse duration (160ms): completes before/with iOS 16's ~250ms
+    /// keyboard drop so the shell never keeps settling after "+" stops.
+    static let collapseDuration: Double = 0.16
+    /// Finite expand duration (240ms): matches the keyboard rise cleanly.
+    static let expandDuration: Double = 0.24
+    /// Floor height delta between editing (92pt) and idle (54pt).
+    static let heightDelta: CGFloat = ComposerCompactLayout.editingMinHeight - ComposerCompactLayout.idleMinHeight
+    /// Distance between single-line text center in idle (27pt from bottom) and
+    /// editing top row (71.5pt from bottom in a 92pt card).
+    static let singleLineVerticalTravel: CGFloat = 44.5
+
+    /// Extra visual height added above the current bottom-aligned bounds.
+    /// Positive when collapsing (bounds already 54pt, shell shrinks 92 → 54);
+    /// negative when expanding (bounds already 92pt, shell grows 54 → 92).
+    /// Both branches yield the exact same height `idle + delta * progress` on
+    /// any mid-flight reversal.
+    static func shellExtraTop(progress: CGFloat,
+                              isEditing: Bool,
+                              enabled: Bool,
+                              delta: CGFloat = heightDelta) -> CGFloat {
+        guard enabled else { return 0 }
+        let p = min(max(progress, 0), 1)
+        return isEditing ? -(1 - p) * delta : p * delta
+    }
+
+    static func shellHeight(boundsHeight: CGFloat,
+                            progress: CGFloat,
+                            isEditing: Bool,
+                            enabled: Bool,
+                            minHeight: CGFloat = ComposerCompactLayout.idleMinHeight,
+                            delta: CGFloat = heightDelta) -> CGFloat {
+        max(minHeight, boundsHeight + shellExtraTop(progress: progress,
+                                                    isEditing: isEditing,
+                                                    enabled: enabled,
+                                                    delta: delta))
+    }
+
+    /// Strictly bottom-anchored origin Y: `originY + shellHeight == boundsMaxY`.
+    static func shellOriginY(boundsMaxY: CGFloat, shellHeight: CGFloat) -> CGFloat {
+        boundsMaxY - shellHeight
+    }
+
+    /// Vertical visual offset for `floatingToolPreview` above the composer so
+    /// its bottom edge tracks the card's live top edge with zero overlap and
+    /// C0 continuity on mid-flight reversal.
+    static func floatingPreviewOffsetY(progress: CGFloat,
+                                       isEditing: Bool,
+                                       enabled: Bool,
+                                       delta: CGFloat = heightDelta) -> CGFloat {
+        -shellExtraTop(progress: progress, isEditing: isEditing, enabled: enabled, delta: delta)
+    }
+
+    /// Editing-only middle controls fade in past 35% expansion and disappear
+    /// early during collapse before the single-line text settles into center.
+    static func middleControlsOpacity(progress: CGFloat, enabled: Bool) -> Double {
+        guard enabled else { return 1 }
+        let p = min(max(progress, 0), 1)
+        return Double(min(max((p - 0.35) / 0.65, 0), 1))
+    }
+
+    static func middleControlsScale(progress: CGFloat, enabled: Bool) -> CGFloat {
+        guard enabled else { return 1 }
+        let alpha = CGFloat(middleControlsOpacity(progress: progress, enabled: true))
+        let hidden = ComposerCompactLayout.middleControlsHiddenScale
+        return hidden + (1 - hidden) * alpha
+    }
+
+    /// Pure-GPU vertical glide for single-line text between idle center (27pt
+    /// from bottom) and editing top row (71.5pt from bottom), C0 continuous on
+    /// any mid-flight reversal without per-frame TextKit width relayout.
+    static func editorVerticalOffset(progress: CGFloat,
+                                     isEditing: Bool,
+                                     enabled: Bool,
+                                     isSingleLine: Bool) -> CGFloat {
+        guard enabled, isSingleLine else { return 0 }
+        let p = min(max(progress, 0), 1)
+        return isEditing ? (1 - p) * singleLineVerticalTravel : -p * singleLineVerticalTravel
+    }
+}
+// END ComposerCompactMorphGeometry
 
 // MARK: - Trailing slot
 

@@ -139,10 +139,12 @@ check("the legacy branch still renders inputBottomRow with its own paddings",
       && inputBar.contains(".padding(.horizontal, ComposerGeometry.edgeInset)"))
 check("the one-row and two-row controls share one persistent bottom-anchored row (single-identity morph)",
       controls.contains("ZStack(alignment: .bottom)")
-      && controls.contains("var composerCompactMorphAnimation: Animation?")
+      && controls.contains("struct ComposerBottomAnchoredShellLayout: Layout")
+      && controls.contains("struct ComposerBottomAnchoredMorphContainer<Surface: View, Content: View, Glow: View>: View, Animatable")
+      && controls.contains("func composerCompactMorphAnimation(expanding: Bool) -> Animation?")
       && controls.contains(".allowsHitTesting(showMiddle)")
       && controls.contains(".accessibilityHidden(!showMiddle)")
-      && inputBar.contains(".animation(composerCompactEnabled ? composerCompactMorphAnimation : nil,"))
+      && inputBar.contains("ComposerBottomAnchoredMorphContainer("))
 check("the card's floor height is applied to the content",
       controls.contains(".frame(minHeight: state.minHeight,"))
 check("the editor keeps one identity: only padding and the sibling row change",
@@ -156,11 +158,14 @@ check("compact geometry is iPhone-only (iPad keeps the draggable composer)",
       && controls.contains("UIDevice.current.userInterfaceIdiom == .phone"))
 check("tool row carries + / capsule and the fixed slot",
       controls.contains("var compactToolRow: AnyView")
-      && controls.contains("if state.showsModelCapsule { composerModelCapsule")
+      && controls.contains("ComposerCompactMorphMiddleSlot(showsInSteadyState: state.showsModelCapsule)")
+      && controls.contains("composerModelCapsule")
       && controls.contains("composerTrailingSlot"))
-check("editing field bottom inset clears the 44pt control row + 5pt inset + 2pt gap (51pt) and morph spring is critically damped (1.0)",
+check("editing field bottom inset clears the 44pt control row + 5pt inset + 2pt gap (51pt) and bottom-anchored morph uses finite collapse/expand durations",
       layout.contains("static var editingFieldBottomInset: CGFloat { hitSlotInset + hitSlot + editingFieldToolGap }")
-      && layout.contains("static let morphSpringDamping: Double = 1.0"))
+      && layout.contains("enum ComposerCompactMorphGeometry")
+      && layout.contains("static let collapseDuration: Double = 0.16")
+      && layout.contains("static let expandDuration: Double = 0.24"))
 check("draft gate counts text, attachment chips and owed voice text",
       controls.contains("var hasComposerDraftContent: Bool")
       && controls.contains("!vm.attachments.isEmpty || vm.loadingVideoCount > 0")

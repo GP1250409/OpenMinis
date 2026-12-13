@@ -4,11 +4,13 @@
 
 ---
 
-### 2026-12-13 · 微信键盘一次收起焦点仲裁 + 紧凑输入单实例临界阻尼形变（`mod-nagram-composer-focus-20261213`，父 `2c2a2023`，未合入 `mod`）
+### 2026-12-14 · 微信键盘一次收起焦点仲裁 + 紧凑输入严格底边锚定形变（`mod-nagram-composer-focus-20261213`，父 `2c2a2023`，未合入 `mod`）
 
-- **焦点仲裁（`ChatInputBar.swift`）**：新增 `ComposerFocusSyncGate`（单调 `syncGeneration` + `awaitingResignEcho`）与可取消 `pendingFocusWorkItem`，修复第三方输入法 `dismissKeyboard()` 外部 resign 后陈旧 `updateUIView(isFocused: true)` 伪造上升沿并异步复活键盘的官方/Mod 共有缺陷；同步补齐外部 resign 异步绑定写回兜底，并将 `isSyncingFocus` 收窄至真实 responder 调用期间。
-- **紧凑输入形变（`ComposerCompactLayout.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputBar.swift`）**：外层 dock 仍严禁额外弹簧（仅由键盘安全区驱动，对齐 Nagram 零脱节），内层改用底边锚定单一 `ZStack(alignment: .bottom)`，令 `+`、右侧语音/发送槽与 `PastableTextView` 在 `54pt ↔ 92pt` 之间全程保持唯一身份不闪切；仅中间编辑态控件（模型胶囊/朗读/退出编辑）做淡入淡出与微缩并在非编辑态关闭 `allowsHitTesting`，卡片层挂载零过冲临界阻尼弹簧（`response: 0.30, dampingFraction: 1.0`，尊重 Reduce Motion）。
-- **合上游红线**：保留 `scripts/composer_focus_handoff_regression.py`、`chat_keyboard_viewport_regression.py` 与 `ComposerCompactLayoutTests.swift`；禁止在 `AIChatView.swift` 外层 VStack 恢复 `value: composerCompactState.isEditingLayout` 弹簧，也禁止在 `textViewDidEndEditing` 中不经 `ComposerFocusSyncGate` 直接放行陈旧 `updateUIView(true)`。真机重点复测：微信键盘收起键一次收起、空/多行草稿弹出与收起连续形变、语音模式中心麦点按、工具预览条联动及列表拖收。
+- **焦点仲裁（`ChatInputBar.swift`）**：新增 `ComposerFocusSyncGate`（单调 `syncGeneration` + `awaitingResignEcho`）与可取消 `pendingFocusWorkItem`，已于 13P 真机日志实证拦截微信键盘 `dismissKeyboard()` 后 `~10ms` 的陈旧 `updateUIView(true)`，实现微信键盘收起键一次彻底收起；同步补齐外部 resign 异步绑定写回兜底，并将 `isSyncingFocus` 收窄至真实 responder 调用期间。
+- **紧凑输入严格底边锚定形变（`ComposerCompactLayout.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputBar.swift`、`AIChatView.swift`）**：
+  - 严禁对 `ComposerSurface` 挂无底边锚定的长尾弹簧（会因外层 `VStack` 0ms 缩成 54pt 而让外壳围绕中心点对称缩放，致底边越底并在 `+` 停住后仍拖尾回正，同时引发 `PastableUITextView` 12+ 次 `TextContainerGuard` 宽重排）。
+  - 改由 `ComposerBottomAnchoredShellLayout` + `ComposerBottomAnchoredMorphContainer`（单标量 `Animatable`，内部 `.transaction { txn.animation = nil }`）在每帧将外壳 `originY = bounds.maxY - shellH` 绝对钉死在底边（误差 0pt），收起用有限 `0.16s easeOut`（早于 ~250ms 键盘落底收完，零长尾）、展开用 `0.24s` ease-out；`floatingToolPreview` 通过 `ComposerFloatingPreviewLiftModifier` 同步跟随外壳实时顶边；单行文字做纯 GPU 垂直滑移（零 TextKit 逐帧重排，多行/带附件自动归零），中间控件由同一进度淡入淡出并关闭非编辑态 `allowsHitTesting`。
+- **合上游红线**：保留 `scripts/composer_focus_handoff_regression.py`、`chat_keyboard_viewport_regression.py` 与 `ComposerCompactLayoutTests.swift`；外层 dock 严禁 `value: composerCompactState.isEditingLayout` 弹簧。真机重点复测：微信键盘收起键一次收起、收起后半段 `+` 与外壳同帧停稳无回正、弹出/中途反向打断连续性、带工具预览条/多行草稿/附件/语音模式表现。
 
 ### 2026-12-13 · 1.16 集成：键盘收回与置顶手风琴（父 6ec35e1，未合入 mod）
 

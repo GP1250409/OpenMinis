@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute the production ComposerFocusSyncGate and verify focus/morph contracts without UIKit."""
+"""Execute production ComposerFocusSyncGate + ComposerCompactMorphGeometry and verify contracts without UIKit."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,11 +14,18 @@ compact_layout = (chat_dir / "AIChatView/Composer/ComposerCompactLayout.swift").
 
 assert "// BEGIN ComposerFocusSyncGate\n" in bar and "// END ComposerFocusSyncGate" in bar
 gate_src = bar.split("// BEGIN ComposerFocusSyncGate\n", 1)[1].split("// END ComposerFocusSyncGate", 1)[0]
+assert "// BEGIN ComposerCompactMorphGeometry\n" in compact_layout and "// END ComposerCompactMorphGeometry" in compact_layout
+
+# ComposerCompactLayout.swift is Foundation-only, so compile it directly alongside the gate.
+compact_src = compact_layout.replace("import Foundation", "")
 
 swift_driver = """
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
-""" + gate_src + """
+""" + compact_src + "\n" + gate_src + """
 
 func runAll() -> Int {
 var checks = 0
@@ -28,37 +35,29 @@ func expect(_ name: String, _ cond: Bool) {
 }
 
 // 1. Exact WeChat Keyboard (UIInputViewController.dismissKeyboard) two-tap bug scenario:
-//    Before tap #1: focused = true, binding = true, lastRequested = true.
-//    Tap #1 triggers external resign -> textViewDidEndEditing writes binding = false (async in SwiftUI)
-//    and sets lastRequested = false immediately.
-//    Before SwiftUI delivers binding = false, keyboard safe-area layout calls updateUIView with stale binding = true.
 do {
     var gate = ComposerFocusSyncGate()
     var lastRequested: Bool? = true
     var hasFocus = true
 
-    // External resign fires:
     hasFocus = false
     gate.noteExternalResign(hadBindingTrue: true)
     lastRequested = false
     expect("external resign arms awaitingResignEcho", gate.awaitingResignEcho)
 
-    // Stale updateUIView(wantsFocus: true) runs during safe-area pass:
     let staleWants = true
     let staleChanged = lastRequested != staleWants
     lastRequested = staleWants
     let staleTicket = gate.evaluateUpdate(wantsFocus: staleWants, hasFocus: hasFocus, requestChanged: staleChanged)
-    expect("stale updateUIView(true) after external resign is absorbed (no becomeFirstResponder)", staleTicket == nil)
+    expect("stale updateUIView(true) after external resign is absorbed", staleTicket == nil)
     expect("still awaiting SwiftUI false echo", gate.awaitingResignEcho)
 
-    // SwiftUI finally delivers binding = false:
     let echoWants = false
     let echoChanged = lastRequested != echoWants
     lastRequested = echoWants
     let echoTicket = gate.evaluateUpdate(wantsFocus: echoWants, hasFocus: hasFocus, requestChanged: echoChanged)
     expect("SwiftUI false echo clears awaitingResignEcho without redundant resign", echoTicket == nil && !gate.awaitingResignEcho)
 
-    // Later user tap sets binding = true:
     let nextWants = true
     let nextChanged = lastRequested != nextWants
     lastRequested = nextWants
@@ -73,12 +72,11 @@ do {
     var gate = ComposerFocusSyncGate()
     let t1 = gate.evaluateUpdate(wantsFocus: true, hasFocus: false, requestChanged: true)
     expect("initial focus yields ticket", t1 != nil)
-    // Before async runs, binding flips false:
     let t2 = gate.evaluateUpdate(wantsFocus: false, hasFocus: false, requestChanged: true)
     expect("false while unfocused emits no resign ticket", t2 == nil)
-    expect("earlier become ticket is rejected even if binding were stale",
+    expect("earlier become ticket rejected with stale binding",
            !gate.shouldExecuteAsyncBecome(ticket: t1!, currentBinding: true, hasFocus: false))
-    expect("earlier become ticket is rejected when binding is false",
+    expect("earlier become ticket rejected when binding false",
            !gate.shouldExecuteAsyncBecome(ticket: t1!, currentBinding: false, hasFocus: false))
 }
 
@@ -122,6 +120,57 @@ do {
            !gate.shouldExecuteAsyncResign(ticket: r, currentBinding: true, hasFocus: true))
 }
 
+// 7. Bottom-anchored compact morph geometry: 0.0pt bottom drift, C0 continuity on
+//    mid-flight reversal across shell height, floating tool preview, and single-line text.
+do {
+    expect("collapse finishes well ahead of 250ms keyboard drop",
+           ComposerCompactMorphGeometry.collapseDuration > 0 && ComposerCompactMorphGeometry.collapseDuration <= 0.18)
+    expect("expand matches keyboard rise cleanly",
+           ComposerCompactMorphGeometry.expandDuration >= 0.20 && ComposerCompactMorphGeometry.expandDuration <= 0.25)
+
+    let dockBottom: CGFloat = 832
+    let idleH = ComposerCompactLayout.idleMinHeight       // 54
+    let editH = ComposerCompactLayout.editingMinHeight    // 92
+
+    for step in 0...100 {
+        let p = CGFloat(step) / 100.0
+        let hEdit = ComposerCompactMorphGeometry.shellHeight(boundsHeight: editH, progress: p, isEditing: true, enabled: true)
+        let hIdle = ComposerCompactMorphGeometry.shellHeight(boundsHeight: idleH, progress: p, isEditing: false, enabled: true)
+        let expectedH = idleH + (editH - idleH) * p
+        expect("shell height C0 continuous at step \\(step)",
+               abs(hEdit - expectedH) < 0.0001 && abs(hIdle - expectedH) < 0.0001)
+
+        // Bottom edge must be pinned identically to dockBottom on every frame (0.0pt drift).
+        let yEdit = ComposerCompactMorphGeometry.shellOriginY(boundsMaxY: dockBottom, shellHeight: hEdit)
+        let yIdle = ComposerCompactMorphGeometry.shellOriginY(boundsMaxY: dockBottom, shellHeight: hIdle)
+        expect("shell bottom pinned at dockBottom at step \\(step)",
+               abs((yEdit + hEdit) - dockBottom) < 0.0001 && abs((yIdle + hIdle) - dockBottom) < 0.0001)
+
+        // Floating tool preview sits on the live card top edge with C0 continuity.
+        let previewBaseEdit = dockBottom - editH
+        let previewBaseIdle = dockBottom - idleH
+        let previewEdit = previewBaseEdit + ComposerCompactMorphGeometry.floatingPreviewOffsetY(progress: p, isEditing: true, enabled: true)
+        let previewIdle = previewBaseIdle + ComposerCompactMorphGeometry.floatingPreviewOffsetY(progress: p, isEditing: false, enabled: true)
+        expect("floating preview tracks live shell top at step \\(step)",
+               abs(previewEdit - yEdit) < 0.0001 && abs(previewIdle - yIdle) < 0.0001)
+
+        // Single-line text center from bottom is C0 continuous across mid-flight reversal.
+        let textCenterEdit = (71.5) - ComposerCompactMorphGeometry.editorVerticalOffset(progress: p, isEditing: true, enabled: true, isSingleLine: true)
+        let textCenterIdle = (27.0) - ComposerCompactMorphGeometry.editorVerticalOffset(progress: p, isEditing: false, enabled: true, isSingleLine: true)
+        expect("single-line editor center C0 continuous at step \\(step)",
+               abs(textCenterEdit - textCenterIdle) < 0.0001)
+    }
+
+    // Middle controls disappear early during collapse (p <= 0.35 => opacity == 0) and reach 1 at p == 1.
+    expect("middle controls invisible at p=0.35", ComposerCompactMorphGeometry.middleControlsOpacity(progress: 0.35, enabled: true) == 0)
+    expect("middle controls full at p=1", ComposerCompactMorphGeometry.middleControlsOpacity(progress: 1.0, enabled: true) == 1)
+    // Multiline text and disabled (iPad/Mac) modes emit zero offset/extraTop.
+    expect("multiline editor offset is 0",
+           ComposerCompactMorphGeometry.editorVerticalOffset(progress: 0.5, isEditing: false, enabled: true, isSingleLine: false) == 0)
+    expect("disabled compact mode emits 0 extraTop",
+           ComposerCompactMorphGeometry.shellExtraTop(progress: 0.5, isEditing: false, enabled: false) == 0)
+}
+
 return checks
 }
 let totalChecks = runAll()
@@ -137,7 +186,8 @@ with tempfile.TemporaryDirectory(prefix="composer-focus-gate-") as work:
         out = subprocess.run([str(bin_path)], cwd=work, check=True, capture_output=True, text=True)
         assert "COMPOSER_FOCUS_GATE_PASS" in out.stdout, out.stdout
 
-# Wiring assertions across ChatInputBar + compact morph layout:
+# Wiring assertions across ChatInputBar + bottom-anchored compact morph layout:
+dock_slice = ai_chat.split("// [UI-261025-06] verticalBarComposerOffset:", 1)[1].split(".sheet(item: $helperSheetTarget)", 1)[0]
 wiring = {
     "updateUIView cancels pending focus work on false/awaiting echo":
         "coordinator.cancelPendingFocusSync()" in bar,
@@ -152,14 +202,17 @@ wiring = {
         "focusGate.noteFocusAcquired()" in bar,
     "cancelled swipe restore notifies focusGate":
         bar.count("focusGate.noteProgrammaticRestore()") >= 2,
-    "single-identity compact body uses bottom-anchored ZStack with persistent controls":
-        "ZStack(alignment: .bottom)" in controls
-        and ".allowsHitTesting(showMiddle)" in controls
-        and ".frame(minHeight: state.minHeight, alignment: .bottom)" in controls,
-    "inner card morph uses critically damped spring (1.0) on card container, not outer dock":
-        "static let morphSpringDamping: Double = 1.0" in compact_layout
-        and ".animation(composerCompactEnabled ? composerCompactMorphAnimation : nil," in input_bar
-        and "value: composerCompactState.isEditingLayout" not in ai_chat.split("// [UI-261025-06] verticalBarComposerOffset:", 1)[1].split(".sheet(item: $helperSheetTarget)", 1)[0],
+    "bottom-anchored shell layout pins shell originY to bounds.maxY - shellH and disables child implicit animations":
+        "struct ComposerBottomAnchoredShellLayout: Layout" in controls
+        and "ComposerCompactMorphGeometry.shellOriginY(boundsMaxY: bounds.maxY, shellHeight: shellH)" in controls
+        and "if enabled { txn.animation = nil }" in controls,
+    "compact card uses ComposerBottomAnchoredMorphContainer with finite collapse/expand animation (no center-scaled spring)":
+        "ComposerBottomAnchoredMorphContainer(" in input_bar
+        and "composerCompactMorphAnimation(expanding: state.isEditingLayout)" in input_bar
+        and "morphSpringResponse" not in compact_layout
+        and "value: composerCompactState.isEditingLayout" not in dock_slice,
+    "floatingToolPreview stays aligned with live card top edge via ComposerFloatingPreviewLiftModifier":
+        "ComposerFloatingPreviewLiftModifier(" in ai_chat,
 }
 
 failed = [k for k, v in wiring.items() if not v]
