@@ -119,7 +119,13 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### 2026-12-13 · 补齐 macOS UIKit 回归夹具 1.16 符号依赖（`mod-upstream-116-integration`，父 `c08fe26c`，未合入正式 `mod`）
+### 2026-12-13 · 适配 `appearance_secondary_regression.py` 到 1.16 `BundleLanguageOverride.swift`（`mod-upstream-116-integration`，父 `bf842878`，未合入正式 `mod`）
+
+- **目的**：修复 Run `49049002161` 中 `appearance_secondary_regression.py` 仍从 `MinisApp.swift` 切片 `extension Bundle {` 的问题（1.16 已将其独立移至 `src/ios/Shared/BundleLanguageOverride.swift`）。Run `49049002161` 中 `Card dark`、`image_geometry`、`theme_matrix`（720 项 + 99 张 PNG + `IMAGE_REFLOW_UIKIT_PASS`）、`settings_menu`、`AppearanceSecondarySettingsTests`、`SendButtonReturnModeMenuTests` 与 `APPEARANCE_SECONDARY_SOURCE_PASS` 均已通过。
+- **改动文件**：`scripts/appearance_secondary_regression.py`（改为直接编译 `src/ios/Shared/BundleLanguageOverride.swift`）；同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：`py_compile`、`minismod_regression --generate-only`、`chat_swipe_back_regression`（86 项）、`home_settings_swipe_regression`（17 项）、`genui_height_regression --source-only`（14/14）、`thinking_transaction_regression --source-only` 全部通过；即将推送并重触发 `build-ios.yml`（`scope=full`）。
+
+### 2026-12-13 · 补齐 macOS UIKit 回归夹具 1.16 符号依赖（`mod-upstream-116-integration`，父 `c08fe26c`，提交 `bf842878`，未合入正式 `mod`）
 
 - **目的**：修复首轮 macOS CI（Run `49045525362`）在 `theme_matrix_regression.py` 暴露的 `SceneMetrics` 缺漏，并顺带审计并一次性补齐全部其余 macOS UIKit 回归夹具在 1.16 生产代码演进后新增的符号与切片边界，零修改生产业务逻辑。
 - **改动文件**：

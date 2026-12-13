@@ -157,7 +157,6 @@ def main():
         raise SystemExit('APPEARANCE_SECONDARY_REQUIRES_MACOS')
 
     renderer = minis_ui[minis_ui.index('struct MUContext {'):]
-    bundle_ext = slice_block(minis_app, 'extension Bundle {', '\n}\n')
     settings_dest = slice_block(settings_sheet, 'enum SettingsDestination: Hashable {', '\n}\n')
     fixture = (ROOT / 'scripts/appearance-secondary-tests/AppearanceSecondaryFixture.swift').read_text()
     fixture_lines = [l for l in fixture.splitlines() if not l.startswith('import ')]
@@ -235,7 +234,6 @@ final class ViewModelCache {
     harness_path.write_text(
         'import Charts\nimport Combine\nimport Foundation\nimport ObjectiveC.runtime\nimport SwiftUI\nimport UIKit\n\n'
         + renderer + '\n'
-        + bundle_ext + '\n'
         + settings_dest + '\n'
         + bridges + '\n'
         + fixture_body + '\n'
@@ -262,6 +260,7 @@ final class ViewModelCache {
         UI.parent / 'Support/ChatWallpaper.swift',
         IOS / 'Shared/FontSettings.swift',
         IOS / 'Shared/AppLocalization.swift',
+        IOS / 'Shared/BundleLanguageOverride.swift',
         IOS / 'Views/Settings/AppearanceSettingsView.swift',
         harness_path,
     ]
