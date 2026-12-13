@@ -54,3 +54,11 @@ Swift 5/6 parse（bare slash）；拆跑原始生成片段、逻辑输出回输�
   - `ModelsRefreshWindowTests.swift` 中 2 项源码字面检查源自上游 1.16 自身新增 `!versionChanged` 条件（未改动）；`UnreadSectionWiringTests` 50/56 通过，余 6 项为预期 Mod 适配（第三原生手风琴列表、主题色、`Recent` 标题分支及 1.16 自身 `unreadMirrorSelection` 签名更新）。
   - `git diff --cached --check` 报出的空白项全部来自上游 1.16 原生文件（Android 测试夹具与 `MinisManualPayload.swift` 等），非本轮引入。
 - **未在 Linux 验证（必须由 macOS CI + 隔离设备验收）**：Xcode 全量类型检查与签名打包、所有 UIKit/Simulator 渲染与像素回归、AOT `aot-bd14aa62` 镜像二进制校验、SQLite/Keychain 升级迁移与回退演练、iOS 16.6/Tailscale/网络挂载/浮窗/Handoff 真机实测。
+
+## 2026-12-13 · `aot-bd14aa62` 录制产出与目录同步验证（推送构建前）
+- **远端录制与发布**：GitHub Actions Run `49043292785`（分支 `aot-record-bd14aa62`，`ef6a6f63`）全 7 个 job（`core`/`python`/`imaging`/`ssh`/`node`/`pcre2` + `publish`）均 `success`，发布 `aot-bd14aa62`（含 6 份 `aot-*.tar.xz` 与 `aot-bd14aa62-manifest.json`）；全部 25 项镜像 ABI 校验 `bd14aa62`（`3172248162`），`crypto` 19036 tr、`ssl` 7324 tr、`pcre2` 5149 tr、`python` 48064 tr、`node` 157456 tr、`ssh` 8849 tr、`scp` 1588 tr。
+- **目录与产成品核验**：
+  - `verify_aot_inputs.py` `catalog()` 与 `aot-bd14aa62-manifest.json` 交叉比对：`CATALOG_MANIFEST_100PCT_MATCH count=25 abi=bd14aa62`。
+  - 实抽下载 `aot-pcre2.tar.xz` 解包验证 `.S` 尾表 `.asciz` 模块路径、`Lfamily`、20 字节 build-id、`, 3172248162` 与 `_ish_aot_module_pcre2` 均与 `verify_aot_inputs.py` 完全匹配。
+  - `AOJITCatalog.swift` Swift 5 / Swift 6 `-frontend -parse -enable-bare-slash-regex` 通过；`AOJITTests.swift` 完整运行 107/107 PASS（`FAIL_COUNT=0`，含更新后 `apkSpec` 校验）；`SendButtonReturnModeMenuTests.swift` PASS；`bundle_identity_check.py` PASS（`targets=4 legacy_entries=14`）。
+- **待本轮 macOS CI 验收**：推送 `mod-upstream-116-integration` 后触发 `build-ios.yml`（`scope=full`）完成全量 macOS UIKit/Simulator 回归、25 项 `aot-*.S` 下载校验与 `libish_aot.a` 汇编链接、原生依赖缓存发布、Xcode Release 编译及 IPA 身份门禁。

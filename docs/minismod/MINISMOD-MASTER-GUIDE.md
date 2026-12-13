@@ -16,15 +16,16 @@
 - `ChatInputBar.swift`：只在溢出草稿手拖后抑制不变插入点的可见请求；不固定 offset。编辑、换选区、替换文本或失焦释放，输入法标记及 VoiceOver 放行；避免重复改色与滚动开关。真机验长中文停在开头、再输入、选区、上滑发送。
 - 新 `scripts/mod_sheet_readback_regression.py` 跑生产方法及替身；本地几何、回读、IME 分支、Swift 5/6 parse、Nagram 通过。无真机事件追踪，不能据此断言 UIKit 实际裁切层和自动定位路径；完整编译待 CI。
 
-### 2026-12-13 · 官方 OpenMinis 1.16 真实三方合并集成（`mod-upstream-116-integration`，未合入正式 `mod`）
-- **合并结构**：真实双父三方合并（第一父 `cf87b36`，第二父上游 `main` / v1.16 `91901db`，共同祖先 1.15 `6eda552`）；81/81 显式冲突全部语义合并，116/116 自动合并双改文件全部人工审查完毕。
+### 2026-12-13 · 官方 OpenMinis 1.16 真实三方合并集成与 `aot-bd14aa62` 同步（`mod-upstream-116-integration`，未合入正式 `mod`）
+- **合并结构**：真实双父三方合并 `e9597c01`（第一父 `cf87b36`，第二父上游 `main` / v1.16 `91901db`，共同祖先 1.15 `6eda552`）；81/81 显式冲突全部语义合并，116/116 自动合并双改文件全部人工审查完毕。
 - **身份与数据隔离**：4 目标 / 12 构建配置（含新增 `Release-AppStore`）保持 `com.minismod.*`、`minismod://` 与独立 iCloud/Keychain 隔离；源码身份门禁 `bundle_identity_check.py` 与 Nagram 118 项接线契约全部通过。
 - **架构融合要点**：
   - 最近/未读分区统一收口至 1.16 `UnreadPartition` / `UnreadSectionModel`（自动单向迁移旧 Mod `sidebarRecentSectionEnabled` / `Count` / `recentSectionCollapsed` 偏好），兼容原生手风琴与玻璃右键菜单。
   - 工具折叠保留 1.16 FNV 稳定键 + `resumedFloor` + 结束后默认开，同时保留 Mod 双开关、0–3 实时可见尾项、手动折叠锚点与孤儿块显式区分（`restoredWithoutToolResult`）。
   - 浏览器迁移至 `WebViewSlotView` / `WebViewPlacement`（新增 `onRelinquish` 移交前恢复阅读器内边距），融合浮动阅读器与官方 1.16 标签页概览/全屏/接管交还；KVO 回调补齐 `webView === wv` 防竞态。
   - 完整承接 1.16 浮窗系统、Tailscale/网络挂载、25 语种、100K–1M 上下文阶梯、UsageReport、自定义音色弹窗（补齐玻璃胶囊按钮）与 Handoff 能力。
-- **验证与待办**：全量 `src/ios` 898 份 Swift 文件通过 Swift 5/6 解析；Linux 可执行回归与独立测试全绿（详见 `docs/minismod/upgrade-1.16/TESTS.md`）。macOS Xcode 编译、UIKit 模拟器回归、真机实测与 **AOT `aot-bd14aa62`（`JIT_CODE_VERSION 10`，25 项镜像）真实录制发布** 仍待完成；正式 `mod`（`4acb160`）未修改。
+- **AOT 原生依赖（`aot-bd14aa62`）**：已在独立分支 `aot-record-bd14aa62`（Run `49043292785`）基于 `deps/ish` `8a61cd5d`（`JIT_CODE_VERSION 10`，ABI `bd14aa62`）完成 6 组 25 项镜像录制并发布私仓 Release `aot-bd14aa62`；10 项核心/未变包与官方 build-id 一致，15 项 `apk add` 包同步至当前 Alpine 3.21 新版（`python3 3.12.16-r0`、`nodejs 22.23.5-r0`、`pcre2 10.43-r1`、`openssh 9.9_p2-r1`），目录/测试/工作流已 100% 对齐（`AOJITTests` 107/107 通过）。
+- **验证与待办**：全量 `src/ios` 898 份 Swift 文件通过 Swift 5/6 解析；Linux 可执行回归与独立测试全绿（详见 `docs/minismod/upgrade-1.16/TESTS.md`）。即将推送 `mod-upstream-116-integration` 触发 macOS CI（`scope=full`）完成 Xcode 全量编译、UIKit 模拟器回归与 IPA 产物验证；隔离迁移演练与真机实测完成后再决定合入正式 `mod`（当前 `4acb160` 未修改）。
 
 ### 2026-12-12 稳定性候选（基于 mod 4acb160，未合入）
 本候选不动导航、手势、布局。ProviderConfigStore 本地与入站快照共用 JSON 串行代次和 SQL 顺序任务链；不要合并掉本地与入站不同的 dirty / 本机字段保留策略。V3 读回需检查 revision；旧合并及恢复先等渲染安全窗口再取本机基线。两镜像不是跨库原子事务，直接行同步、进程中断及磁盘故障另验。审计仅可见时按版本取数；推理提交重新校验基线与档位。诊断不回填草稿、分享、排队及标题正文。合上游请跑 `python3 scripts/mod_stability_regression.py`、恢复规则、Nagram 和 iOS 编译；真机验连续编辑重启、恢复及跨设备同步。

@@ -119,7 +119,16 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### 2026-12-13 · 官方 OpenMinis 1.16 正式三方合并（`mod-upstream-116-integration`，双父 `cf87b36` + `91901db`，未合入正式 `mod`）
+### 2026-12-13 · 同步 1.16 AOT `aot-bd14aa62` 目录与 CI 下载配置（`mod-upstream-116-integration`，父 `e9597c01`，未合入正式 `mod`）
+
+- **目的**：接入在独立分支 `aot-record-bd14aa62`（Run `49043292785`，`ef6a6f63`）真实录制并发布的 `OpenMinis/ish-arm64` `8a61cd5d`（`JIT_CODE_VERSION 10`，ABI `bd14aa62`）全 6 组 25 项 AOT 镜像 Release `aot-bd14aa62`，同步 15 项 Alpine 3.21 最新 `apk add` 包的真实包版本与 40 位 build-id，解除 1.16 远端构建阻断。
+- **改动文件**：
+  - `src/ios/Agent/ISH/AOJITCatalog.swift`、`src/ios/MinisTests/Standalone/AOJITTests.swift`、`deps/aot/README.md`、`deps/aot/tools/record_local.sh`：保持 5 项 Alpine 3.21.0 捆绑核心库及 sqlite/pillow/webp/jpeg/numpy 共 10 项版本与 build-id 不变；同步 `python3`（`3.12.16-r0` + 10 个 lib-dynload）、`nodejs`（`22.23.5-r0`）、`pcre2`（`10.43-r1`）、`openssh-client-default`/`common`（`9.9_p2-r1`）共 15 项实录文件名、build-id 与 `apkSpec`。
+  - `.github/workflows/build-ios.yml`：`AOJIT images` 步骤改为拉取 `aot-bd14aa62` 的 6 份归档（`core imaging node python ssh pcre2`），按目录映射 25 份 `aot_*.S`、清理 `rel.json` 并运行 `verify_aot_inputs.py`。
+  - `docs/minismod/MINISMOD-MASTER-GUIDE.md`、`docs/minismod/MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/PROGRESS.md`、`docs/minismod/upgrade-1.16/TESTS.md`：同步记录录制、核验与推流状态。
+- **验证状态**：`verify_aot_inputs.py` 目录与 `aot-bd14aa62-manifest.json` 25/25 100% 匹配（`abi=bd14aa62`）；抽检 `aot-pcre2.tar.xz` 尾表通过；`AOJITCatalog.swift` Swift 5/6 解析通过；`AOJITTests.swift` 107/107 项全过（`FAIL_COUNT=0`）；`SendButtonReturnModeMenuTests.swift` 与 `bundle_identity_check.py`（`targets=4 legacy_entries=14`）均通过。即将推送并触发 `build-ios.yml`（`scope=full`）做 macOS 全量回归与打包验证。
+
+### 2026-12-13 · 官方 OpenMinis 1.16 正式三方合并（`mod-upstream-116-integration`，双父 `cf87b36` + `91901db`，提交 `e9597c01`，未合入正式 `mod`）
 
 - **目的与基线**：按方案 C 在独立集成分支以真实双父 Git 三方合并同步官方 OpenMinis 1.16（`91901db`，含 v1.16 `57175b98`，共同祖先 1.15 `6eda552`），完整保留上游历史与 MinisMod 全部视觉/交互/稳定性定制。
 - **冲突与审查范围**：81/81 显式冲突（79 `UU` + 2 `UD`：删除已迁至 `Shared/Platform/MinisToast.swift` 的旧 `Markdown/Support/MinisToast.swift`，保留 `DraggableFAB.swift`）全部语义合并，116/116 自动合并双改文件全部人工核查完毕（共 197 项，逐项决策见 `docs/minismod/upgrade-1.16/DECISIONS.md`）。

@@ -30,3 +30,9 @@ CP02 原工作树续做：43/81 已暂存、52/116 已审，余 38 U 和 64 自�
 - 同步修复了全量扫测中发现的 5 处 CI/测试适配问题：分页测试 `.wrappedValue`/`rowId`/`folderShowMoreRow` 断言、外观二级回归 19→25 语言及 CI 夹具 1.16 符号桥接、`streaming_resume_regression.py` 宿主切片 `#if os(iOS)` 激活、`toolfold_fixture_lint.py` 本文件同名嵌套类型误报、`toolfold_uikit_regression.py` 切片终点与 1.16 新增依赖桩。
 - **尚未推送、未修改正式 `mod`、未安装、未触碰生产数据**。CP05 验证 `INDEX_REPLAY_OK` 后将同步更新 `MINISMOD-MASTER-GUIDE.md` 与 `MOD-CHANGELOG.md` 并创建真实双父合并提交。
 - **唯一剩余远端构建阻断**：AOT 原生依赖 `aot-bd14aa62`（`OpenMinis/ish-arm64` `8a61cd5d`，`JIT_CODE_VERSION 10`，25 项镜像）在私仓 Releases 仍 404，需用户批准后另开适配录制产出或决定远端推送/CI 流程，禁止复用旧 `aot-1f3bb5a0`。
+
+## 2026-12-13 · 双父合并提交 `e9597c01` + `aot-bd14aa62` 真实录制发布与目录同步
+- 已完成真实双父合并提交 `e9597c0147f5df14680277d8f98b4004dd8f04d7`（父 `cf87b367` + `91901db7`）。
+- 按用户明确指令，在独立分支 `aot-record-bd14aa62`（提交 `1ffef2a8`、`ef6a6f63`，未动 `origin/aot-record` 与 `origin/mod`）通过 GitHub Actions Run `49043292785` 完成 `OpenMinis/ish-arm64` `8a61cd5d`（`JIT_CODE_VERSION 10`，ABI `bd14aa62` / `3172248162`）全 6 组 25 项 AOT 镜像录制与校验，并发布私仓 Release `aot-bd14aa62`（6 份 `aot-*.tar.xz` + `aot-bd14aa62-manifest.json`）。
+- Alpine 3.21.0 捆绑的 5 项核心库（musl/busybox/zlib/libcrypto/libssl）及 sqlite/pillow/webp/jpeg/numpy 共 10 项保持与官方 1.16 完全一致的包版本与 40 位 build-id；其余 15 项 `apk add` 镜像实录为当前 Alpine 3.21 仓库新版（`python3 3.12.16-r0` + 10 个 dynload、`nodejs 22.23.5-r0`、`pcre2 10.43-r1`、`openssh-client-default/common 9.9_p2-r1`），已完整同步至 `AOJITCatalog.swift`、`AOJITTests.swift`、`deps/aot/README.md`、`deps/aot/tools/record_local.sh` 与 `.github/workflows/build-ios.yml`。
+- 下一步：在 `mod-upstream-116-integration` 提交 AOT 同步与文档，推送远端分支并触发 `build-ios.yml`（`scope=full`, `runner=macos-latest`）执行 macOS 全量回归、原生依赖构建/缓存发布、Xcode Release 编译与 IPA 身份门禁。正式 `mod` 仍未修改。
