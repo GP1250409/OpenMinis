@@ -19,6 +19,7 @@ struct SidebarGroup {
     var summarySessionId: String? = nil
     var latestDate: Date? = nil
     var isFolderPinned = false
+    var isUnreadSection = false
 }
 func AppLocalized(_ s: String) -> String { s }
 

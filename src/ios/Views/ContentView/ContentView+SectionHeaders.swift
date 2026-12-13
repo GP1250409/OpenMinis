@@ -33,7 +33,7 @@ private struct FolderHeaderContextMenuModifier<NativeMenu: View>: ViewModifier {
             content
                 .modifier(LiquidGlassLongPressMenuModifier(
                     previewInsets: EdgeInsets(top: 4, leading: sideInset, bottom: isExpanded ? 0 : 4, trailing: sideInset),
-                    previewCornerRadius: 16,
+                    previewCornerRadius: CompactSidebarRowMetrics.folderCardCornerRadius,
                     buildSections: buildGlassSections
                 ))
         } else {
@@ -389,10 +389,11 @@ extension ContentView {
                     }
                 }
             }
-            // Compact: outer 12 + inner 4 = the original 16pt leading grid.
-            // Keep the trailing cluster's original clearance from the card.
+            // Compact: outer 10 + inner 6 = the original 16pt leading grid.
+            // Keep the trailing cluster's 22pt clearance from the screen edge
+            // (outer 10 + inner 12) to match the 18pt card corner radius.
             .padding(.leading, nativeAccordion ? CompactSidebarRowMetrics.folderContentInset : 10)
-            .padding(.trailing, 10)
+            .padding(.trailing, nativeAccordion ? 12 : 10)
             .padding(.vertical, nativeAccordion ? CompactSidebarRowMetrics.folderContentInset : 10)
             .textCase(nil)
             .contentShape(Rectangle())
@@ -479,10 +480,11 @@ extension ContentView {
         // gutters below, so the router measures from the card as drawn.
         .background {
             if let fid = group.folderId {
+                let side = CompactSidebarRowMetrics.sideInset(compact: nativeAccordion)
                 FolderDropZone(role: .folder(
                     id: fid,
-                    inset: UIEdgeInsets(top: 4, left: 6,
-                                        bottom: (group.isCollapsed || group.ids.isEmpty) ? 4 : 0, right: 6)))
+                    inset: UIEdgeInsets(top: 4, left: side,
+                                        bottom: (group.isCollapsed || group.ids.isEmpty) ? 4 : 0, right: side)))
             }
         }
         // ScrollViewReader anchor for the mini-bar's "back to header" jump.
@@ -518,10 +520,10 @@ extension ContentView {
                                 // rectangular mask bounds can bleed outside the
                                 // 16pt top arcs during collapse/expand.
                                 UnevenRoundedRectangle(
-                                    topLeadingRadius: 16 + FolderWeldStrip.edgeBleed,
+                                    topLeadingRadius: CompactSidebarRowMetrics.folderCardCornerRadius + FolderWeldStrip.edgeBleed,
                                     bottomLeadingRadius: 0,
                                     bottomTrailingRadius: 0,
-                                    topTrailingRadius: 16 + FolderWeldStrip.edgeBleed,
+                                    topTrailingRadius: CompactSidebarRowMetrics.folderCardCornerRadius + FolderWeldStrip.edgeBleed,
                                     style: .continuous
                                 )
                                 .padding(-FolderWeldStrip.edgeBleed)
@@ -773,7 +775,7 @@ struct FolderCardPreviewShape: Shape {
     /// Uniform gap between card and preview mask; mask radius = card radius +
     /// gap, so both outlines share the same circle centres.
     static let gap: CGFloat = 4
-    static let cornerRadius: CGFloat = 16
+    static let cornerRadius: CGFloat = CompactSidebarRowMetrics.folderCardCornerRadius
 
     func path(in rect: CGRect) -> Path {
         let g = Self.gap

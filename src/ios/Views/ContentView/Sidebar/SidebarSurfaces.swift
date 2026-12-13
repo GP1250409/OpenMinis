@@ -84,7 +84,7 @@ struct FolderHeaderVisibilityProbe: View {
 private struct FolderSegmentBorder: Shape {
     enum Kind { case lone, top, middle, bottom }
     let kind: Kind
-    var radius: CGFloat = 16
+    var radius: CGFloat = CompactSidebarRowMetrics.folderCardCornerRadius
 
     func path(in rect: CGRect) -> Path {
         var p = Path()
@@ -207,23 +207,24 @@ private struct FolderSurface: ViewModifier {
     })
 
     private var shape: UnevenRoundedRectangle {
+        let r = CompactSidebarRowMetrics.folderCardCornerRadius
         switch kind {
         case .lone:
             return UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: 16,
-                bottomTrailingRadius: 16, topTrailingRadius: 16, style: .continuous)
+                topLeadingRadius: r, bottomLeadingRadius: r,
+                bottomTrailingRadius: r, topTrailingRadius: r, style: .continuous)
         case .top:
             return UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0, topTrailingRadius: 16, style: .continuous)
+                topLeadingRadius: r, bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0, topTrailingRadius: r, style: .continuous)
         case .middle:
             return UnevenRoundedRectangle(
                 topLeadingRadius: 0, bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0, topTrailingRadius: 0, style: .continuous)
         case .bottom:
             return UnevenRoundedRectangle(
-                topLeadingRadius: 0, bottomLeadingRadius: 16,
-                bottomTrailingRadius: 16, topTrailingRadius: 0, style: .continuous)
+                topLeadingRadius: 0, bottomLeadingRadius: r,
+                bottomTrailingRadius: r, topTrailingRadius: 0, style: .continuous)
         }
     }
 
@@ -324,13 +325,14 @@ struct FolderCardBackground: ViewModifier {
     @Environment(\.appTheme) private var appTheme
 
     private var dropShape: UnevenRoundedRectangle {
-        isExpanded
+        let r = CompactSidebarRowMetrics.folderCardCornerRadius
+        return isExpanded
             ? UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0, topTrailingRadius: 16, style: .continuous)
+                topLeadingRadius: r, bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0, topTrailingRadius: r, style: .continuous)
             : UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: 16,
-                bottomTrailingRadius: 16, topTrailingRadius: 16, style: .continuous)
+                topLeadingRadius: r, bottomLeadingRadius: r,
+                bottomTrailingRadius: r, topTrailingRadius: r, style: .continuous)
     }
 
     func body(content: Content) -> some View {
@@ -355,14 +357,18 @@ struct FolderCardBackground: ViewModifier {
 }
 
 /// Normal compact iPhone home only. Keep the established 16pt icon grid
-/// (12pt outer + 4pt inner) while giving both sides of the card equal gutters.
+/// (10pt outer + 6pt inner) while giving the 56pt folder card concentric 18pt
+/// outer corners (12pt icon corner + 6pt uniform top/bottom/leading inset) so
+/// the flowing loading border has clean breathing room without widening loose
+/// session rows or expanded member strides.
 enum CompactSidebarRowMetrics {
     static let icon: CGFloat = 44
     static let textGap: CGFloat = 4
     static let normalRowVerticalInset: CGFloat = 4
-    static let folderSideInset: CGFloat = 12
-    static let folderContentInset: CGFloat = 4
+    static let folderSideInset: CGFloat = 10
+    static let folderContentInset: CGFloat = 6
     static let folderOuterGap: CGFloat = 4
+    static let folderCardCornerRadius: CGFloat = 18
     static let sessionRowSpacing: CGFloat = 2 * folderOuterGap
     /// Vertical inset for session rows inside an expanded folder card:
     /// `normalRowVerticalInset + sessionRowSpacing / 2` (`8pt`), so adjacent
@@ -410,17 +416,18 @@ struct FolderCardFill: View {
     static let edgeInset: CGFloat = CompactSidebarRowMetrics.folderEdgeWidth / 2
     @Environment(\.appTheme) private var appTheme
     var body: some View {
+        let radius = CompactSidebarRowMetrics.folderCardCornerRadius - Self.edgeInset
         Group {
             if !appTheme.isDefault {
-                RoundedRectangle(cornerRadius: 16 - Self.edgeInset, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(appTheme.secondaryBg)
             } else if #available(iOS 26.0, *) {
                 // Solid, like a collapsed card: the platter snapshot has a
                 // clear backdrop, where a material would lift washed out.
-                RoundedRectangle(cornerRadius: 16 - Self.edgeInset, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(FolderSurface.sampledGlassColor)
             } else {
-                RoundedRectangle(cornerRadius: 16 - Self.edgeInset, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(Color(UIColor.secondarySystemBackground))
             }
         }
@@ -444,7 +451,7 @@ struct FolderWeldStrip: Shape {
         let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width,
                           height: max(0, rect.height - bottomGap))
             .insetBy(dx: FolderCardFill.edgeInset, dy: FolderCardFill.edgeInset)
-        p.addPath(RoundedRectangle(cornerRadius: 16 - FolderCardFill.edgeInset, style: .continuous).path(in: body))
+        p.addPath(RoundedRectangle(cornerRadius: CompactSidebarRowMetrics.folderCardCornerRadius - FolderCardFill.edgeInset, style: .continuous).path(in: body))
         return p
     }
 }
@@ -457,9 +464,10 @@ struct FolderMemberRowDropTint: View {
     var compactSidebar = false
 
     var body: some View {
+        let r = CompactSidebarRowMetrics.folderCardCornerRadius
         UnevenRoundedRectangle(
-            topLeadingRadius: 0, bottomLeadingRadius: isLast ? 16 : 0,
-            bottomTrailingRadius: isLast ? 16 : 0, topTrailingRadius: 0, style: .continuous)
+            topLeadingRadius: 0, bottomLeadingRadius: isLast ? r : 0,
+            bottomTrailingRadius: isLast ? r : 0, topTrailingRadius: 0, style: .continuous)
             .fill(Color.accentColor.opacity(0.15))
             .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: compactSidebar))
             .padding(.bottom, isLast ? 4 : 0)

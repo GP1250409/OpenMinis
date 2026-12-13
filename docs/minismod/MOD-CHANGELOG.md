@@ -119,6 +119,21 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · 分组卡片升级 56pt / 18pt 同心圆角（方案 A）并修复 `MOD UIKit regression tests` 替身编译（`mod-nagram-composer-focus-20261213`，父 `75b45a6b`，未合入正式 `mod`）
+
+- **问题与背景**：
+  1. **CI 编译修复（Run `49148113435` / `49149498847`）**：`56a26c23` 在 `NativeAccordionList.swift` 引入 `group.isUnreadSection`，而 `scripts/accordion-tests/AccordionTestApp.swift` 中的测试替身 `struct SidebarGroup` 缺少 `var isUnreadSection = false`，导致 `MOD UIKit regression tests` 编译失败（`SessionRow.swift` 的 iOS 16 CoreAnimation 流动边框已 0 报错通过 macOS Xcode 编译）。
+  2. **分组卡片方案 A 呼吸感升级**：恢复 iOS 16 `2pt` 流动方框后，原 `52pt` 分组卡片内边距仅 `4pt`（扣 `1pt` 外卡描边仅余 `3~3.5pt` 净空），视觉偏紧。按用户选定的方案 A，只将分组卡片本体升至 `56pt`（对齐设置页 `56pt` 行高），独立会话与展开组内成员保持 `16pt` 图标净距不变。
+- **核心改动**：
+  - `scripts/accordion-tests/AccordionTestApp.swift`：`SidebarGroup` 测试替身补齐 `var isUnreadSection = false`。
+  - `src/ios/Views/ContentView/Sidebar/SidebarSurfaces.swift`：
+    - `CompactSidebarRowMetrics`：`folderSideInset: 12 → 10pt`、`folderContentInset: 4 → 6pt`（保持 `10 + 6 = 16pt` 图标左缘网格不变）、新增 `folderCardCornerRadius = 18pt`（与 `12pt` 流动方框 + `6pt` 内边距严格同心）、`folderCardHeight = 56pt`、`folderHeaderHeight = 60pt`、`folderOuterGap = 4pt`（卡片间外缝保持 `8pt`，折叠分组步距 `64pt`）；独立会话（`52pt` + `8pt` 行距 = 步距 `60pt`）与展开组内成员（`60pt`）保持 `16pt` 图标净距不变。
+    - `FolderSegmentBorder`、`FolderSurface`、`FolderCardBackground`、`FolderCardFill`、`FolderWeldStrip`、`FolderMemberRowDropTint` 全部改用 `CompactSidebarRowMetrics.folderCardCornerRadius`（`18pt`）。
+  - `src/ios/Views/ContentView/ContentView+SectionHeaders.swift`：分组卡片右侧内边距同步调为 `12pt`（`10 + 12 = 22pt`，右侧时间/图标距屏缘不动）；`FolderDropZone` 侧边距、展开焊接遮罩、`FolderCardPreviewShape` 及 `FolderHeaderContextMenuModifier` 预览圆角同步为 `18pt`。
+  - `src/ios/Views/ContentView/Sidebar/SessionListRows.swift` & `NativeAccordionList.swift`：`SessionRowContextMenu`、`FolderLiftPreviewShape`、`liveCardClipPath` 与 `updateLiveCardClips` 全部同步 `CompactSidebarRowMetrics.folderCardCornerRadius`（`18pt`）。
+  - `scripts/accordion-tests/FolderAppearanceTests.swift`：`compactSidebarGeometryTest()` 同步更新至 `56pt` 卡片、`64pt` 分组步距、`10/6` 边距与 `18pt` 圆角断言。
+- **验证状态**：6 份改动 Swift 文件全过 Swift 5 & 6 解析；模拟 `minismod_accordion_regression.py` 全部 4 份生产切片生成并过 Swift 5 解析；`CompactSidebarRowMetrics` 方案 A 实编算术验算 PASS；`pinned_motion_regression.py`、`sidebar_recent_regression.py --source-only`(56)、`composer_focus_handoff_regression.py`、`nagram_optics_menu_regression.py`(118)、`bundle_identity_check.py`(4/14)、`fixed_pop`、`home_settings_tap`、`chat_back_reliability`、`git diff --check` 全部通过；推送并触发 `build-ios.yml`（`scope=full`、`macos-latest`）。
+
 ### 2026-12-14 · iOS 16 安全恢复分组方形流动边框（纯 CoreAnimation GPU 渲染，`mod-nagram-composer-focus-20261213`，父 `56a26c23`，未合入正式 `mod`）
 
 - **问题与背景**：官方 OpenMinis 1.16 在 `[FIX-261107-07]` 中为规避 iOS 16 侧边栏常驻 SwiftUI `TimelineView(.animation)` 引发的 `PropertyList` 栈溢出崩溃（`INV-261104-04`），将 `FolderLoadingBorder` 在 iOS 16 强制设为静态常亮边框（`stillOnThisOS = true`），导致 iOS 16 折叠分组卡片有运行中会话时方形边框不再流动（而头像圆环 `SpinningRing` 仍在转）。

@@ -172,7 +172,7 @@ struct SessionRowContextMenu: ViewModifier {
                     previewInsets: inFolder
                         ? EdgeInsets(top: vertical, leading: side, bottom: vertical, trailing: side)
                         : EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8),
-                    previewCornerRadius: inFolder ? 16 : 14
+                    previewCornerRadius: inFolder ? CompactSidebarRowMetrics.folderCardCornerRadius : 14
                 ) {
                     SessionContextMenu.liquidGlassSections(key: key, actions: actions)
                 })
@@ -467,7 +467,7 @@ struct FolderLiftedCard: View {
 /// of the welded segment around it bleeding into the lift.
 struct FolderLiftPreviewShape: Shape {
     var compactSidebar = false
-    static let cornerRadius: CGFloat = 16
+    static let cornerRadius: CGFloat = CompactSidebarRowMetrics.folderCardCornerRadius
 
     func path(in rect: CGRect) -> Path {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)

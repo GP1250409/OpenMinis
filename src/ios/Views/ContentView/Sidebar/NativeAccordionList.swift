@@ -103,7 +103,7 @@ final class AccordionHostingCell: UICollectionViewCell {
         contentIdentity = nil
         applyCardClip(nil)
     }
-    static func liveCardClipPath(for card: CGRect, radius r: CGFloat = 16, bleed: CGFloat = 1.0) -> CGPath {
+    static func liveCardClipPath(for card: CGRect, radius r: CGFloat = CompactSidebarRowMetrics.folderCardCornerRadius, bleed: CGFloat = 1.0) -> CGPath {
         let cr = min(r, card.width / 2, card.height / 2)
         let tr = cr + bleed
         // Top + upper side walls bleed outward by `bleed` with concentric top
@@ -1007,7 +1007,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
         var activeCards: [Int: CGRect] = [:]
         let capPath = UIBezierPath()
-        let r: CGFloat = 16
+        let r: CGFloat = CompactSidebarRowMetrics.folderCardCornerRadius
         for i in sections.indices {
             let s = sections[i]
             guard s.group.folderId != nil, !s.members.isEmpty, s.geometry.headerHeight > 0,

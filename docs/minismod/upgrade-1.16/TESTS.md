@@ -118,3 +118,8 @@ Swift 5/6 parse（bare slash）；拆跑原始生成片段、逻辑输出回输�
 ## 2026-12-14 · 父 56a26c23：iOS 16 安全恢复分组方形流动边框（纯 CoreAnimation GPU 渲染）
 - Linux 本地门禁：`SessionRow.swift` 通过 Swift 5 & 6 `-frontend -parse`；`IOS16PropertyListMitigationTests.swift`（`swiftc` 实编 9/9）全通过；`FolderLoadingBorderTests.swift` 瓦片与边框 9/9 项全通过；`sidebar_recent_regression.py --source-only`（56 项）、`nagram_optics_menu_regression.py`（118 项，新增 `FolderLoadingBorderCoreAnimationArc` / `.conic` / `transform.rotation.z` 校验）、`bundle_identity_check.py`（4/14）、`git diff --check` 全通过。
 - CI 与真机待验：推送 `mod-nagram-composer-focus-20261213` 触发 `build-ios.yml`（`scope=full`，`macos-latest`）；真机重点核验：① iOS 16 折叠分组内有运行中会话时方形边框顺时针平滑流动、颜色随最新运行会话分类色/主题色变化且四个圆角无裁切；② 展开分组、会话结束、滚动离屏或切后台再回前台时动画启停正常且无卡顿/崩溃；③ 开启「减弱动态效果」时退回静态常亮环。
+
+## 2026-12-14 · 父 75b45a6b：分组卡片 56pt / 18pt 同心圆角（方案 A）+ 修复手风琴 CI 替身编译
+- CI 根因修正：Run `49148113435` / `49149498847` 在 `MOD UIKit regression tests` 报错 `value of type 'SidebarGroup' has no member 'isUnreadSection'`，已于 `scripts/accordion-tests/AccordionTestApp.swift` 补齐 `var isUnreadSection = false`。
+- Linux 本地门禁：6 份改动 Swift 文件全过 Swift 5 & 6 `-frontend -parse`；模拟 `minismod_accordion_regression.py` 全部 4 份切片生成并过 Swift 5 解析；`CompactSidebarRowMetrics` 方案 A 实编验算（`card=56 pitch=64 radius=18 side=10 inner=6 loose=52+8 member=60`）PASS；`pinned_motion_regression.py`、`sidebar_recent_regression.py --source-only`(56)、`composer_focus_handoff_regression.py`、`nagram_optics_menu_regression.py`(118)、`bundle_identity_check.py`(4/14)、`fixed_pop`、`home_settings_tap`、`chat_back_reliability`、`git diff --check` 全通过。
+- CI 与真机待验：推送 `mod-nagram-composer-focus-20261213` 触发 `build-ios.yml`（`scope=full`，`macos-latest`），重点确认 `MOD UIKit regression tests` 全绿出包；真机核验 56pt 分组卡片内 12pt 流动方框与 18pt 外卡圆角同心间距、长按预览遮罩及展开/折叠四角无残影。

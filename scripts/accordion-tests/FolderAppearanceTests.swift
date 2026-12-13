@@ -81,10 +81,10 @@ extension AccordionTestApp {
 
     func compactSidebarGeometryTest() {
         let m = CompactSidebarRowMetrics.self
-        check(m.folderCardHeight == 52 && m.folderHeaderHeight + m.folderOuterGap == 60,
-              "compact folder keeps a 52pt card plus 8pt separation")
-        check(m.folderSideInset + m.folderContentInset == 16 && m.folderContentInset == 4,
-              "compact folder keeps icon x at 16pt with equal 12pt outer gutters")
+        check(m.folderCardHeight == 56 && m.folderHeaderHeight + m.folderOuterGap == 64,
+              "compact folder keeps a 56pt card plus 8pt separation")
+        check(m.folderSideInset + m.folderContentInset == 16 && m.folderContentInset == 6 && m.folderCardCornerRadius == 18,
+              "compact folder keeps icon x at 16pt with 10pt outer gutters, 6pt inner inset, and concentric 18pt corners")
         check(m.sessionHeight(title: 20, subtitle: 17) == 52 && m.sessionHeight(title: 30.5, subtitle: 24) == 67,
               "compact session preserves its icon and grows for larger text")
         let rowHeight = m.sessionHeight(title: 20, subtitle: 17)
@@ -99,8 +99,8 @@ extension AccordionTestApp {
         let rows = (0..<3).compactMap { layout.layoutAttributesForItem(at: IndexPath(item: $0, section: 0))?.frame }
         check(collection.collectionViewLayout === layout && rows.map(\.minY) == [0, 60, 120]
               && rows.allSatisfy { $0.height == 52 }, "52pt session frames have 8pt between them")
-        check(sessions.fullHeight == 172 && sessions.rowStride - m.icon == 2 * m.folderContentInset + 2 * m.folderOuterGap,
-              "no trailing gap; avatar separation matches the folder squares")
+        check(sessions.fullHeight == 172 && sessions.rowStride - m.icon == 2 * m.normalRowVerticalInset + m.sessionRowSpacing,
+              "no trailing gap; loose avatar separation stays 16pt")
         let folderRowHeight = m.folderMemberHeight(title: 20, subtitle: 17)
         let folder = AccordionSectionGeometry(id: "folder", folderID: "folder", count: 2, rowHeight: folderRowHeight,
                                               labelHeight: 0, headerHeight: m.folderHeaderHeight,
@@ -108,14 +108,14 @@ extension AccordionTestApp {
                                               cardTopInset: m.folderOuterGap, lastMemberBottomInset: 0)
         check(folder.rowStride == sessions.rowStride && folderRowHeight == 60,
               "expanded folder member stride matches loose session row stride")
-        check(folder.liveCardRect(width: 390, headerY: 20, reveal: 0) == CGRect(x: 12, y: 24, width: 366, height: 52)
-              && folder.liveCardRect(width: 390, headerY: 20, reveal: 1) == CGRect(x: 12, y: 24, width: 366, height: 172),
+        check(folder.liveCardRect(width: 390, headerY: 20, reveal: 0) == CGRect(x: 10, y: 24, width: 370, height: 56)
+              && folder.liveCardRect(width: 390, headerY: 20, reveal: 1) == CGRect(x: 10, y: 24, width: 370, height: 176),
               "compact animation rect matches the outer border at both ends")
-        let rect = CGRect(x: 0, y: 0, width: 390, height: 52)
+        let rect = CGRect(x: 0, y: 0, width: 390, height: 56)
         let lifted = FolderLiftPreviewShape(compactSidebar: true).path(in: rect).boundingRect
-        check(lifted == rect.insetBy(dx: 12, dy: 0), "compact member lift matches the welded card sides")
+        check(lifted == rect.insetBy(dx: 10, dy: 0), "compact member lift matches the welded card sides")
         let header = FolderCardPreviewShape(expanded: false, compactSidebar: true).path(in: rect).boundingRect
-        check(header == rect.insetBy(dx: 8, dy: 0), "compact header lift keeps a symmetric 4pt band outside the card")
+        check(header == rect.insetBy(dx: 6, dy: 0), "compact header lift keeps a symmetric 4pt band outside the card")
         for style in [UIUserInterfaceStyle.light, .dark] {
             let traits = UITraitCollection(userInterfaceStyle: style)
             let card = UIColor(white: style == .dark ? 0.18 : 0.88, alpha: 1)
