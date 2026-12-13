@@ -52,6 +52,31 @@ enum ComposerCompactLayout {
     /// inside the 27pt corner, not against the wall).
     static let editingFieldInset: CGFloat = 18
 
+    /// Top inset of the editor in the editing card.
+    static let editingFieldTopInset: CGFloat = 10
+
+    /// Gap between the editor text bottom and the persistent bottom control row
+    /// while editing.
+    static let editingFieldToolGap: CGFloat = 2
+
+    /// Bottom inset reserved for the persistent bottom control row while
+    /// editing (`hitSlotInset + hitSlot + editingFieldToolGap = 51pt`). Keeping
+    /// the editor in a single bottom-anchored ZStack above the persistent row
+    /// lets "+" and the trailing slot stay one continuous identity across
+    /// idle ↔ editing without unmounting or cross-fading.
+    static var editingFieldBottomInset: CGFloat { hitSlotInset + hitSlot + editingFieldToolGap }
+
+    /// Critically damped inner card morph timing (Claude-style continuous
+    /// single-identity morph, zero overshoot so the bottom edge never clips
+    /// past the keyboard or screen bottom while UIKit/SwiftUI owns the outer
+    /// keyboard position).
+    static let morphSpringResponse: Double = 0.30
+    static let morphSpringDamping: Double = 1.0
+
+    /// Subtle scale on the editing-only middle controls (model capsule, read
+    /// aloud, edit exit) as they fade in/out between idle and editing.
+    static let middleControlsHiddenScale: CGFloat = 0.94
+
     /// Visual inset of a control inside the 27pt corner: puts the control's
     /// centre on the corner arc's centre (27 - 34/2 = 10).
     static var controlInset: CGFloat { max(0, cornerRadius - controlDiameter / 2) }

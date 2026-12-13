@@ -4,6 +4,12 @@
 
 ---
 
+### 2026-12-13 · 微信键盘一次收起焦点仲裁 + 紧凑输入单实例临界阻尼形变（`mod-nagram-composer-focus-20261213`，父 `2c2a2023`，未合入 `mod`）
+
+- **焦点仲裁（`ChatInputBar.swift`）**：新增 `ComposerFocusSyncGate`（单调 `syncGeneration` + `awaitingResignEcho`）与可取消 `pendingFocusWorkItem`，修复第三方输入法 `dismissKeyboard()` 外部 resign 后陈旧 `updateUIView(isFocused: true)` 伪造上升沿并异步复活键盘的官方/Mod 共有缺陷；同步补齐外部 resign 异步绑定写回兜底，并将 `isSyncingFocus` 收窄至真实 responder 调用期间。
+- **紧凑输入形变（`ComposerCompactLayout.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputBar.swift`）**：外层 dock 仍严禁额外弹簧（仅由键盘安全区驱动，对齐 Nagram 零脱节），内层改用底边锚定单一 `ZStack(alignment: .bottom)`，令 `+`、右侧语音/发送槽与 `PastableTextView` 在 `54pt ↔ 92pt` 之间全程保持唯一身份不闪切；仅中间编辑态控件（模型胶囊/朗读/退出编辑）做淡入淡出与微缩并在非编辑态关闭 `allowsHitTesting`，卡片层挂载零过冲临界阻尼弹簧（`response: 0.30, dampingFraction: 1.0`，尊重 Reduce Motion）。
+- **合上游红线**：保留 `scripts/composer_focus_handoff_regression.py`、`chat_keyboard_viewport_regression.py` 与 `ComposerCompactLayoutTests.swift`；禁止在 `AIChatView.swift` 外层 VStack 恢复 `value: composerCompactState.isEditingLayout` 弹簧，也禁止在 `textViewDidEndEditing` 中不经 `ComposerFocusSyncGate` 直接放行陈旧 `updateUIView(true)`。真机重点复测：微信键盘收起键一次收起、空/多行草稿弹出与收起连续形变、语音模式中心麦点按、工具预览条联动及列表拖收。
+
 ### 2026-12-13 · 1.16 集成：键盘收回与置顶手风琴（父 6ec35e1，未合入 mod）
 
 - 下述历史 0.25s 置顶独立曲线、输入框整组 spring 已被本次取代。首页原生路径：置顶与普通分组共用 `beginMotion` / `retargetMotion` / `advance`、0.36s `AccordionMotion.ease`、固定高度行宿主和逐行裁剪。只对置顶单独切换允许 touch-up 尚在 tracking；保留真实拖动、减速、离窗与减弱动态效果保护。保留 32pt 原地标签、搜索栏锚点、组卡片焊接、Recent 行原样。

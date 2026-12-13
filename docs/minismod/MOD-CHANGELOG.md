@@ -119,6 +119,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-13 · 微信键盘一次收起焦点仲裁 + Claude 单实例内层形变与 Nagram 外层同步（`mod-nagram-composer-focus-20261213`，父 `2c2a2023`，未合入正式 `mod`）
+
+- **根因定位（经官方 Minis 与 MinisMod 真机日志交叉验证）**：第三方输入法 `UIInputViewController.dismissKeyboard()`（微信键盘收起键）触发外部 resign 后，`PastableTextView.Coordinator.textViewDidEndEditing` 同步将 `lastRequestedFocus` 置 `false` 而 `parent.isFocused = false` 异步送达 SwiftUI；同一安全区更新周期内落入的旧 `updateUIView(isFocused: true)` 将其误判为新 `false → true` 上升沿，派发未取消且未复核状态的 `DispatchQueue.main.async { tv.allowsFirstResponder = true; tv.becomeFirstResponder() }`，同时因 `isSyncingFocus == true` 跳过回写 `parent.isFocused = true`，导致首击键盘复活、SwiftUI 却落回 `inputFocused == false`，直到第二击才真正收起。
+- **焦点同步修复（`src/ios/Views/Chat/ChatInputBar.swift`）**：
+  - 新增纯值类型 `ComposerFocusSyncGate`（单调递增 `syncGeneration` + `awaitingResignEcho`）与可取消 `pendingFocusWorkItem: DispatchWorkItem?`。
+  - 外部 resign 后吸收 SwiftUI 送达 `isFocused == false` 前的任何陈旧 `updateUIView(true)`，取消在途聚焦任务，并补齐与 `textViewDidBeginEditing` 对称的异步写回兜底；`isSyncingFocus` 仅在真实调用 `becomeFirstResponder()`/`resignFirstResponder()` 时短暂置位，且异步任务执行前二次校验票据与实时 `parent.isFocused` / `tv.isFirstResponder`。
+- **单实例连续形变 + 外层键盘零脱节同步（`ComposerCompactLayout.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputBar.swift`）**：
+  - 外层 dock 保持零独立弹簧，由 UIKit/SwiftUI 键盘安全区唯一驱动（借鉴 Nagram 零脱节原则，避免 Claude 60fps 下弹出压字、收起拉大缝）。
+  - `composerCompactBody` 重构为底边锚定单一 `ZStack(alignment: .bottom)`：利用 `hitSlotInset(5) + hitSlot(44) + hitSlotInset(5) == 54 == idleMinHeight` 几何同位，让 `+`、右侧语音/发送槽与 `PastableTextView` 全程保持唯一视图身份不销毁、不交叉闪切；编辑态预留 `editingFieldBottomInset = 51pt` 给常驻底栏，仅底栏中间独有控件（模型胶囊、朗读、退出编辑）平滑淡入淡出并按 `isEditingLayout` 控制 `allowsHitTesting` 与无障碍可见性。
+  - 在 `inputBar` 卡片层挂载临界阻尼弹簧（`response: 0.30, dampingFraction: 1.0`，零过冲，尊重减弱动态效果），同步平滑过渡卡片高度（`54pt ↔ 92pt`）、背景玻璃/描边、文本域内边距与中间控件显隐。
+- **回归测试与 CI**：新增 `scripts/composer_focus_handoff_regression.py`（Swift 5 & 6 真编译执行生产 `ComposerFocusSyncGate` + 8 项接线校验）并接入 `.github/workflows/build-ios.yml`；同步更新 `ComposerCompactLayoutTests.swift`、`MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`upgrade-1.16/TESTS.md`。
+- **验证状态**：改动 Swift 5/6 解析、`composer_focus_handoff_regression.py`（Swift 5/6 + 8 接线）、`chat_keyboard_viewport_regression.py`（8+8+9+10）、`pinned_motion_regression.py`、`ComposerCompactLayoutTests`、`ListDrawerAutoFocusTests`、`ComposerKeyboardRulesTests`、`bundle_identity_check.py`（4 目标 14 项）、Nagram 118 项接线全部通过；推送独立分支并触发 `build-ios.yml`（`scope=full`，`macos-latest`），完整编译、UIKit 模拟器测试与真机手感待 CI 及实机复测。
+
 ### 2026-12-13 · 键盘收起与置顶按分组展开（`mod-upstream-116-integration`，父 `6ec35e1`）
 
 - `AIChatView` 去掉编辑态驱动整个工具预览 + 输入框 VStack 的 spring 以及 Hide/Show 的二次位置动画，仍在 willHide 选择紧凑布局，不动 `PastableUITextView` 的首次收键保护。

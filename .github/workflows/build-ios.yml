@@ -138,6 +138,7 @@ jobs:
       - name: Composer keyboard ownership and pinned accordion motion
         run: |
           python3 scripts/chat_keyboard_viewport_regression.py
+          python3 scripts/composer_focus_handoff_regression.py
           python3 scripts/pinned_motion_regression.py
       - name: Status-bar native scroll-to-top lifecycle (real UIKit fixture)
         run: |

@@ -137,24 +137,30 @@ check("the composer branches on the resolved state",
 check("the legacy branch still renders inputBottomRow with its own paddings",
       index(inputBar, "inputBottomRow") > index(inputBar, "} else {")
       && inputBar.contains(".padding(.horizontal, ComposerGeometry.edgeInset)"))
-check("the one-row controls are overlays on the editor row, not a second row",
-      controls.contains(".overlay(alignment: .leading)")
-      && controls.contains(".overlay(alignment: .trailing)")
-      && controls.contains("if !state.isEditingLayout"))
+check("the one-row and two-row controls share one persistent bottom-anchored row (single-identity morph)",
+      controls.contains("ZStack(alignment: .bottom)")
+      && controls.contains("var composerCompactMorphAnimation: Animation?")
+      && controls.contains(".allowsHitTesting(showMiddle)")
+      && controls.contains(".accessibilityHidden(!showMiddle)")
+      && inputBar.contains(".animation(composerCompactEnabled ? composerCompactMorphAnimation : nil,"))
 check("the card's floor height is applied to the content",
       controls.contains(".frame(minHeight: state.minHeight,"))
 check("the editor keeps one identity: only padding and the sibling row change",
       controls.contains("let compact = composerCompactState")
       && controls.contains("compact.isEditingLayout")
       && controls.contains("ComposerCompactLayout.editingFieldInset")
-      && controls.contains("ComposerCompactLayout.compactFieldInset"))
+      && controls.contains("ComposerCompactLayout.compactFieldInset")
+      && controls.contains("ComposerCompactLayout.editingFieldBottomInset"))
 check("compact geometry is iPhone-only (iPad keeps the draggable composer)",
       controls.contains("var composerCompactEnabled: Bool {")
       && controls.contains("UIDevice.current.userInterfaceIdiom == .phone"))
 check("tool row carries + / capsule and the fixed slot",
       controls.contains("var compactToolRow: AnyView")
-      && controls.contains("if state.showsModelCapsule { composerModelCapsule }")
+      && controls.contains("if state.showsModelCapsule { composerModelCapsule")
       && controls.contains("composerTrailingSlot"))
+check("editing field bottom inset clears the 44pt control row + 5pt inset + 2pt gap (51pt) and morph spring is critically damped (1.0)",
+      layout.contains("static var editingFieldBottomInset: CGFloat { hitSlotInset + hitSlot + editingFieldToolGap }")
+      && layout.contains("static let morphSpringDamping: Double = 1.0"))
 check("draft gate counts text, attachment chips and owed voice text",
       controls.contains("var hasComposerDraftContent: Bool")
       && controls.contains("!vm.attachments.isEmpty || vm.loadingVideoCount > 0")

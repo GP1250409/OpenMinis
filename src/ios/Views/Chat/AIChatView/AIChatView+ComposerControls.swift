@@ -677,84 +677,87 @@ extension AIChatView {
                                      isVoiceActive: voiceInputActive)
     }
 
-    /// The compact card's content: the editor, plus the tool row while
-    /// editing.
-    ///
-    /// The editor keeps its position in the view tree in BOTH states — only its
-    /// padding and the presence of the sibling tool row change. That is what
-    /// keeps the underlying UITextView (first responder, IME composition,
-    /// selection) alive across idle ↔ editing; re-parenting the
-    /// `UIViewRepresentable` would build a new text view and drop all three.
-    var composerCompactBody: some View {
-        let state = composerCompactState
-        return VStack(spacing: 0) {
-            inputFieldOrWaveform
-                // One row: the "+" and the trailing slot ride ON the editor
-                // row, so the card stays 54pt instead of stacking a second row.
-                .overlay(alignment: .leading) {
-                    if !state.isEditingLayout {
-                        Group {
-                            if voiceInputActive && (voiceVM.state == .recording || VoiceModePreference.shared.isCapturing || voiceVM.isFinishingForSend) {
-                                compactRoundButton("xmark", label: "Cancel", action: { cancelCompactVoice() })
-                            } else {
-                                attachmentMenuButton
-                            }
-                        }
-                            .padding(.leading, ComposerCompactLayout.hitSlotInset)
-                            .transition(.opacity)
-                    }
-                }
-                .overlay(alignment: .trailing) {
-                    if !state.isEditingLayout {
-                        Group {
-                            if voiceInputActive {
-                                compactRoundButton("keyboard", label: "Keyboard", action: { toggleVoiceInput() })
-                            } else {
-                                composerTrailingSlot
-                            }
-                        }
-                            .padding(.trailing, ComposerCompactLayout.hitSlotInset)
-                            .transition(.opacity)
-                    }
-                }
-            if state.isEditingLayout {
-                compactToolRow
-                    // [T-ios-de-voice-toolbar] Measure the row so the
-                    // read-aloud toggle can decide whether its label fits.
-                    // `onGeometryChange`, NOT a GeometryReader background —
-                    // see [T-ios-geometry-observer-crash].
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.width
-                    } action: { w in
-                        guard w > 0, abs(w - inputBottomRowWidth) > 0.5 else { return }
-                        inputBottomRowWidth = w
-                    }
-                    .padding(.horizontal, ComposerCompactLayout.hitSlotInset)
-                    .padding(.bottom, ComposerCompactLayout.hitSlotInset)
-                    .transition(.opacity)
-            }
-        }
-        // Idle: the single row is centred in the 54pt stadium, so the "+" and
-        // the trailing slot sit exactly on the corner arcs. Editing: the extra
-        // room above the 92pt floor goes to the TOP, keeping the tool row's
-        // 5pt bottom inset (and the control centres on the bottom arcs) while
-        // a longer draft grows the card upwards.
-        .frame(minHeight: state.minHeight,
-               alignment: state.isEditingLayout ? .bottom : .center)
+    /// Critically damped spring for the compact card's inner 54pt ↔ 92pt morph
+    /// (card surface height, editor insets, middle-tool fade/scale). Zero
+    /// overshoot keeps the bottom edge locked to the keyboard/dock while
+    /// UIKit's keyboard safe area owns outer vertical position.
+    var composerCompactMorphAnimation: Animation? {
+        UIAccessibility.isReduceMotionEnabled
+            ? nil
+            : .spring(response: ComposerCompactLayout.morphSpringResponse,
+                      dampingFraction: ComposerCompactLayout.morphSpringDamping)
     }
 
-    /// Editing card's tool row: attachment, model/effort, read aloud and the
-    /// trailing mic/send slot. Fixed circular controls keep their space first.
+    /// The compact card's content: one persistent editor above one persistent
+    /// bottom-anchored control row.
+    ///
+    /// Because `hitSlotInset (5) + hitSlot (44) + hitSlotInset (5) == 54`
+    /// equals `idleMinHeight`, "+" and the trailing mic/send slot sit at the
+    /// exact same bottom-leading / bottom-trailing coordinates in BOTH idle
+    /// (54pt) and editing (92pt+). Hosting them once in `compactToolRow` inside
+    /// a bottom-anchored `ZStack` keeps their identity continuous across
+    /// idle ↔ editing (Claude-style glide, zero cross-fade flash), while only
+    /// the editing-only middle controls fade/scale in place.
+    var composerCompactBody: some View {
+        let state = composerCompactState
+        return ZStack(alignment: .bottom) {
+            inputFieldOrWaveform
+                .frame(maxWidth: .infinity,
+                       minHeight: state.minHeight,
+                       alignment: state.isEditingLayout ? .top : .center)
+
+            compactToolRow
+                // [T-ios-de-voice-toolbar] Measure the row so the
+                // read-aloud toggle can decide whether its label fits.
+                // `onGeometryChange`, NOT a GeometryReader background —
+                // see [T-ios-geometry-observer-crash].
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width
+                } action: { w in
+                    guard w > 0, abs(w - inputBottomRowWidth) > 0.5 else { return }
+                    inputBottomRowWidth = w
+                }
+                .padding(.horizontal, ComposerCompactLayout.hitSlotInset)
+                .padding(.bottom, ComposerCompactLayout.hitSlotInset)
+        }
+        .frame(minHeight: state.minHeight, alignment: .bottom)
+    }
+
+    /// Persistent bottom control row: leading "+" (or voice cancel) and
+    /// trailing mic/send (or voice keyboard toggle) keep one continuous
+    /// identity across idle ↔ editing, while the editing-only middle controls
+    /// (edit-exit, model capsule, read-aloud) fade/scale cleanly and yield
+    /// hit-testing in idle so taps in the centre reach the text field directly.
     var compactToolRow: AnyView {
         let state = composerCompactState
+        let showMiddle = state.isEditingLayout
         let row = HStack(spacing: ComposerCompactLayout.toolRowSpacing) {
-            attachmentMenuButton
-            if vm.editingMessageIndex != nil { editExitButton }
-            if state.showsModelCapsule { composerModelCapsule }
-            Spacer(minLength: 0).layoutPriority(-1)
-            compactRoundButton("speaker.wave.2", label: "Read replies", action: { readLatestComposerReply() })
-                .disabled(vm.messages.isEmpty)
-            composerTrailingSlot
+            Group {
+                if voiceInputActive && (voiceVM.state == .recording || VoiceModePreference.shared.isCapturing || voiceVM.isFinishingForSend) {
+                    compactRoundButton("xmark", label: "Cancel", action: { cancelCompactVoice() })
+                } else {
+                    attachmentMenuButton
+                }
+            }
+            HStack(spacing: ComposerCompactLayout.toolRowSpacing) {
+                if vm.editingMessageIndex != nil { editExitButton }
+                if state.showsModelCapsule { composerModelCapsule.transition(.opacity) }
+                Spacer(minLength: 0).layoutPriority(-1)
+                compactRoundButton("speaker.wave.2", label: "Read replies", action: { readLatestComposerReply() })
+                    .disabled(vm.messages.isEmpty)
+            }
+            .opacity(showMiddle ? 1 : 0)
+            .scaleEffect(showMiddle ? 1 : ComposerCompactLayout.middleControlsHiddenScale, anchor: .bottom)
+            .allowsHitTesting(showMiddle)
+            .accessibilityHidden(!showMiddle)
+
+            Group {
+                if voiceInputActive {
+                    compactRoundButton("keyboard", label: "Keyboard", action: { toggleVoiceInput() })
+                } else {
+                    composerTrailingSlot
+                }
+            }
         }
         .frame(height: ComposerCompactLayout.hitSlot)
         return AnyView(row)
@@ -957,10 +960,10 @@ extension AIChatView {
                     : ComposerCompactLayout.compactFieldInset)
                  : ComposerGeometry.textFieldHorizontalPadding)
         .padding(.top, compact.isEnabled
-                 ? (compact.isEditingLayout ? 10 : 0)
+                 ? (compact.isEditingLayout ? ComposerCompactLayout.editingFieldTopInset : 0)
                  : topPadding)
         .padding(.bottom, compact.isEnabled
-                 ? (compact.isEditingLayout ? 2 : 0)
+                 ? (compact.isEditingLayout ? ComposerCompactLayout.editingFieldBottomInset : 0)
                  : 10)
         .overlay(alignment: .top) {
             if composerResizeEnabled { composerResizeHandle }

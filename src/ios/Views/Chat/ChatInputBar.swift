@@ -1864,6 +1864,72 @@ enum ComposerVoiceOverRuntime {
 }
 // END composer-voiceover-runtime
 
+// BEGIN ComposerFocusSyncGate
+/// Monotonic focus-sync arbiter between SwiftUI's `isFocused` binding and
+/// UIKit's `UITextView` first-responder state.
+///
+/// Prevents third-party IME dismissal (`UIInputViewController.dismissKeyboard()`,
+/// e.g. WeChat Keyboard) from requiring two taps:
+/// 1. On external resign, `textViewDidEndEditing` writes `parent.isFocused = false`
+///    (delivered asynchronously by SwiftUI) and sets `lastRequestedFocus = false`
+///    synchronously. Any intervening `updateUIView(isFocused: true)` triggered
+///    by the keyboard safe-area pass mistook the stale `true` for a new
+///    `false -> true` focus request.
+/// 2. The queued `DispatchQueue.main.async` refocus was neither cancelled nor
+///    re-validated against current state, so it blindly called
+///    `becomeFirstResponder()` while `isSyncingFocus == true` — bouncing the
+///    keyboard back up while leaving SwiftUI's `inputFocused == false`.
+struct ComposerFocusSyncGate: Equatable {
+    private(set) var syncGeneration: UInt64 = 0
+    private(set) var awaitingResignEcho: Bool = false
+
+    mutating func evaluateUpdate(wantsFocus: Bool,
+                                 hasFocus: Bool,
+                                 requestChanged: Bool) -> UInt64? {
+        if !wantsFocus {
+            awaitingResignEcho = false
+            syncGeneration &+= 1
+            guard requestChanged && hasFocus else { return nil }
+            return syncGeneration
+        }
+        if awaitingResignEcho {
+            // Stale `isFocused == true` arriving before SwiftUI delivers the
+            // `false` written by `textViewDidEndEditing`. Absorb it and bump
+            // generation so no earlier async focus task can execute.
+            syncGeneration &+= 1
+            return nil
+        }
+        guard requestChanged && wantsFocus != hasFocus else { return nil }
+        syncGeneration &+= 1
+        return syncGeneration
+    }
+
+    mutating func noteExternalResign(hadBindingTrue: Bool) {
+        syncGeneration &+= 1
+        if hadBindingTrue {
+            awaitingResignEcho = true
+        }
+    }
+
+    mutating func noteFocusAcquired() {
+        awaitingResignEcho = false
+    }
+
+    mutating func noteProgrammaticRestore() {
+        awaitingResignEcho = false
+        syncGeneration &+= 1
+    }
+
+    func shouldExecuteAsyncBecome(ticket: UInt64, currentBinding: Bool, hasFocus: Bool) -> Bool {
+        ticket == syncGeneration && !awaitingResignEcho && currentBinding && !hasFocus
+    }
+
+    func shouldExecuteAsyncResign(ticket: UInt64, currentBinding: Bool, hasFocus: Bool) -> Bool {
+        ticket == syncGeneration && !currentBinding && hasFocus
+    }
+}
+// END ComposerFocusSyncGate
+
 /// [FIX-261030-14] A transparent, VoiceOver-only element filling the gap
 /// between the composer's leading and trailing buttons. The text field's own
 /// accessibility frame is one line tall, so touching the bottom of the screen
@@ -2310,12 +2376,33 @@ struct PastableTextView: UIViewRepresentable {
         let hasFocus = tv.isFirstResponder
         let requestChanged = context.coordinator.lastRequestedFocus != wantsFocus
         context.coordinator.lastRequestedFocus = wantsFocus
+        let coordinator = context.coordinator
+        if !wantsFocus || coordinator.focusGate.awaitingResignEcho {
+            coordinator.cancelPendingFocusSync()
+        }
         if requestChanged && wantsFocus != hasFocus {
+            guard let ticket = coordinator.focusGate.evaluateUpdate(
+                wantsFocus: wantsFocus,
+                hasFocus: hasFocus,
+                requestChanged: requestChanged
+            ) else {
+                pasteLog.verbose("[FocusGate] absorbed stale updateUIView wants=\(wantsFocus) has=\(hasFocus) awaitingEcho=\(coordinator.focusGate.awaitingResignEcho)")
+                return
+            }
             pasteLog.debug("[updateUIView] focus sync: wantsFocus=\(wantsFocus) hasFocus=\(hasFocus)")
-            let coordinator = context.coordinator
-            coordinator.isSyncingFocus = true
+            coordinator.cancelPendingFocusSync()
             if wantsFocus {
-                DispatchQueue.main.async {
+                let work = DispatchWorkItem { [weak tv, weak coordinator] in
+                    guard let tv, let coordinator else { return }
+                    coordinator.pendingFocusWorkItem = nil
+                    guard coordinator.focusGate.shouldExecuteAsyncBecome(
+                        ticket: ticket,
+                        currentBinding: coordinator.parent.isFocused,
+                        hasFocus: tv.isFirstResponder
+                    ) else {
+                        pasteLog.verbose("[FocusGate] dropped stale async become ticket=\(ticket) gen=\(coordinator.focusGate.syncGeneration) binding=\(coordinator.parent.isFocused) has=\(tv.isFirstResponder)")
+                        return
+                    }
                     // Only become first responder when no sheet /
                     // fullScreenCover is presented above this view.
                     // SwiftUI sheets share the same window on iOS, so
@@ -2332,7 +2419,6 @@ struct PastableTextView: UIViewRepresentable {
                     }()
                     guard !blocked else {
                         pasteLog.debug("[updateUIView] skipping becomeFirstResponder — a modal is presented")
-                        coordinator.isSyncingFocus = false
                         // Level-triggered retry for this case only: the next
                         // update after the modal closes tries again.
                         coordinator.lastRequestedFocus = nil
@@ -2357,7 +2443,6 @@ struct PastableTextView: UIViewRepresentable {
                     pasteLog.debug("[updateUIView] refocus check leaving=\(leavingNow) hold=\(coordinator.holdFocusForTransition) interactive=\(leavingTransition?.isInteractive ?? false)")
                     guard !leaving else {
                         pasteLog.debug("[updateUIView] skipping becomeFirstResponder — page is leaving")
-                        coordinator.isSyncingFocus = false
                         // [T-focus-refused-writes-back] Report the refusal the
                         // way textViewDidEndEditing reports an external resign.
                         // The request was already recorded (lastRequestedFocus =
@@ -2373,6 +2458,7 @@ struct PastableTextView: UIViewRepresentable {
                         leavingTransition?.animate(alongsideTransition: nil) { [weak tv, weak coordinator] context in
                             guard context.isCancelled, let tv, tv.window != nil, !tv.isFirstResponder else { return }
                             pasteLog.debug("[updateUIView] swipe cancelled — restoring focus")
+                            coordinator?.focusGate.noteProgrammaticRestore()
                             coordinator?.lastRequestedFocus = true
                             coordinator?.parent.isFocused = true
                             tv.allowsFirstResponder = true
@@ -2385,17 +2471,29 @@ struct PastableTextView: UIViewRepresentable {
                     // deliberately requesting focus — open the gate so
                     // canBecomeFirstResponder permits it (it defaults closed to
                     // block unsolicited chain hand-offs on mount).
+                    coordinator.isSyncingFocus = true
+                    defer { coordinator.isSyncingFocus = false }
                     tv.allowsFirstResponder = true
                     tv.becomeFirstResponder()
-                    coordinator.isSyncingFocus = false
                 }
+                coordinator.pendingFocusWorkItem = work
+                DispatchQueue.main.async(execute: work)
             } else {
-                DispatchQueue.main.async {
+                let work = DispatchWorkItem { [weak tv, weak coordinator] in
+                    guard let tv, let coordinator else { return }
+                    coordinator.pendingFocusWorkItem = nil
+                    guard coordinator.focusGate.shouldExecuteAsyncResign(
+                        ticket: ticket,
+                        currentBinding: coordinator.parent.isFocused,
+                        hasFocus: tv.isFirstResponder
+                    ) else { return }
                     pasteLog.debug("[updateUIView] calling resignFirstResponder")
                     // [T-voice-text-switch-autofocus-race] Re-close the gate on
                     // resign so a later unsolicited chain hand-off (if UIKit
                     // reuses this instance) is refused again until the next real
                     // tap or focus-sync request.
+                    coordinator.isSyncingFocus = true
+                    defer { coordinator.isSyncingFocus = false }
                     tv.allowsFirstResponder = false
                     coordinator.isResigningForSync = true
                     tv.resignFirstResponder()
@@ -2403,9 +2501,16 @@ struct PastableTextView: UIViewRepresentable {
                     // Re-measure after keyboard dismiss so the text view
                     // doesn't retain its keyboard-present height (iOS 16).
                     tv.invalidateIntrinsicContentSize()
-                    coordinator.isSyncingFocus = false
                 }
+                coordinator.pendingFocusWorkItem = work
+                DispatchQueue.main.async(execute: work)
             }
+        } else {
+            _ = coordinator.focusGate.evaluateUpdate(
+                wantsFocus: wantsFocus,
+                hasFocus: hasFocus,
+                requestChanged: requestChanged
+            )
         }
 
         // Sync scroll state back to SwiftUI.
@@ -2481,6 +2586,17 @@ struct PastableTextView: UIViewRepresentable {
         /// not re-focus until that transition completes (cancel restores
         /// focus) or the user focuses the field again.
         var holdFocusForTransition = false
+        /// Monotonic focus-sync arbiter preventing stale `isFocused == true`
+        /// echoes from bouncing third-party IME dismissal back up.
+        var focusGate = ComposerFocusSyncGate()
+        /// Most recently queued async focus/resign task; cancelled on any newer
+        /// update or external resign so stale closures cannot execute.
+        var pendingFocusWorkItem: DispatchWorkItem?
+
+        func cancelPendingFocusSync() {
+            pendingFocusWorkItem?.cancel()
+            pendingFocusWorkItem = nil
+        }
         /// [T-ios-composer-residual-text-33549] When `updateUIView` clears
 
         init(_ parent: PastableTextView) {
@@ -2902,6 +3018,7 @@ struct PastableTextView: UIViewRepresentable {
         }
 
         deinit {
+            pendingFocusWorkItem?.cancel()
             contextHintDebounce?.cancel()
             hintPageTimer?.invalidate()
             if let voiceOverFocusObserver {
@@ -3175,6 +3292,8 @@ struct PastableTextView: UIViewRepresentable {
 
         func textViewDidBeginEditing(_ textView: UITextView) {
             pasteLog.debug("[Coordinator] textViewDidBeginEditing isSyncing=\(self.isSyncingFocus)")
+            cancelPendingFocusSync()
+            focusGate.noteFocusAcquired()
             // Focus is back (user tap or restore): no transition hold applies.
             holdFocusForTransition = false
             if !isSyncingFocus {
@@ -3206,9 +3325,24 @@ struct PastableTextView: UIViewRepresentable {
             // responder) is reported to SwiftUI, even mid-sync: a binding left
             // at true while unfocused made later `inputFocused = true`
             // requests no-ops under the edge-triggered sync.
+            let hadBindingTrue = parent.isFocused
             if !isResigningForSync {
                 if parent.isFocused { parent.isFocused = false }
                 lastRequestedFocus = false
+                cancelPendingFocusSync()
+                focusGate.noteExternalResign(hadBindingTrue: hadBindingTrue)
+                pasteLog.verbose("[FocusGate] external resign hadBindingTrue=\(hadBindingTrue) gen=\(self.focusGate.syncGeneration)")
+                // Symmetric fallback for SwiftUI dropping a synchronous binding
+                // write when UIKit delivers external resign (e.g. third-party
+                // IME `dismissKeyboard()`) inside a safe-area/layout pass.
+                if hadBindingTrue {
+                    DispatchQueue.main.async { [weak self, weak textView] in
+                        guard let self, let textView, !textView.isFirstResponder,
+                              !self.isSyncingFocus, self.parent.isFocused else { return }
+                        self.lastRequestedFocus = false
+                        self.parent.isFocused = false
+                    }
+                }
                 // Resigned because the page is being swiped away: if the swipe
                 // is cancelled the page stays, so give the focus back.
                 let (isLeaving, leaving) = PastableTextView.leavingTransition(of: textView)
@@ -3224,6 +3358,7 @@ struct PastableTextView: UIViewRepresentable {
                     guard context.isCancelled, let self, let textView,
                           textView.window != nil, !textView.isFirstResponder else { return }
                     pasteLog.debug("[Coordinator] swipe cancelled — restoring focus")
+                    self.focusGate.noteProgrammaticRestore()
                     self.lastRequestedFocus = true
                     self.parent.isFocused = true
                     (textView as? PastableUITextView)?.allowsFirstResponder = true

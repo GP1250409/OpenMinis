@@ -203,6 +203,12 @@ extension AIChatView {
                                     cornerRadius: composerShapeRadius)
             }
             .frame(maxWidth: maxContentWidth)
+            // Critically damped inner card morph (54pt ↔ 92pt): animates the
+            // card surface, glow, editor padding and middle controls together
+            // with zero overshoot, while the outer dock in AIChatView.swift
+            // stays strictly owned by UIKit's keyboard safe area.
+            .animation(composerCompactEnabled ? composerCompactMorphAnimation : nil,
+                       value: composerCompactState.isEditingLayout)
             .background(
                 LiquidGlassAnchorProbeView(probe: composerAnchorProbe)
                     .allowsHitTesting(false)
