@@ -119,7 +119,16 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### 2026-12-13 · 补回 `BrowserSheetView.tabLabel` 与 Xcode 26.6 SDK 下的 `#if !NO_IOS27_SDK` 编译守卫（`mod-upstream-116-integration`，父 `2da970b7`，未合入正式 `mod`）
+### 2026-12-13 · 记录 1.16 集成全量 CI 绿包验收（`mod-upstream-116-integration`，仅文档提交，父 `b4b52b6d`，未合入正式 `mod`）
+
+- **目的**：补记源码提交 `b4b52b6d` 的全量 macOS CI 构建结果，不改任何构建源码。
+- **CI 验证结果**：[Run #49063729740](https://github.com/GP1250409/OpenMinis/actions/runs/49063729740)（`scope=full`，`macos-latest`）**`completed/success`**：
+  - `BUNDLE_ID_SOURCE_PASS targets=4 legacy_entries=14`；`PREBUILT_DEPS_HIT tag=native-deps-1b6045e5468b660a`（含 25 项 `aot-bd14aa62`）。
+  - 全部全量回归（Card dark、Layered theme/image/appearance、Attachment URL、Status-bar scroll、Streaming resume、ShowUI、Map、MOD UIKit & 手风琴、Chart layout/bitmap、Tool fold & ask_card_anchor）全绿。
+  - `[SDK] iPhoneOS SDK 26.5 < 27.0: passing NO_IOS27_SDK guard for iOS 27 Duo APIs` → `** BUILD SUCCEEDED **`；产出 `Minis-mod-unsigned.ipa`（147,900,473 字节）；`BUNDLE_ID_IPA_PASS signed=False`（四目标 `com.minismod.*` 全通过）；上传工件 `Minis-mod-unsigned` 与 `mod-validation-logs`。
+- **改动文件**：仅更新 `docs/minismod/MINISMOD-MASTER-GUIDE.md`、`docs/minismod/MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/PROGRESS.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+
+### 2026-12-13 · 补回 `BrowserSheetView.tabLabel` 与 Xcode 26.6 SDK 下的 `#if !NO_IOS27_SDK` 编译守卫（`mod-upstream-116-integration`，父 `2da970b7`，提交 `b4b52b6d`，未合入正式 `mod`）
 
 - **目的**：Run `49056760361`（`2da970b7`，`scope=full`）已完整通过步骤 1–24（含全部回归测试、25 项 `aot-bd14aa62` 校验、`lame`/`ffmpeg`/`ish`+`libish_aot.a`/`alpine-rootfs`/`rclone` 全量编译并发布缓存 Release `native-deps-1b6045e5468b660a`），在步骤 25 `Build app` 暴露 27 处 Swift 编译报错：1) `BrowserSheetView.swift:614` 调用 `tabLabel(for:)`（1.16 合并时漏留）；2) GitHub 托管 `macos-latest` 最高为 Xcode 26.6 / iPhoneOS 26.5 SDK，不含上游 1.16 新增的 iOS 27.0/27.1 iPhone Duo API（`GeometryProxy.reservedRegions(kind: .division)`、`ToolbarItemVisibilityPriority`、`UIBarButtonItem.visibilityPriority`、`UIBarButtonItemVisibilityPriority`、`UITraitCollection.verticalBarEdge`、`UITraitCollection.systemTraitsAffectingVerticalBarEdge`）。
 - **改动文件**：

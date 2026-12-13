@@ -36,3 +36,14 @@ CP02 原工作树续做：43/81 已暂存、52/116 已审，余 38 U 和 64 自�
 - 按用户明确指令，在独立分支 `aot-record-bd14aa62`（提交 `1ffef2a8`、`ef6a6f63`，未动 `origin/aot-record` 与 `origin/mod`）通过 GitHub Actions Run `49043292785` 完成 `OpenMinis/ish-arm64` `8a61cd5d`（`JIT_CODE_VERSION 10`，ABI `bd14aa62` / `3172248162`）全 6 组 25 项 AOT 镜像录制与校验，并发布私仓 Release `aot-bd14aa62`（6 份 `aot-*.tar.xz` + `aot-bd14aa62-manifest.json`）。
 - Alpine 3.21.0 捆绑的 5 项核心库（musl/busybox/zlib/libcrypto/libssl）及 sqlite/pillow/webp/jpeg/numpy 共 10 项保持与官方 1.16 完全一致的包版本与 40 位 build-id；其余 15 项 `apk add` 镜像实录为当前 Alpine 3.21 仓库新版（`python3 3.12.16-r0` + 10 个 dynload、`nodejs 22.23.5-r0`、`pcre2 10.43-r1`、`openssh-client-default/common 9.9_p2-r1`），已完整同步至 `AOJITCatalog.swift`、`AOJITTests.swift`、`deps/aot/README.md`、`deps/aot/tools/record_local.sh` 与 `.github/workflows/build-ios.yml`。
 - 下一步：在 `mod-upstream-116-integration` 提交 AOT 同步与文档，推送远端分支并触发 `build-ios.yml`（`scope=full`, `runner=macos-latest`）执行 macOS 全量回归、原生依赖构建/缓存发布、Xcode Release 编译与 IPA 身份门禁。正式 `mod` 仍未修改。
+
+## 2026-12-13 · 全量 macOS CI 绿包验收（Run `49063729740`，`b4b52b6d`）
+- **CI 结果**：GitHub Actions Run `49063729740`（`scope=full`，`runner=macos-latest`，提交 `b4b52b6d1771250b6bfe983fb9d2c448581e0172`）**全部通过（`completed/success`）**。
+  - 源码门禁：`BUNDLE_ID_SOURCE_PASS targets=4 legacy_entries=14`。
+  - 预编译原生依赖缓存：`PREBUILT_DEPS_HIT tag=native-deps-1b6045e5468b660a size=70825452 sha256=7ac1e58e0a5b`（由 Run `49056760361` 基于 25 项 `aot-bd14aa62` 与 `ish`/`ffmpeg`/`lame`/`rclone`/`alpine-rootfs` 全量实编并发布）。
+  - 全部全量 macOS/Simulator 回归通过：步骤 9（Card dark）、10（Layered theme + image geometry + appearance_secondary）、11（Attachment URL & XML）、12（Status-bar scroll）、13（Streaming resume）、14（ShowUI interaction）、15（Map）、16（MOD UIKit + 手风琴）、18（Chart layout）、19（Chart bitmap）、20（Tool fold + ask_card_anchor UIKit）。（注：步骤 17 `Thinking & list transaction` 按 `ci_validation_scope.py` 默认 `full` 规则跳过，与基线 `cf87b36` 一致。）
+  - Release 全量构建：`[SDK] iPhoneOS SDK 26.5 < 27.0: passing NO_IOS27_SDK guard for iOS 27 Duo APIs` → `** BUILD SUCCEEDED **`。
+  - 打包与 IPA 身份门禁：`Minis-mod-unsigned.ipa`（147,900,473 字节），`BUNDLE_ID_IPA_PASS signed=False`（四目标 `com.minismod` / `AgentWidget` / `FileProvider` / `ShareExtension` 全通过）。
+  - 工件上传：`Minis-mod-unsigned`（146,822,310 字节）、`mod-validation-logs`（108,374,381 字节）。
+- **分支与数据安全状态**：正式 `origin/mod` 仍停留在 `4acb160` 未改；`origin/aot-record` 未改；未强推、未安装、未触碰正式用户数据。
+- **剩余人工/真机阶段**：按 `TESTS.md` 与 `ROLLBACK.md` 完成隔离数据迁移演练及真机验收（iOS 16.6、Tailscale、网络挂载、浮窗、Handoff、侧栏手风琴、固定导航栏、输入框回读、工具折叠、朗读悬浮按钮、浏览器净空）后，再由用户决定是否合入正式 `mod`。
