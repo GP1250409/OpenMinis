@@ -178,8 +178,8 @@ jobs:
         run: |
           set -euo pipefail
           R=/tmp/rec-A/alpine-rootfs
+          /tmp/ish-rec/ish -f "$R" /bin/sh -c 'mkdir -p /root/.ssh /opt/aojit/ssh; [ -f /opt/aojit/ssh/blob1m ] || head -c 1048576 /dev/urandom > /opt/aojit/ssh/blob1m; [ -f /root/.ssh/id_rsa ] || ssh-keygen -q -t rsa -N "" -f /root/.ssh/id_rsa; [ -f /root/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N "" -f /root/.ssh/id_ed25519 || true; cat /root/.ssh/*.pub' > /tmp/pubkeys.txt
           cp -R "$R" /tmp/rec-srv
-          /tmp/ish-rec/ish -f "$R" /bin/sh -c 'mkdir -p /root/.ssh; [ -f /root/.ssh/id_rsa ] || ssh-keygen -q -t rsa -N "" -f /root/.ssh/id_rsa; [ -f /root/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N "" -f /root/.ssh/id_ed25519 || true; cat /root/.ssh/*.pub' > /tmp/pubkeys.txt
           nohup /tmp/ish-rec/ish -f /tmp/rec-srv /bin/sh /opt/aojit/ssh/server.sh 2222 < /tmp/pubkeys.txt > /tmp/sshd.log 2>&1 &
           sleep 15
           cat /tmp/sshd.log || true
@@ -213,7 +213,7 @@ jobs:
               perl -e 'alarm 3600; exec @ARGV' sh "$T/record_fakefs.sh" /tmp/ish-rec/ish "$R" "/opt/aojit/$wl" "$OUT/aot_$name.S" "$mod" \
               > "$OUT/$name.out" 2>&1 || rc=$?
             tail -25 "$OUT/$name.out" || true
-            pkill -f '/tmp/ish-rec/ish.*aojit' || true
+            pkill -f '/tmp/ish-rec/ish -f /tmp/rec-A' || true
             cp "$OUT/rec/$name.jsonl.log" "$OUT/$name.log" 2>/dev/null || true
             if [ "$rc" -ne 0 ] || [ ! -s "$OUT/aot_$name.S" ]; then
               echo "FATAL: recording failed for $name (rc=$rc)" >&2
