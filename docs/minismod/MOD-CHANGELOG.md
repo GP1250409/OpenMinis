@@ -119,6 +119,15 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · 恢复分组卡片原 52pt 行高与 16pt 同心圆角（保留全部近期修复，`mod-nagram-composer-focus-20261213`，父 `988053fd`，未合入正式 `mod`）
+
+- **改动原因**：`988053fd`（56pt / 18pt 方案 A，Run `49169879766` 全量绿包）构建完成后，用户要求再出一版**行高保持 52pt 不变**的对照/回归版本，保留 `56a26c23`（最近分组防闪现 + 用量页 40pt 玻璃分段与非默认主题对比度）、`75b45a6b`（iOS 16 CoreAnimation 流动边框）以及 `AccordionTestApp.swift` 替身修复与 `folderCardCornerRadius` 统一常量架构。
+- **核心改动**：
+  - `src/ios/Views/ContentView/Sidebar/SidebarSurfaces.swift`：`CompactSidebarRowMetrics` 恢复 `folderSideInset = 12pt`、`folderContentInset = 4pt`、`folderCardCornerRadius = 16pt`（`folderCardHeight = 52pt`、`folderHeaderHeight = 56pt`、卡片外缝 `8pt`、步距 `60pt`，与 `12pt` 图标圆角 + `4pt` 内边距严格同心；全部卡片表面/遮罩/裁剪/预览继续统一引用 `folderCardCornerRadius`）。
+  - `src/ios/Views/ContentView/ContentView+SectionHeaders.swift`：分组卡片右侧内边距恢复为 `10pt`（保持 `12 + 10 = 22pt` 距屏缘不变）。
+  - `scripts/accordion-tests/FolderAppearanceTests.swift`：`compactSidebarGeometryTest()` 同步恢复至 `52pt` 卡片、`60pt` 分组步距、`12/4` 边距与 `16pt` 圆角断言。
+- **验证状态**：3 份改动 Swift 文件全过 Swift 5 & 6 解析；`CompactSidebarRowMetrics` 52pt/16pt 实编算术验算 PASS；`pinned_motion_regression.py`、`composer_focus_handoff_regression.py`、`sidebar_recent_regression.py --source-only`(56)、`nagram_optics_menu_regression.py`(118)、`bundle_identity_check.py`(4/14)、`fixed_pop`、`home_settings_tap`、`chat_back_reliability`、`git diff --check` 全通过；推至 `mod-nagram-composer-focus-20261213` 并触发 `build-ios.yml`（`scope=full`、`macos-latest`）。
+
 ### 2026-12-14 · 分组卡片升级 56pt / 18pt 同心圆角（方案 A）并修复 `MOD UIKit regression tests` 替身编译（`mod-nagram-composer-focus-20261213`，父 `75b45a6b`，未合入正式 `mod`）
 
 - **问题与背景**：

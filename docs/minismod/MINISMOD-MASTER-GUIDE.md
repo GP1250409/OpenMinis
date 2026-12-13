@@ -4,12 +4,12 @@
 
 ---
 
-### 2026-12-14 · 分组卡片 56pt / 18pt 同心圆角（方案 A）与手风琴替身同步（`mod-nagram-composer-focus-20261213`，父 `75b45a6b`，未合入 `mod`）
+### 2026-12-14 · 分组卡片恢复 52pt / 16pt 原行高（统一圆角常量 + 手风琴替身同步，`mod-nagram-composer-focus-20261213`，父 `988053fd`，未合入 `mod`）
 
 - **紧凑首页分组卡片几何（`SidebarSurfaces.swift`、`ContentView+SectionHeaders.swift`、`SessionListRows.swift`、`NativeAccordionList.swift`）**：
-  - `CompactSidebarRowMetrics` 采用方案 A：分组卡片高 `56pt`（`44pt` 图标 + 上下左等距 `folderContentInset = 6pt`）、卡片外边距 `folderSideInset = 10pt`（保持 `10 + 6 = 16pt` 图标左缘网格不变）、右侧内边距 `12pt`（保持 `22pt` 距屏缘不变）、统一外卡圆角 `folderCardCornerRadius = 18pt`（与 `12pt` 流动方框严格同心 `12 + 6 = 18`），卡片间外缝保持 `8pt`（`folderOuterGap = 4pt`，步距 `64pt`）。
+  - 按用户要求恢复 `CompactSidebarRowMetrics` 为原 `52pt` 行高：分组卡片高 `52pt`（`44pt` 图标 + 上下左等距 `folderContentInset = 4pt`）、卡片外边距 `folderSideInset = 12pt`（保持 `12 + 4 = 16pt` 图标左缘网格不变）、右侧内边距 `10pt`（保持 `22pt` 距屏缘不变）、统一外卡圆角 `folderCardCornerRadius = 16pt`（与 `12pt` 流动方框严格同心 `12 + 4 = 16`），卡片间外缝保持 `8pt`（`folderOuterGap = 4pt`，步距 `60pt`）。
   - 独立会话（`52pt` + `8pt` 行距 = 步距 `60pt`）与展开组内成员（`60pt`）维持 `16pt` 图标净距不变。
-  - 所有卡片绘制、焊接遮罩、长按菜单预览与手风琴收展裁剪统一引用 `CompactSidebarRowMetrics.folderCardCornerRadius`，严禁硬编码 `16` 导致圆角撕裂。
+  - 保留所有卡片绘制、焊接遮罩、长按菜单预览与手风琴收展裁剪统一引用 `CompactSidebarRowMetrics.folderCardCornerRadius` 的单一真相架构，后续若需切回 `56pt / 18pt`（见父提交 `988053fd`）仅改常量即可无撕裂切换。
 - **CI 测试替身约定**：`NativeAccordionList.swift` 新增读取 `SidebarGroup` 字段时，务必同步补齐 `scripts/accordion-tests/AccordionTestApp.swift` 中的 `SidebarGroup` 测试替身。
 
 ### 2026-12-14 · iOS 16 分组方形流动边框安全恢复（`mod-nagram-composer-focus-20261213`，父 `56a26c23`，未合入 `mod`）

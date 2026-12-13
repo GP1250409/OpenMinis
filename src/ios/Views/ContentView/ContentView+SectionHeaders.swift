@@ -389,11 +389,10 @@ extension ContentView {
                     }
                 }
             }
-            // Compact: outer 10 + inner 6 = the original 16pt leading grid.
-            // Keep the trailing cluster's 22pt clearance from the screen edge
-            // (outer 10 + inner 12) to match the 18pt card corner radius.
+            // Compact: outer 12 + inner 4 = the original 16pt leading grid.
+            // Keep the trailing cluster's original clearance from the card.
             .padding(.leading, nativeAccordion ? CompactSidebarRowMetrics.folderContentInset : 10)
-            .padding(.trailing, nativeAccordion ? 12 : 10)
+            .padding(.trailing, 10)
             .padding(.vertical, nativeAccordion ? CompactSidebarRowMetrics.folderContentInset : 10)
             .textCase(nil)
             .contentShape(Rectangle())

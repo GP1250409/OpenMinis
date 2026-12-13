@@ -357,18 +357,16 @@ struct FolderCardBackground: ViewModifier {
 }
 
 /// Normal compact iPhone home only. Keep the established 16pt icon grid
-/// (10pt outer + 6pt inner) while giving the 56pt folder card concentric 18pt
-/// outer corners (12pt icon corner + 6pt uniform top/bottom/leading inset) so
-/// the flowing loading border has clean breathing room without widening loose
-/// session rows or expanded member strides.
+/// (12pt outer + 4pt inner) while giving both sides of the card equal gutters
+/// and concentric 16pt outer corners (12pt icon corner + 4pt inset).
 enum CompactSidebarRowMetrics {
     static let icon: CGFloat = 44
     static let textGap: CGFloat = 4
     static let normalRowVerticalInset: CGFloat = 4
-    static let folderSideInset: CGFloat = 10
-    static let folderContentInset: CGFloat = 6
+    static let folderSideInset: CGFloat = 12
+    static let folderContentInset: CGFloat = 4
     static let folderOuterGap: CGFloat = 4
-    static let folderCardCornerRadius: CGFloat = 18
+    static let folderCardCornerRadius: CGFloat = 16
     static let sessionRowSpacing: CGFloat = 2 * folderOuterGap
     /// Vertical inset for session rows inside an expanded folder card:
     /// `normalRowVerticalInset + sessionRowSpacing / 2` (`8pt`), so adjacent
