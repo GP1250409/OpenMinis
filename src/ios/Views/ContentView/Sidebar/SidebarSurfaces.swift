@@ -744,16 +744,19 @@ struct PinnedSectionHeaderRow: View {
             if folds {
                 // Same chevron language as the folder cards: down while the
                 // chats are on screen, pointing right once they are folded.
+                // Scope the animation strictly to the chevron glyph so the
+                // header title never participates in layout/position/opacity
+                // transitions during expand or collapse.
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(appTheme.textTertiary)
                     .rotationEffect(.degrees(state.isCollapsed ? -90 : 0))
+                    .animation(.easeInOut(duration: 0.25), value: state.isCollapsed)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { if folds { state.toggle() } }
-        .animation(.spring(response: 0.36, dampingFraction: 0.96), value: state.isCollapsed)
         .textCase(nil)
         .accessibilityAddTraits(folds ? .isButton : [])
     }

@@ -242,11 +242,110 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
         sidebarChromeTest()
         folderAppearanceTest()
         recentBucketSpacingTest()
+        pinnedHeaderStationaryFoldTest()
         usageStampTest()
         groupedListCornerTest()
         print("ACCORDION_UIKIT_PASS \(passed)"); fflush(stdout); exit(0)
     }
     func checkSilent(_ condition: Bool) { if !condition { check(false, "anchor geometry"); } }
+
+    /// Verifies that folding/unfolding the Pinned bucket keeps the Header cell
+    /// completely stationary (0pt displacement, alpha 1, no top-search-bar pop
+    /// or List scroll jump) while Content expands/collapses from its top anchor
+    /// over ~0.25s easeInOut and following sections glide smoothly with it.
+    func pinnedHeaderStationaryFoldTest() {
+        check(AccordionMotion.easeInOut(0) == 0
+              && abs(AccordionMotion.easeInOut(0.5) - 0.5) < 0.0001
+              && AccordionMotion.easeInOut(1) == 1,
+              "easeInOut curve has exact 0 / 0.5 / 1 checkpoints")
+        UserDefaults.standard.set(false, forKey: PinnedSectionState.defaultsKey)
+        let nav = UINavigationController()
+        let controller = NativeAccordionController(viewport: AccordionViewportState(), bottomInset: 76)
+        controller.topSearchBarEnabled = true
+        controller.topSearchActive = false
+        nav.setViewControllers([controller], animated: false)
+        window!.rootViewController = nav
+        nav.view.frame = window!.bounds
+        nav.view.layoutIfNeeded()
+        let render: NativeAccordionController.Renderer = { group, _, role in
+            switch role {
+            case .label:
+                return AnyView(PinnedSectionHeaderRow(label: group.label, folds: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading))
+            default:
+                return AnyView(Text(group.label).frame(maxWidth: .infinity, maxHeight: .infinity))
+            }
+        }
+        let pinnedGroup = SidebarGroup(id: "Pinned", folderId: nil, ids: ["p1", "p2", "p3"],
+                                       label: "Pinned", isCollapsed: false)
+        let todayGroup = SidebarGroup(id: "Today", folderId: nil, ids: ["t1", "t2"],
+                                      label: "Today", isCollapsed: false)
+        let pinnedSections = [
+            AccordionRenderSection(
+                group: pinnedGroup, members: pinnedGroup.ids,
+                geometry: AccordionSectionGeometry(id: "b:Pinned", folderID: nil, count: 3, rowHeight: 52,
+                                                   labelHeight: 32, headerHeight: 0, footerHeight: 0, rowSpacing: 8)),
+            AccordionRenderSection(
+                group: todayGroup, members: todayGroup.ids,
+                geometry: AccordionSectionGeometry(id: "b:Today", folderID: nil, count: 2, rowHeight: 52,
+                                                   labelHeight: 32, headerHeight: 0, footerHeight: 0, rowSpacing: 8)),
+        ]
+        controller.receive(pinnedSections, render: render)
+        nav.view.layoutIfNeeded(); pump(0.15)
+        let sc = controller.collection
+        let headerPath = IndexPath(item: 0, section: 0)
+        let nextPath = IndexPath(item: 0, section: 1)
+        let initialOffset = sc.contentOffset.y
+        let initialHeaderAttr = controller.accordionLayout.layoutAttributesForItem(at: headerPath)!
+        let initialHeaderScreenY = initialHeaderAttr.frame.minY - sc.contentOffset.y
+        let initialNextY = controller.accordionLayout.layoutAttributesForItem(at: nextPath)!.frame.minY
+
+        // Collapse Pinned
+        UserDefaults.standard.set(true, forKey: PinnedSectionState.defaultsKey)
+        NotificationCenter.default.post(name: PinnedSectionState.didChange, object: nil)
+        var maxHeaderDrift: CGFloat = 0
+        var headerAlphaOK = true
+        var sawIntermediateHeight = false
+        for _ in 0..<5 {
+            pump(0.04)
+            let attr = controller.accordionLayout.layoutAttributesForItem(at: headerPath)!
+            let screenY = attr.frame.minY - sc.contentOffset.y
+            maxHeaderDrift = max(maxHeaderDrift, abs(screenY - initialHeaderScreenY))
+            if attr.alpha < 0.999 { headerAlphaOK = false }
+            let nextY = controller.accordionLayout.layoutAttributesForItem(at: nextPath)!.frame.minY
+            if nextY < initialNextY - 1 && nextY > initialHeaderAttr.frame.maxY + 1 {
+                sawIntermediateHeight = true
+            }
+        }
+        pump(0.20)
+        let collapsedHeaderAttr = controller.accordionLayout.layoutAttributesForItem(at: headerPath)!
+        let collapsedDrift = abs((collapsedHeaderAttr.frame.minY - sc.contentOffset.y) - initialHeaderScreenY)
+        let collapsedNextY = controller.accordionLayout.layoutAttributesForItem(at: nextPath)!.frame.minY
+        check(maxHeaderDrift < 0.5 && collapsedDrift < 0.5,
+              "pinned collapse keeps Header completely stationary (mid=\(maxHeaderDrift), end=\(collapsedDrift))")
+        check(headerAlphaOK && collapsedHeaderAttr.alpha == 1, "pinned Header never fades during collapse")
+        check(abs(sc.contentOffset.y - initialOffset) < 0.5, "pinned collapse causes zero scroll compensation")
+        check(sawIntermediateHeight && abs(collapsedNextY - collapsedHeaderAttr.frame.maxY) < 0.5,
+              "following section smoothly moves up to Header bottom on collapse")
+
+        // Expand Pinned again
+        UserDefaults.standard.set(false, forKey: PinnedSectionState.defaultsKey)
+        NotificationCenter.default.post(name: PinnedSectionState.didChange, object: nil)
+        var maxExpandDrift: CGFloat = 0
+        for _ in 0..<5 {
+            pump(0.04)
+            let attr = controller.accordionLayout.layoutAttributesForItem(at: headerPath)!
+            maxExpandDrift = max(maxExpandDrift, abs((attr.frame.minY - sc.contentOffset.y) - initialHeaderScreenY))
+        }
+        pump(0.20)
+        let expandedHeaderAttr = controller.accordionLayout.layoutAttributesForItem(at: headerPath)!
+        let expandedDrift = abs((expandedHeaderAttr.frame.minY - sc.contentOffset.y) - initialHeaderScreenY)
+        let expandedNextY = controller.accordionLayout.layoutAttributesForItem(at: nextPath)!.frame.minY
+        check(maxExpandDrift < 0.5 && expandedDrift < 0.5,
+              "pinned expand keeps Header completely stationary (mid=\(maxExpandDrift), end=\(expandedDrift))")
+        check(abs(expandedNextY - initialNextY) < 0.5, "following section returns smoothly on expand")
+        controller.stop()
+    }
 
     /// [T-sidebar-recent-section] "最近" and "置顶" are the SAME kind of section:
     /// one 32pt label slot, then real rows only. Folded, a bucket contributes

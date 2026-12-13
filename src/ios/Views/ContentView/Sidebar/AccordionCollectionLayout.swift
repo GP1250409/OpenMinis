@@ -43,6 +43,12 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
     /// Height reclaimed by a collapsing top search bar (`0...slotHeight`) so
     /// sticky section labels rise smoothly to sit flush below the nav bar.
     var stickyTopOffset: CGFloat = 0
+    /// During a date-bucket (e.g. Pinned) fold/unfold motion, pins the active
+    /// section's Header cell directly to its fixed pre-toggle Y so the Header
+    /// never inherits sticky-clamp drift, scale, or opacity animation while
+    /// the Content below expands/collapses from its top anchor.
+    var anchoredFoldingLabelSection: Int? = nil
+    var anchoredFoldingLabelY: CGFloat = 0
     private(set) var starts: [CGFloat] = []
     private(set) var ends: [CGFloat] = []
     private(set) var naturalHeight: CGFloat = 0
@@ -72,6 +78,24 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
         return s.headerHeight > 0 ? starts[section] + s.labelHeight : starts[section]
     }
 
+    /// Actual on-screen content-space Y of `section`'s header/label, taking
+    /// sticky pinning into account for label-only date buckets (e.g. Pinned).
+    func visualHeaderY(section: Int, contentOffsetY: CGFloat, adjustedTopInset: CGFloat) -> CGFloat {
+        guard sections.indices.contains(section), starts.indices.contains(section), ends.indices.contains(section) else {
+            return 0
+        }
+        let s = sections[section]
+        if s.headerHeight == 0, s.labelHeight > 0 {
+            if anchoredFoldingLabelSection == section {
+                return anchoredFoldingLabelY
+            }
+            let top = contentOffsetY + adjustedTopInset - stickyTopOffset
+            let natural = starts[section] + translation
+            return min(max(natural, top), ends[section] + translation - s.labelHeight)
+        }
+        return headerY(section: section) + translation
+    }
+
     override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool { true }
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
@@ -82,6 +106,16 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
         let width = collectionView?.bounds.width ?? 0
         var y = starts[indexPath.section] + translation
         if s.labelHeight > 0 && indexPath.item == 0 {
+            // While this date-bucket section is actively expanding/collapsing,
+            // keep its Header pinned directly at its anchored Y with alpha 1
+            // so sticky clamping cannot push or jitter the title as `ends`
+            // changes beneath it.
+            if anchoredFoldingLabelSection == indexPath.section {
+                a.frame = CGRect(x: 0, y: anchoredFoldingLabelY, width: width, height: s.labelHeight)
+                a.alpha = 1
+                a.zIndex = 1000
+                return a
+            }
             // The label is the SAME cell throughout toggles. Pinning is pure
             // layout math, no asynchronously observed title probes / overlay.
             let top = (collectionView?.contentOffset.y ?? 0) + (collectionView?.adjustedContentInset.top ?? 0) - stickyTopOffset
@@ -147,6 +181,12 @@ enum AccordionMotion {
         let num = 1 - (1 + w * x) * exp(-w * x)
         let den = 1 - (1 + w) * exp(-w)
         return num / den
+    }
+    /// Smooth cubic easeInOut (`3t² - 2t³`) used by the Pinned section's
+    /// 0.25s top-anchored height/clipping expand & collapse animation.
+    static func easeInOut(_ t: CGFloat) -> CGFloat {
+        let x = min(1, max(0, t))
+        return x * x * (3 - 2 * x)
     }
     /// Smooth opacity ramp for an emerging/retracting non-folder row so it
     /// glides softly into view instead of popping at full opacity while clipped.

@@ -90,3 +90,7 @@ Swift 5/6 parse（bare slash）；拆跑原始生成片段、逻辑输出回输�
   - 手风琴 `fixed_pop`（52）/ `home_settings_tap`（15）/ `chat_back_reliability`（15）/ `TITLE_GLYPH_REMOVAL_OK` + 14 份切片 Swift 5 解析：PASS。
   - `TerminalCloseToolbarTests`、`AppearanceSecondarySettingsTests`、`SendButtonReturnModeMenuTests`：ALL PASSED。
 - **待 CI 与真机复验**：推送 `mod-upstream-116-integration` 并触发 `build-ios.yml`（`scope=full`）完成 macOS/Simulator 实测与出包，随后由用户真机逐项复验上述 8 项修复。
+
+## 2026-12-13 · 置顶菜单平滑展开折叠零标题位移修复（Linux 本地门禁）
+- **修复内容**：Header 与 Content 彻底分离——`PinnedSectionHeaderRow` 将 `0.25s easeInOut` 旋转动画仅绑定到箭头图标；`AccordionCollectionLayout` 新增 `AccordionMotion.easeInOut`、`visualHeaderY` 与 `anchoredFoldingLabelSection` 固定 Header 位置与 `alpha = 1`；`NativeAccordionList` 为置顶分区采用 `0.25s easeInOut`、顶部锚定动态高度裁剪（`slidesDuringReveal = false`）、以 `inset.top - stickyTopOffset` 与 `max(naturalHeight, searchClearanceMinHeight)` 消除搜索栏 52pt 补偿位移与粘性挤压，并在动画期跳过 `.label` 重建；`AccordionTestApp.swift` 新增 `pinnedHeaderStationaryFoldTest()`。
+- **本地验证**：3 份 Swift 文件通过 Swift 5/6 解析；`sidebar_recent_regression.py`、`toolgroup_accordion_regression.py`、`nagram_optics_menu_regression.py`（118 项）、`bundle_identity_check.py`、手风琴 14 份切片 Swift 5 解析与置顶零位移数学测试（含顶搜隐藏态与粘性吸顶态）全部通过。

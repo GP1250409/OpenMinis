@@ -210,6 +210,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     private var link: CADisplayLink?
     private var animationStart: CFTimeInterval = 0
     private let duration: CFTimeInterval = 0.36
+    private let pinnedDuration: CFTimeInterval = 0.25
+    private var activeMotionDuration: CFTimeInterval = 0.36
+    private var activeMotionUsesEaseInOut = false
     private var from: [CGFloat] = []
     private var to: [CGFloat] = []
     private var anchorSection = 0
@@ -736,29 +739,82 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
     }
 
+    private func isPinnedDateBucketMotion(anchor: Int, from old: [CGFloat], to target: [CGFloat]) -> Bool {
+        guard sections.indices.contains(anchor),
+              sections[anchor].group.folderId == nil,
+              sections[anchor].group.label == "Pinned" else { return false }
+        return target.indices.allSatisfy { i in i == anchor || target[i] == old[i] }
+    }
+
+    private func computeClampedMotionEndOffset(
+        desired: CGFloat,
+        startOffset: CGFloat,
+        effectiveContentHeight: CGFloat,
+        inset: UIEdgeInsets
+    ) -> CGFloat {
+        var clamped = AccordionMotion.clampedOffset(
+            desired,
+            contentHeight: effectiveContentHeight,
+            viewportHeight: collection.bounds.height,
+            inset: inset
+        )
+        // When the pull-down top search bar is tucked away at `-navTop`,
+        // never let a section fold/unfold drag contentOffset into the hidden
+        // search slot (which would reveal the search bar and displace the
+        // section header downward by `slotHeight`).
+        if topSearchBarEnabled, !topSearchActive {
+            let navTop = resolvedNavBarInset()
+            if startOffset >= -navTop - 0.5, clamped < -navTop {
+                clamped = -navTop
+            }
+        }
+        return clamped
+    }
+
     private func beginMotion(from old: [CGFloat], to target: [CGFloat]) {
         guard old.count == target.count, !target.isEmpty else { return }
         from = old; to = target
         accordionLayout.prepare()
         anchorSection = target.indices.first(where: { target[$0] > old[$0] })
             ?? target.indices.first(where: { target[$0] != old[$0] }) ?? 0
-        anchorStartY = accordionLayout.headerY(section: anchorSection)
+        let pinnedMotion = isPinnedDateBucketMotion(anchor: anchorSection, from: old, to: target)
+        activeMotionDuration = pinnedMotion ? pinnedDuration : duration
+        activeMotionUsesEaseInOut = pinnedMotion
         startOffset = collection.contentOffset.y
+        let inset = collection.adjustedContentInset
+        let visibleTop = inset.top - accordionLayout.stickyTopOffset
+        anchorStartY = accordionLayout.visualHeaderY(
+            section: anchorSection,
+            contentOffsetY: startOffset,
+            adjustedTopInset: inset.top
+        )
         motionWidth = collection.bounds.width
-        let oldHeight = accordionLayout.naturalHeight
+        let oldHeight = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
         accordionLayout.reveal = target
         accordionLayout.prepare()
         anchorEndY = accordionLayout.headerY(section: anchorSection)
-        let inset = collection.adjustedContentInset
+        let effectiveContentHeight = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
         let screenY = anchorStartY - startOffset
-        let headerVisible = screenY >= inset.top && screenY < collection.bounds.height - inset.bottom
-        let desired = headerVisible ? startOffset + anchorEndY - anchorStartY : anchorEndY - inset.top - 8
-        endOffset = AccordionMotion.clampedOffset(desired,
-            contentHeight: accordionLayout.naturalHeight, viewportHeight: collection.bounds.height, inset: inset)
-        reservedHeight = max(oldHeight, accordionLayout.naturalHeight + max(0, startOffset - endOffset),
+        let headerVisible = screenY >= visibleTop - 0.5 && screenY < collection.bounds.height - inset.bottom
+        let desired = headerVisible ? startOffset + anchorEndY - anchorStartY : anchorEndY - visibleTop - 8
+        endOffset = computeClampedMotionEndOffset(
+            desired: desired,
+            startOffset: startOffset,
+            effectiveContentHeight: effectiveContentHeight,
+            inset: inset
+        )
+        reservedHeight = max(oldHeight, effectiveContentHeight + max(0, startOffset - endOffset),
                              startOffset + collection.bounds.height - inset.bottom)
         accordionLayout.reveal = old
         accordionLayout.minimumContentHeight = reservedHeight
+        if sections.indices.contains(anchorSection),
+           sections[anchorSection].group.folderId == nil,
+           sections[anchorSection].geometry.labelHeight > 0 {
+            accordionLayout.anchoredFoldingLabelSection = anchorSection
+            accordionLayout.anchoredFoldingLabelY = anchorStartY
+        } else {
+            accordionLayout.anchoredFoldingLabelSection = nil
+        }
         accordionLayout.prepare()
         animationStart = CACurrentMediaTime()
         let proxy = AccordionDisplayTarget(owner: self)
@@ -766,58 +822,84 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         let displayLink = CADisplayLink(target: proxy, selector: #selector(AccordionDisplayTarget.tick(_:)))
         displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link = displayLink
-        // Refresh only once per state transition; not on every animation frame.
-        refreshVisible()
+        // Refresh only once per state transition; skip static header label
+        // cells so their SwiftUI host (and chevron rotation) is never rebuilt.
+        refreshVisible(skippingLabels: true)
         updateLiveCardClips()
         miniBarHost?.view.isHidden = true
         displayLink.add(to: .main, forMode: .common)
     }
 
-    /// Seamlessly retargets an in-flight spring motion to `target` from the
-    /// live reveal & translation state so rapid expand/collapse taps reverse
+    /// Seamlessly retargets an in-flight motion to `target` from the live
+    /// reveal & translation state so rapid expand/collapse taps reverse
     /// immediately with zero pause and zero header jump.
     private func retargetMotion(to target: [CGFloat]) {
         guard link != nil, target.count == accordionLayout.reveal.count, !target.isEmpty else { return }
         let currentReveal = accordionLayout.reveal
-        let currentTranslation = accordionLayout.translation
         accordionLayout.prepare()
-        let currentNatural = accordionLayout.naturalHeight
+        let currentNatural = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
         anchorSection = target.indices.first(where: { target[$0] > currentReveal[$0] })
             ?? target.indices.first(where: { target[$0] != currentReveal[$0] }) ?? anchorSection
-        let visualHeaderY = accordionLayout.headerY(section: anchorSection) + currentTranslation
+        let pinnedMotion = isPinnedDateBucketMotion(anchor: anchorSection, from: currentReveal, to: target)
+        activeMotionDuration = pinnedMotion ? pinnedDuration : duration
+        activeMotionUsesEaseInOut = pinnedMotion
         startOffset = collection.contentOffset.y
+        let inset = collection.adjustedContentInset
+        let visibleTop = inset.top - accordionLayout.stickyTopOffset
+        let visualHeaderY = accordionLayout.visualHeaderY(
+            section: anchorSection,
+            contentOffsetY: startOffset,
+            adjustedTopInset: inset.top
+        )
         anchorStartY = visualHeaderY
         accordionLayout.reveal = target
         accordionLayout.prepare()
         anchorEndY = accordionLayout.headerY(section: anchorSection)
-        let inset = collection.adjustedContentInset
+        let effectiveContentHeight = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
         let screenY = visualHeaderY - startOffset
-        let headerVisible = screenY >= inset.top && screenY < collection.bounds.height - inset.bottom
-        let desired = headerVisible ? startOffset + anchorEndY - anchorStartY : anchorEndY - inset.top - 8
-        endOffset = AccordionMotion.clampedOffset(desired,
-            contentHeight: accordionLayout.naturalHeight, viewportHeight: collection.bounds.height, inset: inset)
-        reservedHeight = max(reservedHeight, currentNatural, accordionLayout.naturalHeight + max(0, startOffset - endOffset),
+        let headerVisible = screenY >= visibleTop - 0.5 && screenY < collection.bounds.height - inset.bottom
+        let desired = headerVisible ? startOffset + anchorEndY - anchorStartY : anchorEndY - visibleTop - 8
+        endOffset = computeClampedMotionEndOffset(
+            desired: desired,
+            startOffset: startOffset,
+            effectiveContentHeight: effectiveContentHeight,
+            inset: inset
+        )
+        reservedHeight = max(reservedHeight, currentNatural, effectiveContentHeight + max(0, startOffset - endOffset),
                              startOffset + collection.bounds.height - inset.bottom)
         accordionLayout.reveal = currentReveal
         accordionLayout.minimumContentHeight = reservedHeight
+        if sections.indices.contains(anchorSection),
+           sections[anchorSection].group.folderId == nil,
+           sections[anchorSection].geometry.labelHeight > 0 {
+            accordionLayout.anchoredFoldingLabelSection = anchorSection
+            accordionLayout.anchoredFoldingLabelY = visualHeaderY
+        } else {
+            accordionLayout.anchoredFoldingLabelSection = nil
+        }
         accordionLayout.prepare()
         from = currentReveal
         to = target
         animationStart = CACurrentMediaTime()
-        refreshVisible()
+        refreshVisible(skippingLabels: true)
         updateLiveCardClips()
     }
 
     fileprivate func advance(_ timestamp: CFTimeInterval) {
         guard link != nil else { return }
         let elapsed = timestamp - animationStart
-        if elapsed >= duration { finishMotion(allowPendingAnimation: true); return }
-        let p = AccordionMotion.ease(CGFloat(elapsed / duration))
+        if elapsed >= activeMotionDuration { finishMotion(allowPendingAnimation: true); return }
+        let t = CGFloat(elapsed / activeMotionDuration)
+        let p = activeMotionUsesEaseInOut ? AccordionMotion.easeInOut(t) : AccordionMotion.ease(t)
         accordionLayout.reveal = zip(from, to).map { pair in pair.0 + (pair.1 - pair.0) * p }
         accordionLayout.prepare()
         accordionLayout.translation = AccordionMotion.translation(startHeader: anchorStartY,
             currentHeader: accordionLayout.headerY(section: anchorSection), endHeader: anchorEndY,
             startOffset: startOffset, endOffset: endOffset, progress: p)
+        if accordionLayout.anchoredFoldingLabelSection == anchorSection,
+           accordionLayout.starts.indices.contains(anchorSection) {
+            accordionLayout.anchoredFoldingLabelY = accordionLayout.starts[anchorSection] + accordionLayout.translation
+        }
         UIView.performWithoutAnimation {
             accordionLayout.invalidateLayout()
             collection.layoutIfNeeded()
@@ -834,12 +916,15 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
             accordionLayout.reveal = to
             accordionLayout.translation = 0
             accordionLayout.minimumContentHeight = 0
+            accordionLayout.anchoredFoldingLabelSection = nil
             accordionLayout.invalidateLayout()
-            collection.setContentOffset(CGPoint(x: 0, y: endOffset), animated: false)
+            if abs(collection.contentOffset.y - endOffset) > 0.25 {
+                collection.setContentOffset(CGPoint(x: 0, y: endOffset), animated: false)
+            }
             collection.layoutIfNeeded()
             clearLiveCardClips()
         }
-        refreshVisible(); updateMiniBar()
+        refreshVisible(skippingLabels: true); updateMiniBar()
         if let queued = pendingFoldTarget {
             pendingFoldTarget = nil
             // Land the fold the user asked for while a folder was moving.
@@ -965,7 +1050,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         var overflow: CGFloat = 0
         if case .folder = role, group.isCollapsed || group.ids.isEmpty { overflow = s.geometry.footerHeight }
         let slidesDuringReveal: Bool = {
-            if case .member = role, s.group.folderId == nil { return true }
+            if case .member = role, s.group.folderId == nil, s.group.label != "Pinned" { return true }
             return false
         }()
         cell.set(renderer(group, path.section, role), height: height, overflow: overflow, slidesDuringReveal: slidesDuringReveal, owner: self)
@@ -981,8 +1066,14 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         if link == nil { cell.applyCardClip(nil) }
         configuredCellCount += 1
     }
-    private func refreshVisible() {
+    private func refreshVisible(skippingLabels: Bool = false) {
         for path in collection.indexPathsForVisibleItems {
+            if skippingLabels,
+               sections.indices.contains(path.section),
+               sections[path.section].geometry.labelHeight > 0,
+               path.item == 0 {
+                continue
+            }
             if let cell = collection.cellForItem(at: path) as? AccordionHostingCell { configure(cell, at: path) }
         }
     }

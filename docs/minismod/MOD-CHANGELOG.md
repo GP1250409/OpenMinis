@@ -119,7 +119,18 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
-### 2026-12-13 · 真机首轮实测 8 项 UI 与输入交互修复（`mod-upstream-116-integration`，父 `5b69c365`，未合入正式 `mod`）
+### 2026-12-13 · 修复置顶菜单展开折叠时标题位移与抖动（`mod-upstream-116-integration`，父 `f2d326bb`，未合入正式 `mod`）
+
+- **目的**：保留置顶菜单的平滑展开/折叠与箭头旋转动画，彻底消除动画过程中「置顶」标题发生位移、被顶部搜索栏补偿拉动或粘性挤压的问题。
+- **改动文件**：
+  - `src/ios/Views/ContentView/Sidebar/AccordionCollectionLayout.swift`：新增 `AccordionMotion.easeInOut(_:)`（三次平滑 `3t² - 2t³`）、`visualHeaderY(section:contentOffsetY:adjustedTopInset:)` 与 `anchoredFoldingLabelSection` / `anchoredFoldingLabelY`；展开折叠期间将 Header 单元直接锚定在固定视觉位置且 `alpha = 1`、`zIndex = 1000`，彻底与下方动态高度/裁剪的 Content 分离。
+  - `src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`：置顶分组折叠使用专用 `pinnedDuration = 0.25s` + `AccordionMotion.easeInOut`（分组卡片仍保留原 `0.36s` 弹簧合约）；`beginMotion` / `retargetMotion` 改用 `visibleTop = inset.top - stickyTopOffset` 与 `effectiveContentHeight = max(naturalHeight, searchClearanceMinHeight)` 并禁止隐藏态下拉搜索栏被拖出，消除首屏 52pt 补偿位移；置顶成员行关闭 `slidesDuringReveal` 以 Content 顶部为严格锚点（`y = 0`）做动态高度裁剪；`refreshVisible(skippingLabels: true)` 避免动画起止时重建 Header 宿主视图；`finishMotion` 在偏移未变化时跳过冗余 `setContentOffset`。
+  - `src/ios/Views/ContentView/Sidebar/SidebarSurfaces.swift`：`PinnedSectionHeaderRow` 将 `.animation(.easeInOut(duration: 0.25), value: state.isCollapsed)` 严格收敛到 `chevron.down` 箭头图标，标题文字不再参与任何隐式动画。
+  - `scripts/accordion-tests/AccordionTestApp.swift`：新增 `pinnedHeaderStationaryFoldTest()` 验证 0.25s `easeInOut`、零标题位移（`< 0.5pt`）、零滚动补偿、Header 恒定 `alpha == 1` 与下方分区平滑跟随。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：3 份 Swift 源码通过 Swift 5 & Swift 6 `-frontend -parse`；`sidebar_recent_regression.py`（56+42）、`toolgroup_accordion_regression.py`（27+284+48）、`nagram_optics_menu_regression.py`（118 项）、`bundle_identity_check.py`、手风琴 14 份切片 Swift 5 解析与置顶锚点纯 Swift 数学验证全绿；推送后触发新一轮 `build-ios.yml`（`scope=full`）。
+
+### 2026-12-13 · 真机首轮实测 8 项 UI 与输入交互修复（`mod-upstream-116-integration`，父 `5b69c365`，提交 `f2d326bb`，未合入正式 `mod`）
 
 - **目的**：基于 Run `#49063729740`（`b4b52b6d`）真机实测截图与录屏，一次修复 8 项视觉与交互回归：
   1. **分组内会话与未分组会话间距不一致**：为紧凑侧栏新增 `CompactSidebarRowMetrics.folderMemberVerticalInset = normalRowVerticalInset + sessionRowSpacing / 2`（8pt）与 `folderMemberHeight(title:subtitle:)`（默认字号 60pt），与未分组行 `52pt + 8pt rowSpacing = 60pt` 步距完全对齐，头像间距同为 16pt 且保留分组卡片无缝焊接。
