@@ -210,9 +210,6 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     private var link: CADisplayLink?
     private var animationStart: CFTimeInterval = 0
     private let duration: CFTimeInterval = 0.36
-    private let pinnedDuration: CFTimeInterval = 0.25
-    private var activeMotionDuration: CFTimeInterval = 0.36
-    private var activeMotionUsesEaseInOut = false
     private var from: [CGFloat] = []
     private var to: [CGFloat] = []
     private var anchorSection = 0
@@ -333,16 +330,16 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     private func dateBucketFoldChanged(_ label: String, collapsed: Bool) {
         guard let index = sections.firstIndex(where: { $0.group.folderId == nil && $0.group.label == label }),
               accordionLayout.reveal.indices.contains(index) else { return }
-        var target = accordionLayout.reveal
+        // Change just this bucket's destination. Another section may already
+        // be mid-reveal; its current fraction is not its destination.
+        var target = link == nil ? accordionLayout.reveal : to
+        guard target.indices.contains(index), target[index] != (collapsed ? 0 : 1) else { return }
         target[index] = collapsed ? 0 : 1
-        guard target != accordionLayout.reveal else { return }
         if link != nil {
-            // Seamlessly retarget the running spring from the current visual state.
             retargetMotion(to: target)
             return
         }
-        guard view.window != nil, !UIAccessibility.isReduceMotionEnabled,
-              !collection.isTracking, !collection.isDragging, !collection.isDecelerating,
+        guard canStartReveal(from: accordionLayout.reveal, to: target),
               collection.bounds.height > 0 else {
             accordionLayout.reveal = target
             accordionLayout.invalidateLayout()
@@ -724,8 +721,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
         accordionLayout.sections = next.map(\.geometry)
         let target: [CGFloat] = next.map { $0.expanded ? 1 : 0 }
-        if allowAnimation, sameMembers, old != target, view.window != nil, !UIAccessibility.isReduceMotionEnabled,
-           !collection.isTracking, !collection.isDragging, !collection.isDecelerating {
+        if allowAnimation, sameMembers, old != target, canStartReveal(from: old, to: target) {
             beginMotion(from: old, to: target)
         } else {
             accordionLayout.reveal = target
@@ -739,11 +735,17 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         }
     }
 
-    private func isPinnedDateBucketMotion(anchor: Int, from old: [CGFloat], to target: [CGFloat]) -> Bool {
-        guard sections.indices.contains(anchor),
-              sections[anchor].group.folderId == nil,
-              sections[anchor].group.label == "Pinned" else { return false }
-        return target.indices.allSatisfy { i in i == anchor || target[i] == old[i] }
+    private func canStartReveal(from old: [CGFloat], to target: [CGFloat]) -> Bool {
+        guard view.window != nil, old.count == target.count else { return false }
+        // The Pinned store posts synchronously from the tap, whereas folder
+        // changes normally reach receive() after touch-up. A passive tracking
+        // flag alone must not send that tap to the immediate-layout fallback.
+        let pinnedTap = target.indices.allSatisfy { i in
+            old[i] == target[i] || (sections[i].group.folderId == nil && sections[i].group.label == "Pinned")
+        }
+        return AccordionMotion.allowsReveal(pinnedTap: pinnedTap, tracking: collection.isTracking,
+            dragging: collection.isDragging, decelerating: collection.isDecelerating,
+            reduceMotion: UIAccessibility.isReduceMotionEnabled)
     }
 
     private func computeClampedMotionEndOffset(
@@ -777,9 +779,6 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         accordionLayout.prepare()
         anchorSection = target.indices.first(where: { target[$0] > old[$0] })
             ?? target.indices.first(where: { target[$0] != old[$0] }) ?? 0
-        let pinnedMotion = isPinnedDateBucketMotion(anchor: anchorSection, from: old, to: target)
-        activeMotionDuration = pinnedMotion ? pinnedDuration : duration
-        activeMotionUsesEaseInOut = pinnedMotion
         startOffset = collection.contentOffset.y
         let inset = collection.adjustedContentInset
         let visibleTop = inset.top - accordionLayout.stickyTopOffset
@@ -840,9 +839,6 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         let currentNatural = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
         anchorSection = target.indices.first(where: { target[$0] > currentReveal[$0] })
             ?? target.indices.first(where: { target[$0] != currentReveal[$0] }) ?? anchorSection
-        let pinnedMotion = isPinnedDateBucketMotion(anchor: anchorSection, from: currentReveal, to: target)
-        activeMotionDuration = pinnedMotion ? pinnedDuration : duration
-        activeMotionUsesEaseInOut = pinnedMotion
         startOffset = collection.contentOffset.y
         let inset = collection.adjustedContentInset
         let visibleTop = inset.top - accordionLayout.stickyTopOffset
@@ -888,9 +884,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     fileprivate func advance(_ timestamp: CFTimeInterval) {
         guard link != nil else { return }
         let elapsed = timestamp - animationStart
-        if elapsed >= activeMotionDuration { finishMotion(allowPendingAnimation: true); return }
-        let t = CGFloat(elapsed / activeMotionDuration)
-        let p = activeMotionUsesEaseInOut ? AccordionMotion.easeInOut(t) : AccordionMotion.ease(t)
+        if elapsed >= duration { finishMotion(allowPendingAnimation: true); return }
+        let t = CGFloat(elapsed / duration)
+        let p = AccordionMotion.ease(t)
         accordionLayout.reveal = zip(from, to).map { pair in pair.0 + (pair.1 - pair.0) * p }
         accordionLayout.prepare()
         accordionLayout.translation = AccordionMotion.translation(startHeader: anchorStartY,
@@ -1050,7 +1046,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         var overflow: CGFloat = 0
         if case .folder = role, group.isCollapsed || group.ids.isEmpty { overflow = s.geometry.footerHeight }
         let slidesDuringReveal: Bool = {
-            if case .member = role, s.group.folderId == nil, s.group.label != "Pinned" { return true }
+            if case .member = role { return !s.geometry.clipsMembersFromTop }
             return false
         }()
         cell.set(renderer(group, path.section, role), height: height, overflow: overflow, slidesDuringReveal: slidesDuringReveal, owner: self)

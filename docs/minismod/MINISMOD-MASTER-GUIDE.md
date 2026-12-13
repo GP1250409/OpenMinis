@@ -4,6 +4,12 @@
 
 ---
 
+### 2026-12-13 · 1.16 集成：键盘收回与置顶手风琴（父 6ec35e1，未合入 mod）
+
+- 下述历史 0.25s 置顶独立曲线、输入框整组 spring 已被本次取代。首页原生路径：置顶与普通分组共用 `beginMotion` / `retargetMotion` / `advance`、0.36s `AccordionMotion.ease`、固定高度行宿主和逐行裁剪。只对置顶单独切换允许 touch-up 尚在 tracking；保留真实拖动、减速、离窗与减弱动态效果保护。保留 32pt 原地标签、搜索栏锚点、组卡片焊接、Recent 行原样。
+- iPhone 紧凑态：键盘安全区负责 dock 位置，禁止以编辑态为触发器再给工具栏和输入框整组施加弹簧。键盘过渡拥有实时 inset 不等于允许写 offset；有手势则让位，过渡和手势都结束再按 4pt 恢复跟随。保留首响门、语音/浮动键盘及发送高度账本。
+- 合上游跑 `scripts/{chat_keyboard_viewport,pinned_motion}_regression.py` 和 `minismod_accordion_regression.py`。录屏只确认表象，未将某次跳动武断归因到具体回调。CI 与真机结论分开，真机重点为两种键盘、工具预览和置顶实点联动。
+
 ### 2026-12-12 · 朗读悬浮喇叭锚点稳定（父 73f7cbf，独立候选）
 
 - 后续合上游要保留“只有尺寸参与测量”，不要从避让动画后的 global frame 反推锚点。

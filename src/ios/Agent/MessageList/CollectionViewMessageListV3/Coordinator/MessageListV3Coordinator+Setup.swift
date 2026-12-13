@@ -134,7 +134,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 #endif
 
-                if self.hasKeyboardBottomPin {
+                if self.hasComposerKeyboardTransition {
                     self.vm?.contentSizeDeltaSignal.send(delta)
                     return // The live keyboard pass will sample the new content size.
                 }

@@ -253,45 +253,19 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             let previousBase = coord.baseBottomInset
             let wasSmaller = previousBase < bottomPad
             let offsetBeforeBaseChange = cv.contentOffset.y
-            // Capture follow-intent BEFORE mutating the inset: enlarging the
-            // inset enlarges maxOffset, so a user pinned at the bottom would
-            // measure as >20pt away from it and fail the isNearBottom() guard.
-            let wasNearBottomBefore = coord.isNearBottom()
             coord.baseBottomInset = bottomPad
-            // Apply the base immediately so contentInset.bottom reflects the
-            // new base before applySubViewportCompensation runs (which may
-            // further inflate it). Compensation will overwrite if needed.
-            if !coord.hasKeyboardBottomPin {
+            // During keyboard motion the live pass owns the physical inset,
+            // even when the gesture (not that pass) owns contentOffset.
+            if !coord.hasComposerKeyboardTransition {
                 cv.contentInset.bottom = coord.effectiveBottomInsetBase(cv, rawBase: bottomPad)
+                coord.lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
             }
-            coord.lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
-            // [T-inputbar-shrink-content-bump] Re-pin on BOTH directions, not just
-            // growth.
-            //
-            // The old condition was `wasSmaller && …`, so only an ENLARGING inset
-            // re-pinned. A shrink was left to UIKit — and UIKit's response to
-            // `maxContentOffset` dropping below the current `contentOffset` is to
-            // clamp it, which reads on screen as the whole conversation jerking
-            // UPWARD by exactly the shrink amount, then settling back when the next
-            // scroll/settle re-pins it.
-            //
-            // Field trace (first message + tool card): inputBarHeight went
-            // 115.36 → 193.36 → 115.36 as the tool-execution card expanded and
-            // collapsed. baseBottomInset therefore moved 123.36 → 201.36 → 123.36,
-            // i.e. maxContentOffset fell by 78pt on the way back down. Pinned at the
-            // bottom, the offset was 78pt past the new maximum and got clamped —
-            // the reported "content bumps up a bit, then returns".
-            //
-            // Growth still needs the re-pin for the documented reason (a larger
-            // inset enlarges maxOffset, so a pinned user would otherwise be left
-            // 78pt short of the bottom). Shrink needs it to hide the clamp. The
-            // follow-intent gate is unchanged, so a user who has scrolled away is
-            // still never yanked to the bottom by a composer resize.
-            if !coord.hasKeyboardBottomPin && (coord.scrollMode == .autoScrolling || wasNearBottomBefore) {
+            // Preserve an existing bottom pin on both growth and shrink, but
+            // never infer new follow intent from transient near-bottom geometry.
+            if coord.canRepinAfterComposerResize(cv) {
                 if !wasSmaller {
                     AppLogger(category: "ScrollDiag").info("[ScrollDiag][baseInsetShrink] \(String(format: "%.2f", previousBase))→\(String(format: "%.2f", bottomPad)) inputBar=\(String(format: "%.2f", inputBarHeight)) offset=\(String(format: "%.1f", cv.contentOffset.y)) — re-pinning to hide the UIKit clamp")
                 }
-                coord.scrollMode = .autoScrolling
                 coord.scrollToBottomNow(animated: false)
                 // [T-send-composer-shrink-absorb] A shrink no appended row
                 // absorbed (composer collapsed with nothing new below it):

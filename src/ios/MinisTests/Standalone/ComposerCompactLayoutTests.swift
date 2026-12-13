@@ -199,7 +199,9 @@ check("the sheet dismisses into the composer restore",
       chat.contains(".sheet(isPresented: $showModelPicker, onDismiss: {")
       && chat.contains("restoreComposerFocusAfterModelPicker()"))
 check("the sheet still hosts SessionModelPicker (no new picker)",
-      chat.contains("SessionModelPicker(sessionId: vm.sessionId)"))
+      chat.contains("SessionModelPicker(sessionId: vm.sessionId,")
+      && chat.contains("existingSessionId: { await vm.existingOrPendingSessionId() }")
+      && chat.contains("onDraftChoice: { vm.chooseModelForDraft($0) }"))
 let nav = source("Views/Chat/AIChatView/AIChatView+NavigationTitle.swift")
 check("the navbar entry is untouched: it still sets the flag itself",
       (nav.components(separatedBy: "showModelPicker = true").count - 1) == 3

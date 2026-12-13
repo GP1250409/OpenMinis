@@ -1629,7 +1629,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 let rawMaxOff = cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom
                 let maxOff = max(0, rawMaxOff)
-                if hasKeyboardBottomPin {
+                if hasComposerKeyboardTransition {
                     // The next keyboard frame samples the snapshot's new height.
                 } else if newItems.count < oldCount && cv.contentOffset.y > maxOff {
                     cv.setContentOffset(CGPoint(x: 0, y: maxOff), animated: false)

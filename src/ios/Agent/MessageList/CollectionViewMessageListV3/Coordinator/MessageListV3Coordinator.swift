@@ -459,6 +459,7 @@ extension CollectionViewMessageListV3 {
         var keyboardDisplayLink: CADisplayLink?
         var isKeyboardTransitionActive: Bool { keyboardDisplayLink != nil }
         var keyboardFollowsBottom = false
+        var keyboardNeedsGestureSettle = false
         var keyboardSawComposerFocus = false
         var keyboardOwnedByComposer = false
         var keyboardIsHiding = false

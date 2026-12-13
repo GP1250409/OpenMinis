@@ -20,6 +20,14 @@ struct AccordionSectionGeometry: Equatable {
     var rowStride: CGFloat { rowHeight + rowSpacing }
     var fullHeight: CGFloat { CGFloat(count) * rowHeight + CGFloat(max(0, count - 1)) * rowSpacing }
 
+    // Pinned has folder motion but no welded card. All other dates keep
+    // their own slide/alpha treatment, including Recent.
+    var clipsMembersFromTop: Bool { folderID != nil || id == "b:Pinned" }
+
+    func visibleMemberHeight(row: Int, reveal: CGFloat) -> CGFloat {
+        min(rowHeight, max(0, fullHeight * reveal - CGFloat(row) * rowStride))
+    }
+
     func liveCardRect(width: CGFloat, headerY: CGFloat, reveal: CGFloat) -> CGRect {
         let cardTop = headerY + cardTopInset
         let cardBottom = headerY + headerHeight
@@ -133,11 +141,11 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
         let row = indexPath.item - s.prefixCount
         let p = indexPath.section < reveal.count ? min(1, max(0, reveal[indexPath.section])) : 1
         let rowOffset = CGFloat(row) * s.rowStride
-        let height = min(s.rowHeight, max(0, s.fullHeight * p - rowOffset))
+        let height = s.visibleMemberHeight(row: row, reveal: p)
         a.frame = CGRect(x: 0, y: y + s.headerHeight + rowOffset,
                          width: width, height: height)
         let frac = s.rowHeight > 0 ? min(1, max(0, height / s.rowHeight)) : 1
-        a.alpha = (s.folderID == nil) ? AccordionMotion.rowRevealAlpha(frac) : 1
+        a.alpha = s.clipsMembersFromTop ? 1 : AccordionMotion.rowRevealAlpha(frac)
         a.isHidden = height <= 0
         return a
     }
@@ -182,11 +190,12 @@ enum AccordionMotion {
         let den = 1 - (1 + w) * exp(-w)
         return num / den
     }
-    /// Smooth cubic easeInOut (`3t² - 2t³`) used by the Pinned section's
-    /// 0.25s top-anchored height/clipping expand & collapse animation.
-    static func easeInOut(_ t: CGFloat) -> CGFloat {
-        let x = min(1, max(0, t))
-        return x * x * (3 - 2 * x)
+    /// A synchronous tap notification can arrive while UIScrollView is
+    /// still tracking touch-up. That is not a pan. Keep the normal folder
+    /// policy and the real drag/deceleration and accessibility vetoes.
+    static func allowsReveal(pinnedTap: Bool, tracking: Bool, dragging: Bool,
+                             decelerating: Bool, reduceMotion: Bool) -> Bool {
+        !reduceMotion && !dragging && !decelerating && (!tracking || pinnedTap)
     }
     /// Smooth opacity ramp for an emerging/retracting non-folder row so it
     /// glides softly into view instead of popping at full opacity while clipped.

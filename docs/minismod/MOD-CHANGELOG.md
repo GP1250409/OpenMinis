@@ -119,6 +119,13 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-13 · 键盘收起与置顶按分组展开（`mod-upstream-116-integration`，父 `6ec35e1`）
+
+- `AIChatView` 去掉编辑态驱动整个工具预览 + 输入框 VStack 的 spring 以及 Hide/Show 的二次位置动画，仍在 willHide 选择紧凑布局，不动 `PastableUITextView` 的首次收键保护。
+- `CollectionViewMessageListV3` 及 `Coordinator` 的 Scroll、Delegate、Setup、Snapshot、Streaming、PreviewTuck：键盘期间实时高度与临时范围独立于贴底资格；拖动和减速不强置 auto；避免预览额外 glide、延时提交重复扣减和普通更新抢位。手势先结束时等最终视口再判断。录屏无精确事件栈，真机修复效果待复测。
+- `NativeAccordionList`、`AccordionCollectionLayout`、`SidebarSurfaces`：置顶同步通知曾可因轻触 tracking 落到无动画路径，且有专用曲线及半行 alpha。删除置顶专用时钟，共用分组的 0.36s 归一化临界阻尼、顶部逐行裁剪、箭头弹簧和下方分区逐帧布局。保留标题固定、真实滚动和 Reduce Motion。快速点按从当前展示进度反转，不把其他分区的中间高度当目标。未改变普通分组曲线及尺寸。
+- `scripts/chat_keyboard_viewport_regression.py`、`pinned_motion_regression.py` 新增门禁并接 CI；模拟器 `AccordionTestApp` 走真实 store.toggle，双向检验分组 label/card 物理位移和半行裁剪；同步紧凑布局测试的 1.16 picker 签名。Linux 测试结果见 `upgrade-1.16/TESTS.md`，完整 iOS 编译及 UIKit 待 CI，真机待确认。
+
 ### 2026-12-13 · 修复置顶菜单展开折叠时标题位移与抖动（`mod-upstream-116-integration`，父 `f2d326bb`，未合入正式 `mod`）
 
 - **目的**：保留置顶菜单的平滑展开/折叠与箭头旋转动画，彻底消除动画过程中「置顶」标题发生位移、被顶部搜索栏补偿拉动或粘性挤压的问题。

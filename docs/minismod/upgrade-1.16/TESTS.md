@@ -94,3 +94,8 @@ Swift 5/6 parse（bare slash）；拆跑原始生成片段、逻辑输出回输�
 ## 2026-12-13 · 置顶菜单平滑展开折叠零标题位移修复（Linux 本地门禁）
 - **修复内容**：Header 与 Content 彻底分离——`PinnedSectionHeaderRow` 将 `0.25s easeInOut` 旋转动画仅绑定到箭头图标；`AccordionCollectionLayout` 新增 `AccordionMotion.easeInOut`、`visualHeaderY` 与 `anchoredFoldingLabelSection` 固定 Header 位置与 `alpha = 1`；`NativeAccordionList` 为置顶分区采用 `0.25s easeInOut`、顶部锚定动态高度裁剪（`slidesDuringReveal = false`）、以 `inset.top - stickyTopOffset` 与 `max(naturalHeight, searchClearanceMinHeight)` 消除搜索栏 52pt 补偿位移与粘性挤压，并在动画期跳过 `.label` 重建；`AccordionTestApp.swift` 新增 `pinnedHeaderStationaryFoldTest()`。
 - **本地验证**：3 份 Swift 文件通过 Swift 5/6 解析；`sidebar_recent_regression.py`、`toolgroup_accordion_regression.py`、`nagram_optics_menu_regression.py`（118 项）、`bundle_identity_check.py`、手风琴 14 份切片 Swift 5 解析与置顶零位移数学测试（含顶搜隐藏态与粘性吸顶态）全部通过。
+
+## 2026-12-13 · 父 6ec35e1：收键盘与置顶手风琴复测
+- 旧版失败：键盘 6 条新接线断言、置顶专有时钟断言；之前的几何和非触摸通知测试未覆盖此问题。
+- Linux：改动 Swift 5/6 parse、键盘几何 8 + 所有权 8 + 账本 9 + 接线 10、置顶准入 32 + 双向动画采样 722 + 裁剪 2166、Nagram 118、状态栏 52/5/23/23、流式恢复 70/30/反例、工具手风琴 27/284/48、身份 4 目标/14 条通过。紧凑输入完整测试通过；收缩吸收原入口嵌套进程超时，临时拆跑 24 项向量 + 接线 + 时长规则通过；最近分区 56 项源码通过，优化编译超时后单跑产出二进制 42 项通过。
+- 真机待验：空草稿与长中文、键盘收起键/列表拖收/立即重开、已有工具预览、流式、回读中不强贴底；置顶与商务邮件分别实点展开、收起、连续反向，顶搜隐藏时标题仍固定，分组标题、卡片和余下列表无瞬切。CI 只验模拟器与构建，不视作真机验收。

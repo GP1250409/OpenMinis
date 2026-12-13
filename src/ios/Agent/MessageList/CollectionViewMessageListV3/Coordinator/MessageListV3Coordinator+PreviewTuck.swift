@@ -638,10 +638,16 @@ extension CollectionViewMessageListV3.Coordinator {
             guard abs(amount - old) > 0.5 else { return }
             previewTuck.applied = amount
             guard let cv = viewController?.collectionView else { return }
-            let pinned = scrollMode == .autoScrolling || isNearBottom()
+            // Tuck changes the same bottom budget as the composer. During
+            // keyboard motion only update the ledger; the next live frame
+            // consumes it. Never layer an additive glide over a gesture.
+            let pinned = canRepinAfterComposerResize(cv)
             let oldY = cv.contentOffset.y
             baseBottomInset = max(0, baseBottomInset + old - amount)
+            if hasComposerKeyboardTransition { return }
             applySubViewportCompensation(caller: "previewTuck")
+            guard !cv.isTracking, !cv.isDragging, !cv.isDecelerating,
+                  !statusBarScrollToTop.isActive, !isAnimatingScrollToBottom else { return }
             if scrollMode != .autoScrolling {
                 // Held at the bottom: stay there. Just above it: a smaller
                 // inset must not leave the offset past the new end either.

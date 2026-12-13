@@ -890,12 +890,10 @@ struct AIChatView: View {
                         // [UI-261025-06] verticalBarComposerOffset: also in voice mode.
                         .offset(y: verticalBarComposerOffset)
                         .animation(.easeInOut(duration: 0.2), value: verticalBarComposerOffset)
-                        .animation(
-                            composerCompactEnabled && !UIAccessibility.isReduceMotionEnabled
-                                ? .spring(response: 0.28, dampingFraction: 0.94)
-                                : nil,
-                            value: composerCompactState.isEditingLayout
-                        )
+                        // The keyboard safe area moves this bottom anchor. Do not
+                        // also spring the whole stack when the editor changes rows:
+                        // the old bounds could interpolate past the screen bottom
+                        // while the controls were already in their compact slots.
                         // [T-p1-delegate-task] Hosted on the stable VStack, not on
                         // the capsule itself: the capsule unmounts the moment the
                         // helper finishes, which would yank an open sheet away.
@@ -2105,18 +2103,16 @@ struct AIChatView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
             guard composerCompactEnabled, inputFocused, !voiceInputActive,
+                  note.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool != false,
                   !composerKeyboardHiding else { return }
-            let rawDuration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.26
-            let duration = min(max(rawDuration, 0.22), 0.32)
-            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: duration)) {
-                composerKeyboardHiding = true
-            }
+            // Select the compact layout without starting a second transaction
+            // for the dock. SwiftUI's system keyboard avoidance still moves it.
+            composerKeyboardHiding = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            guard composerKeyboardHiding else { return }
-            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .spring(response: 0.28, dampingFraction: 0.94)) {
-                composerKeyboardHiding = false
-            }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            guard composerKeyboardHiding,
+                  note.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool != false else { return }
+            composerKeyboardHiding = false
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard UIDevice.current.userInterfaceIdiom == .pad,

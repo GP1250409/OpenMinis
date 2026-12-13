@@ -751,7 +751,7 @@ struct PinnedSectionHeaderRow: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(appTheme.textTertiary)
                     .rotationEffect(.degrees(state.isCollapsed ? -90 : 0))
-                    .animation(.easeInOut(duration: 0.25), value: state.isCollapsed)
+                    .animation(.spring(response: 0.36, dampingFraction: 0.96), value: state.isCollapsed)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
