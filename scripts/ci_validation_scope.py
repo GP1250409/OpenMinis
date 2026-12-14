@@ -347,6 +347,17 @@ def compute_scope(repo: pathlib.Path, mode: str, baseline_ref: str, head_ref: st
         'executed_modules': list(SKIPPABLE_MODULES.keys()) + ['mod_uikit', 'thinking_uikit', 'toolfold'],
     }
 
+    if mode == 'skip':
+        result['mode'] = 'skip'
+        result['skip_regressions'] = True
+        result['executed_modules'] = []
+        result['skipped_modules'] = list(SKIPPABLE_MODULES.keys()) + ['mod_uikit', 'thinking_uikit', 'toolfold']
+        for mod in SKIPPABLE_MODULES:
+            result['modules'][mod] = {'run': False, 'reason': 'skip_regressions'}
+        for mod in ('mod_uikit', 'thinking_uikit', 'toolfold'):
+            result['modules'][mod] = {'run': False, 'reason': 'skip_regressions'}
+        return result
+
     if mode != 'incremental':
         for mod in SKIPPABLE_MODULES:
             result['modules'][mod] = {'run': True, 'reason': 'full_mode'}
@@ -425,7 +436,7 @@ def compute_scope(repo: pathlib.Path, mode: str, baseline_ref: str, head_ref: st
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--mode', default='full', choices=['full', 'incremental'])
+    parser.add_argument('--mode', default='full', choices=['full', 'incremental', 'skip'])
     parser.add_argument('--baseline', default='')
     parser.add_argument('--head', default='HEAD')
     parser.add_argument('--repo', default=str(ROOT))
@@ -449,6 +460,7 @@ def main():
         lines = [
             f"mode={scope['mode']}",
             f"baseline_sha={scope.get('baseline_sha') or ''}",
+            f"run_regressions={'false' if scope['mode'] == 'skip' else 'true'}",
             f"run_card_dark={'true' if scope['modules']['card_dark']['run'] else 'false'}",
             f"run_theme_suite={'true' if scope['modules']['theme_suite']['run'] else 'false'}",
             f"run_map={'true' if scope['modules']['map']['run'] else 'false'}",

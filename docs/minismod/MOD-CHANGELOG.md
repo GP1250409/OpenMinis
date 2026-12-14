@@ -119,6 +119,18 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · `build-ios.yml` 新增跳过回归开关 + 打包文件名带 8 位提交编号 + 工件上传重试（`mod-glass-tint-120hz-20261214`，父 `44694147`，未合入正式 `mod`）
+
+- **改动原因**：① 已通过全量回归后若仅需快速重出包，原有 `build-ios.yml` 无跳过回归入口（`incremental` 改核心文件会回退 `full`，且 4 组回归无条件执行）；② 原打包产物固定命名为 `Minis-mod-unsigned.ipa` / 工件名 `Minis-mod-unsigned`，浏览器多次下载不易区分对应 commit；③ Run `49204201818` attempt 1 在全部回归与打包绿过后于最后一步 `actions/upload-artifact@v4` 遭遇 runner 瞬时 DNS `ENOTFOUND`。
+- **核心改动**：
+  - `scripts/ci_validation_scope.py`：新增 `--mode skip`，输出 `mode=skip`、`skip_regressions=true`、`run_regressions=false` 及 8 项 `run_*=false`（不影响既有 `full` / `incremental` 逻辑与 `scope_contract.py` 契约）。
+  - `.github/workflows/build-ios.yml`：
+    - `workflow_dispatch.inputs` 新增 `skip_regressions`（`boolean`，默认 `false`），开启时向 `ci_validation_scope.py` 传 `--mode skip`，跳过全部 12 组回归套件，保留 `Bundle identity source gate` 与 `Bundle identity IPA gate` 两道安全门禁；
+    - 4 组原无条件回归步骤补充 `if: steps.scope.outputs.run_regressions == 'true'`；
+    - `Package` 步骤取 8 位短 SHA（`git rev-parse --short=8 HEAD`），打包输出 `out/Minis-mod-unsigned-<sha>.ipa`，`Bundle identity IPA gate` 校验该路径，工件命名为 `Minis-mod-unsigned-<sha>`（下载 ZIP 与解压 IPA 均带提交编号）；
+    - `Upload unsigned IPA` 增加一次 15 秒延迟重试（`overwrite: true`）以应对 runner 瞬时 DNS 抖动。
+- **验证状态**：`build-ios.yml` YAML 解析通过；`ci_validation_scope.py` 三模式（`full` / `incremental` / `skip` + `GITHUB_OUTPUT` 校验）与 `--self-test-pbxproj`、`scripts/streaming-resume-tests/scope_contract.py`、`bundle_identity_check.py`、`nagram_optics_menu_regression.py` 及 `git diff --check` 全通过；按用户要求等待 Run `49204201818` attempt 2 完成，不取消旧构建、不额外触发新构建。
+
 ### 2026-12-14 · 修复 `home_settings_swipe_regression.py` 替身缺 `CAFrameRateRange` 致 CI 编译失败（`mod-glass-tint-120hz-20261214`，父 `b1ce43fc`，未合入正式 `mod`）
 
 - **问题根因**：Run `49200184432`（`b1ce43fc`）中前面全部 Xcode/Simulator 回归均通过，仅在 `MOD UIKit regression tests` 执行 `scripts/home_settings_swipe_regression.py` 时失败——该脚本切片编译 `ChatSwipeBackDriver`，其内置极简 `CADisplayLink` 替身缺少 `preferredFrameRateRange` 属性且未定义 `CAFrameRateRange`。
