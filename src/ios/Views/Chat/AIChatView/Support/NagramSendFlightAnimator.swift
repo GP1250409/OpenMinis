@@ -127,6 +127,7 @@ final class NagramSendFlightAnimator {
         spring.stiffness = 360.0
         spring.damping = 34.0
         spring.duration = spring.settlingDuration
+        spring.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         layer.add(spring, forKey: "nagramSendTransform")
 
         let fade = CABasicAnimation(keyPath: "opacity")

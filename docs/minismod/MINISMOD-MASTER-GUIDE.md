@@ -4,6 +4,12 @@
 
 ---
 
+### 2026-12-14 · 120Hz ProMotion 解锁 + 自定义 Liquid Glass 色调强度（0%–100%）+ 移除虹彩微光（`mod-glass-tint-120hz-20261214`，父 `136f9904`，未合入 `mod`）
+
+- **120Hz ProMotion（`src/ios/Info.plist` + 6 处自定义 `CADisplayLink`/`CAAnimation` 驱动）**：`Info.plist` 启用 `CADisableMinimumFrameDurationOnPhone = true`，并为 `NagramOptics.swift`（按压弹簧、渲染服务器关键帧）、`ChatSwipeBackGesture.swift`、`NagramSendFlightAnimator.swift`、`NagramSettingsChrome.swift`（固定顶栏标题揭示）、`ToolGroupAccordionFlight.swift` 与 `LiquidGlassPopoverMenu.swift` 统一声明 `preferredFrameRateRange = (60...120, preferred: 120)`，使 ProMotion 机型上全部自定义动效解除 60Hz 上限（静态自动降频）。
+- **自定义 Liquid Glass 与色调强度（`NagramOptics.swift`、`LiquidGlassSurface.swift`、`AppearanceSettingsView.swift`）**：iOS 16–25「液态玻璃」分组提供 `Liquid Glass`（`跟随系统` / `自定义`，键 `nagramGlassTransparencyMode`）与 `色调强度` 0%–100% 实时滑块（键 `nagramGlassTransparencyPercent`，通知 `NagramGlassTintStrengthDidChange`）。`NagramGlassUIView` 保持 `CABackdropLayer` 折射模糊不关闭，按 `tintStrength` 线性插值 Nagram 色彩矩阵与叠色 alpha（`0%` 为纯澄澈透明玻璃，同时微幅抬升内描边与浅色外细线维持辨识度）；iOS 26+ 保持原生系统 Liquid Glass 不干预。
+- **彻底移除虹彩微光胶囊**：清理 `NagramOptics.swift`、`LiquidGlassSurface.swift`、`ComposerSurface.swift` 与 `AppearanceSettingsView.swift` 中的全部 `iridescentCapsuleGlow` / `allowsIridescentGlow` 开关与 4 层渐变渲染代码。
+
 ### 2026-12-14 · 分组卡片恢复 52pt / 16pt 原行高（统一圆角常量 + 手风琴替身同步，`mod-nagram-composer-focus-20261213`，父 `988053fd`，未合入 `mod`）
 
 - **紧凑首页分组卡片几何（`SidebarSurfaces.swift`、`ContentView+SectionHeaders.swift`、`SessionListRows.swift`、`NativeAccordionList.swift`）**：

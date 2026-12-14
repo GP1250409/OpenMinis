@@ -292,6 +292,7 @@ class ChatSwipeBackDriver: UIPercentDrivenInteractiveTransition {
         let target = FrameTarget()
         target.driver = self
         let link = CADisplayLink(target: target, selector: #selector(FrameTarget.step(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         springLink = link
         pageContinuation = (curve, CACurrentMediaTime())
         link.add(to: .main, forMode: .common)

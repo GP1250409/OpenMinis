@@ -176,6 +176,7 @@ final class ToolGroupAccordionFlight {
             return
         }
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         // Same run-loop mode as the sidebar accordion: keep animating while the
         // finger is still down on the list (tracking mode) instead of freezing
         // the first frame.

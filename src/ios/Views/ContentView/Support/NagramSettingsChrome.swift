@@ -6830,6 +6830,7 @@ final class NagramMainNavPlatterCoordinator {
         let target = FixedChromeHomeTitleLinkTarget()
         target.coordinator = self
         let link = CADisplayLink(target: target, selector: #selector(FixedChromeHomeTitleLinkTarget.step(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         // `.common` includes UITrackingRunLoopMode: the link has to tick while
         // the finger is down.
         link.add(to: .main, forMode: .common)

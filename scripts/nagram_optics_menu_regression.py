@@ -949,15 +949,22 @@ def check_wiring_contracts():
          and 'SQLITE_OPEN_READONLY' in read('Shared/Config/Audit/ConfigAuditLog.swift')
          and 'await ConfigAuditLog.shared.loadSnapshotAsync(limit: 200)' in read('Views/Settings/ConfigAuditView.swift'),
          'ModelGroupDetailView and LogManagementView isolate segmented switching from parent Lists, ConfigAuditView reads WAL SQLite off-main, and LiquidGlassSegmentedThumbUIView preserves in-flight GPU springs across layoutSubviews jitter'),
-        # 44. Optional Iridescent Glow Capsules toggle (iOS 16-25 only, default OFF, excluded on iOS 26+)
-        ('static let iridescentCapsuleGlowStorageKey = "iridescentCapsuleGlowEnabled"' in optics
-         and 'static var isIridescentCapsuleGlowEnabled: Bool' in optics
-         and 'if #available(iOS 26.0, *) { return false }' in optics
-         and 'private func applyIridescentColors(isDark: Bool)' in optics
-         and '@AppStorage("iridescentCapsuleGlowEnabled") private var iridescentCapsuleGlowEnabled: Bool = false' in appearance_settings
-         and 'NagramOpticsThemeBridge.iridescentCapsuleGlowDidChangeNotification' in appearance_settings
-         and 'private var isIridescentCapsuleFallbackActive: Bool' in surface,
-         'AppearanceSettingsView exposes Iridescent Glow Capsules toggle under iOS < 26 Liquid Glass section, and NagramGlassUIView/LiquidGlassSurface render cyan-lavender radial glow + 1pt 4-stop gradient rim when enabled'),
+        # 44. Custom Liquid Glass & 0%-100% Tint Strength (iOS 16-25 only, iridescent glow removed)
+        ('static let glassTransparencyModeStorageKey = "nagramGlassTransparencyMode"' in optics
+         and 'static let glassTintStrengthPercentStorageKey = "nagramGlassTransparencyPercent"' in optics
+         and 'static let glassTintDidChangeNotification = Notification.Name("NagramGlassTintStrengthDidChange")' in optics
+         and 'static func glassTintStrength(mode: String, percent: Int) -> CGFloat' in optics
+         and 'static var currentGlassTintStrength: CGFloat' in optics
+         and 'static func makeNagramColorMatrixFilter(strength: CGFloat = 1.0)' in optics
+         and 'iridescentCapsuleGlow' not in optics
+         and 'applyIridescentColors' not in optics
+         and '@AppStorage("nagramGlassTransparencyMode") private var glassTransparencyMode: String = "system"' in appearance_settings
+         and '@AppStorage("nagramGlassTransparencyPercent") private var glassTintStrengthPercent: Int = 100' in appearance_settings
+         and 'NagramOpticsThemeBridge.glassTintDidChangeNotification' in appearance_settings
+         and 'iridescentCapsuleGlow' not in appearance_settings
+         and 'isIridescentCapsuleFallbackActive' not in surface
+         and 'private var glassTintStrength: Double' in surface,
+         'AppearanceSettingsView exposes Custom Liquid Glass mode & 0%-100% Tint Strength slider under iOS < 26 (iridescent glow removed), wired live to NagramGlassUIView and LiquidGlassSurface'),
         # 45. Title timing has two independent inputs: known title and usable overlay geometry.
         ('_titlePillSession = State(initialValue: initialSession ?? sessionId.flatMap { ViewModelCache.sessionSeeds[$0] })' in ai_chat
          and 'initialSession: initialSession,' in content_layout
@@ -973,13 +980,18 @@ def check_wiring_contracts():
         (re.search(r'if other\.slots\[role\]\?\.signature == slot\.signature[\s\S]*?\n                        }\n                        platter\.pulse = currentMotion\.pulseCurve', settings_chrome) is not None
          and 'reduce ? nil : NagramGlassPulseCurve' in settings_chrome,
          'Matching glyphs skip the cross-blur, not the in-place pulse; Reduce Motion still suppresses the pulse'),
-        # 47. The input bar opts in explicitly, without widening search/menu/bubble scope.
-        ('allowsIridescentGlow: true' in composer_surface
-         and 'eligibleCapsule || allowsIridescentGlow' in surface
-         and 'allowsIridescentGlow: allowsIridescentGlow' in surface
-         and 'cornerMode == .capsule || allowsIridescentGlow' in optics
-         and 'rimMask.cornerCurve = curve' in optics,
-         'The rounded chat composer uses the existing iridescent switch on both render paths, keeping its continuous outline'),
+        # 47. 120Hz ProMotion frame-rate opt-in in Info.plist and custom DisplayLink/CoreAnimation drivers (and no iridescent opt-in on ComposerSurface).
+        ('<key>CADisableMinimumFrameDurationOnPhone</key>\n\t<true/>' in read('Info.plist')
+         and 'allowsIridescentGlow' not in composer_surface
+         and 'allowsIridescentGlow' not in surface
+         and 'allowsIridescentGlow' not in optics
+         and 'anim.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in optics
+         and 'link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in read('Views/Chat/AIChatView/Support/ChatSwipeBackGesture.swift')
+         and 'spring.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in settings_chrome
+         and 'l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in read('Agent/MessageList/CollectionViewMessageListV3/Support/ToolGroupAccordionFlight.swift')
+         and 'link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in popover,
+         'Info.plist enables CADisableMinimumFrameDurationOnPhone for 120Hz ProMotion, custom animations/DisplayLinks request 60-120Hz, and iridescent glow is completely removed'),
         # 48. UIKit completion releases real controls; hit-testing is read-only.
         ('releaseHomeHoldForTouch' not in settings_chrome
          and 'didCompleteHomePop' not in settings_chrome

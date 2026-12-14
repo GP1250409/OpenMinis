@@ -119,6 +119,21 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · 启用 120Hz ProMotion + 自定义 Liquid Glass 色调强度（0%–100%）+ 移除虹彩微光胶囊（`mod-glass-tint-120hz-20261214`，父 `136f9904`，未合入正式 `mod`）
+
+- **改动原因**：基于 `136f9904`（原 52pt / 16pt 分组卡片高度基线），按用户要求补齐三项改动：① 为 ProMotion 机型（iPhone 13 Pro 等）解锁自定义 `CADisplayLink` / CoreAnimation 120Hz 渲染上限；② 在 iOS 16–25 外观设置中接入 Nagram 同款 `Liquid Glass`（`跟随系统` / `自定义`）与 `色调强度`（`0%–100%` 滑块，0% 澄澈透明玻璃）；③ 彻底移除原「虹彩微光胶囊」开关及渲染层。
+- **核心改动**：
+  - **120Hz ProMotion 解锁**：
+    - `src/ios/Info.plist`：新增 `<key>CADisableMinimumFrameDurationOnPhone</key><true/>`；
+    - 为全部自定义高刷动画与 `CADisplayLink` 补齐 `preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)`：`NagramOptics.swift`（`NagramTouchAnimator` 弹性按压、`nagramAddKeyframes` 渲染服务器关键帧）、`ChatSwipeBackGesture.swift`（松手弹簧 `springLink`）、`NagramSendFlightAnimator.swift`（发送上浮弹簧）、`NagramSettingsChrome.swift`（固定顶栏首页标题揭示 `fixedChromeHomeTitleLink`）、`ToolGroupAccordionFlight.swift`（工具组折叠手风琴）、`LiquidGlassPopoverMenu.swift`（锚点跟随 `anchorDisplayLink`）。
+  - **自定义 Liquid Glass & 色调强度（0%–100%）**：
+    - `src/ios/Views/ContentView/Support/NagramOptics.swift`：`NagramOpticsThemeBridge` 新增 `glassTransparencyModeStorageKey`（`"nagramGlassTransparencyMode"`，默认 `"system"`）、`glassTintStrengthPercentStorageKey`（`"nagramGlassTransparencyPercent"`，默认 `100`）、`glassTintDidChangeNotification` 与纯计算接口 `glassTintStrength(mode:percent:)` / `currentGlassTintStrength` / `isClearGlassActive(mode:percent:)`；`NagramBackdropRuntime.makeNagramColorMatrixFilter(strength:)` 按 `strength` 从单位矩阵线性插值至 Nagram 饱和度矩阵（`0%` 跳过色彩矩阵避免白底过曝，滑动无阶跃）；`NagramGlassUIView` 订阅 `glassTintDidChangeNotification` 实时刷新，按 `tintStrength` 缩放叠色透明度和模糊半径（`2.0pt → 3.0pt`），在趋近 `0%` 澄澈透明时轻度抬升内描边与浅色外细线保轮廓清晰；`NagramGlassSwiftUIBackdrop` 同步 `@AppStorage` 触发重绘。
+    - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`：SwiftUI 兜底渲染路径同步读取 `glassTintStrength` 缩放壁纸/自定义叠色与内高光透明度（保持 `Material` 模糊不关闭）。
+    - `src/ios/Views/Settings/AppearanceSettingsView.swift`：在 iOS 16–25「液态玻璃」分组中新增 `Liquid Glass`（`跟随系统` / `自定义`）`Picker` 与条件显示的 `色调强度`（`0%–100%`，`step: 1`）实时滑块，每次变动即刻广播 `NagramOpticsThemeBridge.glassTintDidChangeNotification`（不干扰 `appearance_secondary_regression.py` 的 6 个 `.menu` picker 断言）。
+  - **移除虹彩微光胶囊**：彻底删除 `NagramOptics.swift`、`LiquidGlassSurface.swift`、`ComposerSurface.swift` 与 `AppearanceSettingsView.swift` 中的 `iridescentCapsuleGlowEnabled`、`allowsIridescentGlow` 及全部 4 层虹彩渐变/描边代码与设置开关。
+  - **回归脚本更新**：`scripts/nagram_optics_menu_regression.py` 第 44/47 项断言更新为校验虹彩彻底清理、自定义色调强度接线及 120Hz `Info.plist` + `preferredFrameRateRange`。
+- **验证状态**：全部 9 份改动 Swift 文件通过 Swift 5 & Swift 6 语法解析；`Info.plist` 通过 `plistlib` 校验；`src/` 下零 `iridescent` 残留；`nagram_optics_menu_regression.py`（8 + 118 + 7 + 1163 + 838）、`bundle_identity_check.py`（4/14）、`composer_focus_handoff_regression.py`、`sidebar_recent_regression.py --source-only`（56）、`pinned_motion_regression.py`、`chat_swipe_back_regression.py --source-only`（79 策略 + 全接线）、`toolgroup_accordion_regression.py`（48 + 27 + 284）、`AppearanceSecondarySettingsTests.swift`、`glassTintStrength` + 矩阵插值边界实编测试（317/317）及 `git diff --check` 全通过；待真机 13 Pro 验收 120Hz 动效与 0% 澄澈玻璃视觉效果。
+
 ### 2026-12-14 · 恢复分组卡片原 52pt 行高与 16pt 同心圆角（保留全部近期修复，`mod-nagram-composer-focus-20261213`，父 `988053fd`，未合入正式 `mod`）
 
 - **改动原因**：`988053fd`（56pt / 18pt 方案 A，Run `49169879766` 全量绿包）构建完成后，用户要求再出一版**行高保持 52pt 不变**的对照/回归版本，保留 `56a26c23`（最近分组防闪现 + 用量页 40pt 玻璃分段与非默认主题对比度）、`75b45a6b`（iOS 16 CoreAnimation 流动边框）以及 `AccordionTestApp.swift` 替身修复与 `folderCardCornerRadius` 统一常量架构。
