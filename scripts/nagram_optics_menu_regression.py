@@ -254,19 +254,19 @@ def check_wiring_contracts():
          and 'LiquidGlassNavBarPillChrome()' in provider_instances
          and 'LiquidGlassNavBarIconChrome()' in provider_instances,
          'ProviderInstancesView keeps leading edge exclusively for < back capsule and places Edit pill beside trailing + circle'),
-        # 10. Nagram 1:1 capsule sizing (44pt), modal sheet 38pt corner radius, 50pt CTA pills & 48pt floating action circles
+        # 10. Unified capsule sizing (40pt), modal sheet 36pt concentric corner radius, 50pt CTA pills & 48pt floating action circles
         ('var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter' in surface
          and '.frame(height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter)' in surface
          and 'enum LiquidGlassSheetMetrics' in surface
-         and 'static let cornerRadius: CGFloat = 38.0' in surface
+         and 'static let cornerRadius: CGFloat = 36.0' in surface
          and 'static let ctaHeight: CGFloat = 50.0' in surface
          and 'static let actionCircleDiameter: CGFloat = 48.0' in surface,
-         'LiquidGlassSurface aligns nav bar icon/text capsules to 44pt and defines Nagram 38pt sheet corner, 50pt CTA pill, and 48pt action circle metrics'),
+         'LiquidGlassSurface aligns nav bar icon/text capsules to 40pt and defines 36pt concentric sheet corner, 50pt CTA pill, and 48pt action circle metrics'),
         ('.presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)' in surface
          and 'sheet.preferredCornerRadius = LiquidGlassSheetMetrics.cornerRadius' in surface
          and 'styleSheetPresentationIfNeeded' in grouped_list
          and 'nagramGrouped_presentationTransitionWillBegin' in grouped_list,
-         'LiquidGlassSheetChrome and NagramGroupedListStyler enforce Nagram 38pt concentric corner radius across modal sheets'),
+         'LiquidGlassSheetChrome and NagramGroupedListStyler enforce 36pt concentric corner radius across modal sheets'),
         ('LiquidGlassProminentPillButtonStyle(tint: .red)' in delete_sheet
          and 'LiquidGlassSecondaryPillButtonStyle()' in delete_sheet
          and 'LiquidGlassFloatingActionCircle(' in selection_toolbar
@@ -363,11 +363,11 @@ def check_wiring_contracts():
          and 'ChatColors.onTint' in offload_dialog
          and 'ChatColors.primaryText' in move_sheet,
          'Back capsule chevron, ChatToolbarHost menu buttons, OffloadPermissionDialog, and MoveToSessionSheet stay in sync with active ChatTheme'),
-        # 13. Concentric 38pt modal sheets, clipped-shadow fix, double-back guard, unified nav chrome & browser progress bar
+        # 13. Concentric 36pt modal sheets, clipped-shadow fix, double-back guard, unified nav chrome & browser progress bar
         ('concentricTopInset(forNavBarHeight' in surface
          and 'additionalSafeAreaInsets.top' in grouped_list
          and 'didApplyConcentricTopInset' in grouped_list,
-         'Modal sheets compute and apply concentric 38pt top inset (38 - 22 = 16pt) with clean glass-OFF restoration'),
+         'Modal sheets compute and apply concentric 36pt top inset (36 - 20 = 16pt) with clean glass-OFF restoration'),
         ('nagramSuppressesLightModeGlassShadow' in optics
          and 'unclipNavigationBarAncestorsIfNeeded' in optics
          and 'suppressesShadowInLightMode' in optics

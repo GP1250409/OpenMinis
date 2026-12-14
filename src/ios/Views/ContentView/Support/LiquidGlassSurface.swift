@@ -580,22 +580,22 @@ enum LiquidGlassPopupMetrics {
 
 /// Shared geometry for Nagram-aligned modal sheets & floating action controls
 /// on iOS 16–25 Liquid Glass:
-/// - `cornerRadius = 38pt`: matches Nagram `SheetComponent.swift` (`topCornerRadius = 38.0`),
-///   strictly concentric with `44pt` top-corner circular buttons (`16pt inset + 22pt radius`).
+/// - `cornerRadius = 36pt`: strictly concentric with `40pt` top-corner circular
+///   buttons (`16pt inset + 20pt radius = 36pt`).
 /// - `ctaHeight = 50pt`: full-width primary pill button at the bottom of sheets.
 /// - `actionCircleDiameter = 48pt`: independent floating circular action buttons
 ///   (multi-select / export toolbars) with no rectangular backing bar.
 enum LiquidGlassSheetMetrics {
-    static let cornerRadius: CGFloat = 38.0
+    static let cornerRadius: CGFloat = 36.0
     static let ctaHeight: CGFloat = 50.0
     static let actionCircleDiameter: CGFloat = 48.0
 
     /// Concentric top safe-area inset added to a modal sheet's root hosting
-    /// controller so `44pt` top-corner navigation bar capsules sit at exact
+    /// controller so `40pt` top-corner navigation bar capsules sit at exact
     /// `cornerRadius - capsuleDiameter / 2 = 16pt` from the sheet's top edge
-    /// (center `(38, 38)`, concentric with the `38pt` sheet corner).
-    /// - Modal sheet nav bar height `56pt` -> button sits `6pt` below bar top -> adds `10pt`.
-    /// - Compact/standard nav bar height `44pt` -> button sits `0pt` below bar top -> adds `16pt`.
+    /// (center `(36, 36)`, concentric with the `36pt` sheet corner).
+    /// - Modal sheet nav bar height `56pt` -> button sits `8pt` below bar top -> adds `8pt`.
+    /// - Compact/standard nav bar height `44pt` -> button sits `2pt` below bar top -> adds `14pt`.
     static func concentricTopInset(forNavBarHeight navBarHeight: CGFloat) -> CGFloat {
         let capsuleDiameter = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
         let targetButtonTop = cornerRadius - capsuleDiameter * 0.5

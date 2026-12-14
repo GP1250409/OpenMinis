@@ -1017,7 +1017,7 @@ enum NagramGroupedListStyler {
         return isMarkedInsetGrouped(collectionView)
     }
 
-    // MARK: Global Sheet Corner Radius & Concentric Top Inset (Nagram SheetComponent 38pt)
+    // MARK: Global Sheet Corner Radius & Concentric Top Inset (36pt Concentric with 40pt Capsules)
 
     /// Returns `true` only for app-owned sheets (SwiftUI `PresentationHostingController` /
     /// `UIHostingController` or app-bundle view controllers) so system sheets such as
@@ -1033,7 +1033,7 @@ enum NagramGroupedListStyler {
     }
 
     /// Locates a visible `UINavigationController` hosted by a modal sheet so we can
-    /// align its `44pt` top-corner capsules concentrically with the `38pt` sheet corners.
+    /// align its `40pt` top-corner capsules concentrically with the `36pt` sheet corners.
     private static func findVisibleNavigationController(
         in vc: UIViewController,
         depth: Int = 0
@@ -1051,8 +1051,8 @@ enum NagramGroupedListStyler {
     }
 
     /// Aligns all app-owned `UISheetPresentationController` sheets across the app to
-    /// Nagram `SheetComponent.swift` (`topCornerRadius = 38.0`, concentric with
-    /// `44pt` top-corner circular buttons via `additionalSafeAreaInsets.top`) on
+    /// `LiquidGlassSheetMetrics.cornerRadius` (`36.0pt`, concentric with `40pt`
+    /// top-corner circular buttons via `additionalSafeAreaInsets.top`) on
     /// iOS 16–25 when Liquid Glass is enabled. Preserves any sheet that explicitly
     /// set a custom radius `>= 16pt`, and restores both corner radius and safe-area
     /// inset immediately when Liquid Glass is turned OFF.
@@ -1086,8 +1086,8 @@ enum NagramGroupedListStyler {
             sheet.preferredCornerRadius = target
         }
 
-        // Shift navigation-bar sheets down so 44pt top-corner capsules sit at exact
-        // `38 - 22 = 16pt` from the top edge (concentric with the 38pt sheet corners).
+        // Shift navigation-bar sheets down so 40pt top-corner capsules sit at exact
+        // `36 - 20 = 16pt` from the top edge (concentric with the 36pt sheet corners).
         // Skip full-height presentations that already extend under the status bar.
         if let nav = findVisibleNavigationController(in: presentedVC) {
             nav.navigationBar.nagramSuppressesLightModeGlassShadow = true
