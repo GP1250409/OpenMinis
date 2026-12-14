@@ -464,8 +464,8 @@ let firstProc = kernel.range(of: "err = become_first_process();")
 check("applied before the first guest process",
       applyAt != nil && firstProc != nil && applyAt!.lowerBound < firstProc!.lowerBound)
 check("changing the setting applies at once", kernel.contains("[NSUserDefaults.standardUserDefaults setBool:enabled forKey:AOJITEnabledDefaultsKey];\n    [self applyAOJIT];"))
-check("libish is AOT-only (setup)", buildIsh.contains("-Dguest_arch=arm64 \\\n            -Djit=true \\\n            -Djit_emit=false"))
-check("libish is AOT-only (reconfigure)", buildIsh.contains("-Db_ndebug=\"$MESON_NDEBUG\" \\\n            -Djit=true \\\n            -Djit_emit=false"))
+check("libish builds dynamic JIT + AOT runtime (setup)", buildIsh.contains("-Dguest_arch=arm64 \\\n            -Djit=true \\\n            -Djit_emit=true"))
+check("libish builds dynamic JIT + AOT runtime (reconfigure)", buildIsh.contains("-Db_ndebug=\"$MESON_NDEBUG\" \\\n            -Djit=true \\\n            -Djit_emit=true"))
 check("images archive built by build_ish.sh", buildIsh.contains("bash \"$SCRIPT_DIR/build_aot.sh\""))
 check("empty archive when no images (link never breaks)", buildAot.contains("void ish_aot_none(void) {}"))
 // MinisMac links the same archive, and every target has a Release-AppStore

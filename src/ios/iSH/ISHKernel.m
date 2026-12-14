@@ -11,9 +11,10 @@
 #import "../Diagnostics/CrashSignalPolicy.h"    // minis_signal_finish
 #import "Minis-Swift.h"   // MinisContainerDns (ContainerDnsSettings, NetworkMonitor.swift)
 
-// [T-ios-aojit] AOT runtime entry points (deps/ish asbestos/guest-arm64/jit.h,
-// which is not part of the copied headers). libish is built with -Djit=true
-// -Djit_emit=false, so these always exist.
+// [T-ios-aojit / MOD dynamic-jit] JIT/AOT runtime entry points (deps/ish
+// asbestos/guest-arm64/jit.h, not part of copied headers). libish is built
+// with -Djit=true -Djit_emit=true (runtime dual-map JIT with automatic
+// AOT-only/gadget fallback when executable memory is unavailable).
 int jit_control(const char *cmd, size_t len);
 size_t jit_describe(char *buf, size_t size);
 static NSString *const AOJITEnabledDefaultsKey = @"aojitEnabled";
