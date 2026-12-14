@@ -10,6 +10,105 @@
 //
 
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+
+/// [MOD dynamic-jit] View model for the Runtime JIT section in Rootfs Management.
+@MainActor
+final class RuntimeJITSettingsModel: ObservableObject {
+    @Published var enabled: Bool = ISHKernel.isRuntimeJITEnabled()
+    @Published var state: RuntimeJITState?
+    @Published var isChecking: Bool = true
+
+    func setEnabled(_ on: Bool) {
+        ISHKernel.setRuntimeJITEnabled(on)
+        enabled = on
+        refresh()
+    }
+
+    func refresh() {
+        let desired = enabled
+        Task.detached(priority: .userInitiated) {
+            let report = ISHKernel.aojitStatusReport()
+            let runtime = AOJITRuntimeStatus(report: report)
+            let debuggerAttached = ISHKernel.isDebuggerAttachedForJIT()
+            let canMapExecutable = runtime.mode == .jit || ISHKernel.canMapExecutableMemoryForJIT()
+            let resolved = RuntimeJITState.resolve(
+                settingEnabled: desired,
+                runtimeMode: runtime.mode,
+                debuggerAttached: debuggerAttached,
+                canMapExecutable: canMapExecutable
+            )
+            await MainActor.run {
+                self.state = resolved
+                self.isChecking = false
+            }
+        }
+    }
+}
+
+/// [MOD dynamic-jit] Section shown in Rootfs Management above AOJIT.
+struct RuntimeJITSettingsSection: View {
+    @StateObject private var model = RuntimeJITSettingsModel()
+
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { model.enabled }, set: { model.setEnabled($0) })) {
+                Label("Runtime JIT", systemImage: "bolt.circle")
+            }
+            HStack {
+                Text("Status")
+                Spacer()
+                if model.isChecking || model.state == nil {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if let state = model.state {
+                    Text(statusTitle(for: state))
+                        .foregroundStyle(statusColor(for: state))
+                }
+            }
+        } header: {
+            Text("JIT")
+        } footer: {
+            Text("Translates all programs in the Shell Container to native code at runtime, not just the libraries covered by AOJIT. Requires a non-App Store build: TrollStore enables this automatically; with a developer certificate (free Apple ID, SideStore, Sideloadly), launch Minis via a JIT tool such as StikDebug or SideStore each time. Otherwise AOJIT is used as usual.")
+        }
+        .onAppear { model.refresh() }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            model.refresh()
+        }
+        #endif
+    }
+
+    private func statusTitle(for state: RuntimeJITState) -> LocalizedStringKey {
+        switch state {
+        case .activeDebugger:
+            return "Active (Debugger Attached)"
+        case .activeDynamicSigning:
+            return "Active (Dynamic Signing)"
+        case .restartToEnable:
+            return "Restart App to Enable"
+        case .restartToDisable:
+            return "Restart App to Disable"
+        case .unavailable:
+            return "Unavailable (Using AOJIT)"
+        case .disabled:
+            return "Off (Using AOJIT)"
+        }
+    }
+
+    private func statusColor(for state: RuntimeJITState) -> Color {
+        switch state {
+        case .activeDebugger, .activeDynamicSigning:
+            return .green
+        case .restartToEnable, .restartToDisable:
+            return .orange
+        case .unavailable, .disabled:
+            return .secondary
+        }
+    }
+}
 
 @MainActor
 final class AOJITSettingsModel: ObservableObject {

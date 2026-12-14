@@ -18,6 +18,10 @@
 int jit_control(const char *cmd, size_t len);
 size_t jit_describe(char *buf, size_t size);
 static NSString *const AOJITEnabledDefaultsKey = @"aojitEnabled";
+static NSString *const RuntimeJITEnabledDefaultsKey = @"runtimeJITEnabled";
+#define ISH_CS_OPS_STATUS 0u
+#define ISH_CS_DEBUGGED   0x10000000u
+extern int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize);
 // [GH#175] For sizeof(sockaddr_un.sun_path) — the Darwin HOST limit that
 // iSH's unchecked sprintf in fs/sock.c writes into. Safe to include here:
 // this file does not pull in ish/fs/sock.h, so there is no clash with iSH's
@@ -1412,6 +1416,61 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
     return text;
 }
 
+#pragma mark - Runtime JIT [MOD dynamic-jit]
+
++ (BOOL)isRuntimeJITEnabled {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:RuntimeJITEnabledDefaultsKey] == nil) return YES;
+    return [defaults boolForKey:RuntimeJITEnabledDefaultsKey];
+}
+
++ (void)setRuntimeJITEnabled:(BOOL)enabled {
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:RuntimeJITEnabledDefaultsKey];
+    [self applyRuntimeJIT];
+}
+
++ (void)applyRuntimeJIT {
+    BOOL on = [self isRuntimeJITEnabled];
+    if (on) {
+        unsetenv("ISH_JIT_AOT_ONLY");
+    } else {
+        setenv("ISH_JIT_AOT_ONLY", "1", 1);
+    }
+    NSLog(@"ISHKernel: [RuntimeJIT] %s (ISH_JIT_AOT_ONLY=%s)",
+          on ? "on" : "off", getenv("ISH_JIT_AOT_ONLY") ?: "<unset>");
+}
+
++ (BOOL)isDebuggerAttachedForJIT {
+    uint32_t flags = 0;
+    if (csops(getpid(), ISH_CS_OPS_STATUS, &flags, sizeof(flags)) != 0) {
+        return NO;
+    }
+    return (flags & ISH_CS_DEBUGGED) != 0;
+}
+
++ (BOOL)canMapExecutableMemoryForJIT {
+#if TARGET_OS_OSX
+    return YES;
+#else
+    size_t pageSize = (size_t)getpagesize();
+    if (pageSize == 0) pageSize = 16384;
+    void *rw = mmap(NULL, pageSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (rw == MAP_FAILED) return NO;
+    vm_address_t rx = 0;
+    vm_prot_t cur = 0, max = 0;
+    kern_return_t kr = vm_remap(mach_task_self(), &rx, pageSize, 0, VM_FLAGS_ANYWHERE,
+                                mach_task_self(), (vm_address_t)rw, false, &cur, &max, VM_INHERIT_NONE);
+    if (kr != KERN_SUCCESS) {
+        munmap(rw, pageSize);
+        return NO;
+    }
+    BOOL ok = (mprotect((void *)rx, pageSize, PROT_READ | PROT_EXEC) == 0);
+    munmap((void *)rx, pageSize);
+    munmap(rw, pageSize);
+    return ok;
+#endif
+}
+
 + (ISHKernel *)shared {
     static ISHKernel *instance = nil;
     static dispatch_once_t onceToken;
@@ -1580,6 +1639,9 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
         NSLog(@"ISHKernel: realpath(_dataPath) failed (errno=%d), bind-mount cycle guard disabled", errno);
     }
 
+    // [MOD dynamic-jit] Apply the Runtime JIT toggle before any guest block
+    // runs `jit_init()` (pthread_once).
+    [ISHKernel applyRuntimeJIT];
     // [T-ios-aojit] Before any guest code runs: the runtime starts with AOT
     // installs ON, and AOJIT must default to off.
     [ISHKernel applyAOJIT];

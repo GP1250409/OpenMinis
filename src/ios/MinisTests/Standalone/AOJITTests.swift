@@ -474,5 +474,48 @@ check("archive force-loaded in both configurations",
       pbx.components(separatedBy: "\"-force_load\",\n\t\t\t\t\t\"$(ISH_LIBS_DIR)/libish_aot.a\",").count - 1 >= 2)
 check(".S images kept out of git", gitignore.contains("deps/aot/*.S"))
 
+// MARK: - [5] Runtime JIT UI & wiring
+
+print("\n▶️  5. Runtime JIT UI & wiring")
+let rootfsView = read(ios.appendingPathComponent("Views/Rootfs/RootfsManagementView.swift"))
+let jitSectionIdx = rootfsView.range(of: "RuntimeJITSettingsSection()")
+let aojitSectionIdx = rootfsView.range(of: "AOJITSettingsSection()")
+check("RootfsManagementView mounts RuntimeJITSettingsSection above AOJITSettingsSection",
+      jitSectionIdx != nil && aojitSectionIdx != nil && jitSectionIdx!.lowerBound < aojitSectionIdx!.lowerBound)
+check("Runtime JIT defaults on when key is absent",
+      kernel.contains("if ([defaults objectForKey:RuntimeJITEnabledDefaultsKey] == nil) return YES;\n    return [defaults boolForKey:RuntimeJITEnabledDefaultsKey];"))
+let applyRuntimeAt = kernel.range(of: "[ISHKernel applyRuntimeJIT];")
+check("applyRuntimeJIT runs before the first guest process",
+      applyRuntimeAt != nil && firstProc != nil && applyRuntimeAt!.lowerBound < firstProc!.lowerBound)
+check("applyRuntimeJIT maps toggle to ISH_JIT_AOT_ONLY",
+      kernel.contains("unsetenv(\"ISH_JIT_AOT_ONLY\");") && kernel.contains("setenv(\"ISH_JIT_AOT_ONLY\", \"1\", 1);"))
+check("debugger and dual-map capability probes exist in ISHKernel",
+      kernel.contains("isDebuggerAttachedForJIT") && kernel.contains("canMapExecutableMemoryForJIT"))
+check("AOJITCatalog parses runtime mode and code region",
+      view.contains("enum RuntimeMode: Equatable") && view.contains("line.hasPrefix(\"mode: \")")
+      && view.contains("line.hasPrefix(\"code region: \")"))
+check("RuntimeJITState resolves all 6 states",
+      view.contains("enum RuntimeJITState: Equatable")
+      && view.contains("case activeDebugger") && view.contains("case activeDynamicSigning")
+      && view.contains("case restartToEnable") && view.contains("case restartToDisable")
+      && view.contains("case unavailable") && view.contains("case disabled"))
+check("RuntimeJITSettingsSection renders JIT header, Runtime JIT toggle, Status row, and footer",
+      view.contains("struct RuntimeJITSettingsSection: View")
+      && view.contains("Label(\"Runtime JIT\", systemImage: \"bolt.circle\")")
+      && view.contains("Text(\"JIT\")")
+      && view.contains("Text(\"Status\")"))
+for key in [
+    "JIT",
+    "Runtime JIT",
+    "Active (Debugger Attached)",
+    "Active (Dynamic Signing)",
+    "Restart App to Enable",
+    "Restart App to Disable",
+    "Unavailable (Using AOJIT)",
+    "Off (Using AOJIT)",
+] {
+    check("string catalog has Runtime JIT key: \(key)", xc.contains("\"\(key)\" : {"))
+}
+
 print("")
 if failures == 0 { print("✅ ALL PASSED") } else { print("❌ \(failures) FAILURE(S)"); exit(1) }

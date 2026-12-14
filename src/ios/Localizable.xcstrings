@@ -506418,6 +506418,213 @@
           }
         }
       }
+    },
+    "JIT" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JIT"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JIT"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JIT"
+          }
+        }
+      }
+    },
+    "Runtime JIT" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runtime JIT"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行时 JIT"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行時期 JIT"
+          }
+        }
+      }
+    },
+    "Active (Debugger Attached)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active (Debugger Attached)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已开启（已连接调试器）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已開啟（已連接除錯器）"
+          }
+        }
+      }
+    },
+    "Active (Dynamic Signing)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active (Dynamic Signing)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已开启（动态签名）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已開啟（動態簽名）"
+          }
+        }
+      }
+    },
+    "Restart App to Enable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart App to Enable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启应用后生效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新啟動 App 後生效"
+          }
+        }
+      }
+    },
+    "Restart App to Disable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart App to Disable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启应用后关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新啟動 App 後關閉"
+          }
+        }
+      }
+    },
+    "Unavailable (Using AOJIT)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable (Using AOJIT)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不可用（已回退至 AOJIT）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法使用（已回退至 AOJIT）"
+          }
+        }
+      }
+    },
+    "Off (Using AOJIT)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off (Using AOJIT)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭（使用 AOJIT）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已關閉（使用 AOJIT）"
+          }
+        }
+      }
+    },
+    "Translates all programs in the Shell Container to native code at runtime, not just the libraries covered by AOJIT. Requires a non-App Store build: TrollStore enables this automatically; with a developer certificate (free Apple ID, SideStore, Sideloadly), launch Minis via a JIT tool such as StikDebug or SideStore each time. Otherwise AOJIT is used as usual." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translates all programs in the Shell Container to native code at runtime, not just the libraries covered by AOJIT. Requires a non-App Store build: TrollStore enables this automatically; with a developer certificate (free Apple ID, SideStore, Sideloadly), launch Minis via a JIT tool such as StikDebug or SideStore each time. Otherwise AOJIT is used as usual."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在运行时把 Shell 容器里的所有程序翻译成原生代码，而不只是 AOJIT 覆盖的那些库。需要 App Store 以外安装的版本：巨魔（TrollStore）会自动开启；使用开发证书（免费 Apple ID、SideStore、Sideloadly）时，每次都要通过 StikDebug 或 SideStore 等 JIT 工具打开 Minis。否则照常使用 AOJIT。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在執行時期將 Shell 容器中的所有程式轉譯為原生程式碼，而不只是 AOJIT 涵蓋的函式庫。需要 App Store 以外安裝的版本：巨魔（TrollStore）會自動開啟；使用開發憑證（免費 Apple ID、SideStore、Sideloadly）時，每次都需要透過 StikDebug 或 SideStore 等 JIT 工具開啟 Minis。否則照常使用 AOJIT。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

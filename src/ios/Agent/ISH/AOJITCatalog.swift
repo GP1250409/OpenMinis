@@ -447,6 +447,13 @@ enum AOJITModuleProbe {
 /// Per-module line of the runtime's report: images accepted / rejected and
 /// blocks / AOT hits / of which moved (see jit_describe in deps/ish).
 struct AOJITRuntimeStatus {
+    enum RuntimeMode: Equatable {
+        case unknown
+        case jit
+        case aotOnly
+        case off
+    }
+
     struct Coverage: Equatable {
         var blocks = 0
         /// Blocks installed from an image.
@@ -454,6 +461,8 @@ struct AOJITRuntimeStatus {
         /// Of those, found by content in another version (family matching).
         var moved = 0
     }
+    var mode: RuntimeMode = .unknown
+    var codeRegion: String?
     var rejected: Set<String> = []
     var accepted: Set<String> = []
     var hits: [String: Coverage] = [:]
@@ -470,6 +479,18 @@ struct AOJITRuntimeStatus {
     init(report: String) {
         for raw in report.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("mode: ") {
+                let value = String(line.dropFirst("mode: ".count))
+                if value.hasPrefix("JIT") {
+                    mode = .jit
+                } else if value.hasPrefix("AOT images only") {
+                    mode = .aotOnly
+                } else if value.hasPrefix("off") {
+                    mode = .off
+                }
+            } else if line.hasPrefix("code region: ") {
+                codeRegion = String(line.dropFirst("code region: ".count))
+            }
             if let r = line.range(of: "(abi ") {
                 abi = String(line[r.upperBound...].prefix { $0 != ")" })
             }
@@ -482,6 +503,44 @@ struct AOJITRuntimeStatus {
                 let moved = parts.count >= 6 && parts[4] == "/" ? Int(parts[5]) ?? 0 : 0
                 hits[parts[0]] = Coverage(blocks: blocks, hits: hit, moved: moved)
             }
+        }
+    }
+}
+
+/// [MOD dynamic-jit] Resolved UI status for the Runtime JIT section in Rootfs Management.
+enum RuntimeJITState: Equatable {
+    case activeDebugger
+    case activeDynamicSigning
+    case restartToEnable
+    case restartToDisable
+    case unavailable
+    case disabled
+
+    static func resolve(
+        settingEnabled: Bool,
+        runtimeMode: AOJITRuntimeStatus.RuntimeMode,
+        debuggerAttached: Bool,
+        canMapExecutable: Bool
+    ) -> RuntimeJITState {
+        if !settingEnabled {
+            return runtimeMode == .jit ? .restartToDisable : .disabled
+        }
+        switch runtimeMode {
+        case .jit:
+            return debuggerAttached ? .activeDebugger : .activeDynamicSigning
+        case .aotOnly:
+            if debuggerAttached || canMapExecutable {
+                return .restartToEnable
+            }
+            return .unavailable
+        case .off, .unknown:
+            if debuggerAttached {
+                return .activeDebugger
+            }
+            if canMapExecutable {
+                return .activeDynamicSigning
+            }
+            return .unavailable
         }
     }
 }

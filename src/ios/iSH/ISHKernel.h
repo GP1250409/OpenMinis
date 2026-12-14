@@ -46,6 +46,23 @@ extern const int ISHKernelBootDisabledByDiagnostics;
 + (BOOL)isAOJITEnabled;
 + (void)setAOJITEnabled:(BOOL)enabled;
 
+/// [MOD dynamic-jit] Runtime ARM64 JIT switch (separate from AOJIT).
+/// On by default (an unset key reads YES). Persisted under `runtimeJITEnabled`
+/// and mapped to `ISH_JIT_AOT_ONLY` before the first guest block triggers
+/// `jit_init()` (pthread_once). Toggling after initialization takes effect on
+/// the next app launch.
++ (BOOL)isRuntimeJITEnabled;
++ (void)setRuntimeJITEnabled:(BOOL)enabled;
+
+/// Whether the current process has CS_DEBUGGED set (e.g. launched via
+/// StikDebug, SideStore, AltJIT, or Xcode debugger).
++ (BOOL)isDebuggerAttachedForJIT;
+
+/// Non-destructive 1-page dual-map probe checking whether RX executable memory
+/// is currently allowed for this process (TrollStore dynamic-codesigning or
+/// attached debugger).
++ (BOOL)canMapExecutableMemoryForJIT;
+
 /// [FEAT-261107-03] Diagnostics switch "Do Not Start the Shell Runtime"
 /// (Settings > Logs > Crash Diagnostics), for an A/B test of whether a crash
 /// happens without iSH. Off unless the user turned it on (`diagDisableShellRuntime`

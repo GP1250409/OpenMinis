@@ -86,6 +86,13 @@ struct RootfsManagementView: View {
                 MirrorsSectionView()
             }
 
+            // [MOD dynamic-jit] Runtime ARM64 JIT toggle and live status.
+            #if os(iOS)
+            if viewModel.isInstalled {
+                RuntimeJITSettingsSection()
+            }
+            #endif
+
             // [T-ios-aojit] AOT-compiled JIT images for the Shell Container.
             if viewModel.isInstalled {
                 AOJITSettingsSection()
