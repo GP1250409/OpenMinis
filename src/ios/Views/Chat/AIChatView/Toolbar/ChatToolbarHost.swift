@@ -300,6 +300,7 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
     @StateObject private var barHoldState = NagramChatLegacyBarHoldState()
 
     private var isActive: Bool {
@@ -308,6 +309,7 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
     }
 
     var body: some View {
+        let _ = compact40ptEnabled
         if isActive {
             ZStack(alignment: .center) {
                 HStack(spacing: 0) {
@@ -342,7 +344,7 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                     )
             }
             .frame(height: LiquidGlassNavBarMetrics.chatCapsuleHeight)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
             .padding(.vertical, 2)
             .background(
                 NagramChatLegacyBarProbe(
@@ -874,7 +876,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     /// layout, the glass chrome, or the menu anchor changes.
     final class HitPaddedButton: UIButton, NagramChatLegacyEdgeCapsule {
         static let minimumTouchSize: CGFloat = 44
-        static let glassDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
+        static var glassDiameter: CGFloat { LiquidGlassNavBarMetrics.chatCapsuleHeight }
         private var glassDisc: LiquidGlassUIKitDiscView?
         private nonisolated(unsafe) var glassObserver: NSObjectProtocol?
         private nonisolated(unsafe) var themeObserver: NSObjectProtocol?

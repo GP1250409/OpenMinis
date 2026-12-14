@@ -82,7 +82,7 @@ struct GroupGlyphShape: Shape {
 /// collapsed card, where the members' own rings are hidden).
 struct FolderComposedIcon: View {
     let glyphs: [FolderGlyph]
-    var diameter: CGFloat = 40
+    var diameter: CGFloat? = nil
     /// [UI-261023-02] A member is running: a lit arc runs round the tile's
     /// border (`FolderLoadingBorder`).
     var isLoading = false
@@ -91,6 +91,7 @@ struct FolderComposedIcon: View {
 
     /// Tile fill: grey at 16% (light) / 22% (dark), like the Windows tile.
     var darkerBackground = false
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
     @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
 
@@ -110,7 +111,9 @@ struct FolderComposedIcon: View {
     }
 
     var body: some View {
-        let scale = diameter / 44
+        let _ = compact40ptEnabled
+        let resolvedDiameter = diameter ?? LiquidGlassChromeSizeSettings.controlDiameter
+        let scale = resolvedDiameter / 44
         let shape = RoundedRectangle(cornerRadius: 12 * scale, style: .continuous)
         ZStack(alignment: .topLeading) {
             shape.fill(appTheme.controlFill)
@@ -122,8 +125,8 @@ struct FolderComposedIcon: View {
             if glyphs.isEmpty {
                 GroupGlyphShape()
                     .fill(Color(UIColor.systemGray), style: FillStyle(eoFill: true))
-                    .frame(width: diameter * 0.5, height: diameter * 0.5)
-                    .frame(width: diameter, height: diameter)
+                    .frame(width: resolvedDiameter * 0.5, height: resolvedDiameter * 0.5)
+                    .frame(width: resolvedDiameter, height: resolvedDiameter)
             } else {
                 let cells = Self.cells(glyphs.count)
                 ForEach(Array(zip(glyphs, cells).enumerated()), id: \.offset) { _, pair in
@@ -140,7 +143,7 @@ struct FolderComposedIcon: View {
                 }
             }
         }
-        .frame(width: diameter, height: diameter)
+        .frame(width: resolvedDiameter, height: resolvedDiameter)
         .overlay {
             if isLoading {
                 FolderLoadingBorder(cornerRadius: 12 * scale, lineWidth: 2 * scale,
@@ -555,6 +558,7 @@ struct SessionRow: View, Equatable {
     // the slider. The row's fonts use hardcoded `.system(size:)` which ignore
     // Dynamic Type, so we must explicitly multiply by the App Base scale.
     @ObservedObject private var fontSettings = FontSettings.shared
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
     @Environment(\.appTheme) private var appTheme
 
     init(session: ChatSession,
@@ -649,10 +653,13 @@ struct SessionRow: View, Equatable {
     }
 
     var body: some View {
+        let _ = compact40ptEnabled
+        let iconSize = LiquidGlassChromeSizeSettings.controlDiameter
+        let ringSize = iconSize - 2
         HStack(spacing: 8) {
             // Provider icon with optional spinning/suspended ring
             providerIcon
-                .frame(width: 40, height: 40)
+                .frame(width: iconSize, height: iconSize)
                 .background(iconBackgroundColor.opacity(isHighlighted ? 0.35 : 0.18))
                 .clipShape(Circle())
                 .overlay {
@@ -664,13 +671,13 @@ struct SessionRow: View, Equatable {
                     Group {
                         if isSuspended {
                             SuspendedRing(color: .yellow)
-                                .frame(width: 38, height: 38)
+                                .frame(width: ringSize, height: ringSize)
                         } else if isActive {
                             SpinningRing(color: iconBackgroundColor)
-                                .frame(width: 38, height: 38)
+                                .frame(width: ringSize, height: ringSize)
                         }
                     }
-                    .frame(width: 40, height: 40)
+                    .frame(width: iconSize, height: iconSize)
                     .mask(BadgeCutout(unreadDot: showsUnreadDot, cornerBadge: showsCornerBadge))
                 }
                 .overlay(alignment: .bottomTrailing) {
@@ -1037,13 +1044,16 @@ private struct LockedRowEffect: ViewModifier {
 /// Row for a session synced from another device, with an iCloud badge on the icon.
 struct RemoteSessionRow: View {
     let session: ChatSession
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
     @Environment(\.appTheme) private var appTheme
 
     var body: some View {
+        let _ = compact40ptEnabled
+        let iconSize = LiquidGlassChromeSizeSettings.controlDiameter
         HStack(spacing: 8) {
             // Category icon with iCloud badge
             providerIcon
-                .frame(width: 40, height: 40)
+                .frame(width: iconSize, height: iconSize)
                 .background(iconColor.opacity(0.18))
                 .clipShape(Circle())
                 .overlay(alignment: .bottomTrailing) {

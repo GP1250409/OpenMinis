@@ -192,9 +192,11 @@ enum NagramGroupedListStyler {
     private static var didInstall = false
     private static var toggleObserver: NSObjectProtocol?
     private static var themeObserver: NSObjectProtocol?
+    private static var chromeSizeObserver: NSObjectProtocol?
 
     nonisolated(unsafe) private static var layerBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var collectionBackupKey: UInt8 = 0
+    nonisolated(unsafe) private static var sectionCountSnapshotKey: UInt8 = 0
     nonisolated(unsafe) private static var insetGroupedFlagKey: UInt8 = 0
     nonisolated(unsafe) private static var sheetCornerBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var searchBarBackupKey: UInt8 = 0
@@ -559,6 +561,17 @@ enum NagramGroupedListStyler {
                 refreshAllActiveCollectionViews(animated: false)
             }
         }
+        chromeSizeObserver = NotificationCenter.default.addObserver(
+            forName: LiquidGlassChromeSizeSettings.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                defaultSearchCapsuleCache.removeAll()
+                themedSearchCapsuleCache.removeAll()
+                refreshAllActiveCollectionViews(animated: false)
+            }
+        }
     }
 
     // MARK: Swizzle Helper (never mutates superclass IMP)
@@ -661,6 +674,37 @@ enum NagramGroupedListStyler {
                 let updated = compLayout.configuration
                 updated.interSectionSpacing = targetSpacing
                 compLayout.configuration = updated
+            }
+        }
+
+        // When an insetGrouped section expands or collapses dynamically (e.g.
+        // UnifiedModelPicker, AppearanceSettingsView preview), surviving rows
+        // (first/last) may not receive a separate layoutSubviews pass immediately.
+        // Detect per-section item-count changes and re-apply corners on visible cells
+        // in those sections on the same layout pass.
+        let sectionCount = collectionView.numberOfSections
+        var currentCounts: [Int] = []
+        currentCounts.reserveCapacity(sectionCount)
+        for s in 0..<sectionCount {
+            currentCounts.append(collectionView.numberOfItems(inSection: s))
+        }
+        let previousCounts = objc_getAssociatedObject(collectionView, &sectionCountSnapshotKey) as? [Int]
+        if previousCounts != currentCounts {
+            objc_setAssociatedObject(collectionView, &sectionCountSnapshotKey, currentCounts, .OBJC_ASSOCIATION_COPY_NONATOMIC)
+            if let prev = previousCounts {
+                for cell in collectionView.visibleCells {
+                    guard let listCell = cell as? UICollectionViewListCell,
+                          let ip = collectionView.indexPath(for: listCell) else { continue }
+                    let changed = ip.section >= prev.count || prev[ip.section] != currentCounts[ip.section]
+                    if changed, isDataRowListCell(listCell, in: collectionView), isInsetGroupedCell(listCell, in: collectionView),
+                       let spec = resolveCornerSpec(for: listCell, in: collectionView) {
+                        let customView = listCell.backgroundConfiguration?.customView
+                        for bg in resolveCellBackgroundViews(of: listCell) {
+                            applyCornerSpec(spec, toBackgroundView: bg, customView: customView)
+                        }
+                        applyCellLayerIfNativeGrouped(spec, to: listCell)
+                    }
+                }
             }
         }
     }
@@ -787,7 +831,16 @@ enum NagramGroupedListStyler {
         in collectionView: UICollectionView,
         hintIndexPath: IndexPath? = nil
     ) -> NagramGroupedListMetrics.RowCornerSpec? {
-        guard let indexPath = collectionView.indexPath(for: cell) ?? hintIndexPath else {
+        let liveIndexPath = collectionView.indexPath(for: cell)
+        let alreadyStyled = objc_getAssociatedObject(cell, &layerBackupKey) != nil
+        // During animated section collapse, exiting cells detach from the data
+        // source (`liveIndexPath == nil`) while UIKit still calls `apply(_:)` with
+        // their old `hintIndexPath`. Preserve their existing corners instead of
+        // clobbering them with an out-of-bounds 0pt square spec.
+        if liveIndexPath == nil && alreadyStyled {
+            return nil
+        }
+        guard let indexPath = liveIndexPath ?? hintIndexPath else {
             return nil
         }
         let section = indexPath.section
@@ -795,7 +848,13 @@ enum NagramGroupedListStyler {
             return nil
         }
         let rowCount = collectionView.numberOfItems(inSection: section)
+        guard indexPath.item >= 0, indexPath.item < rowCount else {
+            return nil
+        }
         let height = cell.bounds.height
+        if height < 12.0 && alreadyStyled {
+            return nil
+        }
         return NagramGroupedListMetrics.cornerSpec(
             row: indexPath.item,
             rowCount: rowCount,
@@ -862,7 +921,10 @@ enum NagramGroupedListStyler {
         layer.cornerRadius = spec.radius
         layer.cornerCurve = .continuous
         layer.maskedCorners = spec.maskedCorners
-        layer.masksToBounds = spec.clipsToBounds
+        // Keep `masksToBounds = true` on `UICollectionViewListCell` even for middle
+        // rows (`radius == 0`) so dynamically expanding/collapsing rows clip cleanly
+        // to their animating bounds instead of spilling text over neighboring rows.
+        layer.masksToBounds = (view is UICollectionViewListCell) ? true : spec.clipsToBounds
         CATransaction.commit()
         if isAnimatingToggleTransition && abs(previousRadius - spec.radius) > 0.5 {
             let anim = CABasicAnimation(keyPath: "cornerRadius")
@@ -1421,8 +1483,8 @@ enum NagramGroupedListStyler {
     /// pill never crowds `<`, sort, or `+` circles even inside UIKit's 52pt
     /// `_UINavigationBarSearchContainer`), `+6pt` search loupe leading inset
     /// (~14–16pt from left rim), and `8pt` gap before the `44×44pt` `×` glass pill.
-    static let searchFieldTargetHeight: CGFloat = 40.0
-    static let searchFieldCornerRadius: CGFloat = 20.0
+    static var searchFieldTargetHeight: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }
+    static var searchFieldCornerRadius: CGFloat { searchFieldTargetHeight * 0.5 }
     static let searchBarTopCapsuleGap: CGFloat = 14.0
     /// Extra `contentInset.top` applied to `.searchable` SwiftUI lists so the
     /// `6pt` bottom overhang of our `44pt` pill inside UIKit's `52pt` search
@@ -1437,7 +1499,7 @@ enum NagramGroupedListStyler {
     static let searchIconHorizontalOffset: CGFloat = 6.0
     static let searchTextHorizontalOffset: CGFloat = 4.0
     static let searchClearHorizontalOffset: CGFloat = -4.0
-    static let searchCancelCapsuleDiameter: CGFloat = 40.0
+    static var searchCancelCapsuleDiameter: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }
     static let searchCancelGap: CGFloat = 8.0
     private static var isStylingSearchBar = false
 
@@ -1450,15 +1512,21 @@ enum NagramGroupedListStyler {
         }
     }
 
-    private static let lightSearchCapsuleImage: UIImage = makeSearchCapsuleImage(isDark: false, fillOverride: nil, strokeOverride: nil)
-    private static let darkSearchCapsuleImage: UIImage = makeSearchCapsuleImage(isDark: true, fillOverride: nil, strokeOverride: nil)
+    private static var defaultSearchCapsuleCache: [String: UIImage] = [:]
     private static var themedSearchCapsuleCache: [String: UIImage] = [:]
 
     private static func resolvedSearchCapsuleImage(isDark: Bool, themeRevision: String) -> UIImage {
+        let sizeTag = LiquidGlassChromeSizeSettings.isCompact40ptNow ? "40" : "44"
         guard NagramOpticsThemeBridge.isCustomThemeActive(), !themeRevision.isEmpty else {
-            return isDark ? darkSearchCapsuleImage : lightSearchCapsuleImage
+            let key = "\(sizeTag)|\(isDark ? "d" : "l")"
+            if let hit = defaultSearchCapsuleCache[key] {
+                return hit
+            }
+            let built = makeSearchCapsuleImage(isDark: isDark, fillOverride: nil, strokeOverride: nil)
+            defaultSearchCapsuleCache[key] = built
+            return built
         }
-        let cacheKey = "\(themeRevision)|\(isDark ? "d" : "l")"
+        let cacheKey = "\(sizeTag)|\(themeRevision)|\(isDark ? "d" : "l")"
         if let hit = themedSearchCapsuleCache[cacheKey] {
             return hit
         }

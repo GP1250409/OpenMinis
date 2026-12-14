@@ -43,6 +43,25 @@ enum LiquidGlassLegacySettings {
     }
 }
 
+enum LiquidGlassChromeSizeSettings {
+    /// Persisted toggle key (`false` = standard 44pt / 38pt, `true` = compact 40pt / 36pt).
+    /// Literal string is mirrored in `AppearanceSettingsView` so standalone harnesses compile cleanly.
+    nonisolated static let defaultsKey = "compact40ptChromeEnabled"
+    nonisolated static let didChangeNotification = Notification.Name("LiquidGlassChromeSizeSettingsDidChange")
+
+    nonisolated static var isCompact40ptNow: Bool {
+        UserDefaults.standard.bool(forKey: defaultsKey)
+    }
+
+    nonisolated static var controlDiameter: CGFloat {
+        isCompact40ptNow ? 40 : 44
+    }
+
+    nonisolated static var sheetCornerRadius: CGFloat {
+        isCompact40ptNow ? 36.0 : 38.0
+    }
+}
+
 // MARK: - Visual Style Presets
 
 enum LiquidGlassStyle {
@@ -565,11 +584,12 @@ enum LiquidGlassNavBarMetrics {
     /// and trailing capsules keep their exact screen-edge margins (`16pt`).
     static let navSlotDiameter: CGFloat = 44
 
-    /// Shared diameter for the home settings/tools circles, chat bar, and nav pills.
-    static let toolbarCapsuleDiameter: CGFloat = 40
+    /// Shared diameter for the home settings/tools circles, chat bar, and nav pills
+    /// (`44pt` standard default, or `40pt` when compact sizing is enabled).
+    static var toolbarCapsuleDiameter: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }
 
     /// Height/diameter of all three capsules in the compact glass chat bar.
-    static let chatCapsuleHeight = toolbarCapsuleDiameter
+    static var chatCapsuleHeight: CGFloat { toolbarCapsuleDiameter }
 }
 
 /// Shared outline for input popups and the tool strip they cover. Keep
@@ -580,22 +600,21 @@ enum LiquidGlassPopupMetrics {
 
 /// Shared geometry for Nagram-aligned modal sheets & floating action controls
 /// on iOS 16–25 Liquid Glass:
-/// - `cornerRadius = 36pt`: strictly concentric with `40pt` top-corner circular
-///   buttons (`16pt inset + 20pt radius = 36pt`).
+/// - `cornerRadius = 38pt` (standard 44pt) / `36pt` (compact 40pt): strictly
+///   concentric with top-corner circular buttons (`16pt inset + diameter / 2`).
 /// - `ctaHeight = 50pt`: full-width primary pill button at the bottom of sheets.
 /// - `actionCircleDiameter = 48pt`: independent floating circular action buttons
 ///   (multi-select / export toolbars) with no rectangular backing bar.
 enum LiquidGlassSheetMetrics {
-    static let cornerRadius: CGFloat = 36.0
+    static var cornerRadius: CGFloat { LiquidGlassChromeSizeSettings.sheetCornerRadius }
     static let ctaHeight: CGFloat = 50.0
     static let actionCircleDiameter: CGFloat = 48.0
 
     /// Concentric top safe-area inset added to a modal sheet's root hosting
-    /// controller so `40pt` top-corner navigation bar capsules sit at exact
-    /// `cornerRadius - capsuleDiameter / 2 = 16pt` from the sheet's top edge
-    /// (center `(36, 36)`, concentric with the `36pt` sheet corner).
-    /// - Modal sheet nav bar height `56pt` -> button sits `8pt` below bar top -> adds `8pt`.
-    /// - Compact/standard nav bar height `44pt` -> button sits `2pt` below bar top -> adds `14pt`.
+    /// controller so top-corner navigation bar capsules sit at exact
+    /// `cornerRadius - capsuleDiameter / 2 = 16pt` from the sheet's top edge.
+    /// - Standard 44pt (`38pt` corner): nav bar `56pt` -> adds `10pt`; `44pt` -> adds `16pt`.
+    /// - Compact 40pt (`36pt` corner): nav bar `56pt` -> adds `8pt`; `44pt` -> adds `14pt`.
     static func concentricTopInset(forNavBarHeight navBarHeight: CGFloat) -> CGFloat {
         let capsuleDiameter = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
         let targetButtonTop = cornerRadius - capsuleDiameter * 0.5
@@ -621,28 +640,36 @@ enum LiquidGlassNavBarShadowPolicy {
 
 /// Wraps a top navigation bar icon button in a Liquid Glass circle on
 /// iOS < 26 when `liquidGlassLegacyEnabled` is ON. No-op on iOS 26+ or when OFF.
-/// Defaults to `40pt` (`LiquidGlassNavBarMetrics.toolbarCapsuleDiameter`) while
-/// preserving the `44pt` bar slot's outer screen-edge margin when hosted inside
-/// a `UINavigationBar`.
+/// Defaults to `LiquidGlassNavBarMetrics.toolbarCapsuleDiameter` (`44pt` standard
+/// or `40pt` compact) while preserving the `44pt` bar slot's outer screen-edge
+/// margin when hosted inside a `UINavigationBar`.
 struct LiquidGlassNavBarIconChrome: ViewModifier {
-    var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+    var diameter: CGFloat? = nil
     var shadowPolicy: LiquidGlassNavBarShadowPolicy = .standard
     var foregroundTint: Color? = nil
     var alignsToNavSlotEdge: Bool = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
     @State private var navEdgeOffsetX: CGFloat = 0
 
+    private var resolvedDiameter: CGFloat {
+        diameter ?? LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+    }
+
     private var usesNavSlotAlignment: Bool {
-        alignsToNavSlotEdge
-            && diameter == LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
-            && LiquidGlassNavBarMetrics.navSlotDiameter > diameter
+        let d = resolvedDiameter
+        return alignsToNavSlotEdge
+            && d == LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+            && LiquidGlassNavBarMetrics.navSlotDiameter > d
     }
 
     func body(content: Content) -> some View {
         let _ = chatThemeId
+        let _ = compact40ptEnabled
+        let d = resolvedDiameter
         let erased = AnyView(content)
         if #available(iOS 26.0, *) {
             erased
@@ -650,7 +677,7 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
             let circle = erased
                 .foregroundStyle(foregroundTint ?? Color(NagramOpticsThemeBridge.primaryTextColor()))
                 .opacity(isEnabled ? 1.0 : 0.38)
-                .frame(width: diameter, height: diameter)
+                .frame(width: d, height: d)
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
                                            showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
                 .contentShape(Circle())
@@ -661,7 +688,7 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
                     .frame(width: slot, height: slot)
                     .contentShape(Rectangle())
                     .background {
-                        NagramNavEdgeSlotProbe(diameter: diameter, slotDiameter: slot) { offset in
+                        NagramNavEdgeSlotProbe(diameter: d, slotDiameter: slot) { offset in
                             navEdgeOffsetX = offset
                         }
                     }
@@ -948,10 +975,12 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
 
     func body(content: Content) -> some View {
         let _ = chatThemeId
+        let _ = compact40ptEnabled
         let erased = AnyView(content)
         if #available(iOS 26.0, *) {
             erased

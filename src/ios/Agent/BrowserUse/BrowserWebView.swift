@@ -279,16 +279,20 @@ struct BrowserReaderScrollFold {
 /// Shared reader dimensions and pure address routing. The overlays do not set
 /// `.safeAreaInset` or change the layout of the managed WKWebView.
 enum BrowserReaderChrome {
-    static let controlSize: CGFloat = 40
+    /// Reads the shared `compact40ptChromeEnabled` toggle directly so standalone
+    /// regression slices compile without `LiquidGlassSurface.swift`.
+    static var controlSize: CGFloat {
+        UserDefaults.standard.bool(forKey: "compact40ptChromeEnabled") ? 40 : 44
+    }
     static let compactControlHeight: CGFloat = 30
     static let horizontalPadding: CGFloat = 16
     static let topPadding: CGFloat = 8
     static let bottomPadding: CGFloat = 10
-    static let toolbarHeight = controlSize + 4
+    static let toolbarHeight: CGFloat = 44
     /// Top viewport clearance in native-sheet reader mode so webpage
     /// `position: sticky/fixed; top: 0` bars dock cleanly below both the
     /// expanded top controls (`topPadding + controlSize`) and the folded pill.
-    static let compactTopClearance: CGFloat = topPadding + controlSize + 8
+    static var compactTopClearance: CGFloat { topPadding + controlSize + 8 }
     /// Height of the translucent top veil behind the folded domain pill.
     static let foldedVeilHeight: CGFloat = topPadding + compactControlHeight + 10
 

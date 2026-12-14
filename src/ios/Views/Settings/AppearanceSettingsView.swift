@@ -422,6 +422,7 @@ struct AppearanceSettingsView: View {
     /// [MOD ios16-liquid-glass] Literal key matching `LiquidGlassLegacySettings.defaultsKey`
     /// so this file stays standalone-compilable in the settings harness.
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassLegacyEnabled: Bool = true
+    @AppStorage("compact40ptChromeEnabled") private var compact40ptChromeEnabled: Bool = false
     /// [MOD ios16-liquid-glass] Literal key matching `NagramOpticsThemeBridge.iridescentCapsuleGlowStorageKey`
     /// (default OFF) so this file stays standalone-compilable in the settings harness.
     @AppStorage("iridescentCapsuleGlowEnabled") private var iridescentCapsuleGlowEnabled: Bool = false
@@ -563,13 +564,37 @@ struct AppearanceSettingsView: View {
                             object: nil
                         )
                     }
+
+                    Picker(
+                        isZhLocale ? "胶囊与图标尺寸" : "Capsule & Icon Size",
+                        selection: Binding(
+                            get: { compact40ptChromeEnabled },
+                            set: { newValue in
+                                guard compact40ptChromeEnabled != newValue else { return }
+                                Self.performLiquidGlassCrossDissolve {
+                                    compact40ptChromeEnabled = newValue
+                                }
+                            }
+                        )
+                    ) {
+                        Text(isZhLocale ? "标准 (44pt)" : "Standard (44pt)").tag(false)
+                        Text(isZhLocale ? "紧凑 (40pt)" : "Compact (40pt)").tag(true)
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Color(uiColor: .secondaryLabel))
+                    .onChange(of: compact40ptChromeEnabled) { _ in
+                        NotificationCenter.default.post(
+                            name: Notification.Name("LiquidGlassChromeSizeSettingsDidChange"),
+                            object: nil
+                        )
+                    }
                 } header: {
                     Text(Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "液态玻璃" : "Liquid Glass")
                 } footer: {
                     Text(
                         Locale.preferredLanguages.first?.hasPrefix("zh") == true
-                            ? "在 iOS 16–18 上为悬浮按钮、输入框、搜索栏、弹出菜单、消息气泡、顶部导航栏与设置页启用半透明液态玻璃质感。关闭后恢复原版不透明样式；开启「虹彩微光胶囊」可为胶囊控件与输入框叠加青紫渐变辉光与 1pt 渐变高光边框。"
-                            : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–18. Turn off to restore the original opaque style; enable Iridescent Glow Capsules for cyan-lavender glow and a 1pt gradient rim on capsules and input bars."
+                            ? "在 iOS 16–18 上为悬浮按钮、输入框、搜索栏、弹出菜单、消息气泡、顶部导航栏与设置页启用半透明液态玻璃质感。关闭后恢复原版不透明样式；开启「虹彩微光胶囊」可为胶囊控件与输入框叠加青紫渐变辉光与 1pt 渐变高光边框；「胶囊与图标尺寸」默认标准 44pt（弹窗 38pt），切换紧凑 40pt（弹窗 36pt）时顶部胶囊与首页图标同步缩放并保持对齐。"
+                            : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–18. Turn off to restore the original opaque style; enable Iridescent Glow Capsules for cyan-lavender glow and a 1pt gradient rim on capsules and input bars; Capsule & Icon Size defaults to Standard (44pt / 38pt sheets) and scales top capsules, home icons, and controls together to Compact (40pt / 36pt sheets)."
                     )
                 }
             }

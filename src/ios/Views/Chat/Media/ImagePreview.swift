@@ -463,7 +463,7 @@ struct ImagePreviewView: View {
                         Image(systemName: "xmark")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(ChatColors.primaryText)
-                            .frame(width: 40, height: 40)
+                            .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                             .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                     }
 
@@ -477,7 +477,7 @@ struct ImagePreviewView: View {
                             Image(systemName: "pip.enter")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(ChatColors.primaryText)
-                                .frame(width: 40, height: 40)
+                                .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                                 .contentShape(Circle())
                                 .background(.ultraThinMaterial, in: Circle())
                         }
@@ -496,7 +496,7 @@ struct ImagePreviewView: View {
                         Image(systemName: copyDone ? "checkmark" : "doc.on.doc")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(copyDone ? .green : ChatColors.primaryText)
-                            .frame(width: 40, height: 40)
+                            .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                             .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                     }
                     .disabled(copyDone)
@@ -522,7 +522,7 @@ struct ImagePreviewView: View {
                         }
                         .font(.body.weight(.semibold))
                         .foregroundStyle(ChatColors.primaryText)
-                        .frame(width: 40, height: 40)
+                        .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                         .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                     }
                     .disabled(saveStatus == .saving || saveStatus == .saved)
@@ -537,7 +537,7 @@ struct ImagePreviewView: View {
                         Image(systemName: "printer")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(ChatColors.primaryText)
-                            .frame(width: 40, height: 40)
+                            .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                             .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                     }
 
@@ -552,7 +552,7 @@ struct ImagePreviewView: View {
                             .offset(y: -1)
                             .font(.body.weight(.semibold))
                             .foregroundStyle(ChatColors.primaryText)
-                            .frame(width: 40, height: 40)
+                            .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                             .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                     }
                 }
@@ -623,7 +623,7 @@ struct AsyncImagePreviewView: View {
                     Image(systemName: "xmark")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(ChatColors.primaryText)
-                        .frame(width: 40, height: 40)
+                        .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                         .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                 }
                 .padding(.horizontal)

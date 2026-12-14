@@ -526,8 +526,10 @@ extension ContentView {
 private struct SidebarSettingsCapsuleButton: View {
     let onTap: () -> Void
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
 
     var body: some View {
+        let _ = compact40ptEnabled
         if #available(iOS 26.0, *) {
             Button(action: onTap) {
                 Image(systemName: "gear")
@@ -561,8 +563,10 @@ private struct SidebarSettingsCapsuleButton: View {
 private struct SidebarAlarmCapsuleButton: View {
     let onTap: () -> Void
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
 
     var body: some View {
+        let _ = compact40ptEnabled
         if #available(iOS 26.0, *) {
             Button(action: onTap) {
                 Image(systemName: "alarm")
@@ -599,8 +603,10 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
     let buildSections: () -> [LiquidGlassMenuSection]
     @ViewBuilder let nativeMenu: () -> NativeMenu
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
 
     var body: some View {
+        let _ = compact40ptEnabled
         if #available(iOS 26.0, *) {
             nativeMenu()
         } else if liquidGlassEnabled {

@@ -157,6 +157,7 @@ struct SessionRowContextMenu: ViewModifier {
     let inFolder: Bool
     var compactSidebar = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
 
     private var usesLegacyGlassMenu: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -164,15 +165,17 @@ struct SessionRowContextMenu: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let _ = compact40ptEnabled
         let side = CompactSidebarRowMetrics.sideInset(compact: compactSidebar)
-        let vertical = CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar)
+        let memberVertical = CompactSidebarRowMetrics.memberContextPreviewVerticalInset
+        let looseVertical: CGFloat = compactSidebar ? 0 : 4
         if usesLegacyGlassMenu {
             content
                 .modifier(LiquidGlassLongPressMenuModifier(
                     previewInsets: inFolder
-                        ? EdgeInsets(top: vertical, leading: side, bottom: vertical, trailing: side)
-                        : EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8),
-                    previewCornerRadius: inFolder ? CompactSidebarRowMetrics.folderCardCornerRadius : 14
+                        ? EdgeInsets(top: memberVertical, leading: side, bottom: memberVertical, trailing: side)
+                        : EdgeInsets(top: looseVertical, leading: side, bottom: looseVertical, trailing: side),
+                    previewCornerRadius: CompactSidebarRowMetrics.folderCardCornerRadius
                 ) {
                     SessionContextMenu.liquidGlassSections(key: key, actions: actions)
                 })
@@ -411,7 +414,7 @@ struct SessionRowPressStyle: ButtonStyle {
                 .background {
                     if configuration.isPressed {
                         FolderLiftedCard(
-                            bottomInset: CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar),
+                            bottomInset: CompactSidebarRowMetrics.memberContextPreviewVerticalInset,
                             compactSidebar: compactSidebar
                         ).allowsHitTesting(false)
                     }
@@ -453,7 +456,7 @@ struct FolderLiftedCard: View {
         Color.clear
             .modifier(FolderCardBackground(isDropTarget: isDropTarget, isExpanded: false))
             .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: compactSidebar))
-            .padding(.top, CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar))
+            .padding(.top, CompactSidebarRowMetrics.memberContextPreviewVerticalInset)
             .padding(.bottom, bottomInset)
     }
 }
@@ -467,13 +470,13 @@ struct FolderLiftedCard: View {
 /// of the welded segment around it bleeding into the lift.
 struct FolderLiftPreviewShape: Shape {
     var compactSidebar = false
-    static let cornerRadius: CGFloat = CompactSidebarRowMetrics.folderCardCornerRadius
+    static var cornerRadius: CGFloat { CompactSidebarRowMetrics.folderCardCornerRadius }
 
     func path(in rect: CGRect) -> Path {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
             .path(in: rect.insetBy(
                 dx: CompactSidebarRowMetrics.sideInset(compact: compactSidebar),
-                dy: CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar)
+                dy: CompactSidebarRowMetrics.memberContextPreviewVerticalInset
             ))
     }
 }

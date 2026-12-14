@@ -21,6 +21,7 @@ private struct FolderHeaderContextMenuModifier<NativeMenu: View>: ViewModifier {
     let buildGlassSections: () -> [LiquidGlassMenuSection]
     @ViewBuilder let nativeMenu: () -> NativeMenu
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
 
     private var usesLegacyGlassMenu: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -28,6 +29,7 @@ private struct FolderHeaderContextMenuModifier<NativeMenu: View>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let _ = compact40ptEnabled
         let sideInset = CompactSidebarRowMetrics.sideInset(compact: compactSidebar)
         if usesLegacyGlassMenu {
             content
@@ -774,7 +776,7 @@ struct FolderCardPreviewShape: Shape {
     /// Uniform gap between card and preview mask; mask radius = card radius +
     /// gap, so both outlines share the same circle centres.
     static let gap: CGFloat = 4
-    static let cornerRadius: CGFloat = CompactSidebarRowMetrics.folderCardCornerRadius
+    static var cornerRadius: CGFloat { CompactSidebarRowMetrics.folderCardCornerRadius }
 
     func path(in rect: CGRect) -> Path {
         let g = Self.gap

@@ -52,10 +52,10 @@ check("Return Key preserves @AppStorage(\"returnKeyBehavior\")", appearance.cont
 
 let grayMenuPattern = #"\.pickerStyle\(\.menu\)\s*\.tint\(Color\(uiColor: \.secondaryLabel\)\)"#
 let grayMenuCount = (try? NSRegularExpression(pattern: grayMenuPattern))?.numberOfMatches(in: appearance, range: NSRange(appearance.startIndex..., in: appearance)) ?? 0
-check("all six menu pickers explicitly use semantic secondary tint", grayMenuCount == 6)
+check("all seven menu pickers explicitly use semantic secondary tint", grayMenuCount == 7)
 
 let totalTintCount = appearance.components(separatedBy: secondaryTint).count - 1
-check("no extra container/whole-page secondaryLabel tint beyond the 6 pickers", totalTintCount == 6)
+check("no extra container/whole-page secondaryLabel tint beyond the 7 pickers", totalTintCount == 7)
 let sectionsBlock = slice(appearance, "struct AppearanceMenuSettingsSections: View {", "// MARK: - End AppearanceMenuSettingsSections")
 check("MUChartSettingsPreview has no secondaryLabel tint modifier", !sectionsBlock.contains("MUChartSettingsPreview()\n                .tint"))
 check("SteppedSlider keeps Color.accentColor", appearance.contains(".fill(Color.accentColor)"))

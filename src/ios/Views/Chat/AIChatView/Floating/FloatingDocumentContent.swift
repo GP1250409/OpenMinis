@@ -234,11 +234,12 @@ final class FloatingQuickLookController: QLPreviewController, QLPreviewControlle
         button.accessibilityLabel = AppLocalized("Floating Window")
         button.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(button)
+        let buttonSize = LiquidGlassChromeSizeSettings.controlDiameter
         NSLayoutConstraint.activate([
             button.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
             button.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
-            button.widthAnchor.constraint(equalToConstant: 40),
-            button.heightAnchor.constraint(equalToConstant: 40),
+            button.widthAnchor.constraint(equalToConstant: buttonSize),
+            button.heightAnchor.constraint(equalToConstant: buttonSize),
         ])
     }
 

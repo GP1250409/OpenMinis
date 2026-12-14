@@ -33,8 +33,8 @@ enum NagramSettingsIconMetrics {
     /// Default asset glyph size inside the 29×29pt icon badge.
     static let assetGlyphSize: CGFloat = 16.0
     /// Diameter of the unified `<` circular glass back capsule in settings nav bars,
-    /// matching Nagram-iOS and `LiquidGlassNavBarMetrics.toolbarCapsuleDiameter` (44pt).
-    static let backCapsuleDiameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+    /// matching Nagram-iOS and `LiquidGlassNavBarMetrics.toolbarCapsuleDiameter` (`44pt` standard / `40pt` compact).
+    static var backCapsuleDiameter: CGFloat { LiquidGlassNavBarMetrics.toolbarCapsuleDiameter }
 }
 // END NagramSettingsIconMetrics
 
@@ -973,6 +973,9 @@ final class NagramSettingsBackCapsuleButton: UIControl {
     private let chevronView = UIImageView()
     private var highlightRecognizer: NagramHighlightGestureRecognizer?
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var chromeSizeObserver: NSObjectProtocol?
+    private var widthConstraint: NSLayoutConstraint?
+    private var heightConstraint: NSLayoutConstraint?
     private let onTap: () -> Void
 
     /// Live press expansion & glow read at the moment a tap triggers Pop so
@@ -1027,10 +1030,11 @@ final class NagramSettingsBackCapsuleButton: UIControl {
         clipsToBounds = false
         if usesAutoLayoutSize {
             translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                widthAnchor.constraint(equalToConstant: d),
-                heightAnchor.constraint(equalToConstant: d),
-            ])
+            let wc = widthAnchor.constraint(equalToConstant: d)
+            let hc = heightAnchor.constraint(equalToConstant: d)
+            widthConstraint = wc
+            heightConstraint = hc
+            NSLayoutConstraint.activate([wc, hc])
         } else {
             translatesAutoresizingMaskIntoConstraints = true
         }
@@ -1057,6 +1061,20 @@ final class NagramSettingsBackCapsuleButton: UIControl {
                 self?.chevronView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
             }
         }
+        chromeSizeObserver = NotificationCenter.default.addObserver(
+            forName: LiquidGlassChromeSizeSettings.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let nextD = NagramSettingsIconMetrics.backCapsuleDiameter
+                self.widthConstraint?.constant = nextD
+                self.heightConstraint?.constant = nextD
+                self.invalidateIntrinsicContentSize()
+                self.setNeedsLayout()
+            }
+        }
 
         isAccessibilityElement = true
         accessibilityTraits = [.button]
@@ -1076,6 +1094,7 @@ final class NagramSettingsBackCapsuleButton: UIControl {
 
     deinit {
         if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        if let chromeSizeObserver { NotificationCenter.default.removeObserver(chromeSizeObserver) }
     }
 
     override var intrinsicContentSize: CGSize {
@@ -1119,6 +1138,9 @@ final class NagramSettingsBackCapsuleButton: UIControl {
 /// rendering per-VC back capsules that cross-fade or drop during transitions.
 /// The actual `<` glass capsule is rendered persistently on `UINavigationBar`.
 final class NagramSettingsBackSpacerView: UIView {
+    private var widthConstraint: NSLayoutConstraint?
+    private nonisolated(unsafe) var chromeSizeObserver: NSObjectProtocol?
+
     init() {
         let d = NagramSettingsIconMetrics.backCapsuleDiameter
         super.init(frame: CGRect(x: 0, y: 0, width: d, height: 1))
@@ -1127,14 +1149,31 @@ final class NagramSettingsBackSpacerView: UIView {
         isUserInteractionEnabled = false
         isAccessibilityElement = false
         translatesAutoresizingMaskIntoConstraints = false
+        let wc = widthAnchor.constraint(equalToConstant: d)
+        widthConstraint = wc
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: d),
+            wc,
             heightAnchor.constraint(equalToConstant: 1),
         ])
+        chromeSizeObserver = NotificationCenter.default.addObserver(
+            forName: LiquidGlassChromeSizeSettings.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.widthConstraint?.constant = NagramSettingsIconMetrics.backCapsuleDiameter
+                self.invalidateIntrinsicContentSize()
+            }
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        if let chromeSizeObserver { NotificationCenter.default.removeObserver(chromeSizeObserver) }
+    }
 
     override var intrinsicContentSize: CGSize {
         CGSize(width: NagramSettingsIconMetrics.backCapsuleDiameter, height: 1)
@@ -1694,6 +1733,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private nonisolated(unsafe) var observations: [NSKeyValueObservation] = []
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var chromeSizeObserver: NSObjectProtocol?
 
     init(
         nav: UINavigationController,
@@ -1716,6 +1756,7 @@ private final class NagramSettingsNavBackdropAttachment {
         observations.forEach { $0.invalidate() }
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
         if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        if let chromeSizeObserver { NotificationCenter.default.removeObserver(chromeSizeObserver) }
     }
 
     private func installObservers(on nav: UINavigationController) {
@@ -1759,6 +1800,15 @@ private final class NagramSettingsNavBackdropAttachment {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.syncThemeColors()
+            }
+        }
+        chromeSizeObserver = NotificationCenter.default.addObserver(
+            forName: LiquidGlassChromeSizeSettings.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.layoutBackdrop()
             }
         }
     }
@@ -1918,6 +1968,10 @@ private final class NagramSettingsNavBackdropAttachment {
         if let themeObserver {
             NotificationCenter.default.removeObserver(themeObserver)
             self.themeObserver = nil
+        }
+        if let chromeSizeObserver {
+            NotificationCenter.default.removeObserver(chromeSizeObserver)
+            self.chromeSizeObserver = nil
         }
     }
 
@@ -7546,8 +7600,8 @@ final class NagramMainNavPlatterCoordinator {
 
         if allowFallback && width > 100.0 {
             let useWallpaperTint = NagramOpticsThemeBridge.hasActiveWallpaper()
-            let leadX = isRTL ? (width - 12.0 - d) : 12.0
-            let trailX = isRTL ? 12.0 : (width - 12.0 - d)
+            let leadX = isRTL ? (width - 16.0 - d) : 16.0
+            let trailX = isRTL ? 16.0 : (width - 16.0 - d)
             if slots[.leading] == nil {
                 let leadFrame = CGRect(x: leadX, y: fallbackY, width: d, height: d)
                 slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(

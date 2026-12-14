@@ -240,28 +240,30 @@ def check_wiring_contracts():
          'SettingsSheet uses NagramSettingsChrome and 29pt NagramSettingsIconBadge for all rows'),
         ('badgeSize: CGFloat = 29.0' in settings_chrome
          and 'badgeCornerRadius: CGFloat = 7.5' in settings_chrome
-         and 'backCapsuleDiameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter' in settings_chrome
+         and 'backCapsuleDiameter: CGFloat { LiquidGlassNavBarMetrics.toolbarCapsuleDiameter }' in settings_chrome
          and 'NagramSettingsBackCapsuleButton' in settings_chrome
          and 'NagramSettingsPopGestureDelegate' in settings_chrome
          and 'NagramEdgeEffectUIView' in settings_chrome
          and 'findDescendantNavigationController' in settings_chrome
          and 'compactScrollEdgeAppearance' in settings_chrome
          and 'UICollectionViewListCell' not in settings_chrome,
-         'NagramSettingsChrome defines 29pt icon badges, unified 44pt < glass back capsule, swipe-back preservation, and descendant-safe feathered top nav bar'),
+         'NagramSettingsChrome defines 29pt icon badges, unified 44pt/40pt < glass back capsule, swipe-back preservation, and descendant-safe feathered top nav bar'),
         ('ToolbarItem(placement: .topBarLeading)' not in provider_instances
          and 'EditButton()' not in provider_instances
          and '.environment(\\.editMode, $editMode)' in provider_instances
          and 'LiquidGlassNavBarPillChrome()' in provider_instances
          and 'LiquidGlassNavBarIconChrome()' in provider_instances,
          'ProviderInstancesView keeps leading edge exclusively for < back capsule and places Edit pill beside trailing + circle'),
-        # 10. Unified capsule sizing (40pt), modal sheet 36pt concentric corner radius, 50pt CTA pills & 48pt floating action circles
-        ('var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter' in surface
+        # 10. Unified capsule sizing (default 44pt / compact 40pt), modal sheet 38pt/36pt concentric corner radius, 50pt CTA pills & 48pt floating action circles
+        ('enum LiquidGlassChromeSizeSettings' in surface
+         and 'defaultsKey = "compact40ptChromeEnabled"' in surface
+         and 'var diameter: CGFloat? = nil' in surface
          and '.frame(height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter)' in surface
          and 'enum LiquidGlassSheetMetrics' in surface
-         and 'static let cornerRadius: CGFloat = 36.0' in surface
+         and 'static var cornerRadius: CGFloat { LiquidGlassChromeSizeSettings.sheetCornerRadius }' in surface
          and 'static let ctaHeight: CGFloat = 50.0' in surface
          and 'static let actionCircleDiameter: CGFloat = 48.0' in surface,
-         'LiquidGlassSurface aligns nav bar icon/text capsules to 40pt and defines 36pt concentric sheet corner, 50pt CTA pill, and 48pt action circle metrics'),
+         'LiquidGlassSurface aligns nav bar icon/text capsules to 44pt/40pt and defines 38pt/36pt concentric sheet corner, 50pt CTA pill, and 48pt action circle metrics'),
         ('.presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)' in surface
          and 'sheet.preferredCornerRadius = LiquidGlassSheetMetrics.cornerRadius' in surface
          and 'styleSheetPresentationIfNeeded' in grouped_list
@@ -421,8 +423,8 @@ def check_wiring_contracts():
          and 'styleSearchBarIfNeeded' in grouped_list
          and 'styleSearchTextFieldIfNeeded' in grouped_list
          and 'restoreSearchBarIfNeeded' in grouped_list
-         and 'searchFieldTargetHeight: CGFloat = 40.0' in grouped_list
-         and 'searchFieldCornerRadius: CGFloat = 20.0' in grouped_list
+         and 'searchFieldTargetHeight: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }' in grouped_list
+         and 'searchFieldCornerRadius: CGFloat { searchFieldTargetHeight * 0.5 }' in grouped_list
          and 'searchBarTopCapsuleGap: CGFloat = 14.0' in grouped_list
          and 'searchBarExpandedHeight: CGFloat = 60.0' in grouped_list
          and 'searchIconHorizontalOffset: CGFloat = 6.0' in grouped_list
@@ -744,7 +746,7 @@ def check_wiring_contracts():
          and 'container.layer.borderWidth = 0.5' in code_block_att
          and 'scrollView.layer.cornerRadius = min(theme.tableCornerRadius, stackHeight / 2)' in table_att
          and 'scrollView.layer.cornerCurve = .continuous' in table_att
-         and '.padding(.leading, 16)' in native_accordion,
+         and '.padding(.leading, 22)' in native_accordion,
          'Code blocks avoid Default-light double-darkening and use 20pt continuous capsule corners + dynamic 0.5pt hairline borders, Markdown tables use 14pt continuous corners, and home section labels align to the 16pt leading column grid'),
         (minis_media.count('LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)') >= 3
          and 'private final class MinisPreviewTextView: UITextView' in minis_media

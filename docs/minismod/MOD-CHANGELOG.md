@@ -119,6 +119,26 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · 外观「胶囊与图标尺寸」44pt/40pt 全站联动切换 + 首页/聊天/列表折叠/朗读胶囊多项实机精修（`mod-nagram-composer-focus-20261213`，父 `23526022`，未合入正式 `mod`）
+
+- **改动目标**：基于 `23526022` 真机实测反馈，将全站 `44pt` / `40pt` 改造升级为默认 `标准 (44pt)` 的外观联动切换（方案 B，五类界面同步缩放不错位），并一并修复首页分节居中、长按预览卡片尺寸统一、聊天顶栏 `16pt` 屏距、输入框浅色按钮背景、分组列表动态展开/折叠圆角闪变与文字重叠、6 处遗漏导航栏胶囊按钮及朗读悬浮胶囊暂停/继续热区。
+- **核心改动**：
+  1. **外观设置「胶囊与图标尺寸」（方案 B，默认 44pt）**：
+     - `LiquidGlassSurface.swift` 新增 `LiquidGlassChromeSizeSettings`（`compact40ptChromeEnabled`，默认 `false` = `44pt / 38pt`，开启 = `40pt / 36pt`）；`LiquidGlassNavBarMetrics`、`LiquidGlassSheetMetrics`、`LiquidGlassNavBarIconChrome`、`LiquidGlassNavBarPillChrome`、`NagramSettingsChrome.swift`（`backCapsuleDiameter`、返回按钮与占位约束监听通知）、`ChatFixedChromeHost.swift`、`ChatToolbarHost.swift`、`ContentView.swift`、`ContentView+SidebarToolbar.swift`、`ContentView+NativeAccordion.swift`、`SidebarNavigationChrome.swift`、`SidebarSurfaces.swift`、`SessionRow.swift`、`NagramGroupedListStyle.swift`（搜索栏高度/圆角/缓存与通知刷新）、`BrowserWebView.swift`、`BrowserSheetView.swift`、`FloatingDocumentContent.swift` 及媒体/表单共 11 个视图全部动态响应；
+     - `AppearanceSettingsView.swift` 在「液态玻璃」区新增「胶囊与图标尺寸」下拉菜单（`标准 (44pt)` / `紧凑 (40pt)`）。
+  2. **首页视觉对齐与长按预览统一**：
+     - `ContentView+NativeAccordion.swift` 恢复 `.padding(.leading, 22)`，`ContentView+SessionList.swift` 恢复 Section header 默认内边距；
+     - `SidebarSurfaces.swift` 新增 `memberContextPreviewVerticalInset = 4`（保留 `FolderMemberRowBackground` 的 `memberPreviewInset(compact: true) = 0` 不动）；`SessionListRows.swift` 与 `ContentView+SectionHeaders.swift` 统一独立会话行、分组成员行、折叠分组卡长按抬起预览为 `12pt` 侧距、`icon + 8pt` 同高与动态 `folderCardCornerRadius`。
+  3. **聊天顶栏 `16pt` 边距与输入框浅色按钮调淡**：
+     - `ChatFixedChromeHost.swift`、`ChatToolbarHost.swift` 与 `NagramSettingsChrome.swift` 统一聊天顶栏水平边距为 `16pt`；
+     - `ChatColors.swift` 调淡默认浅色主题 `inputIconBg` 至 `RGB(246,246,249)`（深色与自定义主题不变）。
+  4. **`.insetGrouped` 展开/折叠圆角与裁剪修复 + 补齐 6 处次级导航栏胶囊**：
+     - `NagramGroupedListStyle.swift` 拦截离场/越界/极矮单元格免刷直角、保持 `UICollectionViewListCell` `masksToBounds = true` 防文字重叠，并在 section 行数变化当帧即时重刷存活单元格圆角；
+     - 为 `ThinkingFullSheet.swift`、`FolderAlertsModifier.swift`、`EnvVarImportPreview.swift`、`EnvironmentVariablesView.swift`、`MountedFoldersSettingsView.swift`、`NetworkMountEditorView.swift` 补齐 `LiquidGlassNavBarPillChrome` / `LiquidGlassNavBarIconChrome`。
+  5. **朗读悬浮胶囊暂停/继续与点击热区修复（系统语音保持原生）**：
+     - `SpeechPlayerControl.swift` 将 `dragGesture` `minimumDistance` 由 `3` 调为 `10`，首钮扩至 `36×40pt` `.contentShape(Rectangle())` 并改为朗读中点击执行 `state.togglePause()`（切换 `pause.fill` / `play.fill`），模型与倍速芯片补齐 `40pt` 点击高度；系统语音保持原生 `AVSpeechSynthesizer`。
+- **验证状态**：36 份库文件 + 2 份独立测试脚本通过 Swift 5 & 6 解析；`nagram_optics_menu_regression.py`（838）、`browser_reader_chrome_regression.py`（44pt 默认 + 40pt 紧凑双模式）、`bundle_identity_check.py`（4/14）、`composer_focus_handoff_regression.py`（Swift 5/6 + 9）、`sidebar_recent_regression.py --source-only`、`pinned_motion_regression.py`（32/722/2166）、`chat_swipe_back_regression.py --source-only`（86）、`settings_menu_regression.py --source-only`、`home_settings_swipe_regression.py`（17）、`chat_keyboard_viewport_regression.py`（8/10）、`statusbar_scroll_regression.py`、`streaming_resume_regression.py`（70）、`AppearanceSecondarySettingsTests.swift`（7 个灰色菜单 Picker 全过）、双模式几何实编（`44/38/10/16` 与 `40/36/8/14`）及 `git diff --check` 全绿；待推远端跑全量 macOS CI 及真机验收。
+
 ### 2026-12-14 · 全站 44pt 胶囊/圆形/分组方块统一收紧至 40pt 并保持外缘屏距与齿轮等径（`mod-nagram-composer-focus-20261213`，父 `136f9904`，未合入正式 `mod`）
 
 - **改动目标**：在 `136f9904` 基线上将全站 `44pt` 顶部胶囊/圆形按钮、搜索栏胶囊与关闭圆、媒体/浏览器顶部圆形菜单、首页会话头像圆及分组圆角正方形统一改为 `40pt`，同时严格保持左右外缘控件距屏幕边缘的当前距离不变，并将首页左上角设置齿轮放大至与右上角 `>_` 圆圈外径一致（`22pt`）。

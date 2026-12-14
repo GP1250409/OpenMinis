@@ -137,7 +137,10 @@ struct MountedFoldersSettingsView: View {
                 NetworkMountEditorView(existing: nil)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button(AppLocalized("Cancel")) { showingNetworkEditor = false }
+                            Button { showingNetworkEditor = false } label: {
+                                Text(AppLocalized("Cancel"))
+                                    .modifier(LiquidGlassNavBarPillChrome())
+                            }
                         }
                     }
             }

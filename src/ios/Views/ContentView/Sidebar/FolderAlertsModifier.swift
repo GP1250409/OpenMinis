@@ -40,12 +40,18 @@ struct EditGroupSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
+                    Button(action: onCancel) {
+                        Text("Cancel")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: onSave)
-                        .fontWeight(.semibold)
-                        .disabled(trimmedName.isEmpty)
+                    Button(action: onSave) {
+                        Text("Save")
+                            .fontWeight(.semibold)
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
+                    .disabled(trimmedName.isEmpty)
                 }
             }
         }

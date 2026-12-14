@@ -119,8 +119,9 @@ struct ThinkingFullSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { onClose() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                     .accessibilityLabel(Text("Close"))
                 }
@@ -134,7 +135,7 @@ struct ThinkingFullSheet: View {
                               systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
                             .labelStyle(.titleAndIcon)
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(copied ? .green : .accentColor)
+                            .modifier(LiquidGlassNavBarPillChrome(foregroundTint: copied ? .green : nil))
                     }
                 }
             }

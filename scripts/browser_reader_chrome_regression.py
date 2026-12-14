@@ -124,9 +124,15 @@ func expect(_ pass: Bool, _ message: String) {
     precondition(pass, message)
     checks += 1
 }
+UserDefaults.standard.removeObject(forKey: "compact40ptChromeEnabled")
 let chromeSize = BrowserReaderChrome.controlSize
 let barSize = BrowserReaderChrome.toolbarHeight
-expect(chromeSize == 40 && barSize == 44, "the new panel shrinks controls to 40pt")
+expect(chromeSize == 44 && barSize == 44, "default standard mode keeps controls at 44pt")
+UserDefaults.standard.set(true, forKey: "compact40ptChromeEnabled")
+expect(BrowserReaderChrome.controlSize == 40 && BrowserReaderChrome.toolbarHeight == 44, "compact mode shrinks top controls to 40pt while keeping 44pt toolbar")
+let compactPanel = BrowserReaderPanelLayout(safeTop: 47, safeBottom: 34, safeLeft: 0, safeRight: 0, displayCornerRadius: 47.33)
+expect(compactPanel.topRadius == 36, "compact 40pt panel top corner is strictly concentric 36pt")
+UserDefaults.standard.removeObject(forKey: "compact40ptChromeEnabled")
 for (width, height, top, bottom, left, right, screenCorner) in [
     (320.0, 568.0, 20.0, 0.0, 0.0, 0.0, 0.0),
     (375.0, 667.0, 20.0, 0.0, 0.0, 0.0, 0.0),
@@ -196,7 +202,7 @@ for value in ["https://", "file:///tmp/site", "mailto:user@example.org", "javasc
 expect(BrowserReaderChrome.domain(for: "https://www.google.com/search?x=1") == "google.com", "host only")
 expect(BrowserReaderChrome.domain(for: "about:blank") == nil, "blank tab uses localized placeholder")
 expect(BrowserReaderChrome.webURL("file:///tmp/test") == nil, "fail closed for system share")
-expect(BrowserReaderChrome.controlSize == 40, "header targets are 40pt")
+expect(BrowserReaderChrome.controlSize == 44, "header targets default to 44pt")
 let view = UIScrollView()
 let coordinator = Coordinator()
 let original = view.contentInset
@@ -204,8 +210,8 @@ let indicators = view.verticalScrollIndicatorInsets
 coordinator.updatePadding(on: view, enabled: false)
 expect(view.contentInset == original, "glass disabled means no mutation")
 coordinator.updatePadding(on: view, enabled: true)
-expect(view.contentInset == UIEdgeInsets(top: 60, left: 1, bottom: 64, right: 3), "chrome clearance")
-expect(view.contentOffset.y == -60 && view.contentOffset.x == 2, "top stays top")
+expect(view.contentInset == UIEdgeInsets(top: 64, left: 1, bottom: 64, right: 3), "chrome clearance")
+expect(view.contentOffset.y == -64 && view.contentOffset.x == 2, "top stays top")
 let padded = view.contentInset
 coordinator.updatePadding(on: view, enabled: true)
 expect(view.contentInset == padded, "body refresh never stacks insets")
@@ -282,7 +288,7 @@ for x in 0...100 {
     let fraction = CGFloat(x) / 100
     expect(close(g(866 * fraction).progress, fraction), "linear progress across the scroll range")
     let width = BrowserReaderChrome.domainWidth(available: 358, fold: fraction, measuredLabel: 76)
-    expect(close(width, 258 + (104 - 258) * fraction), "width shrinks smoothly with the same fold fraction")
+    expect(close(width, 250 + (104 - 250) * fraction), "width shrinks smoothly with the same fold fraction")
 }
 expect(BrowserReaderChrome.domainWidth(available: 358, fold: 1, measuredLabel: 1200) == 220, "long domain clips in compact mode")
 expect(BrowserReaderChrome.domainWidth(available: 40, fold: 1, measuredLabel: 30) > 0, "transient narrow layouts remain legal")

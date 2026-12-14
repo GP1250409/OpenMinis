@@ -485,35 +485,32 @@ extension ContentView {
                     // ROW (above); the header slot serves the date buckets,
                     // the select-mode select-all, and — on the first folder
                     // group only — the "Groups" divider label.
-                    Group {
-                        if group.folderId == nil || isSelecting {
-                            // [T-pinned-section-collapse] The sticky UIKit title
-                            // only exists while the section is EXPANDED: it needs
-                            // first/last member probes, and a collapsed bucket has
-                            // no members. Folded, the real SwiftUI header is drawn
-                            // instead — that is the row carrying the right-pointing
-                            // chevron and the tap that unfolds again.
-                            if group.label == "Pinned", !isSelecting, !isSearching,
-                               !PinnedSectionState.isCollapsedNow {
-                                sectionHeader(index: index, group: group)
-                                    .opacity(0.001)
-                                    .accessibilityHidden(true)
-                                    .background(PinnedBoundaryProbe(owner: stablePinnedTitle, edge: .header))
-                            } else {
-                                sectionHeader(index: index, group: group)
-                            }
-                        } else if group.showsGroupsHeader {
-                            Text("Groups")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
-                                .textCase(nil)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                // [FIX-261103-10] A drop just above the first card lands
-                                // here; the zone fills the header's insets too.
-                                .background { FolderDropZone(role: .catcher).padding(FolderDropZone.headerBleed) }
+                    if group.folderId == nil || isSelecting {
+                        // [T-pinned-section-collapse] The sticky UIKit title
+                        // only exists while the section is EXPANDED: it needs
+                        // first/last member probes, and a collapsed bucket has
+                        // no members. Folded, the real SwiftUI header is drawn
+                        // instead — that is the row carrying the right-pointing
+                        // chevron and the tap that unfolds again.
+                        if group.label == "Pinned", !isSelecting, !isSearching,
+                           !PinnedSectionState.isCollapsedNow {
+                            sectionHeader(index: index, group: group)
+                                .opacity(0.001)
+                                .accessibilityHidden(true)
+                                .background(PinnedBoundaryProbe(owner: stablePinnedTitle, edge: .header))
+                        } else {
+                            sectionHeader(index: index, group: group)
                         }
+                    } else if group.showsGroupsHeader {
+                        Text("Groups")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
+                            .textCase(nil)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            // [FIX-261103-10] A drop just above the first card lands
+                            // here; the zone fills the header's insets too.
+                            .background { FolderDropZone(role: .catcher).padding(FolderDropZone.headerBleed) }
                     }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                 }
                 .listSectionSeparator(.hidden)
                 .listSectionSeparatorTint(.clear)

@@ -358,15 +358,15 @@ struct FolderCardBackground: ViewModifier {
 
 /// Normal compact iPhone home only. Keep the established 16pt icon grid
 /// (12pt outer + 4pt inner) while giving both sides of the card equal gutters
-/// and concentric 15pt outer corners (~11pt icon corner + 4pt inset).
+/// and concentric outer corners (`16pt` in 44pt mode / `15pt` in 40pt mode).
 enum CompactSidebarRowMetrics {
-    static let icon: CGFloat = 40
+    static var icon: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }
     static let textGap: CGFloat = 4
     static let normalRowVerticalInset: CGFloat = 4
     static let folderSideInset: CGFloat = 12
     static let folderContentInset: CGFloat = 4
     static let folderOuterGap: CGFloat = 4
-    static let folderCardCornerRadius: CGFloat = 15
+    static var folderCardCornerRadius: CGFloat { LiquidGlassChromeSizeSettings.isCompact40ptNow ? 15 : 16 }
     static let sessionRowSpacing: CGFloat = 2 * folderOuterGap
     /// Vertical inset for session rows inside an expanded folder card:
     /// `normalRowVerticalInset + sessionRowSpacing / 2` (`8pt`), so adjacent
@@ -374,8 +374,8 @@ enum CompactSidebarRowMetrics {
     /// rows (`4 + 8 + 4`) while keeping `rowSpacing = 0` for seamless card walls.
     static let folderMemberVerticalInset: CGFloat = normalRowVerticalInset + sessionRowSpacing / 2
     static let folderEdgeWidth: CGFloat = 1
-    static let folderCardHeight = icon + 2 * folderContentInset
-    static let folderHeaderHeight = folderCardHeight + folderOuterGap
+    static var folderCardHeight: CGFloat { icon + 2 * folderContentInset }
+    static var folderHeaderHeight: CGFloat { folderCardHeight + folderOuterGap }
 
     static func sessionHeight(title: CGFloat, subtitle: CGFloat) -> CGFloat {
         ceil(max(icon, title + textGap + subtitle) + 2 * normalRowVerticalInset)
@@ -387,6 +387,10 @@ enum CompactSidebarRowMetrics {
 
     static func sideInset(compact: Bool) -> CGFloat { compact ? folderSideInset : 6 }
     static func memberPreviewInset(compact: Bool) -> CGFloat { compact ? 0 : 4 }
+    /// Vertical trim for long-press context-menu preview cards on folder member rows
+    /// (`8pt - 4pt = 4pt`), so lifted member cards share the exact height (`icon + 8pt`)
+    /// and `4pt` icon padding as collapsed folder cards and ungrouped compact rows.
+    static let memberContextPreviewVerticalInset: CGFloat = folderMemberVerticalInset - folderContentInset
 }
 
 /// Middle/bottom rows of an expanded group: the SAME FolderSurface as the

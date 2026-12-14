@@ -76,8 +76,12 @@ struct NetworkMountEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(AppLocalized("Save")) { attemptSave() }
-                    .disabled(!canSave || isTesting)
+                Button { attemptSave() } label: {
+                    Text(AppLocalized("Save"))
+                        .fontWeight(.semibold)
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
+                .disabled(!canSave || isTesting)
             }
         }
         .alert(AppLocalized("Couldn't Connect"), isPresented: $confirmSaveUntested) {

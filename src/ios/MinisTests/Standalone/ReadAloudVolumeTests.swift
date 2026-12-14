@@ -185,12 +185,13 @@ check("settings slider (Enhanced Background) writes the same value and mirrors b
       && keepAlive.contains("ReadAloudVolume.write(speechVolume, to: UserDefaults.standard)")
       && keepAlive.contains("if live.readAloudVolume != speechVolume { live.readAloudVolume = speechVolume }"))
 
-print("\n4. The slider")
-check("expanded capsule = the controls; the volume row above them only while open",
+print("\n4. Capsule pause/resume control & volume row contract")
+check("expanded capsule preserves the optional volume row above controls",
       capsule.contains("VStack(alignment: .trailing, spacing: 6) {\n            if volumeOpen {\n                volumeRow")
       && capsule.contains("@State private var volumeOpen = false"))
-check("the speaker button opens and closes the row; folding the capsule closes it",
-      capsule.contains("withAnimation(.easeInOut(duration: 0.16)) { volumeOpen.toggle() }")
+check("the leading capsule button toggles pause/resume while reading aloud with full hit target",
+      capsule.contains("if state.isReadingAloud {\n                    state.togglePause()")
+      && capsule.contains(".frame(width: 36, height: 40)\n                    .contentShape(Rectangle())")
       && capsule.contains("if !v { volumeOpen = false }"))
 check("mute is still reachable: the row's leading icon",
       (between(capsule, "private var volumeRow: some View {", "private var controlsCapsule: some View {") ?? "").contains("state.isMuted.toggle(); bumpIdle()"))

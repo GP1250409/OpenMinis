@@ -474,6 +474,7 @@ struct ContentView: View {
 
     // Search
     @AppStorage(SidebarTopSearchMetrics.defaultsKey) var sidebarTopSearchBarEnabled: Bool = false
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) var compact40ptChromeEnabled: Bool = false
     @State var sidebarTopSearchBridge = SidebarTopSearchScrollBridge()
     @State var showSearchBar = false
     /// [PERF-261030-01] The 0.6 s full refresh after popping back to the list

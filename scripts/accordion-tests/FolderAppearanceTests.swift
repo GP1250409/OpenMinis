@@ -81,7 +81,20 @@ extension AccordionTestApp {
 
     func compactSidebarGeometryTest() {
         let m = CompactSidebarRowMetrics.self
-        check(m.folderCardHeight == 48 && m.folderHeaderHeight + m.folderOuterGap == 56,
+        UserDefaults.standard.removeObject(forKey: LiquidGlassChromeSizeSettings.defaultsKey)
+        defer { UserDefaults.standard.removeObject(forKey: LiquidGlassChromeSizeSettings.defaultsKey) }
+
+        // Default Standard (44pt) mode
+        check(m.icon == 44 && m.folderCardHeight == 52 && m.folderHeaderHeight + m.folderOuterGap == 60,
+              "default 44pt standard folder keeps a 52pt card plus 8pt separation")
+        check(m.folderSideInset + m.folderContentInset == 16 && m.folderContentInset == 4 && m.folderCardCornerRadius == 16,
+              "default 44pt folder keeps icon x at 16pt with equal 12pt outer gutters and concentric 16pt corners")
+        check(m.sessionHeight(title: 19, subtitle: 16.5) == 52 && m.sessionHeight(title: 30.5, subtitle: 24) == 67,
+              "default 44pt session preserves its 44pt icon and grows for larger text")
+
+        // Compact (40pt) mode
+        UserDefaults.standard.set(true, forKey: LiquidGlassChromeSizeSettings.defaultsKey)
+        check(m.icon == 40 && m.folderCardHeight == 48 && m.folderHeaderHeight + m.folderOuterGap == 56,
               "compact folder keeps a 48pt card plus 8pt separation")
         check(m.folderSideInset + m.folderContentInset == 16 && m.folderContentInset == 4 && m.folderCardCornerRadius == 15,
               "compact folder keeps icon x at 16pt with equal 12pt outer gutters and concentric 15pt corners")
@@ -111,9 +124,9 @@ extension AccordionTestApp {
         check(folder.liveCardRect(width: 390, headerY: 20, reveal: 0) == CGRect(x: 12, y: 24, width: 366, height: 48)
               && folder.liveCardRect(width: 390, headerY: 20, reveal: 1) == CGRect(x: 12, y: 24, width: 366, height: 160),
               "compact animation rect matches the outer border at both ends")
-        let rect = CGRect(x: 0, y: 0, width: 390, height: 48)
+        let rect = CGRect(x: 0, y: 0, width: 390, height: 56)
         let lifted = FolderLiftPreviewShape(compactSidebar: true).path(in: rect).boundingRect
-        check(lifted == rect.insetBy(dx: 12, dy: 0), "compact member lift matches the welded card sides")
+        check(lifted == rect.insetBy(dx: 12, dy: 4), "compact member lift matches folder card height and 12pt sides")
         let header = FolderCardPreviewShape(expanded: false, compactSidebar: true).path(in: rect).boundingRect
         check(header == rect.insetBy(dx: 8, dy: 0), "compact header lift keeps a symmetric 4pt band outside the card")
         for style in [UIUserInterfaceStyle.light, .dark] {

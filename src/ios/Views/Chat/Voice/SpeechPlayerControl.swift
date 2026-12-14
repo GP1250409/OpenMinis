@@ -317,7 +317,7 @@ struct SpeechPlayerControl: View {
     }
 
     private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .global)
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .updating($panActive) { _, active, _ in active = true }
             .onChanged { value in
                 if !isDragging {
@@ -489,17 +489,26 @@ struct SpeechPlayerControl: View {
     /// diameter of the circular frame the spinner traces (the compact circle / the
     /// expanded button), so the arc hugs the icon's bounding circle in both states.
     @ViewBuilder
-    private func speakerGlyph(size: CGFloat, ring: CGFloat) -> some View {
-        // Muted → dimmed slashed speaker; otherwise active accent speaker.
+    private func speakerGlyph(size: CGFloat, ring: CGFloat, showsPauseState: Bool = false) -> some View {
+        // Muted → dimmed slashed speaker; paused while reading → play icon; active → pause/speaker.
+        let isPaused = state.isReadingAloud && state.speechPaused
         let tint: Color = showFailureFlash ? ChatColors.danger
             : (state.isMuted ? ChatColors.secondaryText : ChatColors.tint)
-        Image(systemName: state.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+        let iconName: String = {
+            if state.isMuted { return "speaker.slash.fill" }
+            if showsPauseState && state.isReadingAloud {
+                return isPaused ? "play.fill" : "pause.fill"
+            }
+            if isPaused { return "play.fill" }
+            return "speaker.wave.2.fill"
+        }()
+        Image(systemName: iconName)
             .font(.system(size: size, weight: .medium))
             .foregroundStyle(tint)
             .opacity(state.isMuted ? 0.55 : 1.0)
             .overlay {
                 // Rotating 75° blue arc around the icon while synthesizing.
-                if voicePlayer.isSynthesizing && !state.isMuted && !showFailureFlash {
+                if voicePlayer.isSynthesizing && !state.isMuted && !isPaused && !showFailureFlash {
                     RotatingArc(diameter: ring)
                 }
             }
@@ -602,19 +611,27 @@ struct SpeechPlayerControl: View {
     }
 
     private var controlsCapsule: some View {
-        HStack(spacing: 10) {
-            // [T-readaloud-volume-toggle] Speaker = open / close the volume
-            // row above (its leading icon mutes). The glyph still shows the
-            // muted state, the loading ring and the failure flash.
+        HStack(spacing: 6) {
+            // [MOD speech-pause-hit-target] Tap toggles pause/resume while reading
+            // aloud (falls back to mute when idle) with a full 36×40pt hit target.
             Button {
-                withAnimation(.easeInOut(duration: 0.16)) { volumeOpen.toggle() }
+                if state.isReadingAloud {
+                    state.togglePause()
+                } else {
+                    state.isMuted.toggle()
+                }
                 bumpIdle()
             } label: {
-                speakerGlyph(size: 15, ring: 28).frame(width: 28, height: 28)
+                speakerGlyph(size: 15, ring: 28, showsPauseState: true)
+                    .frame(width: 36, height: 40)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text("Read-aloud volume"))
-            .accessibilityValue(Text(verbatim: "\(ReadAloudVolume.percent(state.readAloudVolume))%"))
+            .accessibilityLabel(Text(
+                state.isReadingAloud
+                    ? (state.speechPaused ? "Resume" : "Pause")
+                    : (state.isMuted ? "Unmute" : "Mute")
+            ))
 
             // Model chip (tap to switch the TTS model).
             Button {
@@ -632,7 +649,8 @@ struct SpeechPlayerControl: View {
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(ChatColors.tertiaryText)
                 }
-                .frame(maxWidth: 130)
+                .frame(maxWidth: 130, minHeight: 40)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -649,6 +667,8 @@ struct SpeechPlayerControl: View {
                     .frame(width: 34)
                     .padding(.vertical, 4)
                     .background(Capsule().fill(ChatColors.secondaryText.opacity(0.15)))
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 

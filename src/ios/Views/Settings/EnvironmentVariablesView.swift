@@ -726,7 +726,10 @@ private struct EnvVarExportSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(AppLocalized("Cancel")) { dismiss() }
+                    Button { dismiss() } label: {
+                        Text(AppLocalized("Cancel"))
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
             .alert(AppLocalized("Export Usable Secrets?", comment: "Env var export confirmation title"),

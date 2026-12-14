@@ -4,6 +4,23 @@
 
 ---
 
+### 2026-12-14 · 外观「胶囊与图标尺寸」44pt/40pt 联动切换 + 实机反馈多项精修（`mod-nagram-composer-focus-20261213`，父 `23526022`，未合入 `mod`）
+
+- **方案 B「胶囊与图标尺寸」全站联动切换（默认 `标准 (44pt)` ↔ `紧凑 (40pt)`）**：
+  - `LiquidGlassSurface.swift` 新增 `LiquidGlassChromeSizeSettings`（`defaultsKey = "compact40ptChromeEnabled"` 默认 `false`、`didChangeNotification`、`controlDiameter = 44/40`、`sheetCornerRadius = 38.0/36.0`）；`LiquidGlassNavBarMetrics.toolbarCapsuleDiameter` / `chatCapsuleHeight`、`LiquidGlassSheetMetrics.cornerRadius`、`NagramSettingsIconMetrics.backCapsuleDiameter`、`CompactSidebarRowMetrics`（`icon` / `folderCardCornerRadius` / `folderCardHeight` / `folderHeaderHeight`）、`SidebarTopSearchMetrics`（`barHeight` / `slotHeight`）、`NagramGroupedListStyler` 搜索胶囊高度/圆角/缓存、`BrowserReaderChrome.controlSize`（独立读 `UserDefaults` 保单测零耦合，底栏固定 `44pt`）及 11 个媒体/浏览器/浮窗/表单圆钮全部改为动态读取并支持热切换。
+  - `AppearanceSettingsView.swift` 在「液态玻璃」分组新增 `.pickerStyle(.menu)`「胶囊与图标尺寸」（EN: `Capsule & Icon Size`）：`标准 (44pt)`（默认，38pt 弹窗圆角）/ `紧凑 (40pt)`（36pt 弹窗圆角），切换时触发 cross-dissolve 并广播 `LiquidGlassChromeSizeSettingsDidChange` 实时刷新导航栏、搜索栏、弹窗圆角及首页列表。
+- **首页分节标题恢复 `22pt` 居中与长按预览统一对齐分组卡**：
+  - `ContentView+NativeAccordion.swift` 恢复 `.padding(.leading, 22)`，`ContentView+SessionList.swift` 还原 Section header 默认内边距。
+  - `SidebarSurfaces.swift` 新增 `CompactSidebarRowMetrics.memberContextPreviewVerticalInset = 4`（不改变 `FolderMemberRowBackground` 焊接底墙使用的 `memberPreviewInset(compact: true) = 0`）；`SessionListRows.swift` 统一独立会话行、分组成员行与折叠分组卡片的长按抬起预览为 `12pt` 侧距、`icon + 8pt` 等高（`52pt` / `48pt`）与 `folderCardCornerRadius` 同心圆角。
+- **聊天顶栏 `16pt` 屏距 + 输入框按钮浅色背景调淡**：
+  - `ChatFixedChromeHost.swift`、`ChatToolbarHost.swift` 与 `NagramSettingsChrome.swift` 聊天顶栏水平边距统一从 `12pt` 改为 `16pt`，与首页一致。
+  - `ChatColors.swift` 默认浅色主题 `inputIconBg` 由 `.secondarySystemBackground`（`RGB(242,242,247)`）调淡为 `RGB(246,246,249)`，深色模式及自定义主题不变。
+- **分组列表展开/折叠圆角防闪变与防文字重叠 + 补齐遗漏导航胶囊**：
+  - `NagramGroupedListStyle.swift`：`resolveCornerSpec` 拦截已离场/越界（`indexPath.item >= rowCount` 或 `liveIndexPath == nil && alreadyStyled`）及收拢中极矮单元格防止刷成 `0pt` 直角；`applyLayerSpec` 对 `UICollectionViewListCell` 始终保持 `masksToBounds = true` 杜绝折叠展开时中间行文字溢出重叠；`styleCollectionViewIfNeeded` 记录各 section 行数快照，变化当帧即时重刷可见单元格圆角。
+  - 为 `ThinkingFullSheet.swift`、`FolderAlertsModifier.swift`、`EnvVarImportPreview.swift`、`EnvironmentVariablesView.swift`（导出弹窗）、`MountedFoldersSettingsView.swift`（网络磁盘弹窗）、`NetworkMountEditorView.swift` 的遗漏顶栏 `ToolbarItem` 补齐 `LiquidGlassNavBarPillChrome` / `LiquidGlassNavBarIconChrome`。
+- **朗读悬浮胶囊喇叭改为暂停/继续并放大全排点击热区（系统语音保持原生）**：
+  - `SpeechPlayerControl.swift`：`dragGesture` 最小拖动距离从 `3pt` 提至 `10pt`；主胶囊首钮改为 `36×40pt` `.contentShape(Rectangle())`（模型与倍速芯片同步 `minHeight: 40`），朗读中点击直接调用 `state.togglePause()` 并切换 `pause.fill` / `play.fill`（空闲回退静音切换）；系统语音保持原生 `AVSpeechSynthesizer` 流式朗读不变。
+
 ### 2026-12-14 · 全站 44pt 胶囊/圆形/分组方块统一收紧至 40pt（保留左右外边距与首页 `gear` 等径，`mod-nagram-composer-focus-20261213`，父 `136f9904`，未合入 `mod`）
 
 - **全站 44pt 导航胶囊、搜索栏、会话头像与折叠分组方块统一收紧至 40pt**：

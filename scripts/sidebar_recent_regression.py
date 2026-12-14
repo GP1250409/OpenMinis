@@ -229,10 +229,9 @@ def source_checks():
     for key, old in [('enabledKey','sidebarRecentSectionEnabled'),('maxVisibleKey','sidebarRecentSectionCount')]:
         assert f'd.object(forKey: Self.{key}) == nil' in store and f'd.object(forKey: "{old}")' in store
         assert f'd.set(old, forKey: Self.{key})' in store
-    # The appearance gate counts the six legacy gray menu pickers: the new
-    # picker must not join that pattern.
+    # The appearance gate counts the seven gray menu pickers (including Capsule & Icon Size).
     assert len(re.findall(r'\.pickerStyle\(\.menu\)\s*\.tint\(Color\(uiColor: \.secondaryLabel\)\)',
-                          settings)) == 6, 'the six gray menu pickers must stay exactly six'
+                          settings)) == 7, 'the seven gray menu pickers must stay exactly seven'
     checks += 1
 
     # --- catalog: every new key is translated, the footer key matches the view -
