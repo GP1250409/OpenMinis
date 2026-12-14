@@ -120,9 +120,9 @@ struct ScheduledTaskDetailView: View {
     private var headerCard: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: ScheduledAccent.icon)
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(ScheduledAccent.color)
-                .frame(width: 44, height: 44)
+                .frame(width: 40, height: 40)
                 .background(Circle().fill(ScheduledAccent.color.opacity(0.15)))
                 .overlay(Circle().strokeBorder(ScheduledAccent.color.opacity(0.25), lineWidth: 0.5))
             VStack(alignment: .leading, spacing: 4) {

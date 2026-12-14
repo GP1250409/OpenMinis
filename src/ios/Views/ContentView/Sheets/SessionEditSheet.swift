@@ -55,9 +55,9 @@ struct SessionEditSheet: View {
                             } label: {
                                 VStack(spacing: 6) {
                                     Image(systemName: cat.icon)
-                                        .font(.system(size: 20))
+                                        .font(.system(size: 18))
                                         .foregroundStyle(editCategory == cat.key ? .white : cat.color)
-                                        .frame(width: 44, height: 44)
+                                        .frame(width: 40, height: 40)
                                         .background(
                                             Circle()
                                                 .fill(editCategory == cat.key ? cat.color : cat.color.opacity(0.12))

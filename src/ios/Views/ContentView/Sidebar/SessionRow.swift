@@ -82,7 +82,7 @@ struct GroupGlyphShape: Shape {
 /// collapsed card, where the members' own rings are hidden).
 struct FolderComposedIcon: View {
     let glyphs: [FolderGlyph]
-    var diameter: CGFloat = 44
+    var diameter: CGFloat = 40
     /// [UI-261023-02] A member is running: a lit arc runs round the tile's
     /// border (`FolderLoadingBorder`).
     var isLoading = false
@@ -652,7 +652,7 @@ struct SessionRow: View, Equatable {
         HStack(spacing: 8) {
             // Provider icon with optional spinning/suspended ring
             providerIcon
-                .frame(width: 44, height: 44)
+                .frame(width: 40, height: 40)
                 .background(iconBackgroundColor.opacity(isHighlighted ? 0.35 : 0.18))
                 .clipShape(Circle())
                 .overlay {
@@ -664,13 +664,13 @@ struct SessionRow: View, Equatable {
                     Group {
                         if isSuspended {
                             SuspendedRing(color: .yellow)
-                                .frame(width: 42, height: 42)
+                                .frame(width: 38, height: 38)
                         } else if isActive {
                             SpinningRing(color: iconBackgroundColor)
-                                .frame(width: 42, height: 42)
+                                .frame(width: 38, height: 38)
                         }
                     }
-                    .frame(width: 44, height: 44)
+                    .frame(width: 40, height: 40)
                     .mask(BadgeCutout(unreadDot: showsUnreadDot, cornerBadge: showsCornerBadge))
                 }
                 .overlay(alignment: .bottomTrailing) {
@@ -1043,7 +1043,7 @@ struct RemoteSessionRow: View {
         HStack(spacing: 8) {
             // Category icon with iCloud badge
             providerIcon
-                .frame(width: 44, height: 44)
+                .frame(width: 40, height: 40)
                 .background(iconColor.opacity(0.18))
                 .clipShape(Circle())
                 .overlay(alignment: .bottomTrailing) {

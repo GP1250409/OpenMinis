@@ -4,6 +4,15 @@
 
 ---
 
+### 2026-12-14 · 全站 44pt 胶囊/圆形/分组方块统一收紧至 40pt（保留左右外边距与首页 `gear` 等径，`mod-nagram-composer-focus-20261213`，父 `136f9904`，未合入 `mod`）
+
+- **全站 44pt 导航胶囊、搜索栏、会话头像与折叠分组方块统一收紧至 40pt**：
+  - **导航栏胶囊与外边距对齐（`LiquidGlassSurface.swift`、`ContentView+SidebarToolbar.swift`、`NagramSettingsChrome.swift`）**：`LiquidGlassNavBarMetrics.toolbarCapsuleDiameter` 与 `chatCapsuleHeight` 从 `44` 降至 `40`，新增 `navSlotDiameter = 44` 保留 UIKit bar item `44×44pt` 布局槽位与触控热区；`NagramNavBarIconCapsuleButton` 新增 `leading: Bool` 属性，在 `44pt` 槽位内将 `40pt` 视觉胶囊贴紧外缘（leading 贴左、trailing 贴右，RTL 自动翻转），`LiquidGlassNavBarIconChrome` 新增 `alignsToNavSlotEdge` 与 `NagramNavEdgeSlotProbe` 同步执行 `±2pt` 外缘贴边偏移，确保左右胶囊距屏幕左右外边距仍严格保持 `16pt` 不变；`NagramSettingsBackCapsuleButton`、`NagramSettingsTrailingHostView`、聊天页 `NagramChatFixedChromeRow` 与 `ChatToolbarHost` 均复用 `toolbarCapsuleDiameter = 40` 且保持 `16pt` 外边距。
+  - **首页左上 `gear` 图标与右上 `>_` 等径对齐（`ContentView+SidebarToolbar.swift`、`NagramSettingsChrome.swift`）**：首页设置按钮三个系统/玻璃分支及 `NagramMainNavPlatterCoordinator.makeHomeGlyphContentView` 的 `gear` `pointSize` 统一由 `16` 调至 `19.5`（实测 `18pt -> ~21.94pt`），与右侧 `TerminalCircle`（`24pt` 画框下约 `22pt`）视觉直径一致。
+  - **顶部搜索胶囊与清除按钮（`SidebarNavigationChrome.swift`、`NagramGroupedListStyle.swift`）**：`SidebarTopSearchMetrics.barHeight = 40.0`（保留 `horizontalInset = 16.0`），`searchFieldTargetHeight = 40.0`、`searchFieldCornerRadius = 20.0`、`searchCancelCapsuleDiameter = 40.0`；搜索激活态 `xmark` 按钮传 `alignsToNavSlotEdge: false`。
+  - **侧边栏会话头像与分组方块（`SidebarSurfaces.swift`、`SessionRow.swift`）**：`CompactSidebarRowMetrics.icon = 40`、`folderCardHeight = 48`、`folderHeaderHeight = 52`、`folderCardCornerRadius = 15`（`folderSideInset = 12` + `folderContentInset = 4` = `16pt` 图标网格不变）；`FolderComposedIcon.diameter = 40`（`scale = diameter / 44` 等比缩放内圆角 `10.91pt` 与内部小格）；`SessionRow`、`RemoteSessionRow` 头像圆与 `SpinningRing`/`SuspendedRing` 同步缩至 `40pt`（环 `38pt`）。
+  - **媒体预览、浏览器与浮窗/弹窗圆形按钮（`ImagePreview.swift`、`MessageImageGallery.swift`、`VideoPlayer.swift`、`AudioPreview.swift`、`MinisMediaViews.swift`、`BrowserWebView.swift`、`BrowserSheetView.swift`、`WebPreviewSheet.swift`、`FloatingDocumentContent.swift`、`SessionEditSheet.swift`、`ScheduledTaskDetailView.swift`）**：顶部圆形操作按钮与类别/任务图标圆统一改为 `40×40pt`，同时保留最左/最右按钮原有的外层水平 padding（`16pt` / `12pt`）不动。
+
 ### 2026-12-14 · 分组卡片恢复 52pt / 16pt 原行高（统一圆角常量 + 手风琴替身同步，`mod-nagram-composer-focus-20261213`，父 `988053fd`，未合入 `mod`）
 
 - **紧凑首页分组卡片几何（`SidebarSurfaces.swift`、`ContentView+SectionHeaders.swift`、`SessionListRows.swift`、`NativeAccordionList.swift`）**：

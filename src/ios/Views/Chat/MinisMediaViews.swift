@@ -856,7 +856,7 @@ struct MinisImageFilePreviewView: View {
                     Image(systemName: "xmark")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(ChatColors.primaryText)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 40)
                         .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                 }
                 .padding(.horizontal)

@@ -259,7 +259,7 @@ struct MinisVideoFullscreenPlayer: View {
                             Image(systemName: "xmark")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(ChatColors.primaryText)
-                                .frame(width: 44, height: 44)
+                                .frame(width: 40, height: 40)
                                 .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                         }
 
@@ -273,7 +273,7 @@ struct MinisVideoFullscreenPlayer: View {
                                 Image(systemName: "pip.enter")
                                     .font(.body.weight(.semibold))
                                     .foregroundStyle(ChatColors.primaryText)
-                                    .frame(width: 44, height: 44)
+                                    .frame(width: 40, height: 40)
                                     .contentShape(Circle())
                                     .background(.ultraThinMaterial, in: Circle())
                             }
@@ -300,7 +300,7 @@ struct MinisVideoFullscreenPlayer: View {
                             }
                             .font(.body.weight(.semibold))
                             .foregroundStyle(ChatColors.primaryText)
-                            .frame(width: 44, height: 44)
+                            .frame(width: 40, height: 40)
                             .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                         }
                         .disabled(saveStatus == .saving || saveStatus == .saved)
@@ -312,7 +312,7 @@ struct MinisVideoFullscreenPlayer: View {
                                 .offset(y: -1)
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(ChatColors.primaryText)
-                                .frame(width: 44, height: 44)
+                                .frame(width: 40, height: 40)
                                 .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                         }
                     }

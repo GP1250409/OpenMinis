@@ -13,7 +13,7 @@ enum SidebarTopSearchMetrics {
     }
 
     nonisolated static let defaultsKey = "sidebarTopSearchBarEnabled"
-    static let barHeight: CGFloat = 44.0
+    static let barHeight: CGFloat = 40.0
     /// Matches `.searchable` top capsule gap (`NagramGroupedListStyler.searchBarTopCapsuleGap = 14pt`)
     /// so Home's top search bar breathes evenly below `⚙️` / `>_` capsules.
     static let topPadding: CGFloat = 14.0
@@ -231,7 +231,8 @@ struct SidebarTopSearchBar: View {
                     .modifier(
                         LiquidGlassNavBarIconChrome(
                             diameter: SidebarTopSearchMetrics.barHeight,
-                            shadowPolicy: .noneInLightMode
+                            shadowPolicy: .noneInLightMode,
+                            alignsToNavSlotEdge: false
                         )
                     )
             }

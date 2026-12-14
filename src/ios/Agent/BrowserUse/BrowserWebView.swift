@@ -279,7 +279,7 @@ struct BrowserReaderScrollFold {
 /// Shared reader dimensions and pure address routing. The overlays do not set
 /// `.safeAreaInset` or change the layout of the managed WKWebView.
 enum BrowserReaderChrome {
-    static let controlSize: CGFloat = 44
+    static let controlSize: CGFloat = 40
     static let compactControlHeight: CGFloat = 30
     static let horizontalPadding: CGFloat = 16
     static let topPadding: CGFloat = 8

@@ -381,7 +381,7 @@ struct MessageImageGallery: View {
                 }
                 .font(.body.weight(.semibold))
                 .foregroundStyle(ChatColors.primaryText)
-                .frame(width: 44, height: 44)
+                .frame(width: 40, height: 40)
                 .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
             .disabled(saveStatus != .idle || currentImage == nil)
@@ -419,7 +419,7 @@ struct MessageImageGallery: View {
         Image(systemName: name)
             .font(.body.weight(.semibold))
             .foregroundStyle(tint ?? ChatColors.primaryText)
-            .frame(width: 44, height: 44)
+            .frame(width: 40, height: 40)
             .modifier(LiquidGlassFloatingSurface(shape: Circle()))
     }
 

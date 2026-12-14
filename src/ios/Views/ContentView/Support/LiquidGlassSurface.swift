@@ -561,8 +561,12 @@ struct LiquidGlassReaderBarSurface: View {
 // MARK: - Top Navigation Bar Glass Chrome (iOS < 26)
 
 enum LiquidGlassNavBarMetrics {
-    /// Shared diameter for the home settings/tools circles and the chat bar.
-    static let toolbarCapsuleDiameter: CGFloat = 44
+    /// Retained layout/interaction slot inside UIKit `UINavigationBar` so leading
+    /// and trailing capsules keep their exact screen-edge margins (`16pt`).
+    static let navSlotDiameter: CGFloat = 44
+
+    /// Shared diameter for the home settings/tools circles, chat bar, and nav pills.
+    static let toolbarCapsuleDiameter: CGFloat = 40
 
     /// Height/diameter of all three capsules in the compact glass chat bar.
     static let chatCapsuleHeight = toolbarCapsuleDiameter
@@ -617,16 +621,25 @@ enum LiquidGlassNavBarShadowPolicy {
 
 /// Wraps a top navigation bar icon button in a Liquid Glass circle on
 /// iOS < 26 when `liquidGlassLegacyEnabled` is ON. No-op on iOS 26+ or when OFF.
-/// Defaults to `44pt` (`LiquidGlassNavBarMetrics.toolbarCapsuleDiameter`) so every
-/// nav bar circular capsule matches Nagram-iOS and the home/chat/browser bars 1:1.
+/// Defaults to `40pt` (`LiquidGlassNavBarMetrics.toolbarCapsuleDiameter`) while
+/// preserving the `44pt` bar slot's outer screen-edge margin when hosted inside
+/// a `UINavigationBar`.
 struct LiquidGlassNavBarIconChrome: ViewModifier {
     var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
     var shadowPolicy: LiquidGlassNavBarShadowPolicy = .standard
     var foregroundTint: Color? = nil
+    var alignsToNavSlotEdge: Bool = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @State private var navEdgeOffsetX: CGFloat = 0
+
+    private var usesNavSlotAlignment: Bool {
+        alignsToNavSlotEdge
+            && diameter == LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+            && LiquidGlassNavBarMetrics.navSlotDiameter > diameter
+    }
 
     func body(content: Content) -> some View {
         let _ = chatThemeId
@@ -634,17 +647,102 @@ struct LiquidGlassNavBarIconChrome: ViewModifier {
         if #available(iOS 26.0, *) {
             erased
         } else if glassEnabled {
-            erased
+            let circle = erased
                 .foregroundStyle(foregroundTint ?? Color(NagramOpticsThemeBridge.primaryTextColor()))
                 .opacity(isEnabled ? 1.0 : 0.38)
                 .frame(width: diameter, height: diameter)
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .navBarButton,
                                            showsShadow: shadowPolicy.showsShadow(in: colorScheme)))
                 .contentShape(Circle())
-                .nagramTouchEffect(enabled: isEnabled)
+            if usesNavSlotAlignment {
+                let slot = LiquidGlassNavBarMetrics.navSlotDiameter
+                circle
+                    .offset(x: navEdgeOffsetX)
+                    .frame(width: slot, height: slot)
+                    .contentShape(Rectangle())
+                    .background {
+                        NagramNavEdgeSlotProbe(diameter: diameter, slotDiameter: slot) { offset in
+                            navEdgeOffsetX = offset
+                        }
+                    }
+                    .nagramTouchEffect(enabled: isEnabled)
+            } else {
+                circle
+                    .nagramTouchEffect(enabled: isEnabled)
+            }
         } else {
             erased
         }
+    }
+}
+
+@MainActor
+private struct NagramNavEdgeSlotProbe: UIViewRepresentable {
+    let diameter: CGFloat
+    let slotDiameter: CGFloat
+    let onOffsetChange: (CGFloat) -> Void
+
+    final class ProbeView: UIView {
+        var diameter: CGFloat = 40
+        var slotDiameter: CGFloat = 44
+        var onOffsetChange: ((CGFloat) -> Void)?
+        private var lastOffset: CGFloat?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        func report() {
+            guard window != nil else { return }
+            var current: UIView? = superview
+            var navBar: UINavigationBar?
+            var depth = 0
+            while let view = current, depth < 14 {
+                if let bar = view as? UINavigationBar {
+                    navBar = bar
+                    break
+                }
+                current = view.superview
+                depth += 1
+            }
+            let offset: CGFloat
+            if let navBar {
+                let delta = max(0, (slotDiameter - diameter) * 0.5)
+                let midX = convert(bounds, to: navBar).midX
+                offset = midX < navBar.bounds.midX ? -delta : delta
+            } else {
+                offset = 0
+            }
+            guard lastOffset.map({ abs($0 - offset) > 0.1 }) ?? true else { return }
+            lastOffset = offset
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil, self.lastOffset == offset else { return }
+                self.onOffsetChange?(offset)
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView(frame: .zero)
+        view.diameter = diameter
+        view.slotDiameter = slotDiameter
+        view.onOffsetChange = onOffsetChange
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        uiView.diameter = diameter
+        uiView.slotDiameter = slotDiameter
+        uiView.onOffsetChange = onOffsetChange
+        uiView.report()
     }
 }
 
@@ -663,6 +761,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
     }
 
     let icon: Icon
+    var leading: Bool = false
     var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
     var suppressesShadowInLightMode: Bool = true
     var usesWallpaperTint: Bool = false
@@ -676,6 +775,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         private var highlightRecognizer: NagramHighlightGestureRecognizer?
         private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
         var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+        var leading: Bool = false
         var onTap: ((UIView) -> Void)?
 
         override init(frame: CGRect) {
@@ -727,6 +827,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
 
         func configure(
             icon: Icon,
+            leading: Bool,
             diameter: CGFloat,
             suppressesShadowInLightMode: Bool,
             usesWallpaperTint: Bool,
@@ -738,6 +839,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
                 self.diameter = diameter
                 invalidateIntrinsicContentSize()
             }
+            self.leading = leading
             glassView.suppressesShadowInLightMode = suppressesShadowInLightMode
             glassView.usesWallpaperTint = usesWallpaperTint
             switch icon {
@@ -772,7 +874,8 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         }
 
         override var intrinsicContentSize: CGSize {
-            CGSize(width: diameter, height: diameter)
+            let slot = max(diameter, LiquidGlassNavBarMetrics.navSlotDiameter)
+            return CGSize(width: slot, height: slot)
         }
 
         override func didMoveToWindow() {
@@ -786,8 +889,14 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         override func layoutSubviews() {
             super.layoutSubviews()
             unclipNavBarAncestors()
-            glassView.frame = bounds
-            iconView.frame = bounds
+            let d = min(diameter, bounds.width, bounds.height)
+            let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let isLeft = leading != rtl
+            let x = isLeft ? 0.0 : (bounds.width - d)
+            let y = (bounds.height - d) * 0.5
+            let face = CGRect(x: x, y: y, width: d, height: d)
+            glassView.frame = face
+            iconView.frame = face
         }
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -801,9 +910,11 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> CapsuleButton {
-        let button = CapsuleButton(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
+        let slot = max(diameter, LiquidGlassNavBarMetrics.navSlotDiameter)
+        let button = CapsuleButton(frame: CGRect(x: 0, y: 0, width: slot, height: slot))
         button.configure(
             icon: icon,
+            leading: leading,
             diameter: diameter,
             suppressesShadowInLightMode: suppressesShadowInLightMode,
             usesWallpaperTint: usesWallpaperTint,
@@ -817,6 +928,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
     func updateUIView(_ uiView: CapsuleButton, context: Context) {
         uiView.configure(
             icon: icon,
+            leading: leading,
             diameter: diameter,
             suppressesShadowInLightMode: suppressesShadowInLightMode,
             usesWallpaperTint: usesWallpaperTint,

@@ -6598,7 +6598,15 @@ final class NagramMainNavPlatterCoordinator {
         guard homeSettingsTapTarget == nil, currentHomeSettingsEndpoint(in: nav) != nil,
               let gear = cachedHomeSlots.first(where: { $0.identifier == "home.nav.settings" }),
               let window = nav.view.window else { return }
-        let frame = nav.view.convert(gear.frameInNav, to: window)
+        let slot = LiquidGlassNavBarMetrics.navSlotDiameter
+        let isRTL = nav.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let slotRect = CGRect(
+            x: isRTL ? (gear.frameInNav.maxX - slot) : gear.frameInNav.minX,
+            y: gear.frameInNav.midY - slot * 0.5,
+            width: slot,
+            height: slot
+        )
+        let frame = nav.view.convert(slotRect, to: window)
         guard !frame.isEmpty, window.bounds.contains(frame) else { return }
         let target = NagramHomeSettingsTapTarget(frame: frame)
         target.shouldReceiveTouch = { [weak self, weak nav, weak target] point, event in
@@ -7377,12 +7385,13 @@ final class NagramMainNavPlatterCoordinator {
             if width > 100.0 {
                 let safeTop = restingSafeTop(in: nav)
                 let d = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+                let slot = LiquidGlassNavBarMetrics.navSlotDiameter
                 let isRTL = nav.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
                 let sideInset: CGFloat = 16.0
                 let leadX = isRTL ? (width - sideInset - d) : sideInset
                 let trailX = isRTL ? sideInset : (width - sideInset - d)
-                let y = safeTop
-                rowFrame = CGRect(x: 0, y: safeTop, width: width, height: max(44.0, d))
+                let y = safeTop + (slot - d) * 0.5
+                rowFrame = CGRect(x: 0, y: safeTop, width: width, height: max(slot, d))
                 let leadFrame = CGRect(x: leadX, y: y, width: d, height: d)
                 let trailFrame = CGRect(x: trailX, y: y, width: d, height: d)
                 slots[.leading] = NagramSettingsPlatterTransitionView.SideSlot(
@@ -7579,7 +7588,7 @@ final class NagramMainNavPlatterCoordinator {
     private func makeHomeGlyphContentView(identifier: String, size: CGSize) -> UIView {
         switch identifier {
         case "home.nav.settings":
-            return makeSymbolContentView(systemName: "gear", pointSize: 16, weight: .medium, size: size)
+            return makeSymbolContentView(systemName: "gear", pointSize: 19.5, weight: .medium, size: size)
         case "home.nav.alarms":
             return makeSymbolContentView(systemName: "alarm", pointSize: 15, weight: .medium, size: size)
         case "home.nav.tools":

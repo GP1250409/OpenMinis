@@ -1421,8 +1421,8 @@ enum NagramGroupedListStyler {
     /// pill never crowds `<`, sort, or `+` circles even inside UIKit's 52pt
     /// `_UINavigationBarSearchContainer`), `+6pt` search loupe leading inset
     /// (~14–16pt from left rim), and `8pt` gap before the `44×44pt` `×` glass pill.
-    static let searchFieldTargetHeight: CGFloat = 44.0
-    static let searchFieldCornerRadius: CGFloat = 22.0
+    static let searchFieldTargetHeight: CGFloat = 40.0
+    static let searchFieldCornerRadius: CGFloat = 20.0
     static let searchBarTopCapsuleGap: CGFloat = 14.0
     /// Extra `contentInset.top` applied to `.searchable` SwiftUI lists so the
     /// `6pt` bottom overhang of our `44pt` pill inside UIKit's `52pt` search
@@ -1437,7 +1437,7 @@ enum NagramGroupedListStyler {
     static let searchIconHorizontalOffset: CGFloat = 6.0
     static let searchTextHorizontalOffset: CGFloat = 4.0
     static let searchClearHorizontalOffset: CGFloat = -4.0
-    static let searchCancelCapsuleDiameter: CGFloat = 44.0
+    static let searchCancelCapsuleDiameter: CGFloat = 40.0
     static let searchCancelGap: CGFloat = 8.0
     private static var isStylingSearchBar = false
 
@@ -1813,7 +1813,7 @@ enum NagramGroupedListStyler {
         if original { return true }
         if #available(iOS 26.0, *) { return false }
         guard LiquidGlassLegacySettings.isEnabledNow else { return false }
-        guard !searchBar.isHidden, searchBar.alpha > 0.05, searchBar.bounds.height >= 44.0 else {
+        guard !searchBar.isHidden, searchBar.alpha > 0.05, searchBar.bounds.height >= 40.0 else {
             return false
         }
         let fieldRect = searchBar.searchTextField.convert(searchBar.searchTextField.bounds, to: searchBar)
@@ -1986,7 +1986,7 @@ enum NagramGroupedListStyler {
                           !contentView.isHidden,
                           contentView.alpha > 0.05,
                           contentView.frame.height > 1.0 {
-                    let capsuleBottomInNavBar = contentView.frame.midY + 22.0
+                    let capsuleBottomInNavBar = contentView.frame.midY + LiquidGlassNavBarMetrics.toolbarCapsuleDiameter * 0.5
                     let capsuleBottomInSearchBar = searchBar.convert(
                         CGPoint(x: 0, y: capsuleBottomInNavBar),
                         from: navBar

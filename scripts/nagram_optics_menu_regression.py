@@ -421,8 +421,8 @@ def check_wiring_contracts():
          and 'styleSearchBarIfNeeded' in grouped_list
          and 'styleSearchTextFieldIfNeeded' in grouped_list
          and 'restoreSearchBarIfNeeded' in grouped_list
-         and 'searchFieldTargetHeight: CGFloat = 44.0' in grouped_list
-         and 'searchFieldCornerRadius: CGFloat = 22.0' in grouped_list
+         and 'searchFieldTargetHeight: CGFloat = 40.0' in grouped_list
+         and 'searchFieldCornerRadius: CGFloat = 20.0' in grouped_list
          and 'searchBarTopCapsuleGap: CGFloat = 14.0' in grouped_list
          and 'searchBarExpandedHeight: CGFloat = 60.0' in grouped_list
          and 'searchIconHorizontalOffset: CGFloat = 6.0' in grouped_list

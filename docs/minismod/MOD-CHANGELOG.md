@@ -119,6 +119,24 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · 全站 44pt 胶囊/圆形/分组方块统一收紧至 40pt 并保持外缘屏距与齿轮等径（`mod-nagram-composer-focus-20261213`，父 `136f9904`，未合入正式 `mod`）
+
+- **改动目标**：在 `136f9904` 基线上将全站 `44pt` 顶部胶囊/圆形按钮、搜索栏胶囊与关闭圆、媒体/浏览器顶部圆形菜单、首页会话头像圆及分组圆角正方形统一改为 `40pt`，同时严格保持左右外缘控件距屏幕边缘的当前距离不变，并将首页左上角设置齿轮放大至与右上角 `>_` 圆圈外径一致（`22pt`）。
+- **核心改动**：
+  - **导航栏胶囊与屏缘锁定**（`LiquidGlassSurface.swift`、`ContentView+SidebarToolbar.swift`、`NagramSettingsChrome.swift`、`ChatFixedChromeHost.swift`、`ChatToolbarHost.swift`）：
+    - `LiquidGlassNavBarMetrics` 保留 `navSlotDiameter = 44`，将 `toolbarCapsuleDiameter` 与 `chatCapsuleHeight` 改为 `40`；
+    - `NagramNavBarIconCapsuleButton` 新增 `leading` 靠边对齐（`44pt` 槽内将 `40pt` 圆贴齐左缘或右缘，`16pt` 屏距不变，点击热区维持 `44pt`）；`LiquidGlassNavBarIconChrome` 新增 `alignsToNavSlotEdge` + `NagramNavEdgeSlotProbe`，在 `UINavigationBar` 内保持 `40pt` 视觉圆贴齐 `44pt` 槽外缘（`16pt` 屏距不变）；
+    - `NagramSettingsBackCapsuleButton`、`NagramSettingsTrailingHostView`（`16pt` 侧边距）、`ChatLegacyGlassNavBar` / `NagramChatFixedChromeRow`（`12pt` 侧边距）同步为 `40pt` 且外缘屏距不变，并同步更新 `NagramMainNavPlatterCoordinator` 过渡快照与 `installHomeSettingsTapTarget`；
+    - 首页左上角 `gear` 在 `ContentView+SidebarToolbar.swift` 与 `NagramSettingsChrome.makeHomeGlyphContentView` 中统一从 `16pt` 调至 `19.5pt`（可视直径 `22pt`，与 `TerminalCircle` 24pt×92% = `22.08pt` 一致）。
+  - **搜索栏与媒体/浏览器顶部圆形菜单**（`SidebarNavigationChrome.swift`、`NagramGroupedListStyle.swift`、`ImagePreview.swift`、`MessageImageGallery.swift`、`VideoPlayer.swift`、`AudioPreview.swift`、`MinisMediaViews.swift`、`BrowserWebView.swift`、`BrowserSheetView.swift`、`WebPreviewSheet.swift`、`FloatingDocumentContent.swift`、`SessionEditSheet.swift`、`ScheduledTaskDetailView.swift`）：
+    - `SidebarTopSearchMetrics.barHeight = 40.0`（取消圆显式设 `alignsToNavSlotEdge: false`，保持 `16pt` 侧边距）、`NagramGroupedListStyle` 搜索栏高 `40.0` / 圆角 `20.0` / 关闭圆 `40.0`（联动 `capsuleBottomInNavBar` 与 `16pt` 侧边距不变）；
+    - 图片预览（`ImagePreview` / `MessageImageGallery` / `MinisMediaViews`）、视频/音频播放器顶栏圆按钮、浏览器 `BrowserReaderChrome.controlSize`（`40pt`）与全屏退出圆、`WebPreviewSheet` 更多圆、QuickLook 浮窗按钮、会话分类圆及定时任务头圆统一为 `40×40pt`，保留原有 `.padding(.horizontal)` 外边距不变。
+  - **首页会话圆与分组圆角正方形**（`SidebarSurfaces.swift`、`SessionRow.swift`）：
+    - `CompactSidebarRowMetrics.icon = 40`、`folderCardCornerRadius = 15`（`48pt` 卡高 / `52pt` header / `56pt` 步距，保留 `folderSideInset = 12 + folderContentInset = 4 = 16pt` 图标左缘网格与 `10pt` 右内边距）；
+    - `FolderComposedIcon` 默认 `diameter = 40`（等比缩放内圆角至 `10.91pt` 与内部四宫格及 `FolderLoadingBorder`）；`SessionRow` 与 `RemoteSessionRow` 头像圆改为 `40×40pt`，运行/挂起环内收为 `38×38pt`（外框 `40×40pt`）。
+  - **文档与回归测试同步**：同步更新 `FolderAppearanceTests.swift`、`GroupedListCornerTests.swift`、`browser_reader_chrome_regression.py`、`nagram_optics_menu_regression.py`、`minismod_accordion_regression.py` 及三份文档。
+- **验证状态**：全部 18 份改动 Swift 文件与 2 份测试 Swift 文件通过 Swift 5 & 6 解析；`bundle_identity_check`（4/14）、`nagram_optics_menu_regression`（118/1163/838）、`browser_reader_chrome_regression`（436）、`sidebar_recent_regression --source-only`（56）、`composer_focus_handoff_regression`、`pinned_motion_regression`、`chat_keyboard_viewport_regression`、`chat_swipe_back_regression`、`home_settings_swipe_regression`、`statusbar_scroll_regression`、`streaming_resume_regression`（70/30）、`IOS16PropertyListMitigationTests`（9/9）、`40pt` 实编几何验算、`fixed_pop`、`home_settings_tap`、`chat_back_reliability`、`git diff --check` 全通过；推至 `mod-nagram-composer-focus-20261213` 并触发 `build-ios.yml`（`scope=full`、`macos-latest`）。
+
 ### 2026-12-14 · 恢复分组卡片原 52pt 行高与 16pt 同心圆角（保留全部近期修复，`mod-nagram-composer-focus-20261213`，父 `988053fd`，未合入正式 `mod`）
 
 - **改动原因**：`988053fd`（56pt / 18pt 方案 A，Run `49169879766` 全量绿包）构建完成后，用户要求再出一版**行高保持 52pt 不变**的对照/回归版本，保留 `56a26c23`（最近分组防闪现 + 用量页 40pt 玻璃分段与非默认主题对比度）、`75b45a6b`（iOS 16 CoreAnimation 流动边框）以及 `AccordionTestApp.swift` 替身修复与 `folderCardCornerRadius` 统一常量架构。

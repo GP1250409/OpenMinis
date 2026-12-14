@@ -531,12 +531,13 @@ private struct SidebarSettingsCapsuleButton: View {
         if #available(iOS 26.0, *) {
             Button(action: onTap) {
                 Image(systemName: "gear")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.system(size: 19.5, weight: .medium))
             }
             .buttonStyle(.plain)
         } else if liquidGlassEnabled {
             NagramNavBarIconCapsuleButton(
-                icon: .symbol(name: "gear", pointSize: 16, weight: .medium),
+                icon: .symbol(name: "gear", pointSize: 19.5, weight: .medium),
+                leading: true,
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                 suppressesShadowInLightMode: true,
                 accessibilityId: "home.nav.settings",
@@ -544,13 +545,13 @@ private struct SidebarSettingsCapsuleButton: View {
                 onTap: { _ in onTap() }
             )
             .frame(
-                width: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
-                height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+                width: LiquidGlassNavBarMetrics.navSlotDiameter,
+                height: LiquidGlassNavBarMetrics.navSlotDiameter
             )
         } else {
             Button(action: onTap) {
                 Image(systemName: "gear")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.system(size: 19.5, weight: .medium))
             }
             .buttonStyle(.plain)
         }
@@ -577,8 +578,8 @@ private struct SidebarAlarmCapsuleButton: View {
                 onTap: { _ in onTap() }
             )
             .frame(
-                width: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
-                height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+                width: LiquidGlassNavBarMetrics.navSlotDiameter,
+                height: LiquidGlassNavBarMetrics.navSlotDiameter
             )
         } else {
             Button(action: onTap) {
@@ -616,8 +617,8 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
                 }
             )
             .frame(
-                width: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
-                height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+                width: LiquidGlassNavBarMetrics.navSlotDiameter,
+                height: LiquidGlassNavBarMetrics.navSlotDiameter
             )
             .accessibilityIdentifier("home.nav.tools")
         } else {

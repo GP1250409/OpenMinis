@@ -1196,7 +1196,7 @@ private struct WebPreviewFloatingMenuButton: View {
         Image(systemName: "ellipsis")
             .font(.system(size: 18, weight: .semibold))
             .foregroundStyle(Color(UIColor.label))
-            .frame(width: 44, height: 44)
+            .frame(width: 40, height: 40)
             .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
             .contentShape(Circle())
     }
@@ -1252,7 +1252,7 @@ private struct WebPreviewFloatingMenuButton: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
+                .frame(width: 40, height: 40)
                 .background(Circle().fill(.ultraThinMaterial))
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.28), radius: 12, y: 4)

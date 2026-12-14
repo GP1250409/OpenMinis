@@ -372,8 +372,8 @@ extension AccordionTestApp {
         if let btn = persistentButtons.first {
             check(!btn.isHidden && btn.alpha > 0.99,
                   "persistent < glass back capsule is visible at depth >= 2")
-            check(abs(btn.bounds.width - 44.0) < 0.5 && abs(btn.bounds.height - 44.0) < 0.5,
-                  "persistent back capsule matches Nagram 44x44pt nav chrome diameter")
+            check(abs(btn.bounds.width - 40.0) < 0.5 && abs(btn.bounds.height - 40.0) < 0.5,
+                  "persistent back capsule matches Nagram 40x40pt nav chrome diameter")
         }
 
         // Push depth 3 -> verify the EXACT SAME persistent `<` button instance stays
@@ -425,19 +425,19 @@ extension AccordionTestApp {
         check(fittedSearchSize.height >= 59.5,
               "UISearchBar expands height to >= 60pt (Nagram NavigationBarSearchContentNode.nominalHeight)")
         if let bgImg = testSearchBar.searchFieldBackgroundImage(for: .normal) {
-            check(abs(bgImg.size.height - 44.0) < 0.5,
-                  "UISearchBar applies Nagram 44pt-tall stretchable capsule searchFieldBackgroundImage")
+            check(abs(bgImg.size.height - 40.0) < 0.5,
+                  "UISearchBar applies Nagram 40pt-tall stretchable capsule searchFieldBackgroundImage")
         } else {
-            check(false, "UISearchBar applies Nagram 44pt-tall stretchable capsule searchFieldBackgroundImage")
+            check(false, "UISearchBar applies Nagram 40pt-tall stretchable capsule searchFieldBackgroundImage")
         }
         check(testSearchBar.positionAdjustment(for: .search).horizontal >= 5.5,
-              "UISearchBar shifts magnifying glass right inside 22pt capsule radius")
+              "UISearchBar shifts magnifying glass right inside 20pt capsule radius")
         let tfHeight = testSearchBar.searchTextField.bounds.height
         if tfHeight > 1 {
-            check(abs(tfHeight - 44.0) < 0.75
-                  && abs(testSearchBar.searchTextField.layer.cornerRadius - 22.0) < 0.75
+            check(abs(tfHeight - 40.0) < 0.75
+                  && abs(testSearchBar.searchTextField.layer.cornerRadius - 20.0) < 0.75
                   && testSearchBar.searchTextField.layer.cornerCurve == .circular,
-                  "UISearchTextField renders at Nagram 44pt height with 22pt full circular capsule corner radius when Liquid Glass is ON")
+                  "UISearchTextField renders at Nagram 40pt height with 20pt full circular capsule corner radius when Liquid Glass is ON")
         }
         if let backBtn = nav.navigationBar.subviews.compactMap({ $0 as? NagramSettingsBackCapsuleButton }).first {
             let backFrameInNav = backBtn.convert(backBtn.bounds, to: nav.navigationBar)
@@ -482,10 +482,10 @@ extension AccordionTestApp {
         print("SEARCH_CANCEL_CHECK btn=\(String(describing: foundCancelBtn)) overlayFrame=\(String(describing: foundCancelOverlay?.frame)) titleHidden=\(String(describing: foundCancelBtn?.titleLabel?.isHidden)) titleAlpha=\(String(describing: foundCancelBtn?.titleLabel?.alpha))")
         fflush(stdout)
         check(foundCancelBtn != nil && foundCancelOverlay != nil
-              && abs((foundCancelOverlay?.bounds.width ?? 0) - 44.0) < 0.75
-              && abs((foundCancelOverlay?.bounds.height ?? 0) - 44.0) < 0.75
+              && abs((foundCancelOverlay?.bounds.width ?? 0) - 40.0) < 0.75
+              && abs((foundCancelOverlay?.bounds.height ?? 0) - 40.0) < 0.75
               && ((foundCancelBtn?.titleLabel?.isHidden ?? true) || (foundCancelBtn?.titleLabel?.alpha ?? 0) < 0.05),
-              "active UISearchBar replaces Cancel text with 44x44pt circular Liquid Glass xmark overlay and hides blue title")
+              "active UISearchBar replaces Cancel text with 40x40pt circular Liquid Glass xmark overlay and hides blue title")
         testSearchBar.setShowsCancelButton(false, animated: false)
         testSearchBar.setNeedsLayout()
         testSearchBar.layoutIfNeeded()
@@ -575,6 +575,6 @@ extension AccordionTestApp {
         check(host.presentedViewController == nil && didFireDismissCallback,
               "NagramHorizontalSlideAnimator dismisses Settings cover left-to-right cleanly and invokes onDidDismiss")
         coverDelegate.detach()
-        print("SETTINGS_BACK_CAPSULE_UIKIT_PASS diameter=44"); fflush(stdout)
+        print("SETTINGS_BACK_CAPSULE_UIKIT_PASS diameter=40"); fflush(stdout)
     }
 }

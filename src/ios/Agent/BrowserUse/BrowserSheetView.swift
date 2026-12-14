@@ -959,7 +959,7 @@ private struct BrowserFullscreenPage: View {
                 Image(systemName: "arrow.down.right.and.arrow.up.left")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 40, height: 40)
                     .background(Circle().fill(.ultraThinMaterial))
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
                     .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
