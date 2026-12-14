@@ -119,6 +119,12 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · 修复 `home_settings_swipe_regression.py` 替身缺 `CAFrameRateRange` 致 CI 编译失败（`mod-glass-tint-120hz-20261214`，父 `b1ce43fc`，未合入正式 `mod`）
+
+- **问题根因**：Run `49200184432`（`b1ce43fc`）中前面全部 Xcode/Simulator 回归均通过，仅在 `MOD UIKit regression tests` 执行 `scripts/home_settings_swipe_regression.py` 时失败——该脚本切片编译 `ChatSwipeBackDriver`，其内置极简 `CADisplayLink` 替身缺少 `preferredFrameRateRange` 属性且未定义 `CAFrameRateRange`。
+- **修复改动**：`scripts/home_settings_swipe_regression.py` 替身补齐 `struct CAFrameRateRange: Equatable` 与 `CADisplayLink.preferredFrameRateRange`。
+- **验证状态**：本地实跑 `home_settings_swipe_regression.py`（`HOME_SETTINGS_DRAG_LIFECYCLE_PASS checks=17`）、`nagram_optics_menu_regression.py`（8/118/7/1163/838）、`bundle_identity_check.py`（4/14）、`chat_swipe_back_regression.py --source-only`（79/86）、`toolgroup_accordion_regression.py`（48/27/284）、`chat_back_reliability_regression.py`（15）及 `git diff --check` 全通过；已推远端重跑 `build-ios.yml`（`scope=full`、`macos-latest`）。
+
 ### 2026-12-14 · 启用 120Hz ProMotion + 自定义 Liquid Glass 色调强度（0%–100%）+ 移除虹彩微光胶囊（`mod-glass-tint-120hz-20261214`，父 `136f9904`，未合入正式 `mod`）
 
 - **改动原因**：基于 `136f9904`（原 52pt / 16pt 分组卡片高度基线），按用户要求补齐三项改动：① 为 ProMotion 机型（iPhone 13 Pro 等）解锁自定义 `CADisplayLink` / CoreAnimation 120Hz 渲染上限；② 在 iOS 16–25 外观设置中接入 Nagram 同款 `Liquid Glass`（`跟随系统` / `自定义`）与 `色调强度`（`0%–100%` 滑块，0% 澄澈透明玻璃）；③ 彻底移除原「虹彩微光胶囊」开关及渲染层。
