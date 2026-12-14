@@ -76,6 +76,9 @@ struct NavBarStyleModifier: ViewModifier {
     /// compact iOS 16–18 system navigation bar. Kept `false` on
     /// `HelperTranscriptPage` so its native navigation bar stays visible.
     var usesCustomLegacyGlassBar: Bool = false
+    /// Total height measured inside `.safeAreaInset(edge: .top)` (capsule slot + any
+    /// top banners such as scheduled task, in-chat search, or error banners).
+    var topChromeHeight: CGFloat = 0
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
@@ -111,7 +114,8 @@ struct NavBarStyleModifier: ViewModifier {
                         ChatLegacyTopEdgeBlurVeil(
                             backgroundColor: ChatColors.background,
                             isCompactCustomBar: horizontalSizeClass == .compact,
-                            reduceTransparency: reduceTransparency
+                            reduceTransparency: reduceTransparency,
+                            topChromeHeight: topChromeHeight
                         )
                     }
                 }
@@ -164,21 +168,30 @@ private struct ChatLegacyTopEdgeBlurVeil: View {
     let backgroundColor: Color
     let isCompactCustomBar: Bool
     let reduceTransparency: Bool
+    let topChromeHeight: CGFloat
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
     @State private var topSafeArea: CGFloat = Self.currentWindowTopInset()
 
     /// Matches Nagram `ChatControllerNode` visual proportion (`veilHeight = topSafeArea + 84`
-    /// with `blurHeight = veilHeight - 24`, `maxBlurRadius = 1.0`, and 90-stop 80pt LUT).
+    /// for 44pt capsules / `+ 80` for 40pt capsules, keeping `36pt` below the capsule row
+    /// when there are no banners, extending dynamically beneath any active `topBanners`,
+    /// and enforcing Nagram's `100pt` minimum floor with `blurHeight = veilHeight - 24`,
+    /// `maxBlurRadius = 1.0`, and full 80pt 90-stop LUT).
     private var veilHeight: CGFloat {
-        let barAndFeather: CGFloat = isCompactCustomBar
+        let baseBarAndFeather: CGFloat = isCompactCustomBar
             ? (LiquidGlassNavBarMetrics.chatCapsuleHeight + 40)
             : 74
-        return topSafeArea + barAndFeather
+        let extraBannerHeight: CGFloat = isCompactCustomBar
+            ? max(0, topChromeHeight - NagramChatFixedChromeMetrics.rowHeight)
+            : topChromeHeight
+        return max(100.0, topSafeArea + baseBarAndFeather + extraBannerHeight)
     }
 
     var body: some View {
         let _ = backgroundColor
         let _ = reduceTransparency
-        NagramChatEdgeEffect(edge: .top, featherHeight: 80, blur: true)
+        let _ = compact40ptEnabled
+        NagramChatEdgeEffect(edge: .top, featherHeight: 80, blur: true, trimsBlurFeather: false)
             .frame(height: veilHeight)
             .background {
                 WindowTopInsetProbe { next in

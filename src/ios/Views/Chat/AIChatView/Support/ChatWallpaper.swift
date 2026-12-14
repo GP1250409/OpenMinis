@@ -1008,6 +1008,9 @@ enum NagramOpticsBridgeInstaller {
         NagramOpticsThemeBridge.hasActiveWallpaper = {
             MainActor.assumeIsolated { ChatWallpaperStore.shared.hasActiveWallpaper }
         }
+        NagramOpticsThemeBridge.isCustomImageWallpaper = {
+            MainActor.assumeIsolated { ChatWallpaperStore.shared.isCustomActive }
+        }
         NagramOpticsThemeBridge.activeWallpaperImage = { size, isDark in
             MainActor.assumeIsolated { ChatWallpaperStore.shared.renderedWallpaperImage(size: size, isDark: isDark) }
         }
@@ -1094,6 +1097,7 @@ struct NagramChatEdgeEffect: UIViewRepresentable {
     let featherHeight: CGFloat
     let blur: Bool
     var usesChatWallpaper: Bool = true
+    var trimsBlurFeather: Bool = false
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @AppStorage(ChatThemeStore.key) private var chatThemeId: String = ""
     @Environment(\.colorScheme) private var colorScheme
@@ -1106,6 +1110,7 @@ struct NagramChatEdgeEffect: UIViewRepresentable {
         v.featherHeight = featherHeight
         v.blurEnabled = blur
         v.usesChatWallpaper = usesChatWallpaper
+        v.trimsBlurFeather = trimsBlurFeather
         v.solidColorProvider = { ChatColors.backgroundUIColor }
         v.refresh()
         return v
@@ -1124,6 +1129,7 @@ struct NagramChatEdgeEffect: UIViewRepresentable {
         uiView.featherHeight = featherHeight
         uiView.blurEnabled = blur
         uiView.usesChatWallpaper = usesChatWallpaper
+        uiView.trimsBlurFeather = trimsBlurFeather
         uiView.solidColorProvider = { ChatColors.backgroundUIColor }
         uiView.refresh()
     }

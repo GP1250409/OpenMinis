@@ -111,6 +111,7 @@ enum NagramOpticsThemeBridge {
     nonisolated(unsafe) static var borderColor: () -> UIColor = { .separator }
     nonisolated(unsafe) static var activeWallpaperImage: (_ size: CGSize, _ isDark: Bool) -> UIImage? = { _, _ in nil }
     nonisolated(unsafe) static var hasActiveWallpaper: () -> Bool = { false }
+    nonisolated(unsafe) static var isCustomImageWallpaper: () -> Bool = { false }
     nonisolated(unsafe) static var activeWallpaperTintColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var activeWallpaperCardColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var activeWallpaperBubbleColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
@@ -2041,6 +2042,10 @@ final class NagramEdgeEffectUIView: UIView {
     var featherHeight: CGFloat = 80.0 { didSet { refresh() } }
     var blurEnabled: Bool = true { didSet { refresh() } }
     var usesChatWallpaper: Bool = true { didSet { refresh() } }
+    /// Trims `4pt` off `variableBlur`'s feather height (`EdgeEffectView` convention for
+    /// non-chat nav/search veils). Set `false` for chat edge effects to match Nagram
+    /// `WallpaperEdgeEffectNodeImpl` (`constantHeight: edge.size`, full `80pt`).
+    var trimsBlurFeather: Bool = true { didSet { refresh() } }
     /// Optional alpha override for top solid-color veils (e.g., search-bar
     /// navigation bars where scrolled list rows should fade cleanly below the
     /// search capsule rather than bleeding behind search placeholder text).
@@ -2125,7 +2130,7 @@ final class NagramEdgeEffectUIView: UIView {
         if let vb = variableBlurView {
             let blurH = min(b.height, max(featherHeight, b.height - 24.0))
             let blurY: CGFloat = (edge == .bottom) ? (b.height - blurH) : 0.0
-            vb.featherHeight = max(1.0, featherHeight - 4.0)
+            vb.featherHeight = trimsBlurFeather ? max(1.0, featherHeight - 4.0) : max(1.0, featherHeight)
             vb.isBottom = (edge == .bottom)
             vb.frame = CGRect(x: 0, y: blurY, width: b.width, height: blurH)
             vb.layoutIfNeeded()
@@ -2181,8 +2186,10 @@ final class NagramEdgeEffectUIView: UIView {
             wallpaperCloneView.image = NagramOpticsThemeBridge.activeWallpaperImage(refSize, isDark)
             wallpaperCloneView.isHidden = false
             solidFillView.isHidden = true
-            // Match Nagram `ChatControllerNode` wallpaper edge-effect alpha (0.75).
-            maskedContainer.alpha = reduce ? 0.96 : 0.75
+            // Match Nagram `ChatControllerNode` wallpaper edge-effect alpha:
+            // `0.70` for image wallpapers (`.image`), `0.75` for preset gradient/pattern wallpapers.
+            let wallpaperAlpha: CGFloat = NagramOpticsThemeBridge.isCustomImageWallpaper() ? 0.70 : 0.75
+            maskedContainer.alpha = reduce ? 0.96 : wallpaperAlpha
         } else {
             wallpaperCloneView.image = nil
             wallpaperCloneView.isHidden = true
