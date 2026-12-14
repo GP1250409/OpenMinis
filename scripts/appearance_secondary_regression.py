@@ -230,9 +230,15 @@ final class ViewModelCache {
 }
 '''
 
+    glass_surface = (IOS / 'Views/ContentView/Support/LiquidGlassSurface.swift').read_text()
+    motion_start = glass_surface.index('enum NagramMotion {')
+    motion_end = glass_surface.index('\n}\n', motion_start) + 3
+    nagram_motion_src = glass_surface[motion_start:motion_end]
+
     harness_path = OUT / 'ProductionHarness.swift'
     harness_path.write_text(
         'import Charts\nimport Combine\nimport Foundation\nimport ObjectiveC.runtime\nimport SwiftUI\nimport UIKit\n\n'
+        + nagram_motion_src + '\n'
         + renderer + '\n'
         + settings_dest + '\n'
         + bridges + '\n'
