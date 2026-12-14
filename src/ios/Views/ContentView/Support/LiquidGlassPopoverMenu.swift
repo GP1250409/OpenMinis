@@ -411,6 +411,7 @@ private final class NagramContextMenuOverlayView: UIView {
         if liveAnchorView != nil && previewSnapshot == nil {
             let proxy = DisplayLinkProxy(target: self)
             let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             link.add(to: .main, forMode: .common)
             anchorDisplayLink = link
         }

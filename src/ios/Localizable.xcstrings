@@ -166029,6 +166029,29 @@
         }
       }
     },
+    "Tab Overview" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tab Overview"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签页总览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤頁總覽"
+          }
+        }
+      }
+    },
     "Tabs" : {
       "extractionState" : "manual",
       "localizations" : {

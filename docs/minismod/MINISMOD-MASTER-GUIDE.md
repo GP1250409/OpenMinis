@@ -4,6 +4,15 @@
 
 ---
 
+### 2026-12-14 · 浏览器 Tab Overview 液态玻璃适配 + 合入 `44694147`（120Hz ProMotion / 自定义玻璃色调强度 / 移除虹彩微光）（`mod-nagram-composer-focus-20261213`，父 `e99a7f65`，未合入 `mod`）
+
+- **浏览器 Tab Overview 液态玻璃适配与本地化（`BrowserSheetView.swift`、`Localizable.xcstrings`）**：
+  - `BrowserTabOverview` 挂载 `.modifier(LiquidGlassSheetChrome(installsTopFeather: true))`，左上 `+` 改为 `LiquidGlassNavBarIconChrome()` 圆形玻璃胶囊，右上 `Done` 改为 `LiquidGlassNavBarPillChrome()` 药丸玻璃胶囊，背景与 `BrowserTabCard` 占位底色/选中高亮同步兼容自定义 `appTheme`；`Localizable.xcstrings` 补齐 `"Tab Overview"`（简中「标签页总览」/ 繁中「標籤頁總覽」）。
+- **合入 `44694147`（含 `b1ce43fc`）功能与测试替身**：
+  - **120Hz ProMotion（`src/ios/Info.plist` + 6 处 `CADisplayLink`/`CAAnimation` 驱动）**：启用 `CADisableMinimumFrameDurationOnPhone = true`，并为 `NagramOptics.swift`、`ChatSwipeBackGesture.swift`、`NagramSendFlightAnimator.swift`、`NagramSettingsChrome.swift`、`ToolGroupAccordionFlight.swift`、`LiquidGlassPopoverMenu.swift` 声明 `preferredFrameRateRange = (60...120, preferred: 120)`，并同步 `scripts/home_settings_swipe_regression.py` 的 `CAFrameRateRange` 替身。
+  - **自定义 Liquid Glass 与色调强度（0%–100%）**：在「外观 → 液态玻璃」区（与「胶囊与图标尺寸」共存）提供 `Liquid Glass`（`跟随系统` / `自定义`，`nagramGlassTransparencyMode`）与 `色调强度` 0%–100% 滑块（`nagramGlassTransparencyPercent`、`NagramGlassTintStrengthDidChange`），`NagramGlassUIView` 与 `LiquidGlassSurface` 实时插值色彩矩阵、叠色透明度和模糊半径。
+  - **彻底移除虹彩微光胶囊**：清理 `NagramOptics.swift`、`LiquidGlassSurface.swift`、`ComposerSurface.swift` 与 `AppearanceSettingsView.swift` 全部 `iridescentCapsuleGlow` / `allowsIridescentGlow` 代码与开关。
+
 ### 2026-12-14 · 外观「胶囊与图标尺寸」44pt/40pt 联动切换 + 实机反馈多项精修（`mod-nagram-composer-focus-20261213`，父 `23526022`，未合入 `mod`）
 
 - **方案 B「胶囊与图标尺寸」全站联动切换（默认 `标准 (44pt)` ↔ `紧凑 (40pt)`）**：

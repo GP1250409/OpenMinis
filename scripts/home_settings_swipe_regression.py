@@ -38,10 +38,16 @@ struct TransitionContext: UIViewControllerContextTransitioning {}
 }
 @MainActor enum UIAccessibility { static var isReduceMotionEnabled = false }
 @MainActor func CACurrentMediaTime() -> CFTimeInterval { 10 }
+struct CAFrameRateRange: Equatable {
+    var minimum: Float
+    var maximum: Float
+    var preferred: Float?
+}
 @MainActor final class CADisplayLink {
     static var last: CADisplayLink?
     private var tick: ((CADisplayLink) -> Void)?
     var targetTimestamp: CFTimeInterval = 10
+    var preferredFrameRateRange = CAFrameRateRange(minimum: 0, maximum: 0, preferred: nil)
     init(callback: @escaping (CADisplayLink) -> Void) { tick = callback; Self.last = self }
     func invalidate() { tick = nil }
     func add(to: RunLoop, forMode: RunLoop.Mode) {}

@@ -2015,6 +2015,7 @@ struct BrowserTabOverview: View {
     let canEdit: Bool
     let onNewTab: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var appTheme
 
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
 
@@ -2035,7 +2036,7 @@ struct BrowserTabOverview: View {
                 }
                 .padding(16)
             }
-            .background(Color(UIColor.systemGroupedBackground))
+            .background(appTheme.isDefault ? Color(UIColor.systemGroupedBackground) : appTheme.pageBg)
             .navigationTitle(Text("Tabs"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2045,15 +2046,21 @@ struct BrowserTabOverview: View {
                         dismiss()
                     } label: {
                         Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
                     .disabled(!canEdit || pool.tabs.count >= BrowserTabPool.maxTabs)
                     .accessibilityLabel(Text("New Tab"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button { dismiss() } label: {
+                        Text("Done")
+                            .modifier(LiquidGlassNavBarPillChrome())
+                    }
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
     }
 }
 
@@ -2063,6 +2070,7 @@ private struct BrowserTabCard: View {
     let canClose: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         VStack(spacing: 6) {
@@ -2074,7 +2082,7 @@ private struct BrowserTabCard: View {
                             .scaledToFill()
                     } else {
                         ZStack {
-                            Color(UIColor.secondarySystemGroupedBackground)
+                            appTheme.isDefault ? Color(UIColor.secondarySystemGroupedBackground) : appTheme.secondaryBg
                             BrowserSiteIcon(urlString: manager.currentURL, size: 44)
                         }
                     }
@@ -2085,7 +2093,7 @@ private struct BrowserTabCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(isSelected ? Color.accentColor : Color.primary.opacity(0.08),
+                        .strokeBorder(isSelected ? appTheme.controlTint : Color.primary.opacity(0.08),
                                       lineWidth: isSelected ? 3 : 0.5)
                 )
                 if canClose {

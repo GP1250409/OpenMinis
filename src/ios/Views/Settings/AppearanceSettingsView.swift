@@ -423,9 +423,10 @@ struct AppearanceSettingsView: View {
     /// so this file stays standalone-compilable in the settings harness.
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassLegacyEnabled: Bool = true
     @AppStorage("compact40ptChromeEnabled") private var compact40ptChromeEnabled: Bool = false
-    /// [MOD ios16-liquid-glass] Literal key matching `NagramOpticsThemeBridge.iridescentCapsuleGlowStorageKey`
-    /// (default OFF) so this file stays standalone-compilable in the settings harness.
-    @AppStorage("iridescentCapsuleGlowEnabled") private var iridescentCapsuleGlowEnabled: Bool = false
+    /// [MOD ios16-liquid-glass] Literal keys matching `NagramOpticsThemeBridge`
+    /// custom Liquid Glass mode (`"system"` / `"custom"`) and tint strength (`0...100`).
+    @AppStorage("nagramGlassTransparencyMode") private var glassTransparencyMode: String = "system"
+    @AppStorage("nagramGlassTransparencyPercent") private var glassTintStrengthPercent: Int = 100
     /// [MOD nagram-top-search] Literal key matching `SidebarTopSearchMetrics.defaultsKey`
     /// (default OFF) so this file stays standalone-compilable in the settings harness.
     @AppStorage("sidebarTopSearchBarEnabled") private var sidebarTopSearchBarEnabled: Bool = false
@@ -545,24 +546,53 @@ struct AppearanceSettingsView: View {
                         )
                     }
 
-                    Toggle(
-                        isZhLocale ? "虹彩微光胶囊" : "Iridescent Glow Capsules",
-                        isOn: Binding(
-                            get: { iridescentCapsuleGlowEnabled },
-                            set: { newValue in
-                                guard iridescentCapsuleGlowEnabled != newValue else { return }
-                                Self.performLiquidGlassCrossDissolve {
-                                    iridescentCapsuleGlowEnabled = newValue
+                    if liquidGlassLegacyEnabled {
+                        Picker(
+                            isZhLocale ? "Liquid Glass" : "Glass Style",
+                            selection: Binding(
+                                get: { glassTransparencyMode == "custom" ? "custom" : "system" },
+                                set: { newValue in
+                                    guard glassTransparencyMode != newValue else { return }
+                                    glassTransparencyMode = newValue
+                                    NotificationCenter.default.post(
+                                        name: NagramOpticsThemeBridge.glassTintDidChangeNotification,
+                                        object: nil
+                                    )
                                 }
+                            )
+                        ) {
+                            Text(isZhLocale ? "跟随系统" : "Follow System").tag("system")
+                            Text(isZhLocale ? "自定义" : "Custom").tag("custom")
+                        }
+
+                        if glassTransparencyMode == "custom" {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(isZhLocale ? "色调强度" : "Tint Strength")
+                                    Spacer()
+                                    Text("\(min(max(glassTintStrengthPercent, 0), 100))%")
+                                        .font(.footnote.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(
+                                    value: Binding(
+                                        get: { Double(min(max(glassTintStrengthPercent, 0), 100)) },
+                                        set: { newValue in
+                                            let clamped = min(max(Int(newValue.rounded()), 0), 100)
+                                            guard glassTintStrengthPercent != clamped else { return }
+                                            glassTintStrengthPercent = clamped
+                                            NotificationCenter.default.post(
+                                                name: NagramOpticsThemeBridge.glassTintDidChangeNotification,
+                                                object: nil
+                                            )
+                                        }
+                                    ),
+                                    in: 0...100,
+                                    step: 1
+                                )
                             }
-                        )
-                    )
-                    .disabled(!liquidGlassLegacyEnabled)
-                    .onChange(of: iridescentCapsuleGlowEnabled) { _ in
-                        NotificationCenter.default.post(
-                            name: NagramOpticsThemeBridge.iridescentCapsuleGlowDidChangeNotification,
-                            object: nil
-                        )
+                            .padding(.vertical, 2)
+                        }
                     }
 
                     Picker(
@@ -589,12 +619,12 @@ struct AppearanceSettingsView: View {
                         )
                     }
                 } header: {
-                    Text(Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "液态玻璃" : "Liquid Glass")
+                    Text(isZhLocale ? "液态玻璃" : "Liquid Glass")
                 } footer: {
                     Text(
-                        Locale.preferredLanguages.first?.hasPrefix("zh") == true
-                            ? "在 iOS 16–18 上为悬浮按钮、输入框、搜索栏、弹出菜单、消息气泡、顶部导航栏与设置页启用半透明液态玻璃质感。关闭后恢复原版不透明样式；开启「虹彩微光胶囊」可为胶囊控件与输入框叠加青紫渐变辉光与 1pt 渐变高光边框；「胶囊与图标尺寸」默认标准 44pt（弹窗 38pt），切换紧凑 40pt（弹窗 36pt）时顶部胶囊与首页图标同步缩放并保持对齐。"
-                            : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–18. Turn off to restore the original opaque style; enable Iridescent Glow Capsules for cyan-lavender glow and a 1pt gradient rim on capsules and input bars; Capsule & Icon Size defaults to Standard (44pt / 38pt sheets) and scales top capsules, home icons, and controls together to Compact (40pt / 36pt sheets)."
+                        isZhLocale
+                            ? "在 iOS 16–25 上为悬浮按钮、输入框、搜索栏、弹出菜单、消息气泡、顶部导航栏与设置页启用半透明液态玻璃质感。关闭后恢复原版不透明样式；将 Liquid Glass 切换为「自定义」可从 0%（澄澈透明）至 100% 实时调节玻璃色调强度；「胶囊与图标尺寸」默认标准 44pt（弹窗 38pt），切换紧凑 40pt（弹窗 36pt）时顶部胶囊与首页图标同步缩放并保持对齐。"
+                            : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–25. Turn off to restore the original opaque style; switch Glass Style to Custom to adjust glass tint strength live from 0% (clear glass) to 100%; Capsule & Icon Size defaults to Standard (44pt / 38pt sheets) and scales top capsules, home icons, and controls together to Compact (40pt / 36pt sheets)."
                     )
                 }
             }

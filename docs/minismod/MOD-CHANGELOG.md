@@ -119,6 +119,19 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · 浏览器 Tab Overview 液态玻璃适配 + 合入 `44694147`（120Hz ProMotion / 自定义 Liquid Glass 色调强度 / 移除虹彩微光）（`mod-nagram-composer-focus-20261213`，父 `e99a7f65`，未合入正式 `mod`）
+
+- **改动目标**：修复浏览器新页面 `BrowserTabOverview`（标签页总览）在 iOS 16–25 液态玻璃模式下仍显示原生蓝色 `+` / `完成` 且缺同心玻璃弹窗顶栏的问题；同时将 `44694147`（`mod-glass-tint-120hz-20261214` 的 `b1ce43fc` + `44694147`）全部新增能力合入当前含「胶囊与图标尺寸」与各项精修的版本。
+- **核心改动**：
+  1. **浏览器 Tab Overview 液态玻璃与主题适配**（`src/ios/Agent/BrowserUse/BrowserSheetView.swift`、`src/ios/Localizable.xcstrings`）：
+     - `BrowserTabOverview` 顶栏左上 `+` 接入 `LiquidGlassNavBarIconChrome()`，右上 `Done` 接入 `LiquidGlassNavBarPillChrome()`，外层挂载 `.modifier(LiquidGlassSheetChrome(installsTopFeather: true))` 自动跟随 `38pt`/`36pt` 同心圆角与顶部羽化；
+     - 同步读取 `@Environment(\.appTheme)` 适配自定义主题背景、`BrowserTabCard` 占位底色与选中高亮描边；补齐 `"Tab Overview"` 的简/繁体中文本地化（「标签页总览」/「標籤頁總覽」）。
+  2. **合入 `44694147` 全部能力**：
+     - **120Hz ProMotion**：`src/ios/Info.plist` 启用 `CADisableMinimumFrameDurationOnPhone = true`；6 处自定义 `CADisplayLink` / `CAAnimation` 驱动补齐 `preferredFrameRateRange = (60...120, preferred: 120)`；`scripts/home_settings_swipe_regression.py` 同步补齐 `CAFrameRateRange` 替身；
+     - **自定义 Liquid Glass 色调强度（0%–100%）**：`NagramOptics.swift`、`LiquidGlassSurface.swift` 与 `AppearanceSettingsView.swift` 接入 `Liquid Glass`（`跟随系统` / `自定义`）及 `色调强度` 实时滑块，与「胶囊与图标尺寸」（默认 44pt / 紧凑 40pt）在「液态玻璃」分组内共存无冲突；
+     - **彻底移除虹彩微光胶囊**：清理 `NagramOptics.swift`、`LiquidGlassSurface.swift`、`ComposerSurface.swift`、`AppearanceSettingsView.swift` 全部 `iridescentCapsuleGlow` / `allowsIridescentGlow` 代码并同步 `scripts/nagram_optics_menu_regression.py`。
+- **验证状态**：`Info.plist` `plistlib` 校验、全部改动 Swift 文件 Swift 5 & 6 解析、`src/ios` 零 `iridescent` 残留、`nagram_optics_menu_regression.py`（838）、`browser_reader_chrome_regression.py`、`browser_tab_ui_regression.py`、`bundle_identity_check.py`（4/14）、`composer_focus_handoff_regression.py`、`sidebar_recent_regression.py --source-only`、`pinned_motion_regression.py`、`chat_swipe_back_regression.py --source-only`（86）、`settings_menu_regression.py --source-only`、`home_settings_swipe_regression.py`（17）、`chat_keyboard_viewport_regression.py`、`statusbar_scroll_regression.py`、`streaming_resume_regression.py`（70）、`AppearanceSecondarySettingsTests.swift`、`Localizable.xcstrings` JSON 校验及 `git diff --check` 全绿；推至 `mod-nagram-composer-focus-20261213` 触发全量 macOS CI。
+
 ### 2026-12-14 · 外观「胶囊与图标尺寸」44pt/40pt 全站联动切换 + 首页/聊天/列表折叠/朗读胶囊多项实机精修（`mod-nagram-composer-focus-20261213`，父 `23526022`，未合入正式 `mod`）
 
 - **改动目标**：基于 `23526022` 真机实测反馈，将全站 `44pt` / `40pt` 改造升级为默认 `标准 (44pt)` 的外观联动切换（方案 B，五类界面同步缩放不错位），并一并修复首页分节居中、长按预览卡片尺寸统一、聊天顶栏 `16pt` 屏距、输入框浅色按钮背景、分组列表动态展开/折叠圆角闪变与文字重叠、6 处遗漏导航栏胶囊按钮及朗读悬浮胶囊暂停/继续热区。

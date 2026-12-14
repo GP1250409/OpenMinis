@@ -240,8 +240,7 @@ struct ComposerSurface: ViewModifier {
                 .modifier(LiquidGlassSurface(
                     shape: shape,
                     style: .composer,
-                    shadowCornerRadius: cornerRadius,
-                    allowsIridescentGlow: true
+                    shadowCornerRadius: cornerRadius
                 ))
         } else {
             content
