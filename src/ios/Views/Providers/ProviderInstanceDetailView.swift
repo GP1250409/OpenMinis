@@ -395,17 +395,19 @@ struct ProviderInstanceDetailView: View {
                             if isFetchingModels {
                                 ProgressView()
                                     .controlSize(.small)
+                                    .frame(width: 28, height: 26)
                             } else {
                                 HStack(spacing: 4) {
                                     Image(systemName: "arrow.clockwise")
                                     Text("Refresh")
                                 }
                                 .font(.caption)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.secondary.opacity(0.15), in: Capsule())
+                                .textCase(nil)
+                                .modifier(LiquidGlassSectionHeaderPillChrome())
                             }
                         }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
                         .disabled(isFetchingModels)
                     }
                 }
@@ -951,6 +953,7 @@ struct ProviderInstanceDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
+            .animation(NagramMotion.smoothFold, value: showHiddenModels)
         }
     }
 

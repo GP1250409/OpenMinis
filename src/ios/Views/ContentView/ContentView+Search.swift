@@ -74,7 +74,7 @@ extension ContentView {
     }
 
     func dismissSearch() {
-        withAnimation(.easeInOut(duration: 0.2)) { showSearchBar = false }
+        withAnimation(NagramMotion.smoothFold) { showSearchBar = false }
         searchText = ""
         searchMatchedIds = nil
         searchMatchSnippets = [:]
@@ -134,7 +134,7 @@ extension ContentView {
     /// once the field exists in the view tree.
     func focusSearch() {
         if !showSearchBar {
-            withAnimation(.easeInOut(duration: 0.2)) { showSearchBar = true }
+            withAnimation(NagramMotion.smoothFold) { showSearchBar = true }
         }
         DispatchQueue.main.async { searchFocused = true }
     }

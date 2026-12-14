@@ -303,7 +303,11 @@ private final class NagramContextMenuOverlayView: UIView {
 
         dimScrimView.frame = bounds
         dimScrimView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        let isDark = traitCollection.userInterfaceStyle == .dark
+        // Resolve appearance from `hostWindow` because `self` has not been
+        // attached to the window yet during `init` (reading `self.traitCollection`
+        // returned `.light` even when the app window overrode to `.dark`,
+        // painting a black 10% border on dark long-press preview cards).
+        let isDark = hostWindow.traitCollection.userInterfaceStyle == .dark
         if previewSnapshot != nil {
             dimScrimView.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.24 : 0.08)
         } else {
@@ -329,8 +333,8 @@ private final class NagramContextMenuOverlayView: UIView {
             iv.clipsToBounds = true
             iv.layer.cornerCurve = .continuous
             iv.layer.cornerRadius = previewCornerRadius
-            iv.layer.borderWidth = 0.75
-            iv.layer.borderColor = (isDark ? UIColor.white.withAlphaComponent(0.20) : UIColor.black.withAlphaComponent(0.10)).cgColor
+            iv.layer.borderWidth = 1.0
+            iv.layer.borderColor = (isDark ? UIColor.white.withAlphaComponent(0.28) : UIColor.black.withAlphaComponent(0.10)).cgColor
             container.addSubview(iv)
             addSubview(container)
             previewContainer = container

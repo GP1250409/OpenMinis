@@ -748,25 +748,25 @@ struct FloatingToolBar: View {
     /// ViewModelCache rather than using `toolBlocks`.
     private func openTool(_ block: AssistantBlock) {
         guard case .delegateTool = block.kind else {
-            withAnimation { expanded = true }
+            withAnimation(NagramMotion.smoothFold) { expanded = true }
             return
         }
         let log = AppLogger(category: "ToolLiveSheet")
         guard let childId = block.helperChildSessionId else {
             log.info("[agent-tap] no childId — opening the agent sheet")
-            withAnimation { expanded = true }
+            withAnimation(NagramMotion.smoothFold) { expanded = true }
             return
         }
         guard let childVM = ViewModelCache.shared.get(for: childId) else {
             log.info("[agent-tap] child \(childId.prefix(8)) has no live VM — opening the agent sheet")
-            withAnimation { expanded = true }
+            withAnimation(NagramMotion.smoothFold) { expanded = true }
             return
         }
         guard let live = liveChildToolBlock(childSessionId: childId) else {
             // Between tools, starting up, or finished: the agent's own sheet is
             // the right destination then — there is no tool to show.
             log.info("[agent-tap] child \(childId.prefix(8)) has no running tool — opening the agent sheet")
-            withAnimation { expanded = true }
+            withAnimation(NagramMotion.smoothFold) { expanded = true }
             return
         }
         log.info("[agent-tap] child \(childId.prefix(8)) running a tool — opening its live view")
@@ -3522,7 +3522,7 @@ private struct ToolStatusBar: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .contentShape(Rectangle())
-                    .onTapGesture { withAnimation { expanded = true } }
+                    .onTapGesture { withAnimation(NagramMotion.smoothFold) { expanded = true } }
 
                 Spacer(minLength: 1)
             }

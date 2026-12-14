@@ -385,7 +385,7 @@ struct SubAgentCollapsibleText: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if long {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+                    withAnimation(NagramMotion.smoothFold) { expanded.toggle() }
                 } label: {
                     Text(expanded ? AppLocalized("Show less") : AppLocalized("Show more"))
                         .font(.system(size: 12, weight: .medium))

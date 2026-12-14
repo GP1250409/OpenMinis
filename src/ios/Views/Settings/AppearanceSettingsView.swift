@@ -306,7 +306,7 @@ struct AppearanceMenuSettingsSections: View {
             .pickerStyle(.menu)
             .tint(Color(uiColor: .secondaryLabel))
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(NagramMotion.smoothFold) {
                     isPreviewExpanded.toggle()
                 }
             } label: {
@@ -333,7 +333,7 @@ struct AppearanceMenuSettingsSections: View {
         }
         .onAppear {
             onPreviewToggleReady? {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(NagramMotion.smoothFold) {
                     isPreviewExpanded.toggle()
                 }
             }

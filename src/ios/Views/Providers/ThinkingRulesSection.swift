@@ -30,6 +30,7 @@ struct ThinkingRulesSection: View {
     /// freezing whatever was true when the page opened.
     @ObservedObject private var store = ProviderConfigStore.shared
 
+    @Environment(\.editMode) private var editMode
     @State private var userRules: [ThinkingRule] = []
     @State private var builtInRules: [ThinkingRule] = []
     @State private var showBuiltIns = false
@@ -133,6 +134,7 @@ struct ThinkingRulesSection: View {
                 }
             }
             .tint(.primary)
+            .animation(NagramMotion.smoothFold, value: showBuiltIns)
 
             Button {
                 editorRequest = .init(rule: nil, isNew: true)
@@ -144,7 +146,19 @@ struct ThinkingRulesSection: View {
                 Text("Thinking Rules")
                 Spacer()
                 if !userRules.isEmpty {
-                    EditButton().font(.caption)
+                    let isEditing = editMode?.wrappedValue.isEditing == true
+                    Button {
+                        withAnimation(NagramMotion.smoothFold) {
+                            editMode?.wrappedValue = isEditing ? .inactive : .active
+                        }
+                    } label: {
+                        Text(isEditing ? AppLocalized("Done") : AppLocalized("Edit"))
+                            .font(.caption)
+                            .textCase(nil)
+                            .modifier(LiquidGlassSectionHeaderPillChrome())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tint)
                 }
             }
         } footer: {

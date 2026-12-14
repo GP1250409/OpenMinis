@@ -619,6 +619,7 @@ struct UnifiedModelPicker: View {
                             Text("Edit")
                                 .font(.caption)
                                 .textCase(nil)
+                                .modifier(LiquidGlassSectionHeaderPillChrome())
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.tint)
@@ -957,7 +958,7 @@ struct UnifiedModelPicker: View {
             }
 
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(NagramMotion.smoothFold) {
                     if expandedGroupIds.contains(group.id) {
                         _ = expandedGroupIds.remove(group.id)
                     } else {
@@ -965,12 +966,15 @@ struct UnifiedModelPicker: View {
                     }
                 }
             } label: {
-                Image(systemName: expandedGroupIds.contains(group.id) ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 11, weight: .medium))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .rotationEffect(.degrees(expandedGroupIds.contains(group.id) ? 180 : 0))
                     .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-                    .background(Color(UIColor.tertiarySystemFill))
-                    .clipShape(Circle())
+                    .modifier(LiquidGlassSectionHeaderIconChrome(
+                        diameter: 28,
+                        foregroundTint: .secondary,
+                        fallbackFill: Color(UIColor.tertiarySystemFill)
+                    ))
             }
             .buttonStyle(.plain)
         }
@@ -1382,7 +1386,7 @@ struct UnifiedModelPicker: View {
             }
             if isCollapsed && item.entries.count > 1 {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(NagramMotion.smoothFold) {
                         _ = collapsedInstanceIds.remove(item.instance.id)
                     }
                 } label: {
@@ -1424,6 +1428,7 @@ struct UnifiedModelPicker: View {
                             .font(.caption)
                             .textCase(nil)
                             .lineLimit(1)
+                            .modifier(LiquidGlassSectionHeaderPillChrome())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.tint)
@@ -1433,7 +1438,7 @@ struct UnifiedModelPicker: View {
                 if searchText.isEmpty && item.entries.count > 1 {
                     let collapsed = collapsedInstanceIds.contains(item.instance.id)
                     Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(NagramMotion.smoothFold) {
                             if collapsed {
                                 _ = collapsedInstanceIds.remove(item.instance.id)
                             } else {
@@ -1441,12 +1446,15 @@ struct UnifiedModelPicker: View {
                             }
                         }
                     } label: {
-                        Image(systemName: collapsed ? "chevron.down" : "chevron.up")
-                            .font(.system(size: 11, weight: .medium))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .rotationEffect(.degrees(collapsed ? 0 : 180))
                             .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .background(Color(UIColor.tertiarySystemFill))
-                            .clipShape(Circle())
+                            .modifier(LiquidGlassSectionHeaderIconChrome(
+                                diameter: 28,
+                                foregroundTint: .secondary,
+                                fallbackFill: Color(UIColor.tertiarySystemFill)
+                            ))
                     }
                     .buttonStyle(.plain)
                     .textCase(nil)

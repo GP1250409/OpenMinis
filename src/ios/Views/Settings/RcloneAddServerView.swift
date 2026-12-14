@@ -415,9 +415,10 @@ struct RcloneAddServerView: View {
                 } label: {
                     Label("New Folder", systemImage: "folder.badge.plus")
                         .labelStyle(.iconOnly)
-                        .font(.body)
+                        .font(.system(size: 13, weight: .semibold))
+                        .modifier(LiquidGlassSectionHeaderIconChrome(diameter: 28))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .disabled(isListing)
             }
             .textCase(nil)

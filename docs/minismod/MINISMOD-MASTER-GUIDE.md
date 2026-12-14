@@ -4,6 +4,16 @@
 
 ---
 
+### 2026-12-14 · Section Header 玻璃按钮全适配 + 分组卡片/长按预览底边框修复 + 120Hz Nagram 柔和展开折叠动效（`mod-nagram-composer-focus-20261213`，父 `93714cdf`，未合入 `mod`）
+
+- **全站 Section Header 编辑/操作按钮液态玻璃适配（`LiquidGlassSurface.swift` + 6 个列表视图）**：新增 `LiquidGlassSectionHeaderPillChrome`（`26pt` 紧凑药丸玻璃胶囊）与 `LiquidGlassSectionHeaderIconChrome`（`28×28pt` 紧凑圆钮，支持非玻璃模式降级填充），统一覆盖 `UnifiedModelPicker`（模型分组「编辑」、各提供商「编辑」及 2 处折叠圆钮）、`ModelGroupDetailView`（模型区「编辑/完成」）、`ThinkingRulesSection`（移除最后 1 处原生 `EditButton()` 改为环境 `editMode` 玻璃胶囊）、`ProviderInstanceDetailView`（「刷新」）及 `BackupDestinationDetailView` / `RcloneAddServerView`（「新建文件夹」）。
+- **首页分组卡片底边框与长按预览底边框修复（`SidebarSurfaces.swift`、`NativeAccordionList.swift`、`LiquidGlassPopoverMenu.swift`）**：
+  - `FolderSegmentBorder.bottom` 与 `NativeAccordionList.updateLiveCardClips()` 的 `liveBottomCapLayer` 将底边内缩 `folderEdgeWidth * 0.5`（`0.5pt`），避免居中 `1pt` 描边下沿被 `AccordionHostingCell.clipsToBounds = true` 裁去一半；
+  - `NagramContextMenuOverlayView.init` 改读已挂载 `hostWindow.traitCollection.userInterfaceStyle`（修复挂载前误判浅色导致深色模式绘黑边框的问题），并将预览卡外框升至 `1.0pt`（深色白 28%、浅色黑 10%），使展开分组头长按抬起后底部边框清晰完整。
+- **120Hz Nagram 风格柔和展开/折叠动效（`NagramSendFlightAnimator.swift`、`MessageListV3Coordinator+ToolFolding.swift`、`MessageListInfrastructure.swift`、`LiquidGlassSurface.swift` + 11 个视图）**：
+  - 在 `ToolGroupOriginalToggle.run` 原子布局事务外层叠加纯展示层 120Hz 临界阻尼弹簧驱动 `NagramToolGroupMotion`（`stiffness: 256, damping: 32`，零过冲、~0.36s 丝滑减速），展开时成员行从组头下方柔滑舒展并同步推动下方消息顺滑让位，收起时离场行在组头下方轻柔上收淡出并牵引下方消息顺滑合拢；同时保持原布局缓存、锚定偏移及 `ToolGroupOriginalToggle` CI 门禁 100% 零改动，并在 `SelfSizingCell.prepareForReuse()` 清理图层动画键；
+  - 新增 `NagramMotion.smoothFold`（`.spring(response: 0.36, dampingFraction: 0.94)`），统一柔化模型选择器分组/提供商折叠（含 `chevron.down` 180° 平滑旋转）、外观图表预览、定时任务提示词、子代理运行详情、语音输入面板、工具实时浮窗、模型分组编辑态、隐藏模型/默认规则 `DisclosureGroup`、未读折叠、搜索栏与搜索分组折叠动效。
+
 ### 2026-12-14 · 浏览器 Tab Overview 液态玻璃适配 + 合入 `44694147`（120Hz ProMotion / 自定义玻璃色调强度 / 移除虹彩微光）（`mod-nagram-composer-focus-20261213`，父 `e99a7f65`，未合入 `mod`）
 
 - **浏览器 Tab Overview 液态玻璃适配与本地化（`BrowserSheetView.swift`、`Localizable.xcstrings`）**：

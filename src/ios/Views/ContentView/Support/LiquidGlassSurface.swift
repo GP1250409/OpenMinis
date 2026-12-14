@@ -903,6 +903,98 @@ struct LiquidGlassNavBarPillChrome: ViewModifier {
     }
 }
 
+/// Shared silky critically-damped motion tokens matching Nagram-iOS and the
+/// home sidebar's `0.36s` folder accordion (immediate launch, velvety settle,
+/// zero harsh bounce).
+enum NagramMotion {
+    static let smoothFold: Animation = .spring(response: 0.36, dampingFraction: 0.94)
+}
+
+/// Compact Liquid Glass pill chrome for inline `Section` header action buttons
+/// (e.g. "Edit", "Done", "Refresh") on iOS 16–25 when `liquidGlassLegacyEnabled`
+/// is ON. Sized to `26pt` tall so it aligns with section-header controls without
+/// inflating grouped list headers; falls back cleanly to the caller's native style
+/// on iOS 26+ or when Liquid Glass is OFF.
+struct LiquidGlassSectionHeaderPillChrome: ViewModifier {
+    var foregroundTint: Color? = nil
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+
+    func body(content: Content) -> some View {
+        let _ = chatThemeId
+        let erased = AnyView(content)
+        if #available(iOS 26.0, *) {
+            erased
+        } else if glassEnabled {
+            erased
+                .font(.system(size: 12, weight: .medium))
+                .fontWeight(.medium)
+                .textCase(nil)
+                .foregroundStyle(foregroundTint ?? Color(NagramOpticsThemeBridge.primaryTextColor()))
+                .opacity(isEnabled ? 1.0 : 0.38)
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .modifier(LiquidGlassSurface(
+                    shape: Capsule(),
+                    style: .navBarButton,
+                    showsShadow: colorScheme != .light
+                ))
+                .contentShape(Capsule())
+                .nagramTouchEffect(enabled: isEnabled)
+        } else {
+            erased
+        }
+    }
+}
+
+/// Compact `28×28pt` circular Liquid Glass chrome for inline `Section` header
+/// icon buttons (e.g. New Folder, section collapse chevrons) on iOS 16–25.
+struct LiquidGlassSectionHeaderIconChrome: ViewModifier {
+    var diameter: CGFloat = 28
+    var foregroundTint: Color? = nil
+    var fallbackFill: Color? = nil
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+
+    func body(content: Content) -> some View {
+        let _ = chatThemeId
+        let erased = AnyView(content)
+        if #available(iOS 26.0, *) {
+            fallbackView(erased)
+        } else if glassEnabled {
+            erased
+                .foregroundStyle(foregroundTint ?? Color(NagramOpticsThemeBridge.primaryTextColor()))
+                .opacity(isEnabled ? 1.0 : 0.38)
+                .frame(width: diameter, height: diameter)
+                .modifier(LiquidGlassSurface(
+                    shape: Circle(),
+                    style: .navBarButton,
+                    showsShadow: colorScheme != .light
+                ))
+                .contentShape(Circle())
+                .nagramTouchEffect(enabled: isEnabled)
+        } else {
+            fallbackView(erased)
+        }
+    }
+
+    @ViewBuilder
+    private func fallbackView(_ content: AnyView) -> some View {
+        if let fallbackFill {
+            content
+                .frame(width: diameter, height: diameter)
+                .background(fallbackFill)
+                .clipShape(Circle())
+        } else {
+            content
+        }
+    }
+}
+
 /// Native iOS 16 `Layout` that hugs its child's natural (untruncated) width
 /// whenever `idealWidth <= maxWidth`, and only clamps to `maxWidth` (triggering
 /// ellipsis truncation) when the widest line actually exceeds `maxWidth`.

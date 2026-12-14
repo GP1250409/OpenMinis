@@ -106,12 +106,18 @@ private struct FolderSegmentBorder: Shape {
             p.move(to: CGPoint(x: rect.maxX, y: rect.minY))
             p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
         case .bottom:
+            // Inset the bottom edge by half the stroke width (`0.5pt`) so the
+            // full `1pt` centered stroke sits inside `rect.maxY` and is never
+            // sliced in half by `AccordionHostingCell.clipsToBounds = true`
+            // when `memberPreviewInset(compact: true) == 0`, while keeping the
+            // vertical side walls flush at `minX` / `maxX` for a seamless join.
+            let bottomY = rect.maxY - CompactSidebarRowMetrics.folderEdgeWidth * 0.5
             p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - radius))
-            p.addArc(center: CGPoint(x: rect.minX + radius, y: rect.maxY - radius),
+            p.addLine(to: CGPoint(x: rect.minX, y: bottomY - radius))
+            p.addArc(center: CGPoint(x: rect.minX + radius, y: bottomY - radius),
                      radius: radius, startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
-            p.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.maxY))
-            p.addArc(center: CGPoint(x: rect.maxX - radius, y: rect.maxY - radius),
+            p.addLine(to: CGPoint(x: rect.maxX - radius, y: bottomY))
+            p.addArc(center: CGPoint(x: rect.maxX - radius, y: bottomY - radius),
                      radius: radius, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
             p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
         }

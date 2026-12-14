@@ -240,12 +240,18 @@ struct ModelGroupDetailView: View {
                 HStack {
                     Text("Models")
                     Spacer()
-                    Button(editMode.isEditing ? AppLocalized("Done") : AppLocalized("Edit")) {
-                        withAnimation {
+                    Button {
+                        withAnimation(NagramMotion.smoothFold) {
                             editMode = editMode.isEditing ? .inactive : .active
                         }
+                    } label: {
+                        Text(editMode.isEditing ? AppLocalized("Done") : AppLocalized("Edit"))
+                            .font(.caption)
+                            .textCase(nil)
+                            .modifier(LiquidGlassSectionHeaderPillChrome())
                     }
-                    .font(.caption)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tint)
                 }
             } footer: {
                 if group.strategy == .fallback {

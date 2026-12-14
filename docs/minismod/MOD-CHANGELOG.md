@@ -119,6 +119,21 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-14 · Section Header 液态玻璃按钮全适配 + 分组卡片/长按预览底边框修复 + 120Hz Nagram 柔和展开折叠动效（`mod-nagram-composer-focus-20261213`，父 `93714cdf`，未合入正式 `mod`）
+
+- **改动目标**：解决实机反馈的 3 项细节问题：① 模型选择器、模型分组详情及全站列表 Section Header 中「编辑 / 刷新 / 新建文件夹」等按钮未适配液态玻璃；② 展开分组卡片底部边框被裁半偏细，及深色模式下展开分组头长按抬起预览卡底边框缺失；③ 聊天工具调用分组展开/折叠偏生硬，以及全站其余展开/折叠动画统一柔化为 Nagram 丝滑手风琴质感。
+- **核心改动**：
+  1. **Section Header 液态玻璃按钮全站覆盖**（`LiquidGlassSurface.swift`、`UnifiedModelPicker.swift`、`ModelGroupDetailView.swift`、`ThinkingRulesSection.swift`、`ProviderInstanceDetailView.swift`、`BackupDestinationDetailView.swift`、`RcloneAddServerView.swift`）：
+     - 新增 `LiquidGlassSectionHeaderPillChrome`（`26pt` 高胶囊、`.navBarButton`、`.nagramTouchEffect`）与 `LiquidGlassSectionHeaderIconChrome`（`28×28pt` 圆钮，支持关闭玻璃/iOS 26+ 降级）；
+     - 全站 7 处 Section Header 按钮 + 2 处模型选择器折叠圆钮全部接入，并消除全局最后 1 处系统 `EditButton()`（`ThinkingRulesSection` 改用 `@Environment(\.editMode)`）。
+  2. **分组卡片与长按预览底边框精确修复**（`SidebarSurfaces.swift`、`NativeAccordionList.swift`、`LiquidGlassPopoverMenu.swift`）：
+     - `FolderSegmentBorder.bottom` 与动画期 `liveBottomCapLayer` 底边内缩 `folderEdgeWidth * 0.5`（`0.5pt`），保证 `1pt` 描边完整落在 `clipsToBounds` 裁剪框内，不再被裁掉一半；
+     - `NagramContextMenuOverlayView.init` 改从 `hostWindow.traitCollection` 解析深浅色模式（修正挂载前读到 `.light` 而在深色模式画黑色边框的缺陷），预览卡外框升至 `1.0pt`（深色白 28%、浅色黑 10%）。
+  3. **120Hz Nagram 丝滑展开/折叠动效**（`NagramSendFlightAnimator.swift`、`MessageListV3Coordinator+ToolFolding.swift`、`MessageListInfrastructure.swift`、`LiquidGlassSurface.swift` + 11 个视图）：
+     - 新增纯展示层 120Hz 临界阻尼弹簧驱动 `NagramToolGroupMotion`（`stiffness: 256, damping: 32`），包裹在 `ToolGroupOriginalToggle.run` 原子布局外侧，展开时成员行柔滑舒展、下方消息顺滑让位，收起时离场行轻柔上收淡出、下方消息顺滑合拢，同时保持布局缓存、锚定偏移与 `ToolGroupOriginalToggle` 全套门禁零破坏；`SelfSizingCell.prepareForReuse()` 同步清理动画键；
+     - 定义 `NagramMotion.smoothFold`（`.spring(response: 0.36, dampingFraction: 0.94)`）统一升级全站 11 处展开/折叠过渡（含模型选择器 180° 平滑旋转箭头）。
+- **验证状态**：22 份改动 Swift 文件全过 Swift 5 & 6 解析；`nagram_optics_menu_regression.py`（119 项契约 + 838）、`toolgroup_accordion_regression.py`、`toolfold_linux_check.py`、`ask_card_anchor_regression.py`、`browser_reader_chrome_regression.py`、`browser_tab_ui_regression.py`、`bundle_identity_check.py`、`composer_focus_handoff_regression.py`、`pinned_motion_regression.py`、`home_settings_swipe_regression.py`、`chat_keyboard_viewport_regression.py`、`statusbar_scroll_regression.py`、`streaming_resume_regression.py`、`sidebar_recent_regression.py --source-only`、`chat_swipe_back_regression.py --source-only`、`settings_menu_regression.py --source-only`、`ModelPickerProviderEditTests.swift`、`AppearanceSecondarySettingsTests.swift`、`FolderPagesTests.swift`、`ToggleAnchorMathTests.swift`、`SearchFolderPagesTests.swift` 及 `git diff --check` 全绿；待推远端跑全量 macOS CI 及真机验收。
+
 ### 2026-12-14 · 浏览器 Tab Overview 液态玻璃适配 + 合入 `44694147`（120Hz ProMotion / 自定义 Liquid Glass 色调强度 / 移除虹彩微光）（`mod-nagram-composer-focus-20261213`，父 `e99a7f65`，未合入正式 `mod`）
 
 - **改动目标**：修复浏览器新页面 `BrowserTabOverview`（标签页总览）在 iOS 16–25 液态玻璃模式下仍显示原生蓝色 `+` / `完成` 且缺同心玻璃弹窗顶栏的问题；同时将 `44694147`（`mod-glass-tint-120hz-20261214` 的 `b1ce43fc` + `44694147`）全部新增能力合入当前含「胶囊与图标尺寸」与各项精修的版本。

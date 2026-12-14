@@ -774,7 +774,8 @@ class SelfSizingCell: UICollectionViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        for key in ["nagramSendTransform", "nagramSendOpacity"] {
+        for key in ["nagramSendTransform", "nagramSendOpacity",
+                    "nagramToolFoldTransform", "nagramToolFoldTranslateY", "nagramToolFoldOpacity"] {
             layer.removeAnimation(forKey: key)
         }
         // [T-toolgroup-accordion] A recycled cell must not inherit the previous

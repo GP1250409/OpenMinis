@@ -468,7 +468,7 @@ extension ContentView {
         // hide results the user did not touch. Its pages are kept, so
         // reopening shows the same rows.
         if searchResultsActive {
-            withAnimation(.easeInOut(duration: 0.25)) {
+            withAnimation(NagramMotion.smoothFold) {
                 if searchCollapsedFolderIds.contains(folderId) {
                     searchCollapsedFolderIds.remove(folderId)
                 } else {

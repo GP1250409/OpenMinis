@@ -1036,6 +1036,27 @@ def check_wiring_contracts():
          and 'holdState?.requestVisibility(held: held, centerHeld: effectiveCenter, from: self)' in settings_chrome
          and re.search(r'func requestVisibility\([\s\S]*?DispatchQueue\.main\.async \{[\s\S]*?withTransaction\(tx\) \{ self\.visibility = next \}', settings_chrome) is not None,
          'Layout, navigation callbacks and probe disposal cannot publish synchronously into the SwiftUI graph'),
+        # 53. Section Header Liquid Glass buttons + unclipped folder bottom border & dark context-menu preview border + 120Hz Nagram smooth fold animations
+        ('struct LiquidGlassSectionHeaderPillChrome: ViewModifier' in surface
+         and 'struct LiquidGlassSectionHeaderIconChrome: ViewModifier' in surface
+         and 'enum NagramMotion' in surface
+         and 'static let smoothFold: Animation = .spring(response: 0.36, dampingFraction: 0.94)' in surface
+         and unified_model_picker.count('LiquidGlassSectionHeaderPillChrome()') >= 2
+         and unified_model_picker.count('LiquidGlassSectionHeaderIconChrome(') >= 2
+         and 'LiquidGlassSectionHeaderPillChrome()' in model_group_detail
+         and 'EditButton()' not in read('Views/Providers/ThinkingRulesSection.swift')
+         and 'LiquidGlassSectionHeaderPillChrome()' in read('Views/Providers/ThinkingRulesSection.swift')
+         and 'LiquidGlassSectionHeaderPillChrome()' in read('Views/Providers/ProviderInstanceDetailView.swift')
+         and 'LiquidGlassSectionHeaderIconChrome(diameter: 28)' in read('Views/Settings/BackupDestinationDetailView.swift')
+         and 'LiquidGlassSectionHeaderIconChrome(diameter: 28)' in read('Views/Settings/RcloneAddServerView.swift')
+         and 'let bottomY = rect.maxY - CompactSidebarRowMetrics.folderEdgeWidth * 0.5' in sidebar_surfaces
+         and 'let bottomY = cardRect.maxY - CompactSidebarRowMetrics.folderEdgeWidth * 0.5' in accordion
+         and 'let isDark = hostWindow.traitCollection.userInterfaceStyle == .dark' in popover
+         and 'enum NagramToolGroupMotion' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'NagramToolGroupMotion.capture(' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+ToolFolding.swift')
+         and 'NagramToolGroupMotion.animate(' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+ToolFolding.swift')
+         and '"nagramToolFoldTransform"' in read('Agent/MessageList/MessageListInfrastructure.swift'),
+         'Section header buttons use LiquidGlassSectionHeaderPill/IconChrome, folder bottom borders and dark long-press preview borders avoid clipping/light-trait bugs, and chat tool-group & view folds run 120Hz critically-damped NagramMotion springs'),
     ]
 
     for ok, msg in checks:

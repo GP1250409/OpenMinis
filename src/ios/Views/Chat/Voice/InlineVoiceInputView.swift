@@ -653,12 +653,12 @@ struct InlineVoiceInputView: View {
                 if dy > 0 {
                     if expanded {
                         VoiceLog.log("drag down → collapse")
-                        withAnimation(.easeInOut(duration: 0.28)) { expanded = false }
+                        withAnimation(NagramMotion.smoothFold) { expanded = false }
                     }
                 } else {
                     if !expanded {
                         VoiceLog.log("drag up → expand")
-                        withAnimation(.easeInOut(duration: 0.28)) { expanded = true }
+                        withAnimation(NagramMotion.smoothFold) { expanded = true }
                     }
                 }
             }
@@ -668,7 +668,7 @@ struct InlineVoiceInputView: View {
         .onChange(of: transcriptScroll.pullDownCount) { _ in
             guard expanded, !viewModel.isEditingTranscript else { return }
             VoiceLog.log("[voice-gesture] pull past the transcript's top → collapse")
-            withAnimation(.easeInOut(duration: 0.28)) { expanded = false }
+            withAnimation(NagramMotion.smoothFold) { expanded = false }
         }
         // [FIX-261027-04] The editor's share of the page holds fewer than its
         // minimum lines: the tool preview leaves until editing ends. Latched,
@@ -847,7 +847,7 @@ struct InlineVoiceInputView: View {
                 VoiceLog.log("external input → transcript sync: \"\(newValue.prefix(40))\"")
                 if !compactComposer, !expanded, !newValue.isEmpty {
                     VoiceLog.log("external input → expand (text=\(newValue.count) chars)")
-                    withAnimation(.easeInOut(duration: 0.28)) { expanded = true }
+                    withAnimation(NagramMotion.smoothFold) { expanded = true }
                 }
             }
         }
@@ -884,7 +884,7 @@ struct InlineVoiceInputView: View {
             // standalone panel's remembered choice for nothing.
             if !compactComposer, !expanded, !newValue.isEmpty {
                 VoiceLog.log("transcript change → expand (text=\(newValue.count) chars)")
-                withAnimation(.easeInOut(duration: 0.28)) { expanded = true }
+                withAnimation(NagramMotion.smoothFold) { expanded = true }
             }
         }
         // [T-voice-asr-failure-retry-prompt] A failed transcription keeps its
@@ -909,7 +909,7 @@ struct InlineVoiceInputView: View {
             // SAME gesture sequence) can't win the race and leave it expanded.
             VoiceLog.log("collapseAfterSendToken → collapse to compact")
             DispatchQueue.main.async {
-                withAnimation(.easeInOut(duration: 0.28)) { expanded = false }
+                withAnimation(NagramMotion.smoothFold) { expanded = false }
             }
         }
         .onChange(of: voiceSelection.inputEntryId) { _ in
@@ -1107,7 +1107,7 @@ struct InlineVoiceInputView: View {
         viewModel.setTranscript(base.isEmpty ? text : (base + text))
         if !expanded {
             VoiceLog.log("paste → expand")
-            withAnimation(.easeInOut(duration: 0.28)) { expanded = true }
+            withAnimation(NagramMotion.smoothFold) { expanded = true }
         }
         VoiceLog.log("voice panel paste: +\(text.count) chars")
     }
@@ -1275,7 +1275,7 @@ struct InlineVoiceInputView: View {
     private var expandCollapseButton: some View {
         let d = ComposerGeometry.voiceTopButtonDiameter
         return Button {
-            withAnimation(.easeInOut(duration: 0.28)) { expanded.toggle() }
+            withAnimation(NagramMotion.smoothFold) { expanded.toggle() }
         } label: {
             Image(systemName: expanded ? "chevron.down" : "chevron.up")
                 .font(.system(size: d >= 36 ? 15 : 14, weight: .semibold))

@@ -287,8 +287,22 @@ extension CollectionViewMessageListV3.Coordinator {
                 oldIndex: oldIdx,
                 anchorY: anchorY,
                 groupTag: firstBlockId.uuidString.prefix(8).description)
+            let motionSnapshot = NagramToolGroupMotion.capture(
+                in: cv,
+                items: ds.snapshot().itemIdentifiers,
+                memberItems: request.memberItems,
+                expanding: expanding)
             if case .missing(let reason) = ToolGroupOriginalToggle.run(request, in: env) {
+                NagramToolGroupMotion.clearTransientOverlays(in: cv)
                 log.warning("[ToolFold] toggle MISS group=\(firstBlockId.uuidString.prefix(8)) reason=\(reason)")
+            } else {
+                NagramToolGroupMotion.animate(
+                    in: cv,
+                    items: ds.snapshot().itemIdentifiers,
+                    headerItem: item,
+                    memberItems: request.memberItems,
+                    expanding: expanding,
+                    snapshot: motionSnapshot)
             }
             if isNearBottom() { scrollMode = .autoScrolling }
         }

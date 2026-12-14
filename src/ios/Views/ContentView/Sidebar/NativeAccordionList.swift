@@ -1022,11 +1022,12 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
             guard cardRect.width > 2 * r else { continue }
             activeCards[i] = cardRect
             if p < 0.999 {
-                let yArc = cardRect.maxY - r
+                let bottomY = cardRect.maxY - CompactSidebarRowMetrics.folderEdgeWidth * 0.5
+                let yArc = bottomY - r
                 capPath.move(to: CGPoint(x: cardRect.minX, y: yArc))
                 capPath.addArc(withCenter: CGPoint(x: cardRect.minX + r, y: yArc),
                                radius: r, startAngle: .pi, endAngle: .pi / 2, clockwise: false)
-                capPath.addLine(to: CGPoint(x: cardRect.maxX - r, y: cardRect.maxY))
+                capPath.addLine(to: CGPoint(x: cardRect.maxX - r, y: bottomY))
                 capPath.addArc(withCenter: CGPoint(x: cardRect.maxX - r, y: yArc),
                                radius: r, startAngle: .pi / 2, endAngle: 0, clockwise: false)
             }

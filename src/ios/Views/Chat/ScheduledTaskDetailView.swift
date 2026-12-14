@@ -240,7 +240,7 @@ struct ScheduledTaskDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if store.prompt.count > 220 || store.prompt.filter(\.isNewline).count >= 6 {
                 Button(promptExpanded ? AppLocalized("Show less") : AppLocalized("Show more")) {
-                    withAnimation(.easeInOut(duration: 0.2)) { promptExpanded.toggle() }
+                    withAnimation(NagramMotion.smoothFold) { promptExpanded.toggle() }
                 }
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(ScheduledAccent.color)

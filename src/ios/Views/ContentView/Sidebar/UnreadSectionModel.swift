@@ -416,14 +416,14 @@ final class UnreadSectionModel: ObservableObject {
         // `RecentSectionStateDidChange`; wrapping that toggle in SwiftUI's 0.25s
         // `withAnimation` leaks a crossfade transaction into recycled cells.
         if listScrollView?.window != nil {
-            withAnimation(.easeInOut(duration: 0.25)) { isCollapsed.toggle() }
+            withAnimation(NagramMotion.smoothFold) { isCollapsed.toggle() }
         } else {
             isCollapsed.toggle()
         }
     }
 
     func expandAll() {
-        withAnimation(.easeInOut(duration: 0.2)) { showAll = true }
+        withAnimation(NagramMotion.smoothFold) { showAll = true }
     }
 
     /// Mark All as Read with a five-second Undo. Every dot goes and
