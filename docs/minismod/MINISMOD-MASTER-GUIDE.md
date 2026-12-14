@@ -4,6 +4,14 @@
 
 ---
 
+### 2026-12-15 · iOS 16–25 聊天页顶部羽化参数对齐 Nagram 频道效果（不动胶囊位置，`mod-chat-top-feather-nagram-20261215`，父 `db92e216`，未合入 `mod`）
+
+- **全参数对齐 Nagram `WallpaperEdgeEffectNodeImpl`（`NagramOptics.swift`、`ChatWallpaper.swift`、`NavBarModifiers.swift`、`AIChatView.swift`）**：
+  - 保持 `NagramChatFixedChromeHost`、`ChatLegacyGlassNavBar` 与 `.safeAreaInset` 胶囊位置与占位槽 100% 不变，无横幅时保留胶囊行下缘下方 `36pt`（`topSafeArea + chatCapsuleHeight + 40`）。
+  - `NagramOpticsThemeBridge.isCustomImageWallpaper` 桥接 `ChatWallpaperStore.shared.isCustomActive`，自定义图片壁纸顶部 `maskedContainer.alpha = 0.70`（预设渐变/图案壁纸 `0.75`，纯色 `0.85`）。
+  - `NagramEdgeEffectUIView` 新增 `trimsBlurFeather: Bool = true`，聊天页 `NagramChatEdgeEffect` 默认 `false`，使 `NagramVariableBlurUIView` 接收完整 `80.0pt` 模糊羽化高度（不再减 `4pt`）。
+  - `NavBarStyleModifier` 透传 `topBannersHeight` 到 `ChatLegacyTopEdgeBlurVeil`，有顶部横幅时自动叠延高度并保底 `max(100.0, ...)`。
+
 ### 2026-12-14 · Section Header 玻璃按钮全适配 + 分组卡片/长按预览底边框修复 + 120Hz Nagram 柔和展开折叠动效（`mod-nagram-composer-focus-20261213`，父 `93714cdf`，未合入 `mod`）
 
 - **全站 Section Header 编辑/操作按钮液态玻璃适配（`LiquidGlassSurface.swift` + 6 个列表视图）**：新增 `LiquidGlassSectionHeaderPillChrome`（`26pt` 紧凑药丸玻璃胶囊）与 `LiquidGlassSectionHeaderIconChrome`（`28×28pt` 紧凑圆钮，支持非玻璃模式降级填充），统一覆盖 `UnifiedModelPicker`（模型分组「编辑」、各提供商「编辑」及 2 处折叠圆钮）、`ModelGroupDetailView`（模型区「编辑/完成」）、`ThinkingRulesSection`（移除最后 1 处原生 `EditButton()` 改为环境 `editMode` 玻璃胶囊）、`ProviderInstanceDetailView`（「刷新」）及 `BackupDestinationDetailView` / `RcloneAddServerView`（「新建文件夹」）。

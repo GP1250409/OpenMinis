@@ -147,12 +147,15 @@ def check_wiring_contracts():
          'MinisApp installs NagramOpticsThemeBridge on launch'),
         # 2. Seamless wallpaper & edge feathering (Option A Nagram proportions)
         ('ChatWallpaperBackdropView()' in ai_chat, 'AIChatView mounts ChatWallpaperBackdropView'),
-        ('NagramChatEdgeEffect' in nav_mod and 'edge: .top' in nav_mod and 'chatCapsuleHeight + 40' in nav_mod,
-         'NavBarModifiers uses NagramChatEdgeEffect(.top) with Option A veilHeight (topSafeArea + 84)'),
-        ('b.height - 24.0' in optics and 'maxBlurRadius: CGFloat = 1.0' in optics and 'vb.maxBlurRadius = 1.0' in optics,
-         'NagramEdgeEffectUIView uses Option A blurHeight (height - 24) and maxBlurRadius = 1.0'),
-        ('reduce ? 0.96 : 0.75' in optics and '(edge == .top) ? 0.85 : 0.94' in optics,
-         'NagramEdgeEffectUIView uses Option A top alphas (0.75 wallpaper / 0.85 solid)'),
+        ('NagramChatEdgeEffect' in nav_mod and 'edge: .top' in nav_mod and 'chatCapsuleHeight + 40' in nav_mod
+         and 'trimsBlurFeather: false' in nav_mod and 'topChromeHeight' in nav_mod and 'max(100.0,' in nav_mod,
+         'NavBarModifiers uses NagramChatEdgeEffect(.top) with full 80pt blur feather, dynamic topChromeHeight banner extension, and 36pt base extension below capsule row'),
+        ('b.height - 24.0' in optics and 'maxBlurRadius: CGFloat = 1.0' in optics and 'vb.maxBlurRadius = 1.0' in optics
+         and 'trimsBlurFeather' in optics,
+         'NagramEdgeEffectUIView uses Option A blurHeight (height - 24), maxBlurRadius = 1.0, and supports full 80pt chat blur feather'),
+        ('isCustomImageWallpaper()' in optics and '0.70 : 0.75' in optics and '(edge == .top) ? 0.85 : 0.94' in optics
+         and 'isCustomImageWallpaper' in wallpaper,
+         'NagramEdgeEffectUIView uses Nagram top alphas (0.70 image / 0.75 preset wallpaper / 0.85 solid)'),
         ('NagramChatEdgeEffect' in input_bar and 'edge: .bottom' in input_bar,
          'AIChatView+InputBar uses NagramChatEdgeEffect(.bottom)'),
         ('NagramEdgeEffectUIView' in sidebar_chrome and 'fallbackPageBackground()' in optics and 'band + 24' in sidebar_chrome,

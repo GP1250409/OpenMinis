@@ -119,6 +119,16 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-15 · iOS 16–25 聊天页顶部羽化参数对齐 Nagram 频道效果（不动胶囊位置，`mod-chat-top-feather-nagram-20261215`，父 `db92e216`，未合入正式 `mod`）
+
+- **目标与约束**：仅修改 `NavBarStyleModifier` 挂载的顶部羽化遮罩及其底层 `NagramEdgeEffectUIView` 参数，完全不动 `NagramChatFixedChromeHost`、`ChatLegacyGlassNavBar` 与 `.safeAreaInset(edge: .top)` 占位槽，保持胶囊位置与尺寸不变，无顶部横幅时保留胶囊行下缘下方 `36pt` 延伸。
+- **核心改动**：
+  - `src/ios/Views/ContentView/Support/NagramOptics.swift`：`NagramOpticsThemeBridge` 新增 `isCustomImageWallpaper`；`NagramEdgeEffectUIView` 新增 `trimsBlurFeather: Bool = true`（设为 `false` 时 `NagramVariableBlurUIView.featherHeight` 传完整 `80.0pt`，对齐 Nagram `WallpaperEdgeEffectNodeImpl` 而非 `EdgeEffectView` 的 `featherHeight - 4.0`），并将自定义图片壁纸的顶部 `maskedContainer.alpha` 细分为 `0.70`（预设渐变/图案壁纸仍为 `0.75`，纯色仍为 `0.85`，减弱透明度仍为 `0.96`）。
+  - `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift`：`NagramOpticsBridgeInstaller` 桥接 `isCustomImageWallpaper` 至 `ChatWallpaperStore.shared.isCustomActive`；`NagramChatEdgeEffect` 新增 `trimsBlurFeather: Bool = false` 并透传至 `NagramEdgeEffectUIView`。
+  - `src/ios/Views/Chat/AIChatView/Toolbar/NavBarModifiers.swift` & `AIChatView.swift`：`NavBarStyleModifier` 新增 `topChromeHeight: CGFloat = 0`（默认 `0`，兼容 `HelperSheet` 与单测），`AIChatView` 传入 `topBannersHeight`；`ChatLegacyTopEdgeBlurVeil` 监听 `LiquidGlassChromeSizeSettings.defaultsKey`，在保持无横幅时 `topSafeArea + (chatCapsuleHeight + 40)`（胶囊行下 `36pt`）基础上自动叠加 `max(0, topChromeHeight - rowHeight)` 横幅高度并加 `max(100.0, ...)` 保底，同时显式传 `trimsBlurFeather: false` 启用完整 `80pt` 模糊羽化。
+  - `scripts/nagram_optics_menu_regression.py`：同步更新第 2 组羽化接线与透明度断言。
+- **验证状态**：4 份改动 Swift 文件通过 Swift 5 & 6 `-frontend -parse`；`nagram_optics_menu_regression.py`（8/119/7/1163/838）、`bundle_identity_check.py`（4/14）、`chat_keyboard_viewport_regression.py`（8/10）、`composer_focus_handoff_regression.py`（5,6/9）、`pinned_motion_regression.py`（32/722/2166）、`chat_swipe_back_regression.py --source-only`（79/86）、实编几何/参数验算（12 项）及 `git diff --check` 全通过；已推送独立分支并触发 `build-ios.yml`（`scope=full`、`macos-latest`），真机效果待实测。
+
 ### 2026-12-14 · Section Header 液态玻璃按钮全适配 + 分组卡片/长按预览底边框修复 + 120Hz Nagram 柔和展开折叠动效（`mod-nagram-composer-focus-20261213`，父 `93714cdf`，未合入正式 `mod`）
 
 - **改动目标**：解决实机反馈的 3 项细节问题：① 模型选择器、模型分组详情及全站列表 Section Header 中「编辑 / 刷新 / 新建文件夹」等按钮未适配液态玻璃；② 展开分组卡片底部边框被裁半偏细，及深色模式下展开分组头长按抬起预览卡底边框缺失；③ 聊天工具调用分组展开/折叠偏生硬，以及全站其余展开/折叠动画统一柔化为 Nagram 丝滑手风琴质感。
