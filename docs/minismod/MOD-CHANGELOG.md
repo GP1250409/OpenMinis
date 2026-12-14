@@ -134,6 +134,9 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
   - **首页会话圆与分组圆角正方形**（`SidebarSurfaces.swift`、`SessionRow.swift`）：
     - `CompactSidebarRowMetrics.icon = 40`、`folderCardCornerRadius = 15`（`48pt` 卡高 / `52pt` header / `56pt` 步距，保留 `folderSideInset = 12 + folderContentInset = 4 = 16pt` 图标左缘网格与 `10pt` 右内边距）；
     - `FolderComposedIcon` 默认 `diameter = 40`（等比缩放内圆角至 `10.91pt` 与内部四宫格及 `FolderLoadingBorder`）；`SessionRow` 与 `RemoteSessionRow` 头像圆改为 `40×40pt`，运行/挂起环内收为 `38×38pt`（外框 `40×40pt`）。
+  - **首页左侧列统一 16pt 左缘对齐**（`ContentView+NativeAccordion.swift`、`ContentView+SessionList.swift`、`nagram_optics_menu_regression.py`）：
+    - 手风琴 `.label` 槽位将 `.padding(.leading, 22)` 改为 `.padding(.leading, 16)`，并在搜索/多选回退 `stackList` 的 `Section` `header` 补齐 `.listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))`；
+    - 顶部左上 `⚙️` 胶囊（`leading: true` 贴槽左缘 `16pt`）、`"置顶"`/`"最近"`/`"分组"` 标签（`16pt`）、`SessionRow` 圆形头像（`16..56pt`）及分组卡内 `FolderComposedIcon`（`12 + 4 = 16..56pt`）全部严格沿 `16pt` 左缘垂直对齐。
   - **文档与回归测试同步**：同步更新 `FolderAppearanceTests.swift`、`GroupedListCornerTests.swift`、`browser_reader_chrome_regression.py`、`nagram_optics_menu_regression.py`、`minismod_accordion_regression.py` 及三份文档。
 - **验证状态**：全部 18 份改动 Swift 文件与 2 份测试 Swift 文件通过 Swift 5 & 6 解析；`bundle_identity_check`（4/14）、`nagram_optics_menu_regression`（118/1163/838）、`browser_reader_chrome_regression`（436）、`sidebar_recent_regression --source-only`（56）、`composer_focus_handoff_regression`、`pinned_motion_regression`、`chat_keyboard_viewport_regression`、`chat_swipe_back_regression`、`home_settings_swipe_regression`、`statusbar_scroll_regression`、`streaming_resume_regression`（70/30）、`IOS16PropertyListMitigationTests`（9/9）、`40pt` 实编几何验算、`fixed_pop`、`home_settings_tap`、`chat_back_reliability`、`git diff --check` 全通过；推至 `mod-nagram-composer-focus-20261213` 并触发 `build-ios.yml`（`scope=full`、`macos-latest`）。
 
