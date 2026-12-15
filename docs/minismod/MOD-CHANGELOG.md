@@ -119,6 +119,14 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-15 · 同步 `build-ios.yml` 产物 SHA 命名、跳过回归开关与上传重试（`mod-nagram-composer-focus-20261213`，父 `db92e216`，同步自 `aaa2dee1`，未合入正式 `mod`）
+
+- **同步原因**：将 `mod-glass-tint-120hz-20261214` 中 `aaa2dee1` 的 CI 规则同步至当前分支，使打包 IPA 与上传工件统一带上 8 位短提交号，并提供快速重出包与上传重试能力。
+- **核心改动**：
+  - `scripts/ci_validation_scope.py`：新增 `--mode skip`，输出 `mode=skip`、`skip_regressions=true`、`run_regressions=false` 及 8 项 `run_*=false`（不影响既有 `full` / `incremental` 逻辑）。
+  - `.github/workflows/build-ios.yml`：新增 `skip_regressions`（`boolean`，默认 `false`）；4 组无条件回归补齐 `if: steps.scope.outputs.run_regressions == 'true'`；`Package` 与 `Bundle identity IPA gate` 改为 `out/Minis-mod-unsigned-<8位SHA>.ipa`，工件名为 `Minis-mod-unsigned-<8位SHA>`；`Upload unsigned IPA` 增加 15 秒延迟重试（`overwrite: true`）。
+- **验证状态**：`build-ios.yml` YAML 解析、`ci_validation_scope.py` 三模式（`full` / `incremental` / `skip`）与 `--self-test-pbxproj`、`scope_contract.py`、`bundle_identity_check.py` 及 `git diff --check` 全通过。
+
 ### 2026-12-14 · Section Header 液态玻璃按钮全适配 + 分组卡片/长按预览底边框修复 + 120Hz Nagram 柔和展开折叠动效（`mod-nagram-composer-focus-20261213`，父 `93714cdf`，未合入正式 `mod`）
 
 - **改动目标**：解决实机反馈的 3 项细节问题：① 模型选择器、模型分组详情及全站列表 Section Header 中「编辑 / 刷新 / 新建文件夹」等按钮未适配液态玻璃；② 展开分组卡片底部边框被裁半偏细，及深色模式下展开分组头长按抬起预览卡底边框缺失；③ 聊天工具调用分组展开/折叠偏生硬，以及全站其余展开/折叠动画统一柔化为 Nagram 丝滑手风琴质感。

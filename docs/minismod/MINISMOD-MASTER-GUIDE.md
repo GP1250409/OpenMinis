@@ -4,6 +4,10 @@
 
 ---
 
+### 2026-12-15 · 同步 CI 产物 SHA 命名、跳过回归开关与上传重试（`mod-nagram-composer-focus-20261213`，父 `db92e216`，cherry-pick 自 `aaa2dee1`，未合入 `mod`）
+
+- **CI 构建工作流增强（`.github/workflows/build-ios.yml`、`scripts/ci_validation_scope.py`）**：新增 `skip_regressions`（默认 `false`）开关可跳过全部 12 组回归套件仅保留 `Bundle identity` 门禁与编译打包；打包文件名与上传工件名统一带上 8 位短提交号（`Minis-mod-unsigned-<sha>.ipa` / `Minis-mod-unsigned-<sha>`）；`Upload unsigned IPA` 增加一次 15 秒重试防御瞬时 DNS 故障。
+
 ### 2026-12-14 · Section Header 玻璃按钮全适配 + 分组卡片/长按预览底边框修复 + 120Hz Nagram 柔和展开折叠动效（`mod-nagram-composer-focus-20261213`，父 `93714cdf`，未合入 `mod`）
 
 - **全站 Section Header 编辑/操作按钮液态玻璃适配（`LiquidGlassSurface.swift` + 6 个列表视图）**：新增 `LiquidGlassSectionHeaderPillChrome`（`26pt` 紧凑药丸玻璃胶囊）与 `LiquidGlassSectionHeaderIconChrome`（`28×28pt` 紧凑圆钮，支持非玻璃模式降级填充），统一覆盖 `UnifiedModelPicker`（模型分组「编辑」、各提供商「编辑」及 2 处折叠圆钮）、`ModelGroupDetailView`（模型区「编辑/完成」）、`ThinkingRulesSection`（移除最后 1 处原生 `EditButton()` 改为环境 `editMode` 玻璃胶囊）、`ProviderInstanceDetailView`（「刷新」）及 `BackupDestinationDetailView` / `RcloneAddServerView`（「新建文件夹」）。
