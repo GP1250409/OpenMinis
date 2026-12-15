@@ -429,6 +429,7 @@ struct AppearanceSettingsView: View {
     @AppStorage("nagramGlassTransparencyPercent") private var glassTintStrengthPercent: Int = 100
     /// [MOD nagram-top-search] Literal key matching `SidebarTopSearchMetrics.defaultsKey`
     /// (default OFF) so this file stays standalone-compilable in the settings harness.
+    @AppStorage(RecentPinnedCapsuleSettings.defaultsKey) private var recentPinnedCapsuleEnabled: Bool = false
     @AppStorage("sidebarTopSearchBarEnabled") private var sidebarTopSearchBarEnabled: Bool = false
     @ObservedObject private var fontSettings = FontSettings.shared
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
@@ -627,6 +628,17 @@ struct AppearanceSettingsView: View {
                             : "Enable translucent Liquid Glass surfaces for floating buttons, input bar, search bar, menus, user bubbles, navigation bars, and settings on iOS 16–25. Turn off to restore the original opaque style; switch Glass Style to Custom to adjust glass tint strength live from 0% (clear glass) to 100%; Capsule & Icon Size defaults to Standard (44pt / 38pt sheets) and scales top capsules, home icons, and controls together to Compact (40pt / 36pt sheets)."
                     )
                 }
+            }
+
+            Section {
+                Toggle(isZhLocale ? "最近与置顶悬浮胶囊" : "Recent & Pinned Capsule",
+                       isOn: $recentPinnedCapsuleEnabled)
+            } header: {
+                Text(isZhLocale ? "首页会话" : "Home Sessions")
+            } footer: {
+                Text(isZhLocale
+                     ? "默认关闭。左滑最近切换置顶，右滑返回最近；点击主体轮播，长按进入会话，只有一条时点击直接进入。右侧圆钮打开当前分类完整列表；空分类自动跳过。"
+                     : "Off by default. Swipe left from Recent to Pinned, right to return. Tap to cycle, hold to open (one item opens directly). The circle opens the current list. Empty categories are skipped.")
             }
 
             Section {

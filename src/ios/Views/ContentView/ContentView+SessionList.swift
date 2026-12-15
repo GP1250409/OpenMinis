@@ -51,7 +51,8 @@ extension ContentView {
             SidebarTopSearchChromeConfig(
                 visible: sidebarTopSearchBarEnabled && !isSelecting,
                 active: showSearchBar,
-                bridge: sidebarTopSearchBridge
+                bridge: sidebarTopSearchBridge,
+                topAccessoryInset: recentPinnedCapsuleInset
             )
         )
         .overlay {
@@ -79,6 +80,29 @@ extension ContentView {
                         },
                         onSearchChanged: { scheduleSearch() },
                         onDismiss: { dismissSearch() }
+                    )
+                }
+            }
+        }
+        .overlay(alignment: .top) {
+            // Sibling of the search overlay on the identity-stable root. Native
+            // collection safe-area suppression must not move this under the bar.
+            if usesRecentPinnedCapsule {
+                SidebarTopSearchPageAnchor(
+                    model: sidebarTopSearchBridge.barModel,
+                    enabled: useNavigationLinks && usesIdleNativeSidebar
+                ) {
+                    RecentPinnedFloatingCapsule(
+                        data: recentPinnedCapsuleData,
+                        searchBarModel: sidebarTopSearchBridge.barModel,
+                        topSearchBarEnabled: sidebarTopSearchBarEnabled,
+                        isVisible: didInitialLoad,
+                        onOpenSession: { id in
+                            openSession(id)
+                            Self.closeListDrawer(drawer: $splitListIsDrawer,
+                                stored: $storedColumnVisibility, reason: "capsule chat chosen")
+                        },
+                        onOpenFullList: { recentPinnedListRoute = RecentPinnedListRoute(initialTab: $0) }
                     )
                 }
             }
@@ -390,10 +414,10 @@ extension ContentView {
             // [T-home-list-perf-diag] Times the grouping and opens a pass
             // for the row lookups that follow; see HomeListPerf.
             let perfStart = HomeListPerf.passBegin()
-            let groups = groupedSessionIDs(filteredSessions)
+            let groups = capsuleAdjustedGroups(groupedSessionIDs(filteredSessions))
             let _ = stablePinnedTitle.configure(
                 ids: groups.first(where: { $0.label == "Pinned" && $0.folderId == nil })?.ids ?? [],
-                enabled: !isSelecting && !isSearching)
+                enabled: !isSelecting && !isSearching && !usesRecentPinnedCapsule)
             let _ = HomeListPerf.passEnd(site: "sidebar", start: perfStart, groups: groups, sessions: sessions.count,
                                         inputs: homeListPassInputs)
             // [T-ios-foreach-lazyedits-dup-guard] Record the identity sequence
@@ -527,7 +551,7 @@ extension ContentView {
             stablePinnedTitle.setSurfaceBackgroundColor(NagramOpticsThemeBridge.fallbackPageBackground())
             stablePinnedTitle.configure(
                 ids: groupedSessionIDs(filteredSessions).first(where: { $0.label == "Pinned" && $0.folderId == nil })?.ids ?? [],
-                enabled: !isSelecting && !isSearching)
+                enabled: !isSelecting && !isSearching && !usesRecentPinnedCapsule)
         }
         .onDisappear { stablePinnedTitle.stop() }
         // [FEAT-261024-04] Lets the Unread section's coalescer see scrolls and
@@ -544,6 +568,9 @@ extension ContentView {
         .overlay { if didInitialLoad, filteredSessions.isEmpty, !isSearching { emptyState } }
         .overlay(alignment: .top) { folderMiniBarOverlay(scrollProxy) }
         .safeAreaInset(edge: .top, spacing: 0) {
+            if recentPinnedCapsuleInset > 0 {
+                Color.clear.frame(height: recentPinnedCapsuleInset).allowsHitTesting(false)
+            }
             if sidebarTopSearchBarEnabled && !isSelecting {
                 Color.clear
                     .frame(height: SidebarTopSearchMetrics.slotHeight)
@@ -587,7 +614,7 @@ extension ContentView {
             // [T-home-list-perf-diag] Times the grouping and opens a pass
             // for the row lookups that follow; see HomeListPerf.
             let perfStart = HomeListPerf.passBegin()
-            let groups = groupedSessionIDs(displaySessions)
+            let groups = capsuleAdjustedGroups(groupedSessionIDs(displaySessions))
             let _ = HomeListPerf.passEnd(site: "selection", start: perfStart, groups: groups, sessions: sessions.count,
                                         inputs: homeListPassInputs)
             // [T-ios-foreach-lazyedits-dup-guard] See the sidebar list above.
@@ -699,6 +726,9 @@ extension ContentView {
         .overlay { if didInitialLoad, displaySessions.isEmpty, !isSearching { emptyState } }
         .overlay(alignment: .top) { folderMiniBarOverlay(scrollProxy) }
         .safeAreaInset(edge: .top, spacing: 0) {
+            if recentPinnedCapsuleInset > 0 {
+                Color.clear.frame(height: recentPinnedCapsuleInset).allowsHitTesting(false)
+            }
             if sidebarTopSearchBarEnabled && !isSelecting {
                 Color.clear
                     .frame(height: SidebarTopSearchMetrics.slotHeight)

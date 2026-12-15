@@ -119,6 +119,21 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-15 · 共享玻璃描边对齐 Nagram 当前上游（与单分类胶囊同批，父 `f17fb84b`）
+
+- 对照 `NextAlone/Nagram-iOS` 的 `GlassBackgroundComponent.swift` 实际 `generateLegacyGlassImage`：panel 描边 0.8pt、clear 1.6pt，baseAlpha 深色 0.3 / 浅色 0.6，按最终填色 HSV/A 选择 normal/overlay 与透明度。移除自创壁纸/主题 rim 加亮、clearBoost 加粗及额外 outer hairline，保留底色、无障碍、阴影和形变动画。
+- overlay 使用与透明 foreground 合成代数等价的边框源色；保留本地 CALayer 连续/圆弧角路径，不宣称上游非对称角弧的像素级复刻。上游 size 分支缺少 setLineWidth，采用 rounded variant 显式的 0.8×factor 参数。
+- `scripts/nagram_glass_rim_regression.py` PASS（含 10,000 组混合对照），Nagram wiring 121 + fixed chrome 7、bundle identity、thinking source-only、diff check PASS；Swift/UIKit 编译与真机渲染待 full CI。Sheet 按钮与页面外角视觉同心问题本批未改，需单独验收，不能视作已修复。
+
+### 2026-12-15 · 首页最近 / 置顶单分类悬浮胶囊（当前工作树候选，待统一提交与 full CI）
+
+- **开关与挂载**：外观设置新增「最近与置顶悬浮胶囊」，`nagramRecentPinnedCapsuleEnabled` 默认 `false`。`ContentView+RecentPinnedCapsule.swift` 汇总真实数据；`ContentView+SessionList.swift` 的稳定根 overlay 使用 `SidebarTopSearchPageAnchor` 对齐导航栏。搜索、搜索栏激活与选择模式保持旧列表；关闭开关恢复原分区。
+- **最终交互**：右侧只有一个主题色圆钮；`clock.arrow.circlepath` / 直立 `pin.fill` 左侧组合三条错落短横线（8/6/4pt，1.5pt 线高，3pt 间距），表示打开当前分类完整列表，不恢复双钮。已核实 Nagram `ChatPinnedMessageTitlePanelNode` 的 `Chat/Input/Accessory Panels/PinnedList` 资源引用；本实现是短线矢量适配，不宣称原图资源逐点复刻。左滑最近 → 置顶，右滑置顶 → 最近；拖动跟手、44pt 提交阈值，短拖或退回原点取消，边界阻尼。点击主体循环下一条，只有一条时直接进入；长按 0.35s 进入当前会话。分类切换横向 48pt 淡入淡出，会话预览纵向 ±10pt / 0.2s，保留左侧 2pt 分段指标条；空分类自动跳过，全空隐藏并释放高度。
+- **数据红线**：最近使用 `partitionUnread` + `unreadSection.snapshot` + `sessions` + `folders`，不受旧折叠/分页/above-fold 数量门槛裁断，仍尊重最近分区启用设置；含文件夹内镜像。置顶取全部非 child 置顶会话并按 `pinnedAt` 排序（含文件夹成员）。仅替换首页独立最近镜像分区与独立置顶分区，不删除日期原行、不移除文件夹成员、不改变原会话归属。完整列表复用 `SessionRow`，sheet 关闭后的 `onDismiss` 才 `openSession`，并处理 split drawer 关闭；胶囊不明文展示锁定会话标题。
+- **布局与玻璃**：52/48pt 行高随 44/40pt 开关联动，左右 16pt、顶部 8pt、底部 6pt。原生列表 `topAccessoryInset` / `resolvedRestTopInset` 覆盖停靠、恢复、短列表、指示器、羽化和 mini bar；fallback / split 同步留白并去重。iOS 16–25 直接复用 `NagramGlassSwiftUIBackdrop`，不叠额外玻璃描边；iOS 26 原生 glass；减弱动态效果 / 降低透明度有降级。
+- **验证**：`python3 scripts/recent_pinned_capsule_regression.py`：51 项源码契约 PASS；`python3 scripts/sidebar_recent_regression.py --source-only`：56 项 PASS；`git diff --check` PASS。本地没有 `swiftc`，原最近逻辑与 `minismod_accordion_regression.py` 的 Swift/UIKit 路径未执行，不能据此宣称已编译或真机验收。后续统一 full CI 与真机核对：空/单/多条、文件夹镜像、sheet 返回、导航 push/pop、搜索/选择、44/40pt、深浅色/壁纸、短列表、横拖取消和辅助功能。
+
+
 ### 2026-12-15 · 全屏媒体预览深色按钮对比度修复 + 「壁纸同时应用于首页」开关 + 定时任务卡片与详情页液态玻璃适配（`mod-card-fold-motion-20261215`，父 `f8bcdeb9`，未合入正式 `mod`）
 
 - **改动目标**：集中解决实机反馈的 3 项体验问题：① 浅色模式下点开上传图片/图库/视频全屏预览时，黑色画布上的顶部玻璃按钮和底部标题胶囊沿用黑色前景色导致看不清；② 壁纸目前仅作用于聊天页，外观设置缺少同步应用于首页的开关；③ 聊天内定时任务回调卡片及其展开详情页尚未适配液态玻璃。

@@ -283,6 +283,7 @@ struct SidebarTopSearchChromeConfig {
     var visible: Bool = false
     var active: Bool = false
     var bridge: SidebarTopSearchScrollBridge? = nil
+    var topAccessoryInset: CGFloat = 0
 }
 
 private struct SidebarTopSearchChromeKey: EnvironmentKey {
@@ -352,11 +353,12 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
             // (exact bottom of the nav bar) so sticky `"置顶"` / `"最近"` text
             // stays 100% crisp while the top nav chrome matches the chat bar's
             // Nagram Option A optics (`maxBlurRadius = 1.0`, `alpha = 0.85`).
+            let accessory = max(0, topSearchChrome.topAccessoryInset)
             let maxExtra = topSearchChrome.visible ? SidebarTopSearchMetrics.slotHeight : 0
-            let height = band + maxExtra + 24
+            let height = band + accessory + maxExtra + 24
             if height > 1 {
                 SidebarTopEdgeEffectRepresentable(
-                    baseHeight: band + 24,
+                    baseHeight: band + accessory + 24,
                     maxExtraHeight: maxExtra,
                     topSearchActive: topSearchChrome.active,
                     topSearchBridge: topSearchChrome.bridge,

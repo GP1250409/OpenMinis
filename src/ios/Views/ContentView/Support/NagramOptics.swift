@@ -5,9 +5,10 @@
 //  Ported directly from NextAlone/Nagram-iOS:
 //    1. `LegacyGlassView.swift` & `GlassBackgroundComponent.swift`:
 //       `CABackdropLayer` (r = 2.0) + exact 2.67x vibrancy `CAColorMatrix` +
-//       panel fill (`0.11 @ 0.85` dark / `1.0 @ 0.72` light) + `0.8pt` inner
-//       clipped rim (`white @ 0.15` dark / `white @ 0.60` light) + soft 30pt
-//       ambient shadow (no harsh top white line, no dark shadow halo).
+//       locally themed panel fill + upstream HSV/A-selected white rim
+//       (`0.8pt` panel / `1.6pt` clear, base alpha `0.3` dark / `0.6` light).
+//       Rim blend matches the legacy foreground's fill, not the live backdrop;
+//       geometry retains synchronized native continuous corners (see helper).
 //    2. `TouchEffect.swift`:
 //       Simultaneous `UIGestureRecognizer` driving `CASpringAnimation` lift
 //       (`mass: 1.36, stiffness: 568, damping: 39.7` on / `2.0, 460, 21.8` off),
@@ -532,7 +533,8 @@ final class NagramGlassUIView: UIView {
         didSet { if oldValue != isClearStyle { rebuildFilters(); applyColors() } }
     }
     /// Blends the active chat wallpaper's representative hue into the glass
-    /// panel fill and rim (scoped to chat chrome & chat-hosted popovers only).
+    /// panel fill (scoped to chat chrome & chat-hosted popovers only).
+    /// The rim is derived only from that fill using upstream HSV/A rules.
     var usesWallpaperTint: Bool = false {
         didSet { if oldValue != usesWallpaperTint { applyColors() } }
     }
@@ -661,7 +663,10 @@ final class NagramGlassUIView: UIView {
         innerRimLayer.backgroundColor = UIColor.clear.cgColor
         outerHairlineLayer.delegate = NagramNullActionLayerDelegate.shared
         outerHairlineLayer.backgroundColor = UIColor.clear.cgColor
-        outerHairlineLayer.borderWidth = 1.0 / max(UIScreen.main.scale, 2.0)
+        // Keep the inert layer in existing shape-animation synchronization;
+        // upstream legacy glass has no additional outer hairline.
+        outerHairlineLayer.borderWidth = 0.0
+        outerHairlineLayer.borderColor = UIColor.clear.cgColor
 
         if NagramBackdropRuntime.supportsGlassBackdrop,
            let bd = NagramBackdropRuntime.makeBackdropLayer(scale: 1.0) {
@@ -783,8 +788,7 @@ final class NagramGlassUIView: UIView {
         // Native CALayer border follows the exact `.continuous` squircle curve
         // of `clipContainer` (unlike `UIBezierPath(roundedRect:cornerRadius:)`,
         // which draws circular arcs that visibly cut across large 38pt corners).
-        let clearBoost = 1.0 - NagramOpticsThemeBridge.currentGlassTintStrength
-        let rimWidth: CGFloat = isClearStyle ? 1.2 : (0.8 + 0.3 * clearBoost)
+        let rimWidth = legacyRimWidth
         innerRimLayer.frame = b
         innerRimLayer.cornerCurve = curve
         innerRimLayer.cornerRadius = radius
@@ -833,8 +837,7 @@ final class NagramGlassUIView: UIView {
         fillLayer.bounds = lastRect
         fillLayer.position = lastCenter
 
-        let clearBoost = 1.0 - NagramOpticsThemeBridge.currentGlassTintStrength
-        let rimWidth: CGFloat = isClearStyle ? 1.2 : (0.8 + 0.3 * clearBoost)
+        let rimWidth = legacyRimWidth
         innerRimLayer.bounds = lastRect
         innerRimLayer.position = lastCenter
         innerRimLayer.cornerCurve = curve
@@ -962,12 +965,11 @@ final class NagramGlassUIView: UIView {
         }
 
         let tintStrength = NagramOpticsThemeBridge.currentGlassTintStrength
-        let clearBoost = 1.0 - tintStrength
 
-        // Exact Nagram GlassBackgroundView `.panel` fill (lines 942–949):
-        // Dark: white 0.11 @ 0.85; Light: white 1.0 @ 0.70 (slightly firmer 0.72).
+        // Locally themed fill retained intentionally (upstream panel defaults
+        // are white 0.11 @ 0.85 dark / white 1.0 @ 0.70 light).
         // When a Chat Wallpaper is active on a chat-scoped surface, harmonize
-        // the glass fill and rim softly with the wallpaper's representative hue
+        // the glass fill softly with the wallpaper's representative hue
         // while keeping opacity airier so the pattern breathes through.
         // Otherwise, when a custom ChatTheme is active, blend 34% of the theme's
         // surface hue so warm/tinted themes harmonize naturally.
@@ -1025,29 +1027,71 @@ final class NagramGlassUIView: UIView {
             fillLayer.backgroundColor = resolvedFill.withAlphaComponent(tintStrength).cgColor
         }
 
-        // Exact Nagram GlassBackgroundView inner rim (lines 1545–1565):
-        // Dark: uniform white @ 0.15; Light: uniform white @ 0.60 + subtle 0.06 outer definition.
-        // As custom tint strength approaches 0% (clear glass), slightly lift the Fresnel
-        // rim and light-mode outer hairline so clear glass pills remain crisply defined.
-        if let wallpaperTint {
-            let rimBase = UIColor(white: 1.0, alpha: 1.0)
-            innerRimLayer.borderColor = Self.blend(rimBase, with: wallpaperTint, fraction: 0.35 * tintStrength)
-                .withAlphaComponent(isDark ? (0.28 + 0.04 * clearBoost) : (0.62 + 0.06 * clearBoost)).cgColor
-        } else if let themeSurface {
-            let rimBase = UIColor(white: 1.0, alpha: 1.0)
-            innerRimLayer.borderColor = Self.blend(rimBase, with: themeSurface, fraction: (isDark ? 0.25 : 0.20) * tintStrength)
-                .withAlphaComponent(isDark ? (0.18 + 0.05 * clearBoost) : (0.62 + 0.06 * clearBoost)).cgColor
+        // Upstream selects the rim from the effective (transparency-adjusted)
+        // fill, not the theme/wallpaper independently. Do not brighten clear glass.
+        let effectiveFill = UIColor(cgColor: fillLayer.backgroundColor ?? UIColor.clear.cgColor)
+        let rim = Self.legacyRimStyle(fillColor: effectiveFill, isDark: isDark)
+        innerRimLayer.borderWidth = legacyRimWidth
+        innerRimLayer.borderColor = Self.legacyRimSourceColor(rim, over: effectiveFill).cgColor
+        outerHairlineLayer.borderColor = UIColor.clear.cgColor
+    }
+
+    // NextAlone/Nagram-iOS GlassBackgroundComponent.swift:
+    // tint-kind factors at L1043–1074; active rim branches at L1637–1657
+    // and L1758–1777 (not the commented-out inner-shadow experiment).
+    // Width follows the explicit custom-rounded CGContext.setLineWidth call.
+    // The size/circle overload computes the same width for its path insets,
+    // but omits setLineWidth before strokePath (CGContext defaults to 1pt).
+    private var legacyRimWidth: CGFloat {
+        0.8 * (isClearStyle ? 2.0 : 1.0)
+    }
+
+    private struct LegacyRimStyle {
+        let alpha: CGFloat
+        let blendMode: CGBlendMode
+    }
+
+    private static func legacyRimStyle(fillColor: UIColor, isDark: Bool) -> LegacyRimStyle {
+        var a: CGFloat = 0.0
+        var b: CGFloat = 0.0
+        var s: CGFloat = 0.0
+        fillColor.getHue(nil, saturation: &s, brightness: &b, alpha: &a)
+        let baseAlpha: CGFloat = isDark ? 0.3 : 0.6
+        if s == 0.0 && abs(a - 0.7) < 0.1 && !isDark {
+            return LegacyRimStyle(alpha: baseAlpha, blendMode: .normal)
+        } else if s <= 0.3 && !isDark {
+            return LegacyRimStyle(alpha: 0.7 * baseAlpha, blendMode: .normal)
+        } else if b >= 0.2 {
+            let maxAlpha: CGFloat = isDark ? 0.7 : 0.8
+            return LegacyRimStyle(alpha: max(0.5, min(1.0, maxAlpha * s)) * baseAlpha, blendMode: .overlay)
         } else {
-            innerRimLayer.borderColor = UIColor(white: 1.0, alpha: isDark ? (0.15 + 0.07 * clearBoost) : (0.60 + 0.08 * clearBoost)).cgColor
+            return LegacyRimStyle(alpha: 0.5 * baseAlpha, blendMode: .normal)
         }
-        if let wallpaperTint, !isDark {
-            outerHairlineLayer.borderColor = Self.blend(.black, with: wallpaperTint, fraction: 0.55 * tintStrength)
-                .withAlphaComponent(0.14).cgColor
-        } else {
-            outerHairlineLayer.borderColor = isDark
-                ? UIColor.clear.cgColor
-                : NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection).withAlphaComponent(0.06 + 0.04 * clearBoost).cgColor
+    }
+
+    /// Upstream renders fill + white stroke into one transparent foreground
+    /// image: overlay blends against the *fill*, never the live blurred scene.
+    /// Preserve the native CALayer border so existing continuous corner curves
+    /// and render-server bounds/radius keyframes stay synchronized. For white
+    /// overlay, B(Cb, 1) = min(1, 2*Cb). Its normal-source equivalent over a
+    /// translucent fill is (1-Ab) + Ab*B, with the original stroke alpha.
+    /// This reproduces that foreground's color/alpha without a compositingFilter
+    /// (which would incorrectly blend against the backdrop as well).
+    /// Geometry boundary: native inset continuous borders are retained, not the
+    /// upstream resizable circle's asymmetric radius - lineWidth*1.33 arcs or
+    /// the custom-rounded variant's circular paths. No new path animations.
+    private static func legacyRimSourceColor(_ rim: LegacyRimStyle, over fill: UIColor) -> UIColor {
+        guard rim.blendMode == .overlay else {
+            return UIColor(white: 1.0, alpha: rim.alpha)
         }
+        var r: CGFloat = 0.0, g: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
+        guard fill.getRed(&r, green: &g, blue: &b, alpha: &a) else {
+            return UIColor(white: 1.0, alpha: rim.alpha)
+        }
+        func source(_ channel: CGFloat) -> CGFloat {
+            (1.0 - a) + a * min(1.0, 2.0 * channel)
+        }
+        return UIColor(red: source(r), green: source(g), blue: source(b), alpha: rim.alpha)
     }
 
     private var navBarSuppressesShadowInLightMode: Bool = false

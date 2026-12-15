@@ -4,6 +4,14 @@
 
 ---
 
+### 2026-12-15 · 首页最近 / 置顶单分类胶囊（当前工作树候选，待统一提交与 full CI）
+
+- **入口**：外观 →「最近与置顶悬浮胶囊」，`nagramRecentPinnedCapsuleEnabled` 默认关闭。新组件 `Sidebar/RecentPinnedFloatingCapsule.swift`；数据与 sheet 接线 `ContentView+RecentPinnedCapsule.swift`。两者处于 `ContentView` 文件系统同步组，无需手工增 pbxproj 引用。
+- **定稿交互**：右侧一个主题色圆钮 = 三条错落列表短线 + 当前分类图标（最近 `clock.arrow.circlepath` / 置顶直立 `pin.fill`），点击打开当前分类 sheet；左滑最近 → 置顶、右滑返回；跟手拖动不足 44pt 或退回取消。主体点击循环，单条直接进入，长按 0.35s 进入。分类水平过渡、会话纵向 ±10pt / 0.2s；空类跳过、全空隐藏且高度归零。
+- **不可破坏**：最近复用 `partitionUnread` 与 `unreadSection.snapshot`（完整 rows，含 folders 镜像，不套旧 above-fold 门槛，尊重启用设置）；置顶包含文件夹内非 child 会话。仅隐藏旧独立最近 / 置顶分区，日期行和文件夹成员原样保留，搜索 / 选择模式用原路径。完整列表复用 `SessionRow`，sheet 的 `onDismiss` 后才打开会话；锁定标题不经胶囊泄漏。
+- **布局**：稳定根 overlay 用 `SidebarTopSearchPageAnchor`；原生 `topAccessoryInset` 与 `resolvedRestTopInset`、fallback/split 留白和去重必须同步。高度 52/48pt、两侧 16pt、上 8pt / 下 6pt；与 44/40pt 设置同帧刷新。iOS 16–25 复用共享 `NagramGlassSwiftUIBackdrop`，禁止另叠描边。
+- **回归**：`python3 scripts/recent_pinned_capsule_regression.py`（51 项 PASS）、`python3 scripts/sidebar_recent_regression.py --source-only`（56 项 PASS）、`git diff --check` PASS；本地无 Swift，编译 / UIKit / 真机验收留待 full CI，不把源码断言当作运行验证。详细参数与验收矩阵见 [MOD-CHANGELOG.md](./MOD-CHANGELOG.md) 最新条目。
+
 ### 2026-12-15 · 全屏媒体预览深色按钮对比度修复 + 「壁纸同时应用于首页」开关 + 定时任务卡片与详情页液态玻璃适配（`mod-card-fold-motion-20261215`，父 `f8bcdeb9`，未合入 `mod`）
 
 - **全屏媒体预览深色画布对比度（`ImagePreview.swift`、`MessageImageGallery.swift`、`VideoPlayer.swift`、`MinisMediaViews.swift`、`AudioPreview.swift`）**：黑底媒体预览页的悬浮圆钮栏与底部标题胶囊强制 `.environment(\.colorScheme, .dark)` + 白色前景，并将 `pip.enter` 按钮统一迁入 `LiquidGlassFloatingSurface(shape: Circle())`；音频预览页按是否存在封面图动态切换深色/主题顶栏。

@@ -473,6 +473,9 @@ struct ContentView: View {
     @ObservedObject var speechPresence = SpeechControlPresence.shared
 
     // Search
+    @AppStorage(RecentPinnedCapsuleSettings.defaultsKey) var recentPinnedCapsuleEnabled: Bool = false
+    @State var recentPinnedListRoute: RecentPinnedListRoute?
+    @State var pendingCapsuleSessionId: String?
     @AppStorage(SidebarTopSearchMetrics.defaultsKey) var sidebarTopSearchBarEnabled: Bool = false
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) var compact40ptChromeEnabled: Bool = false
     @State var sidebarTopSearchBridge = SidebarTopSearchScrollBridge()
@@ -947,6 +950,9 @@ struct ContentView: View {
         // nothing at all. Clearing it lets the incoming content surface.
         .onReceive(NotificationCenter.default.publisher(for: .dismissAllImmersivePresentations)) { _ in
             if activeToolSheet != nil { activeToolSheet = nil }
+        }
+        .sheet(item: $recentPinnedListRoute, onDismiss: { finishRecentPinnedListDismissal() }) {
+            _ in recentPinnedFullListSheet
         }
         .sheet(item: $sessionToDelete) { session in
             DeleteConfirmSheet(info: $singleDeleteInfo, isLoading: false) {

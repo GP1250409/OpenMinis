@@ -40,6 +40,7 @@ struct NativeAccordionList: UIViewControllerRepresentable {
     var topSearchBarEnabled: Bool = false
     var topSearchActive: Bool = false
     var topSearchBridge: SidebarTopSearchScrollBridge? = nil
+    var topAccessoryInset: CGFloat = 0
     var ownsLegacyTopFeather: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var legacyGlassEnabled = true
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -55,6 +56,7 @@ struct NativeAccordionList: UIViewControllerRepresentable {
         controller.topSearchBarEnabled = topSearchBarEnabled
         controller.topSearchActive = topSearchActive
         controller.topSearchBridge = topSearchBridge
+        controller.topAccessoryInset = max(0, topAccessoryInset)
         controller.setNativeTopFeatherEnabled(showsNativeTopFeather, reduceTransparency: reduceTransparency)
         return controller
     }
@@ -63,7 +65,8 @@ struct NativeAccordionList: UIViewControllerRepresentable {
         controller.updateTopSearchConfig(
             enabled: topSearchBarEnabled,
             active: topSearchActive,
-            bridge: topSearchBridge
+            bridge: topSearchBridge,
+            topAccessoryInset: topAccessoryInset
         )
         controller.setNativeTopFeatherEnabled(showsNativeTopFeather, reduceTransparency: reduceTransparency)
         controller.onToggle = toggle
@@ -246,6 +249,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     var topSearchBarEnabled: Bool = false
     var topSearchActive: Bool = false
     weak var topSearchBridge: SidebarTopSearchScrollBridge?
+    var topAccessoryInset: CGFloat = 0
     var onToggle: ((String) -> Void)?
     private(set) var nativeTopFeather: NagramEdgeEffectUIView?
     private var nativeTopFeatherEnabled = false
@@ -430,50 +434,57 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         return nil
     }
 
-    func updateTopSearchConfig(enabled: Bool, active: Bool, bridge: SidebarTopSearchScrollBridge?) {
+    func updateTopSearchConfig(enabled: Bool, active: Bool, bridge: SidebarTopSearchScrollBridge?, topAccessoryInset: CGFloat = 0) {
         let wasEnabled = topSearchBarEnabled
         let wasActive = topSearchActive
+        let clampedAccessory = max(0, topAccessoryInset)
         let enabledChanged = (wasEnabled != enabled)
         let activeChanged = (wasActive != active)
+        let accessoryChanged = abs(self.topAccessoryInset - clampedAccessory) > 0.5
         topSearchBarEnabled = enabled
         topSearchActive = active
         topSearchBridge = bridge
+        self.topAccessoryInset = clampedAccessory
         guard isViewLoaded else { return }
-        if enabledChanged {
+        if enabledChanged || accessoryChanged {
             let oldTop = collection.contentInset.top
-            let oldNavTop = oldTop - (wasEnabled ? SidebarTopSearchMetrics.slotHeight : 0)
-            let wasAtRestTop = abs(collection.contentOffset.y + oldNavTop) <= 1.5
+            let oldRestTop = oldTop - (wasEnabled ? SidebarTopSearchMetrics.slotHeight : 0)
+            let wasAtRestTop = abs(collection.contentOffset.y + oldRestTop) <= 1.5
             let wasAtExpandedTop = abs(collection.contentOffset.y + oldTop) <= 1.5
             let navTop = resolvedNavBarInset()
+            let restTop = resolvedRestTopInset()
             let newTop = resolvedTopInset()
             let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
             collection.contentInset.top = newTop
             collection.contentInset.bottom = bottom
-            updateSearchClearanceMinHeight(navTop: navTop, bottom: bottom)
+            updateSearchClearanceMinHeight(navTop: restTop, bottom: bottom)
             if wasAtRestTop || wasAtExpandedTop {
-                // Nagram-style default-hidden top search bar: rest at `-navTop`
-                // so the bar starts hidden above the list and reveals on pull-down.
-                collection.setContentOffset(CGPoint(x: 0, y: -navTop), animated: false)
+                // Nagram-style default-hidden top search bar: rest at `-restTop`
+                // so the bar starts hidden above the list (and capsule) and reveals on pull-down.
+                collection.setContentOffset(CGPoint(x: 0, y: -restTop), animated: false)
             }
-            if !enabled {
-                accordionLayout.stickyTopOffset = 0
-                accordionLayout.invalidateLayout()
-                bridge?.resetCollapsed()
-            } else {
-                accordionLayout.stickyTopOffset = SidebarTopSearchMetrics.slotHeight
-                accordionLayout.invalidateLayout()
-                bridge?.resetCollapsed()
+            if enabledChanged {
+                if !enabled {
+                    accordionLayout.stickyTopOffset = 0
+                    accordionLayout.invalidateLayout()
+                    bridge?.resetCollapsed()
+                } else {
+                    accordionLayout.stickyTopOffset = SidebarTopSearchMetrics.slotHeight
+                    accordionLayout.invalidateLayout()
+                    bridge?.resetCollapsed()
+                }
             }
+            updateNativeTopFeatherBaseFrame(navTop: navTop)
             view.setNeedsLayout()
         }
         if activeChanged, !active, enabled {
-            let navTop = resolvedNavBarInset()
-            if collection.contentOffset.y < -navTop - 0.5,
+            let restTop = resolvedRestTopInset()
+            if collection.contentOffset.y < -restTop - 0.5,
                !collection.isTracking, !collection.isDragging {
-                collection.setContentOffset(CGPoint(x: 0, y: -navTop), animated: true)
+                collection.setContentOffset(CGPoint(x: 0, y: -restTop), animated: true)
             }
         }
-        if enabledChanged || activeChanged {
+        if enabledChanged || activeChanged || accessoryChanged {
             updateTopSearchBarProgress()
             updateMiniBar()
         }
@@ -516,7 +527,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         let startY = view.bounds.minY - max(0, pageTop)
         nativeTopFeatherBaseFrame = CGRect(
             x: view.bounds.minX, y: startY, width: view.bounds.width,
-            height: view.bounds.minY + navTop - startY + 24
+            height: view.bounds.minY + navTop + topAccessoryInset - startY + 24
         )
         layoutNativeTopFeather()
     }
@@ -539,14 +550,15 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         guard !restored, !sections.isEmpty, collection.bounds.height > 0 else { return }
         let navTop = resolvedNavBarInset()
         guard navTop > 1.0 || view.window != nil else { return }
+        let restTop = resolvedRestTopInset()
         restored = true
         let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
-        updateSearchClearanceMinHeight(navTop: navTop, bottom: bottom)
+        updateSearchClearanceMinHeight(navTop: restTop, bottom: bottom)
         collection.layoutIfNeeded()
         let effectiveContentHeight = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
         var initialTarget = viewport.offset ?? defaultRestOffsetY()
-        if topSearchBarEnabled, !topSearchActive, initialTarget < -navTop - 0.5 {
-            initialTarget = -navTop
+        if topSearchBarEnabled, !topSearchActive, initialTarget < -restTop - 0.5 {
+            initialTarget = -restTop
         }
         let y = AccordionMotion.clampedOffset(
             initialTarget,
@@ -589,12 +601,16 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         return top
     }
 
+    private func resolvedRestTopInset() -> CGFloat {
+        resolvedNavBarInset() + topAccessoryInset
+    }
+
     private func resolvedTopInset() -> CGFloat {
-        resolvedNavBarInset() + (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)
+        resolvedRestTopInset() + (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)
     }
 
     private func defaultRestOffsetY() -> CGFloat {
-        -resolvedNavBarInset()
+        -resolvedRestTopInset()
     }
 
     private func updateSearchClearanceMinHeight(navTop: CGFloat, bottom: CGFloat) {
@@ -658,36 +674,37 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         // rows still draw through this region at intermediate scroll positions.
         let oldTop = collection.contentInset.top
         let hasOldInset = oldTop > 1.0
-        let oldNavTop = hasOldInset ? (oldTop - (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)) : 0
-        let wasAtRestTop = hasOldInset && abs(collection.contentOffset.y + oldNavTop) <= 1.5
+        let oldRestTop = hasOldInset ? (oldTop - (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)) : 0
+        let wasAtRestTop = hasOldInset && abs(collection.contentOffset.y + oldRestTop) <= 1.5
         let wasAtExpandedTop = hasOldInset && topSearchBarEnabled && abs(collection.contentOffset.y + oldTop) <= 1.5
         let navTop = resolvedNavBarInset()
+        let restTop = resolvedRestTopInset()
         updateNativeTopFeatherBaseFrame(navTop: navTop)
-        if topSearchBarEnabled, !topSearchActive, lastKnownNavBarBottom > 0 {
+        if (topSearchBarEnabled || topAccessoryInset > 0), !topSearchActive, lastKnownNavBarBottom > 0 {
             topSearchBridge?.barModel.rememberHomeBarBottom(lastKnownNavBarBottom)
         }
         let top = resolvedTopInset()
         let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
-        updateSearchClearanceMinHeight(navTop: navTop, bottom: bottom)
+        updateSearchClearanceMinHeight(navTop: restTop, bottom: bottom)
         if abs(collection.contentInset.top - top) > 0.5 || abs(collection.contentInset.bottom - bottom) > 0.5 {
             collection.contentInset.top = top
             collection.contentInset.bottom = bottom
-            // Keep the initial top-rest position flush below the nav bar when
-            // `safeAreaInsets.top` / nav bar geometry settles across early passes.
+            // Keep the initial top-rest position flush below the nav bar (and
+            // floating top accessory capsule, if visible) when geometry settles.
             if restored, (wasAtRestTop || wasAtExpandedTop || !userHasInteractedWithScroll),
                viewport.offset == nil, abs(oldTop - top) > 0.5,
                !collection.isTracking, !collection.isDragging, !collection.isDecelerating {
-                let targetY = (wasAtExpandedTop && userHasInteractedWithScroll) ? -top : -navTop
+                let targetY = (wasAtExpandedTop && userHasInteractedWithScroll) ? -top : -restTop
                 collection.setContentOffset(CGPoint(x: 0, y: targetY), animated: false)
             }
         }
         if !restored {
             if !sections.isEmpty, collection.bounds.height > 0 {
                 restoreInitialOffsetIfNeeded()
-            } else if topSearchBarEnabled, !topSearchActive, navTop > 1.0, collection.bounds.height > 0 {
-                // Park at `-navTop` before sections finish loading so the pull-down
+            } else if (topSearchBarEnabled || topAccessoryInset > 0), !topSearchActive, restTop > 1.0, collection.bounds.height > 0 {
+                // Park at `-restTop` before sections finish loading so the pull-down
                 // search bar never flashes visible on initial launch frames.
-                collection.setContentOffset(CGPoint(x: 0, y: -navTop), animated: false)
+                collection.setContentOffset(CGPoint(x: 0, y: -restTop), animated: false)
                 topSearchBridge?.resetCollapsed()
             }
         }
@@ -697,9 +714,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     override func viewWillDisappear(_ animated: Bool) {
         finishMotion()
         if restored {
-            let navTop = resolvedNavBarInset()
-            let savedY = (topSearchBarEnabled && !topSearchActive && navTop > 1.0)
-                ? max(collection.contentOffset.y, -navTop)
+            let restTop = resolvedRestTopInset()
+            let savedY = (topSearchBarEnabled && !topSearchActive && restTop > 1.0)
+                ? max(collection.contentOffset.y, -restTop)
                 : collection.contentOffset.y
             viewport.offset = savedY
         }
@@ -740,9 +757,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         pendingFoldTarget = nil
         finishMotion()
         if restored {
-            let navTop = resolvedNavBarInset()
-            let savedY = (topSearchBarEnabled && !topSearchActive && navTop > 1.0)
-                ? max(collection.contentOffset.y, -navTop)
+            let restTop = resolvedRestTopInset()
+            let savedY = (topSearchBarEnabled && !topSearchActive && restTop > 1.0)
+                ? max(collection.contentOffset.y, -restTop)
                 : collection.contentOffset.y
             viewport.offset = savedY
         }
@@ -834,9 +851,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         // search slot (which would reveal the search bar and displace the
         // section header downward by `slotHeight`).
         if topSearchBarEnabled, !topSearchActive {
-            let navTop = resolvedNavBarInset()
-            if startOffset >= -navTop - 0.5, clamped < -navTop {
-                clamped = -navTop
+            let restTop = resolvedRestTopInset()
+            if startOffset >= -restTop - 0.5, clamped < -restTop {
+                clamped = -restTop
             }
         }
         return clamped
@@ -1206,7 +1223,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         let extraTop = topSearchBarEnabled
             ? SidebarTopSearchMetrics.slotHeight * (topSearchActive ? 1.0 : (topSearchBridge?.expansionProgress ?? 0.0))
             : 0
-        miniBarHost?.view.frame = CGRect(x: barX, y: resolvedNavBarInset() + extraTop + 8, width: barWidth, height: 48)
+        miniBarHost?.view.frame = CGRect(x: barX, y: resolvedRestTopInset() + extraTop + 8, width: barWidth, height: 48)
         miniBarHost?.view.isHidden = false
     }
     @objc private func revealHeader() {
