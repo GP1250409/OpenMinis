@@ -41,6 +41,7 @@ struct NativeAccordionList: UIViewControllerRepresentable {
     var topSearchActive: Bool = false
     var topSearchBridge: SidebarTopSearchScrollBridge? = nil
     var topAccessoryInset: CGFloat = 0
+    var topContentPadding: CGFloat = 0
     var ownsLegacyTopFeather: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var legacyGlassEnabled = true
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -57,6 +58,7 @@ struct NativeAccordionList: UIViewControllerRepresentable {
         controller.topSearchActive = topSearchActive
         controller.topSearchBridge = topSearchBridge
         controller.topAccessoryInset = max(0, topAccessoryInset)
+        controller.topContentPadding = max(0, topContentPadding)
         controller.setNativeTopFeatherEnabled(showsNativeTopFeather, reduceTransparency: reduceTransparency)
         return controller
     }
@@ -66,7 +68,8 @@ struct NativeAccordionList: UIViewControllerRepresentable {
             enabled: topSearchBarEnabled,
             active: topSearchActive,
             bridge: topSearchBridge,
-            topAccessoryInset: topAccessoryInset
+            topAccessoryInset: topAccessoryInset,
+            topContentPadding: topContentPadding
         )
         controller.setNativeTopFeatherEnabled(showsNativeTopFeather, reduceTransparency: reduceTransparency)
         controller.onToggle = toggle
@@ -250,6 +253,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     var topSearchActive: Bool = false
     weak var topSearchBridge: SidebarTopSearchScrollBridge?
     var topAccessoryInset: CGFloat = 0
+    var topContentPadding: CGFloat = 0
     var onToggle: ((String) -> Void)?
     private(set) var nativeTopFeather: NagramEdgeEffectUIView?
     private var nativeTopFeatherEnabled = false
@@ -291,6 +295,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     override func viewDidLoad() {
         super.viewDidLoad()
         applyThemeBackground()
+        accordionLayout.topContentPadding = max(0, topContentPadding)
         collection.dataSource = self
         collection.delegate = self
         collection.alwaysBounceVertical = true
@@ -434,18 +439,25 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         return nil
     }
 
-    func updateTopSearchConfig(enabled: Bool, active: Bool, bridge: SidebarTopSearchScrollBridge?, topAccessoryInset: CGFloat = 0) {
+    func updateTopSearchConfig(enabled: Bool, active: Bool, bridge: SidebarTopSearchScrollBridge?, topAccessoryInset: CGFloat = 0, topContentPadding: CGFloat = 0) {
         let wasEnabled = topSearchBarEnabled
         let wasActive = topSearchActive
         let clampedAccessory = max(0, topAccessoryInset)
+        let clampedTopContent = max(0, topContentPadding)
         let enabledChanged = (wasEnabled != enabled)
         let activeChanged = (wasActive != active)
         let accessoryChanged = abs(self.topAccessoryInset - clampedAccessory) > 0.5
+        let topContentChanged = abs(self.topContentPadding - clampedTopContent) > 0.25
         topSearchBarEnabled = enabled
         topSearchActive = active
         topSearchBridge = bridge
         self.topAccessoryInset = clampedAccessory
+        self.topContentPadding = clampedTopContent
         guard isViewLoaded else { return }
+        if topContentChanged {
+            accordionLayout.topContentPadding = clampedTopContent
+            accordionLayout.invalidateLayout()
+        }
         if enabledChanged || accessoryChanged {
             let oldTop = collection.contentInset.top
             let oldRestTop = oldTop - (wasEnabled ? SidebarTopSearchMetrics.slotHeight : 0)

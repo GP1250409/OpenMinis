@@ -938,8 +938,12 @@ def check_wiring_contracts():
          and 'private func fadeHomeNavBarTitleOutForPush(in nav: UINavigationController)' in settings_chrome
          and 'if let platterView = activePlatterView, nav.view.subviews.last !== platterView' in settings_chrome
          and 'static let topPadding: CGFloat = 14.0' in sidebar_chrome
-         and 'static let bottomPadding: CGFloat = 5.0' in sidebar_chrome
+         and 'static let bottomPadding: CGFloat = 0.0' in sidebar_chrome
          and 'static let activeTopPadding: CGFloat = 5.0' in sidebar_chrome
+         and 'static let sectionLabelHeight: CGFloat = 28' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+         and 'static let sectionLabelBottomPadding: CGFloat = 1' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+         and 'static let listTopPadding: CGFloat = 4' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+         and 'var topContentPadding: CGFloat = 0' in accordion_layout
          and 'static let searchBarDrawerBottomCompensation: CGFloat = 14.0' in grouped_list
          and 'static let searchBarActiveBottomCompensation: CGFloat = 3.0' in grouped_list
          and 'static func syncSearchBarBottomSpacingIfNeeded(' in grouped_list,

@@ -420,6 +420,18 @@ enum CompactSidebarRowMetrics {
     static let folderEdgeWidth: CGFloat = 1
     static var folderCardHeight: CGFloat { icon + 2 * folderContentInset }
     static var folderHeaderHeight: CGFloat { folderCardHeight + folderOuterGap }
+    /// Plan A two-tier vertical rhythm for Home section headers ("最近" / "置顶" / "分组"):
+    /// a `28pt` slot with `.bottomLeading` alignment + `1pt` bottom padding places
+    /// `.subheadline.weight(.semibold)` glyph ink `~4pt` above the slot bottom and
+    /// `~10pt` below the slot top:
+    /// - Intra-section (label → first card / row, card ↔ card): `4 + 4 = 8pt`
+    /// - Inter-section (collapsed label ↔ label, last row / card → next label): `4 + 10 = 14pt`
+    static let sectionLabelHeight: CGFloat = 28
+    static let sectionLabelBottomPadding: CGFloat = 1
+    /// Leading top clearance above section 0 when no floating top capsule sits above
+    /// the list, lifting the first section's glyph top to `4 + ~10 = ~14pt` below
+    /// both the navigation bar capsules (search hidden) and the pulled-down search pill.
+    static let listTopPadding: CGFloat = 4
 
     static func sessionHeight(title: CGFloat, subtitle: CGFloat) -> CGFloat {
         ceil(max(icon, title + textGap + subtitle) + 2 * normalRowVerticalInset)

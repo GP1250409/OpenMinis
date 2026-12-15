@@ -30,7 +30,7 @@ extension ContentView {
             return AccordionRenderSection(group: group, members: members,
                 geometry: AccordionSectionGeometry(id: group.id, folderID: group.folderId,
                     count: members.count, rowHeight: folder ? folderRowHeight : rowHeight,
-                    labelHeight: hasLabel ? 32 : 0,
+                    labelHeight: hasLabel ? CompactSidebarRowMetrics.sectionLabelHeight : 0,
                     headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0,
                     footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0,
                     rowSpacing: folder ? 0 : CompactSidebarRowMetrics.sessionRowSpacing,
@@ -48,6 +48,7 @@ extension ContentView {
                     topSearchActive: showSearchBar,
                     topSearchBridge: sidebarTopSearchBridge,
                     topAccessoryInset: recentPinnedCapsuleInset,
+                    topContentPadding: recentPinnedCapsuleInset > 0 ? 0 : CompactSidebarRowMetrics.listTopPadding,
                     ownsLegacyTopFeather: usesIdleNativeSidebar,
                     toggle: { id in toggleFolderCollapsed(id) },
                     render: { group, index, role in
@@ -95,7 +96,8 @@ extension ContentView {
                 }
                 .padding(.leading, 22)
                 .padding(.trailing, 16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .padding(.bottom, CompactSidebarRowMetrics.sectionLabelBottomPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .background(StickySectionLabelBackdrop())
             )
         case .folder:

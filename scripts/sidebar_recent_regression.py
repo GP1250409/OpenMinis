@@ -99,12 +99,20 @@ def source_checks():
     assert 'UnreadFlashBackground(sessionId: session.id)' in read(SIDEBAR / 'SessionRow.swift')
     checks += 3
 
-    # --- spacing contract: one 32pt label slot, no date-bucket footer ---------
-    for literal in ('labelHeight: hasLabel ? 32 : 0',
+    # --- spacing contract: Plan A 28pt bottom-weighted label slot + 4pt top padding, no date-bucket footer ---
+    for literal in ('labelHeight: hasLabel ? CompactSidebarRowMetrics.sectionLabelHeight : 0',
                     'headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0',
                     'footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0',
+                    'topContentPadding: recentPinnedCapsuleInset > 0 ? 0 : CompactSidebarRowMetrics.listTopPadding',
+                    '.padding(.bottom, CompactSidebarRowMetrics.sectionLabelBottomPadding)',
+                    'alignment: .bottomLeading',
                     '(group.showsUnreadHeader || index > 0 || group.label == "Pinned" || group.label == "Recent")'):
         assert literal in native, f'accordion geometry drifted: {literal!r}'
+        checks += 1
+    for literal in ('static let sectionLabelHeight: CGFloat = 28',
+                    'static let sectionLabelBottomPadding: CGFloat = 1',
+                    'static let listTopPadding: CGFloat = 4'):
+        assert literal in surfaces, f'CompactSidebarRowMetrics drifted: {literal!r}'
         checks += 1
     # All normal buckets share the same compact, font-aware member height.
     assert 'CompactSidebarRowMetrics.sessionHeight(title: title, subtitle: subtitle)' in native
