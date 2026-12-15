@@ -224,7 +224,7 @@ final class NagramNavigationStripeUIView: UIView {
         let duration: CFTimeInterval = animated ? 0.2 : 0.0
         CATransaction.begin()
         CATransaction.setAnimationDuration(duration)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInOut))
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
         CATransaction.setDisableActions(!animated)
 
         var validIndices = Set<Int>()

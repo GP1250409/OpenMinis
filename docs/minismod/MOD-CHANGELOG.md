@@ -119,6 +119,14 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-16 · 修复 RecentPinnedFloatingCapsule CoreAnimation 缓动函数名编译错误（父 `123ed816`）
+
+- **根因**：CI `49575395042` attempt 9 的 `Build app` 步骤经注释钩子定位唯一编译错误：`src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift:227` 使用了不存在的 `CAMediaTimingFunctionName.easeInOut`。
+- **改动**：
+  - `src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift`：`CAMediaTimingFunction(name: .easeInOut)` 修正为 `CAMediaTimingFunction(name: .easeInEaseOut)`。
+  - `scripts/recent_pinned_capsule_regression.py`：新增 `CAMediaTimingFunction(name: .easeInEaseOut)` 守卫并禁止 `.easeInOut`。
+- **验证**：本地静态回归检查与 `git diff --check` 通过；以 `skip_regressions=true` 触发快速构建验证出包（前序 20 项回归已在 `0dc7b24b` 全量通过）。
+
 ### 2026-12-15 · 修复跨文件编译可见性 + 五项页面液态玻璃与布局适配（父 `21f4865f`）
 
 - **修复 Build app 编译错误**：`HomeWallpaperBackdrop` 与 `HomeWallpaperTintEnvironmentModifier` 在 `ContentView+SessionList.swift` 中曾声明为 `private`，但被 `RecentPinnedFloatingCapsule.swift` 跨文件引用；已改为模块内可见并在 `scripts/recent_pinned_capsule_regression.py` 补齐守卫。

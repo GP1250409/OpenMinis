@@ -83,5 +83,6 @@ check('onDismiss: { finishRecentPinnedListDismissal() }' in content, 'navigation
 check(data.index('pendingCapsuleSessionId = id') < data.index('recentPinnedListRoute = nil'), 'queue before dismiss')
 check('guard sessionForRow(id) != nil else { return }' in data, 'deleted session guarded')
 check('NagramGlassSwiftUIBackdrop(' in capsule, 'shared Nagram glass without extra rim')
+check('CAMediaTimingFunction(name: .easeInEaseOut)' in capsule and 'CAMediaTimingFunction(name: .easeInOut)' not in capsule, 'valid CoreAnimation timing function name')
 check('reduceMotion' in capsule and 'reduceTransparency' in capsule, 'accessibility fallback')
 print(f'RECENT_PINNED_CAPSULE_SOURCE_PASS checks={checks}')
