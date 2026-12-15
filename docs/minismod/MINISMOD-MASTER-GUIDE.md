@@ -126,17 +126,17 @@
 ### 2026-12-12 稳定性候选（基于 mod 4acb160，未合入）
 本候选不动导航、手势、布局。ProviderConfigStore 本地与入站快照共用 JSON 串行代次和 SQL 顺序任务链；不要合并掉本地与入站不同的 dirty / 本机字段保留策略。V3 读回需检查 revision；旧合并及恢复先等渲染安全窗口再取本机基线。两镜像不是跨库原子事务，直接行同步、进程中断及磁盘故障另验。审计仅可见时按版本取数；推理提交重新校验基线与档位。诊断不回填草稿、分享、排队及标题正文。合上游请跑 `python3 scripts/mod_stability_regression.py`、恢复规则、Nagram 和 iOS 编译；真机验连续编辑重启、恢复及跨设备同步。
 
-## 一、仓库拓扑与当前基线（2026-12-12）
+## 一、仓库拓扑与当前基线（2026-12-15）
 
 | 项目 | 当前值 |
 | --- | --- |
 | 本地路径 | `/home/iphone/OpenMinis` |
 | 远端 `origin` | `https://github.com/GP1250409/OpenMinis.git`（私人魔改仓） |
 | 远端 `upstream` | `https://github.com/OpenMinis/OpenMinis.git`（上游官方仓） |
-| 主维护分支 | `mod`（构建源码基线 `c9df90c`，随后为本次双文档更新） |
-| 上游共同基线 | `upstream` tag `1.15`（`6eda552`，`OpenMinis/v1.15`） |
-| 最近全量 CI 绿包 | [#48965232828](https://github.com/GP1250409/OpenMinis/actions/runs/48965232828)（`c9df90c`；主题托管、MOD UIKit、IPA bundle 身份门禁通过；不等于最终配色真机验收） |
-| 历史真机基线 | CI Run `#48204884675`（commit `53f0800`，原验收记录） |
+| 主维护分支 | `mod`（已于 2026-12-15 以 `--no-ff` 合并 `mod-chat-top-feather-nagram-20261215` @ `1fcdd5de`，合并提交 `efaae902`） |
+| 上游共同基线 | `upstream` `1.16`（`91901db7`，含 tag `1.16` / `57175b98`） |
+| 最近全量 CI 绿包 | [#49411514425](https://github.com/GP1250409/OpenMinis/actions/runs/49411514425)（源码 `0cd6564d`；33/33 步全部成功，含 `1.16`、Runtime JIT 与顶部羽化对齐；随后 `1fcdd5de` 仅同步 CI 工作流与文档） |
+| 历史真机基线 | CI Run `#48204884675`（commit `53f0800`，1.15 原验收记录） |
 | 代码规模参考 | Swift 1,074 文件 / 42.9 万行（纯 SwiftUI 137 文件 / 5.8 万行，混编 150 文件 / 9.0 万行，纯 UIKit 140 文件 / 8.0 万行） |
 | 架构原则 | **SwiftUI 壳子 + UIKit 关键热路径混编**：低频表单/配置页保留 SwiftUI 以保持上游可合并性；高频滚动、手势、光学、转场与顶栏胶囊采用 UIKit |
 | Git 提交作者 | `git -c user.name="GP1250409" -c user.email="GP1250409@users.noreply.github.com"` |

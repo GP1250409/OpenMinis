@@ -4,7 +4,7 @@
 > 当上游 OpenMinis 更新（如 Tailscale、定时任务优化、底层引擎升级等）需要 `merge` / `rebase` 时，按「一、改造模块与上游接入点映射」逐项核对即可快速解决冲突。
 
 - **总览与续改入口文档**：[MINISMOD-MASTER-GUIDE.md](./MINISMOD-MASTER-GUIDE.md)（全量改造模块全景、防回归红线、冲突热区与上游合入 SOP）
-- **当前维护分支**：`mod`（已于 2026-12-09 合并 `mod-appearance-corners-20261208`，实机验收通过 CI `#48204884675` / `53f0800`；远端 `GP1250409/OpenMinis`）
+- **当前维护分支**：`mod`（已于 2026-12-15 合并 `mod-chat-top-feather-nagram-20261215` @ `1fcdd5de`，源码完成 OpenMinis 1.16 升级与全套 Nagram 光学/交互改造，最近全量 CI 绿包 [#49411514425](https://github.com/GP1250409/OpenMinis/actions/runs/49411514425) / `0cd6564d`；远端 `GP1250409/OpenMinis`）
 - **历史与阶段交接文档**：
   - [HANDOFF-20261206-CHAT-THEME-COLORS.md](./HANDOFF-20261206-CHAT-THEME-COLORS.md)（2026-12-06 全局主题配色与壁纸卡片协调基线）
   - [HANDOFF-20261205-HOME-SETTINGS.md](./HANDOFF-20261205-HOME-SETTINGS.md)（2026-12-05 验收基线 & 首页会话列表 / 设置页面改造交接）
@@ -118,6 +118,15 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 ---
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
+
+### 2026-12-15 · 正式合入 `mod`：OpenMinis 1.16 集成、Nagram 液态玻璃全栈精修、运行时 JIT 与聊天页顶部羽化对齐（`mod-chat-top-feather-nagram-20261215` → `mod`，合并提交 `efaae902`）
+
+- **合并详情**：以 `--no-ff` 将 `origin/mod-chat-top-feather-nagram-20261215`（`1fcdd5de`，共 57 个提交）合入正式 `mod`（原 1.15 基线 `4acb1601` → 合并提交 `efaae902`），合入后本提交仅更新双文档，不改任何构建源码与 CI 脚本。
+- **核心合入内容**：
+  - **OpenMinis 1.16 上游基线与原生依赖**（`e9597c01` → `b4b52b6d` → `06106d8d` → `db92e216`）：完成 1.16 三方合并、`aot-bd14aa62`（25 项 AOT 镜像）、ARM64 运行时动态 JIT 与 Rootfs 管理「运行时 JIT」开关及实时状态区。
+  - **交互与光学全栈升级**（`f2d326bb` → `51ca9882` → `0cd6564d`）：微信键盘一次收起焦点仲裁与严格底边锚定输入形变；「最近」手风琴防复用闪现；iOS 16 CoreAnimation 流动分组边框；「胶囊与图标尺寸」（44pt/40pt）与「Liquid Glass 色调强度（0%–100%）」切换；120Hz ProMotion 与 Nagram 柔和展开/折叠动效；全站 Section Header 玻璃按钮、分组/预览底边框修复与浏览器 Tab Overview 玻璃适配；iOS 16–25 聊天页顶部羽化参数对齐 Nagram 频道效果（不动胶囊位置，无横幅维持 `36pt`，完整 `80pt` 模糊羽化与自定义图片壁纸 `0.70` 透明度）。
+  - **CI 构建规则同步**（`1fcdd5de`）：`skip_regressions` 开关、`Minis-mod-unsigned-<8位SHA>.ipa` 命名与上传 15s 重试。
+- **验证基线**：源码提交 `0cd6564d` 已通过全量 macOS CI [Run #49411514425](https://github.com/GP1250409/OpenMinis/actions/runs/49411514425)（33/33 步全部成功，产包 `Minis-mod-unsigned`）；`1fcdd5de` 已通过 CI 配置与全部回归门禁；合并后 `mod` 已通过 Linux 侧校验（`bundle_identity_check.py`、`nagram_optics_menu_regression.py`、`ci_validation_scope.py`、`git diff --check`）。
 
 ### 2026-12-15 · 同步 `build-ios.yml` 产物 SHA 命名、跳过回归开关与上传重试（`mod-chat-top-feather-nagram-20261215`，父 `0cd6564d`，同步自 `aaa2dee1`，未合入正式 `mod`）
 
