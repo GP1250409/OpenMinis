@@ -429,12 +429,34 @@ extension CollectionViewMessageListV3.Coordinator {
                                 matched = true
                                 if manualThinking {
                                     let request = notification.userInfo?[ToggleAnchorMath.toggleRequestKey] as? ToggleRequest
+                                    let motionSnapshot = NagramCardFoldMotion.capture(
+                                        in: cv,
+                                        items: snapshot.itemIdentifiers,
+                                        targetItem: item,
+                                        captureCollapseGhost: true)
                                     self.thinkingToggleAnchored(blockId: blockId, item: item, index: i, request: request)
+                                    NagramCardFoldMotion.animate(
+                                        in: cv,
+                                        items: self.dataSource?.snapshot().itemIdentifiers ?? snapshot.itemIdentifiers,
+                                        targetItem: item,
+                                        maxContentWidth: self.maxContentWidth,
+                                        snapshot: motionSnapshot)
                                     break
                                 }
                                 if anchorTop {
                                     let request = notification.userInfo?[ToggleAnchorMath.toggleRequestKey] as? ToggleRequest
+                                    let motionSnapshot = NagramCardFoldMotion.capture(
+                                        in: cv,
+                                        items: snapshot.itemIdentifiers,
+                                        targetItem: item,
+                                        captureCollapseGhost: true)
                                     self.remeasureKeepingTop(item: item, index: i, blockId: blockId, request: request)
+                                    NagramCardFoldMotion.animate(
+                                        in: cv,
+                                        items: self.dataSource?.snapshot().itemIdentifiers ?? snapshot.itemIdentifiers,
+                                        targetItem: item,
+                                        maxContentWidth: self.maxContentWidth,
+                                        snapshot: motionSnapshot)
                                     break
                                 }
                                 let beforeLayout = layout.cachedHeight(at: i)
@@ -467,7 +489,18 @@ extension CollectionViewMessageListV3.Coordinator {
                                     // [FIX-261025-26] On screen: measure in place
                                     // rather than through the estimate (below).
                                     if let cell = cellOpt {
+                                        let motionSnapshot = NagramCardFoldMotion.capture(
+                                            in: cv,
+                                            items: snapshot.itemIdentifiers,
+                                            targetItem: item,
+                                            captureCollapseGhost: false)
                                         self.remeasureInPlace(cell: cell, index: i)
+                                        NagramCardFoldMotion.animate(
+                                            in: cv,
+                                            items: self.dataSource?.snapshot().itemIdentifiers ?? snapshot.itemIdentifiers,
+                                            targetItem: item,
+                                            maxContentWidth: self.maxContentWidth,
+                                            snapshot: motionSnapshot)
                                         break
                                     }
                                 }
@@ -518,6 +551,10 @@ extension CollectionViewMessageListV3.Coordinator {
             // reads them for every `.toolGroup` cell it builds.
             if toolFoldSessionId != vm.sessionId {
                 toolFoldSessionId = vm.sessionId
+                if let cv = viewController?.collectionView {
+                    NagramCardFoldMotion.clearTransientOverlays(in: cv)
+                    NagramToolGroupMotion.clearTransientOverlays(in: cv)
+                }
                 expandedToolGroups.removeAll()
                 // [T-toolgroup-accordion] A deferred close belongs to the list
                 // that recorded it; the reset rebuilds the structure from the

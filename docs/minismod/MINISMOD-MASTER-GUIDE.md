@@ -4,6 +4,10 @@
 
 ---
 
+### 2026-12-15 · 深度思考块与提问卡片 120Hz 纯展示层折叠动效（`mod-card-fold-motion-20261215`，父 `1fcdd5de`，未合入 `mod`）
+
+- **纯展示层 120Hz 卡片折叠驱动 `NagramCardFoldMotion`（`NagramSendFlightAnimator.swift`、`MessageListV3Coordinator+Snapshot.swift`、`MessageListInfrastructure.swift`）**：完全不改动 `thinkingToggleAnchored`、`remeasureKeepingTop`、`remeasureInPlace` 原子布局与锚定事务，在 `thinkingToggleSub` 外侧包裹 120Hz 临界阻尼弹簧（`stiffness: 256, damping: 32`，对齐 `NagramToolGroupMotion`）：展开用连续圆角临时遮罩（`nagramCardFoldMask`）同步舒展，收起用 `zPosition = -1` 底部连续圆角快照容器上收淡出，并与全部相邻消息及底边 clamp 位移逐帧同步；`SelfSizingCell.prepareForReuse()` 与会话切换自动回收遮罩与动画键，保持全套思考事务/提问卡锚定 UIKit 回归零破坏。
+
 ### 2026-12-15 · 同步 CI 产物 SHA 命名、跳过回归开关与上传重试（`mod-chat-top-feather-nagram-20261215`，父 `0cd6564d`，cherry-pick 自 `aaa2dee1`，未合入 `mod`）
 
 - **CI 构建工作流增强（`.github/workflows/build-ios.yml`、`scripts/ci_validation_scope.py`）**：新增 `skip_regressions`（默认 `false`）开关可跳过全部 12 组回归套件仅保留 `Bundle identity` 门禁与编译打包；打包文件名与上传工件名统一带上 8 位短提交号（`Minis-mod-unsigned-<sha>.ipa` / `Minis-mod-unsigned-<sha>`）；`Upload unsigned IPA` 增加一次 15 秒重试防御瞬时 DNS 故障。

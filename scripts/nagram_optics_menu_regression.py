@@ -1060,6 +1060,14 @@ def check_wiring_contracts():
          and 'NagramToolGroupMotion.animate(' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+ToolFolding.swift')
          and '"nagramToolFoldTransform"' in read('Agent/MessageList/MessageListInfrastructure.swift'),
          'Section header buttons use LiquidGlassSectionHeaderPill/IconChrome, folder bottom borders and dark long-press preview borders avoid clipping/light-trait bugs, and chat tool-group & view folds run 120Hz critically-damped NagramMotion springs'),
+        # 54. Presentation-layer 120Hz Nagram card fold motion for thinking blocks & user_ask cards
+        ('enum NagramCardFoldMotion' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'NagramCardFoldMotion.clearTransientOverlays(in: collectionView)' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'NagramCardFoldMotion.capture(' in v3_snapshot
+         and 'NagramCardFoldMotion.animate(' in v3_snapshot
+         and '"nagramCardFoldTranslateY"' in read('Agent/MessageList/MessageListInfrastructure.swift')
+         and '"nagramCardFoldMask"' in read('Agent/MessageList/MessageListInfrastructure.swift'),
+         'Chat thinking blocks and user_ask cards wrap atomic layout/anchor transactions with presentation-layer 120Hz NagramCardFoldMotion and clean up animation keys/masks on reuse'),
     ]
 
     for ok, msg in checks:

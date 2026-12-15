@@ -119,6 +119,21 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-15 · 深度思考块与提问卡片 120Hz 纯展示层折叠动效（`mod-card-fold-motion-20261215`，父 `1fcdd5de`，未合入正式 `mod`）
+
+- **改动目标**：为聊天消息列表内此前故意保持无动画的**独立深度思考块**（`ThinkingBlockView`）、**已回答提问卡片**（`ResolvedUserAskCardView`）及**待回答提问卡片长问题/翻页重测**（`UserAskPendingCardView`）补齐与工具调用分组一致的 120Hz Nagram 临界阻尼弹簧展开/折叠手感，同时 100% 保持原有原子布局事务、高度缓存与锚定回归门禁零破坏。
+- **核心改动**：
+  1. **新增纯展示层卡片折叠驱动 `NagramCardFoldMotion`**（`src/ios/Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift`）：
+     - 复用与 `NagramToolGroupMotion` 完全一致的 120Hz 临界阻尼弹簧参数（`mass: 1.0, stiffness: 256.0, damping: 32.0`，`CAFrameRateRange(60, 120, 120)`，零过冲、~0.36s 柔滑落稳）；
+     - **展开**：在目标卡片 `cell.layer` 上挂载临时连续圆角 `CALayer` 遮罩（`nagramCardFoldMask`，`cornerRadius: 20pt`，顶部居中锚定），以同参数 120Hz 弹簧将 `bounds.size.height` 从旧高度舒展至新高度，与下方相邻消息 cell 的 `transform.translation.y` 滑移逐帧数学同步，零重叠、零跳变，落稳后自动卸载遮罩；
+     - **收起**：利用切换前抓取的旧卡片快照构造 `zPosition = -1` 底部连续圆角裁切容器，紧贴收起后卡片底部下方同步按 120Hz 弹簧回缩、轻微上收（`tuckY`）并柔滑淡出，并与下方相邻消息及底边 clamp 时卡片自身位移完全联动；
+     - 与 `NagramToolGroupMotion` 双向互清临时浮层，严格遵守 Reduce Motion，快速连点时通过单调 token 自动取消旧清理任务并立即回收旧遮罩/快照。
+  2. **零侵入外层包裹与复用清理**（`MessageListV3Coordinator+Snapshot.swift`、`MessageListInfrastructure.swift`）：
+     - 完全不改动 `thinkingToggleAnchored`、`remeasureKeepingTop`、`remeasureInPlace` 内部实现，仅在 `thinkingToggleSub` 的 3 处分发入口外侧包裹 `capture` / `animate`，并在切换会话时清理临时图层；
+     - `SelfSizingCell.prepareForReuse()` 同步清理 `nagramCardFoldTranslateY` / `nagramCardFoldOpacity` 与 `nagramCardFoldMask` 遮罩。
+  3. **回归门禁补充**（`scripts/nagram_optics_menu_regression.py`）：新增第 54 项接线合约校验。
+- **验证状态**：本地 Linux 静态门禁（`bundle_identity_check.py`、`thinking_transaction_regression.py --source-only`、`nagram_optics_menu_regression.py` 120 项合约 + 固定顶栏 7 项、`ask_card_anchor_uikit.py` 闭包审计与 `git diff --check`）全绿；已推远端分支并触发 macOS CI `build-ios.yml` 全量编译与 UIKit 回归。
+
 ### 2026-12-15 · 同步 `build-ios.yml` 产物 SHA 命名、跳过回归开关与上传重试（`mod-chat-top-feather-nagram-20261215`，父 `0cd6564d`，同步自 `aaa2dee1`，未合入正式 `mod`）
 
 - **同步原因**：将 `mod-glass-tint-120hz-20261214` 中 `aaa2dee1` 的 CI 规则同步至当前分支，使打包 IPA 与上传工件统一带上 8 位短提交号，并提供快速重出包与上传重试能力。

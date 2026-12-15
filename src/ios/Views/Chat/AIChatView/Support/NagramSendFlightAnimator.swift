@@ -194,6 +194,7 @@ enum NagramToolGroupMotion {
         expanding: Bool
     ) -> Snapshot {
         clearTransientOverlays(in: collectionView)
+        NagramCardFoldMotion.clearTransientOverlays(in: collectionView)
         guard !UIAccessibility.isReduceMotionEnabled, collectionView.window != nil else {
             return Snapshot(screenMinY: [:], exitingGhosts: [])
         }
@@ -385,5 +386,322 @@ enum NagramToolGroupMotion {
             container.removeFromSuperview()
         }
         animator.startAnimation()
+    }
+}
+
+/// Pure presentation-layer 120Hz critically-damped spring motion for in-place
+/// chat card expand/collapse (standalone thinking blocks, answered `user_ask`
+/// cards, and pending `user_ask` long-question / page height changes).
+///
+/// Runs strictly OUTSIDE the shipping atomic layout/anchor transactions
+/// (`thinkingToggleAnchored`, `remeasureKeepingTop`, `remeasureInPlace`),
+/// leaving layout height caches, token-owned anchors, and `contentOffset`
+/// math 100% untouched.
+@MainActor
+enum NagramCardFoldMotion {
+    static let animationKeys = [
+        "nagramCardFoldTranslateY",
+        "nagramCardFoldOpacity",
+    ]
+    static let maskLayerName = "nagramCardFoldMask"
+    private static let cardCornerRadius: CGFloat = 20.0
+
+    private static var activeStateKey: UInt8 = 0
+    private static var nextToken: UInt64 = 0
+
+    @MainActor
+    private final class ActiveState {
+        let token: UInt64
+        weak var maskedCell: UICollectionViewCell?
+        weak var maskLayer: CALayer?
+        weak var overlayContainer: UIView?
+        var cleanupTask: Task<Void, Never>?
+
+        init(
+            token: UInt64,
+            maskedCell: UICollectionViewCell?,
+            maskLayer: CALayer?,
+            overlayContainer: UIView?
+        ) {
+            self.token = token
+            self.maskedCell = maskedCell
+            self.maskLayer = maskLayer
+            self.overlayContainer = overlayContainer
+        }
+
+        func tearDown() {
+            cleanupTask?.cancel()
+            cleanupTask = nil
+            if let maskLayer {
+                maskLayer.removeAllAnimations()
+                if let maskedCell, maskedCell.layer.mask === maskLayer {
+                    maskedCell.layer.mask = nil
+                }
+            }
+            if let overlayContainer {
+                overlayContainer.layer.removeAllAnimations()
+                for subview in overlayContainer.subviews {
+                    subview.layer.removeAllAnimations()
+                }
+                overlayContainer.removeFromSuperview()
+            }
+        }
+    }
+
+    struct Snapshot {
+        let screenMinY: [MessageListItem: CGFloat]
+        let targetScreenFrame: CGRect?
+        let targetSnapshot: UIView?
+        var isEmpty: Bool { targetScreenFrame == nil && screenMinY.isEmpty }
+    }
+
+    static func clearTransientOverlays(in collectionView: UICollectionView) {
+        if let state = objc_getAssociatedObject(collectionView, &activeStateKey) as? ActiveState {
+            state.tearDown()
+            objc_setAssociatedObject(collectionView, &activeStateKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+
+    static func capture(
+        in collectionView: UICollectionView,
+        items: [MessageListItem],
+        targetItem: MessageListItem,
+        captureCollapseGhost: Bool = true
+    ) -> Snapshot {
+        clearTransientOverlays(in: collectionView)
+        NagramToolGroupMotion.clearTransientOverlays(in: collectionView)
+        guard !UIAccessibility.isReduceMotionEnabled, collectionView.window != nil else {
+            return Snapshot(screenMinY: [:], targetScreenFrame: nil, targetSnapshot: nil)
+        }
+        let offsetY = collectionView.contentOffset.y
+        var screenMinY: [MessageListItem: CGFloat] = [:]
+        var targetScreenFrame: CGRect?
+        var targetSnapshot: UIView?
+
+        for cell in collectionView.visibleCells {
+            guard let ip = collectionView.indexPath(for: cell),
+                  items.indices.contains(ip.item) else { continue }
+            let item = items[ip.item]
+            screenMinY[item] = cell.frame.minY - offsetY
+            if item == targetItem {
+                targetScreenFrame = cell.frame.offsetBy(dx: 0, dy: -offsetY)
+                if captureCollapseGhost, cell.bounds.height > 1.0, cell.bounds.width > 1.0,
+                   let snap = cell.snapshotView(afterScreenUpdates: false) {
+                    snap.isUserInteractionEnabled = false
+                    targetSnapshot = snap
+                }
+            }
+        }
+        return Snapshot(
+            screenMinY: screenMinY,
+            targetScreenFrame: targetScreenFrame,
+            targetSnapshot: targetSnapshot
+        )
+    }
+
+    static func animate(
+        in collectionView: UICollectionView,
+        items: [MessageListItem],
+        targetItem: MessageListItem,
+        maxContentWidth: CGFloat,
+        snapshot: Snapshot
+    ) {
+        guard !UIAccessibility.isReduceMotionEnabled,
+              let oldTargetFrame = snapshot.targetScreenFrame,
+              collectionView.window != nil,
+              let targetIdx = items.firstIndex(of: targetItem),
+              let targetCell = collectionView.cellForItem(at: IndexPath(item: targetIdx, section: 0)) else {
+            return
+        }
+
+        let oldHeight = oldTargetFrame.height
+        let newHeight = targetCell.frame.height
+        let heightDelta = newHeight - oldHeight
+        guard oldHeight > 1.0, newHeight > 1.0, abs(heightDelta) > 0.75 else { return }
+
+        let newOffsetY = collectionView.contentOffset.y
+        let maxShift = max(collectionView.bounds.height * 2.5, 800.0)
+
+        // 1. Glide every other visible cell from its pre-toggle screen Y into place.
+        for cell in collectionView.visibleCells {
+            guard let ip = collectionView.indexPath(for: cell),
+                  items.indices.contains(ip.item) else { continue }
+            let item = items[ip.item]
+            guard item != targetItem,
+                  let oldScreenY = snapshot.screenMinY[item] else { continue }
+            let newScreenY = cell.frame.minY - newOffsetY
+            let deltaY = oldScreenY - newScreenY
+            guard abs(deltaY) > 0.75, abs(deltaY) < maxShift else { continue }
+            applyVerticalGlide(to: cell, fromDeltaY: deltaY)
+        }
+
+        // 2. If clamping shifted the toggled card itself (e.g. bottom-clamp on
+        //    collapse), glide the card together with its neighbors.
+        let newTargetScreenMinY = targetCell.frame.minY - newOffsetY
+        let rawTargetDeltaY = oldTargetFrame.minY - newTargetScreenMinY
+        let targetDeltaY = (abs(rawTargetDeltaY) > 0.75 && abs(rawTargetDeltaY) < maxShift) ? rawTargetDeltaY : 0.0
+        if targetDeltaY != 0.0 {
+            applyVerticalGlide(to: targetCell, fromDeltaY: targetDeltaY)
+        } else {
+            clearSlideAnimations(on: targetCell.layer)
+        }
+
+        let boundsInfo = cardHorizontalBounds(cellWidth: targetCell.bounds.width, maxContentWidth: maxContentWidth)
+        nextToken &+= 1
+        let token = nextToken
+
+        // 3. Reveal or tuck the card body in exact 120Hz spring lockstep with the neighbors.
+        if heightDelta > 0 {
+            let maskLayer = CALayer()
+            maskLayer.name = maskLayerName
+            maskLayer.backgroundColor = UIColor.black.cgColor
+            maskLayer.cornerRadius = min(cardCornerRadius, min(oldHeight, newHeight) * 0.5, boundsInfo.width * 0.5)
+            maskLayer.cornerCurve = .continuous
+            maskLayer.anchorPoint = CGPoint(x: 0.5, y: 0.0)
+            maskLayer.position = CGPoint(x: targetCell.bounds.width * 0.5, y: 0.0)
+            maskLayer.bounds = CGRect(x: 0, y: 0, width: boundsInfo.width, height: newHeight)
+            targetCell.layer.mask = maskLayer
+
+            let heightSpring = makeSilkySpring(keyPath: "bounds.size.height")
+            heightSpring.fromValue = oldHeight
+            heightSpring.toValue = newHeight
+            maskLayer.add(heightSpring, forKey: "nagramCardFoldMaskHeight")
+
+            registerCleanup(
+                in: collectionView,
+                token: token,
+                duration: heightSpring.settlingDuration + 0.04,
+                maskedCell: targetCell,
+                maskLayer: maskLayer,
+                overlayContainer: nil
+            )
+        } else if let oldSnap = snapshot.targetSnapshot {
+            let cellWidth = targetCell.bounds.width
+            let overlap = min(cardCornerRadius, newHeight * 0.4)
+            let topOffset = max(0.0, newHeight - overlap)
+            let startContainerHeight = max(1.0, oldHeight - topOffset)
+            let endContainerHeight = max(1.0, newHeight - topOffset)
+
+            let overlay = UIView()
+            overlay.backgroundColor = .clear
+            overlay.isUserInteractionEnabled = false
+            overlay.clipsToBounds = true
+            overlay.layer.zPosition = -1
+            overlay.layer.cornerRadius = min(cardCornerRadius, endContainerHeight, boundsInfo.width * 0.5)
+            overlay.layer.cornerCurve = .continuous
+            overlay.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+            overlay.layer.anchorPoint = CGPoint(x: 0.5, y: 0.0)
+            overlay.layer.position = CGPoint(
+                x: targetCell.frame.minX + cellWidth * 0.5,
+                y: targetCell.frame.minY + topOffset
+            )
+            overlay.layer.bounds = CGRect(x: 0, y: 0, width: boundsInfo.width, height: endContainerHeight)
+
+            oldSnap.frame = CGRect(
+                x: -boundsInfo.inset,
+                y: -topOffset,
+                width: cellWidth,
+                height: oldHeight
+            )
+            overlay.addSubview(oldSnap)
+            collectionView.addSubview(overlay)
+
+            let heightSpring = makeSilkySpring(keyPath: "bounds.size.height")
+            heightSpring.fromValue = startContainerHeight
+            heightSpring.toValue = endContainerHeight
+            overlay.layer.add(heightSpring, forKey: "nagramCardFoldOverlayHeight")
+
+            if targetDeltaY != 0.0 {
+                let shiftSpring = makeSilkySpring(keyPath: "transform.translation.y")
+                shiftSpring.fromValue = targetDeltaY
+                shiftSpring.toValue = 0.0
+                overlay.layer.add(shiftSpring, forKey: "nagramCardFoldTranslateY")
+            }
+
+            let tuckY = -min((oldHeight - newHeight) * 0.16, 26.0)
+            let tuckSpring = makeSilkySpring(keyPath: "transform.translation.y")
+            tuckSpring.fromValue = 0.0
+            tuckSpring.toValue = tuckY
+            oldSnap.layer.transform = CATransform3DMakeTranslation(0, tuckY, 0)
+            oldSnap.layer.add(tuckSpring, forKey: "nagramCardFoldTuckY")
+
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1.0
+            fade.toValue = 0.0
+            fade.duration = 0.28
+            fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+            overlay.layer.opacity = 0.0
+            overlay.layer.add(fade, forKey: "nagramCardFoldOpacity")
+
+            registerCleanup(
+                in: collectionView,
+                token: token,
+                duration: max(heightSpring.settlingDuration, 0.30) + 0.04,
+                maskedCell: nil,
+                maskLayer: nil,
+                overlayContainer: overlay
+            )
+        }
+    }
+
+    private static func cardHorizontalBounds(cellWidth: CGFloat, maxContentWidth: CGFloat) -> (inset: CGFloat, width: CGFloat) {
+        let available = max(1.0, cellWidth - 32.0)
+        let cardWidth = maxContentWidth > 0 ? min(available, maxContentWidth) : available
+        let maskWidth = min(cellWidth, cardWidth + 1.0)
+        let inset = max(0.0, (cellWidth - maskWidth) * 0.5)
+        return (inset, maskWidth)
+    }
+
+    private static func makeSilkySpring(keyPath: String) -> CASpringAnimation {
+        // Matches `NagramToolGroupMotion` (zeta = 1.0, zero overshoot, ~0.36s settle at 120Hz).
+        let spring = CASpringAnimation(keyPath: keyPath)
+        spring.mass = 1.0
+        spring.stiffness = 256.0
+        spring.damping = 32.0
+        spring.duration = spring.settlingDuration
+        spring.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        return spring
+    }
+
+    private static func clearSlideAnimations(on layer: CALayer) {
+        for key in animationKeys { layer.removeAnimation(forKey: key) }
+        layer.removeAnimation(forKey: "nagramToolFoldTranslateY")
+    }
+
+    private static func applyVerticalGlide(to cell: UICollectionViewCell, fromDeltaY deltaY: CGFloat) {
+        let layer = cell.layer
+        clearSlideAnimations(on: layer)
+
+        let spring = makeSilkySpring(keyPath: "transform.translation.y")
+        spring.fromValue = deltaY
+        spring.toValue = 0.0
+        layer.add(spring, forKey: "nagramCardFoldTranslateY")
+    }
+
+    private static func registerCleanup(
+        in collectionView: UICollectionView,
+        token: UInt64,
+        duration: CFTimeInterval,
+        maskedCell: UICollectionViewCell?,
+        maskLayer: CALayer?,
+        overlayContainer: UIView?
+    ) {
+        let state = ActiveState(
+            token: token,
+            maskedCell: maskedCell,
+            maskLayer: maskLayer,
+            overlayContainer: overlayContainer
+        )
+        objc_setAssociatedObject(collectionView, &activeStateKey, state, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        let delayNs = UInt64(max(0.25, min(duration, 1.2)) * 1_000_000_000)
+        state.cleanupTask = Task { @MainActor [weak collectionView] in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled, let collectionView else { return }
+            if let current = objc_getAssociatedObject(collectionView, &activeStateKey) as? ActiveState,
+               current.token == token {
+                current.tearDown()
+                objc_setAssociatedObject(collectionView, &activeStateKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            }
+        }
     }
 }
