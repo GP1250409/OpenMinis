@@ -119,6 +119,10 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-15 · 修复外观独立编译（父 `216f7e5e`）
+
+- 49503961475 attempt 6：AppearanceSettingsView.swift:432 引用了独立 fixture 未包含的首页类型。改用同名字面量 `nagramRecentPinnedCapsuleEnabled`，默认仍关闭。recent_pinned_capsule_regression.py 同时检查两端存储键、默认值及隔离；源码验证后重新 full CI，不跳过回归。
+
 ### 2026-12-15 · 共享玻璃描边对齐 Nagram 当前上游（与单分类胶囊同批，父 `f17fb84b`）
 
 - 对照 `NextAlone/Nagram-iOS` 的 `GlassBackgroundComponent.swift` 实际 `generateLegacyGlassImage`：panel 描边 0.8pt、clear 1.6pt，baseAlpha 深色 0.3 / 浅色 0.6，按最终填色 HSV/A 选择 normal/overlay 与透明度。移除自创壁纸/主题 rim 加亮、clearBoost 加粗及额外 outer hairline，保留底色、无障碍、阴影和形变动画。

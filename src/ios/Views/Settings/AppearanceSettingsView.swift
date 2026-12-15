@@ -429,8 +429,9 @@ struct AppearanceSettingsView: View {
     @AppStorage("nagramGlassTransparencyPercent") private var glassTintStrengthPercent: Int = 100
     /// [MOD nagram-top-search] Literal key matching `SidebarTopSearchMetrics.defaultsKey`
     /// (default OFF) so this file stays standalone-compilable in the settings harness.
-    @AppStorage(RecentPinnedCapsuleSettings.defaultsKey) private var recentPinnedCapsuleEnabled: Bool = false
     @AppStorage("sidebarTopSearchBarEnabled") private var sidebarTopSearchBarEnabled: Bool = false
+    // Match the capsule key without importing the home UI into the standalone harness.
+    @AppStorage("nagramRecentPinnedCapsuleEnabled") private var recentPinnedCapsuleEnabled: Bool = false
     @ObservedObject private var fontSettings = FontSettings.shared
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @State private var pickedWallpaperItem: PhotosPickerItem?

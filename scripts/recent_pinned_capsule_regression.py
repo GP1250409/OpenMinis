@@ -24,10 +24,11 @@ controller = read('ContentView/Sidebar/NativeAccordionList.swift')
 chrome = read('ContentView/Sidebar/SidebarNavigationChrome.swift')
 settings = read('Settings/AppearanceSettingsView.swift')
 
-for s, name in [(content, 'home'), (settings, 'settings')]:
-    check('RecentPinnedCapsuleSettings.defaultsKey' in s and 'recentPinnedCapsuleEnabled: Bool = false' in s,
-          name + ' opt-in defaults false')
-check('nagramRecentPinnedCapsuleEnabled' in capsule, 'stable defaults key')
+key = '"nagramRecentPinnedCapsuleEnabled"'
+for s, name, expr in [(content, 'home', 'RecentPinnedCapsuleSettings.defaultsKey'), (settings, 'settings', key)]:
+    check(re.search(r'@AppStorage\(' + re.escape(expr) + r'\) (?:private )?var recentPinnedCapsuleEnabled: Bool = false', s), name + ' opt-in defaults false')
+check('static let defaultsKey = ' + key in capsule, 'stable defaults key')
+check('RecentPinnedCapsuleSettings' not in settings, 'standalone appearance harness has no capsule type dependency')
 check('recentPinnedCapsuleEnabled && !isSelecting && !isSearching && !showSearchBar' in data,
       'search/select retain original renderer')
 check('list: sessions, folders: folders, snapshot: snapshot' in data, 'real complete source including folders')
