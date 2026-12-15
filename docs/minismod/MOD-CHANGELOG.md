@@ -119,6 +119,18 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-16 · 首页最近/置顶胶囊实机精修 7 项 + 夜间壁纸搜索栏对比度修复（父 `c8047e3f`）
+
+- **改动**：
+  1. **暗色模式左侧指示条可见性**：`NagramNavigationStripeUIView` 接入 `isDark` 与显式 `UITraitCollection(userInterfaceStyle:)` 颜色解析并覆写 `traitCollectionDidChange`，深色下激活段亮白（`UIColor.white`）、非激活段 `0.38` 浅灰，对齐 Nagram 实机对比度。
+  2. **去右侧蓝色圆底 + 定制同源矢量线稿图标**：移除 `currentCategoryButton` 蓝色圆形底壳；新增 `NagramPinnedListIconShape`（直接提取自上游 `NextAlone/Nagram-iOS` `ic_menu_pinnedlist.pdf` 原始矢量路径）与用户选定的方案 A `NagramRecentListIconShape`（24×24 网格、1.33pt 统一线宽、9 点位逆时针回转箭头时钟 + 左下三条错落横线），并在完整列表空状态统一复用 `RecentPinnedCategoryGlyph`。
+  3. **胶囊横滑解耦 + 双向循环 + 滑动即刻生效**：新增 `RecentCapsuleGestureOverlay` / `RecentCapsuleGestureUIView: UIView, ChatSwipeBackExcluded`，触摸落在胶囊即刻向 `ChatSwipeBackPanRecognizer` 声明排除，彻底消除与「首页 ↔ 设置」右滑冲突；改为 `UIPanGestureRecognizer` 拖动中越过阈值（`24pt` 或快速轻扫 `>=340pt/s & >=10pt`）即刻触发单次切换，且左滑/右滑均可双向循环切换「最近 ↔ 置顶」。
+  4. **胶囊玻璃材质对齐 Nagram `.panel`**：`RecentCapsuleGlassSurface` 改用 `NagramGlassSwiftUIBackdrop(..., usesWallpaperTint: false)`，取消壁纸底色染色，与 Nagram `HeaderPanelContainerComponent` 及顶部导航胶囊的透明中性玻璃保持一致。
+  5. **完整列表页顶部分段胶囊**：`RecentPinnedFullListView` 在 iOS 16–25 液态玻璃开启时将系统圆角矩形 `Picker(.segmented)` 替换为与日志页一致的 `LiquidGlassSegmentedControl(..., size: .pageHeader)`（`40pt` 胶囊高度、`224pt` 宽度），保留 iOS 26+ 与降级回退。
+  6. **夜间模式首页壁纸下搜索栏可读性**：`SidebarTopSearchBar` 存在首页壁纸时不再回填与壁纸同暗度的 `activeWallpaperTintColor`，改用深色半透白抬升（`Color.white.opacity(0.14)` + `0.5pt` 细边 + `0.76` 占位字）与浅色半透白胶囊（`0.54` + `0.08` 细边）。
+- **涉及文件**：`src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift`、`src/ios/Views/ContentView/Sidebar/SidebarNavigationChrome.swift`、`scripts/recent_pinned_capsule_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **验证**：`recent_pinned_capsule_regression.py`（59 项）、`nagram_glass_rim_regression.py`、`sidebar_recent_regression.py --source-only`（62 项）、`bundle_identity_check.py`、Swift 词法括号与 `#if` 平衡检查及 `git diff --check` 全部通过（未在本地执行 Swift 编译，需通过 GitHub Actions CI 编译验证）。
+
 ### 2026-12-16 · 修复 RecentPinnedFloatingCapsule CoreAnimation 缓动函数名编译错误（父 `123ed816`）
 
 - **根因**：CI `49575395042` attempt 9 的 `Build app` 步骤经注释钩子定位唯一编译错误：`src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift:227` 使用了不存在的 `CAMediaTimingFunctionName.easeInOut`。

@@ -104,6 +104,8 @@ final class NagramNavigationStripeUIView: UIView {
 
     private var currentCount: Int = 0
     private var currentIndex: Int = 0
+    private var rawForegroundColor: UIColor = .label
+    private var currentIsDark: Bool = false
     private var currentForegroundColor: UIColor = .label
     private var currentBackgroundColor: UIColor = UIColor.label.withAlphaComponent(0.38)
     private var lastLayoutHeight: CGFloat = 0
@@ -157,22 +159,44 @@ final class NagramNavigationStripeUIView: UIView {
         }
     }
 
-    func update(count: Int, index: Int, foreground: UIColor, animated: Bool) {
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            applyResolvedColors(foreground: rawForegroundColor, isDark: currentIsDark)
+        }
+    }
+
+    private func applyResolvedColors(foreground: UIColor, isDark: Bool) {
+        let traits = UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
+        let resolvedFg = foreground.resolvedColor(with: traits)
+        let resolvedBg = resolvedFg.withAlphaComponent(isDark ? 0.38 : 0.30)
+        currentForegroundColor = resolvedFg
+        currentBackgroundColor = resolvedBg
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        foregroundLayer.backgroundColor = resolvedFg.cgColor
+        for (_, bgLayer) in backgroundLayers {
+            bgLayer.backgroundColor = resolvedBg.cgColor
+        }
+        CATransaction.commit()
+    }
+
+    func update(count: Int, index: Int, foreground: UIColor, isDark: Bool, animated: Bool) {
         let clampedCount = max(1, count)
         let clampedIndex = max(0, min(clampedCount - 1, index))
-        let bg = foreground.withAlphaComponent(0.35)
+        let targetStyle: UIUserInterfaceStyle = isDark ? .dark : .light
+        if overrideUserInterfaceStyle != targetStyle {
+            overrideUserInterfaceStyle = targetStyle
+        }
 
-        let colorsChanged = !foreground.isEqual(currentForegroundColor)
+        let styleChanged = (isDark != currentIsDark)
+        let traits = UITraitCollection(userInterfaceStyle: targetStyle)
+        let resolvedFg = foreground.resolvedColor(with: traits)
+        let colorsChanged = styleChanged || !resolvedFg.isEqual(currentForegroundColor)
+        rawForegroundColor = foreground
+        currentIsDark = isDark
         if colorsChanged {
-            currentForegroundColor = foreground
-            currentBackgroundColor = bg
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            foregroundLayer.backgroundColor = foreground.cgColor
-            for (_, bgLayer) in backgroundLayers {
-                bgLayer.backgroundColor = bg.cgColor
-            }
-            CATransaction.commit()
+            applyResolvedColors(foreground: foreground, isDark: isDark)
         }
 
         let wrapped = animated
@@ -281,15 +305,419 @@ private struct NagramNavigationStripeView: UIViewRepresentable {
     let count: Int
     let index: Int
     let foregroundColor: UIColor
+    let isDark: Bool
 
     func makeUIView(context: Context) -> NagramNavigationStripeUIView {
         let view = NagramNavigationStripeUIView()
-        view.update(count: count, index: index, foreground: foregroundColor, animated: false)
+        view.update(count: count, index: index, foreground: foregroundColor, isDark: isDark, animated: false)
         return view
     }
 
     func updateUIView(_ uiView: NagramNavigationStripeUIView, context: Context) {
-        uiView.update(count: count, index: index, foreground: foregroundColor, animated: true)
+        uiView.update(count: count, index: index, foreground: foregroundColor, isDark: isDark, animated: true)
+    }
+}
+
+// MARK: - Nagram PinnedList & Matched RecentList Vector Icons (24x24, 1.33pt stroke)
+
+/// Exact vector port of NextAlone/Nagram-iOS `ic_menu_pinnedlist.pdf`
+/// (`Chat/Input/Accessory Panels/PinnedList`, 24x24 viewBox, shifted +1pt
+/// vertically to center optically in 0...24, rendered with even-odd fill).
+private struct NagramPinnedListIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24.0
+        let sy = rect.height / 24.0
+        let s = min(sx, sy)
+        let ox = rect.minX + (rect.width - 24.0 * s) * 0.5
+        let oy = rect.minY + (rect.height - 24.0 * s) * 0.5
+        @inline(__always) func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: ox + x * s, y: oy + y * s)
+        }
+        var p = Path()
+        p.move(to: pt(13.5000, 18.3350))
+        p.addCurve(to: pt(14.1650, 19.0000), control1: pt(13.8673, 18.3350), control2: pt(14.1650, 18.6327))
+        p.addCurve(to: pt(13.5983, 19.6578), control1: pt(14.1650, 19.3339), control2: pt(13.9189, 19.6103))
+        p.addLine(to: pt(13.5000, 19.6650))
+        p.addLine(to: pt(3.0000, 19.6650))
+        p.addCurve(to: pt(2.3350, 19.0000), control1: pt(2.6327, 19.6650), control2: pt(2.3350, 19.3673))
+        p.addCurve(to: pt(2.9017, 18.3422), control1: pt(2.3350, 18.6661), control2: pt(2.5811, 18.3897))
+        p.addLine(to: pt(3.0000, 18.3350))
+        p.addLine(to: pt(13.5000, 18.3350))
+        p.closeSubpath()
+        p.move(to: pt(19.8780, 4.3350))
+        p.addCurve(to: pt(21.3727, 5.7398), control1: pt(20.7198, 4.3350), control2: pt(21.3727, 4.9222))
+        p.addCurve(to: pt(20.9632, 6.8185), control1: pt(21.3727, 6.1089), control2: pt(21.2278, 6.4788))
+        p.addCurve(to: pt(19.4924, 8.0338), control1: pt(20.6677, 7.1847), control2: pt(20.1416, 7.6165))
+        p.addLine(to: pt(19.2433, 8.1895))
+        p.addLine(to: pt(19.1420, 8.2490))
+        p.addLine(to: pt(19.2880, 10.2700))
+        p.addLine(to: pt(19.3261, 10.2861))
+        p.addCurve(to: pt(22.1410, 13.6456), control1: pt(20.9028, 10.9969), control2: pt(21.9705, 12.2597))
+        p.addLine(to: pt(22.1592, 13.8444))
+        p.addLine(to: pt(22.1650, 14.0358))
+        p.addCurve(to: pt(20.6286, 15.6594), control1: pt(22.1650, 14.9395), control2: pt(21.5247, 15.5931))
+        p.addLine(to: pt(20.4769, 15.6650))
+        p.addLine(to: pt(17.1640, 15.6650))
+        p.addLine(to: pt(17.1650, 19.0000))
+        p.addCurve(to: pt(16.5000, 19.6650), control1: pt(17.1650, 19.3673), control2: pt(16.8673, 19.6650))
+        p.addCurve(to: pt(15.8422, 19.0983), control1: pt(16.1661, 19.6650), control2: pt(15.8897, 19.4189))
+        p.addLine(to: pt(15.8350, 19.0000))
+        p.addLine(to: pt(15.8340, 15.6650))
+        p.addLine(to: pt(12.5231, 15.6650))
+        p.addCurve(to: pt(10.8409, 14.1840), control1: pt(11.5997, 15.6650), control2: pt(10.9108, 15.0589))
+        p.addLine(to: pt(10.8350, 14.0358))
+        p.addCurve(to: pt(13.4669, 10.3861), control1: pt(10.8350, 12.5626), control2: pt(11.8606, 11.1821))
+        p.addLine(to: pt(13.7160, 10.2690))
+        p.addLine(to: pt(13.8580, 8.2490))
+        p.addLine(to: pt(13.7589, 8.1905))
+        p.addCurve(to: pt(12.2935, 7.0922), control1: pt(13.1606, 7.8262), control2: pt(12.6477, 7.4415))
+        p.addLine(to: pt(12.1516, 6.9448))
+        p.addLine(to: pt(12.0428, 6.8182))
+        p.addCurve(to: pt(11.6273, 5.7398), control1: pt(11.7763, 6.4877), control2: pt(11.6273, 6.1141))
+        p.addCurve(to: pt(12.9817, 4.3410), control1: pt(11.6273, 4.9697), control2: pt(12.2112, 4.4048))
+        p.addLine(to: pt(13.1282, 4.3350))
+        p.addLine(to: pt(19.8780, 4.3350))
+        p.closeSubpath()
+        p.move(to: pt(9.0000, 14.3350))
+        p.addCurve(to: pt(9.6650, 15.0000), control1: pt(9.3673, 14.3350), control2: pt(9.6650, 14.6327))
+        p.addCurve(to: pt(9.0983, 15.6578), control1: pt(9.6650, 15.3339), control2: pt(9.4189, 15.6103))
+        p.addLine(to: pt(9.0000, 15.6650))
+        p.addLine(to: pt(3.0000, 15.6650))
+        p.addCurve(to: pt(2.3350, 15.0000), control1: pt(2.6327, 15.6650), control2: pt(2.3350, 15.3673))
+        p.addCurve(to: pt(2.9017, 14.3422), control1: pt(2.3350, 14.6661), control2: pt(2.5811, 14.3897))
+        p.addLine(to: pt(3.0000, 14.3350))
+        p.addLine(to: pt(9.0000, 14.3350))
+        p.closeSubpath()
+        p.move(to: pt(19.8780, 5.6650))
+        p.addLine(to: pt(13.1282, 5.6650))
+        p.addCurve(to: pt(12.9573, 5.7398), control1: pt(12.9887, 5.6650), control2: pt(12.9573, 5.6930))
+        p.addCurve(to: pt(13.0780, 5.9832), control1: pt(12.9573, 5.7895), control2: pt(12.9920, 5.8765))
+        p.addCurve(to: pt(14.8710, 7.2979), control1: pt(13.3525, 6.3233), control2: pt(14.0387, 6.8401))
+        p.addCurve(to: pt(15.2137, 7.8308), control1: pt(15.0698, 7.4072), control2: pt(15.1971, 7.6089))
+        p.addLine(to: pt(15.2139, 7.9270))
+        p.addLine(to: pt(15.0143, 10.7772))
+        p.addCurve(to: pt(14.5777, 11.3559), control1: pt(14.9959, 11.0394), control2: pt(14.8248, 11.2662))
+        p.addCurve(to: pt(12.1650, 14.0358), control1: pt(13.0865, 11.8969), control2: pt(12.1650, 12.9847))
+        p.addCurve(to: pt(12.4342, 14.3305), control1: pt(12.1650, 14.2130), control2: pt(12.2432, 14.3092))
+        p.addLine(to: pt(12.5231, 14.3350))
+        p.addLine(to: pt(20.4769, 14.3350))
+        p.addCurve(to: pt(20.8350, 14.0358), control1: pt(20.7329, 14.3350), control2: pt(20.8350, 14.2384))
+        p.addCurve(to: pt(18.4278, 11.3556), control1: pt(20.8350, 12.9854), control2: pt(19.9143, 11.8969))
+        p.addCurve(to: pt(18.0061, 10.8748), control1: pt(18.2124, 11.2772), control2: pt(18.0548, 11.0944))
+        p.addLine(to: pt(17.9921, 10.7787))
+        p.addLine(to: pt(17.7862, 7.9284))
+        p.addCurve(to: pt(18.1290, 7.2979), control1: pt(17.7675, 7.6693), control2: pt(17.9014, 7.4230))
+        p.addCurve(to: pt(19.9210, 5.9923), control1: pt(18.9660, 6.8375), control2: pt(19.6565, 6.3198))
+        p.addCurve(to: pt(20.0427, 5.7398), control1: pt(20.0070, 5.8818), control2: pt(20.0427, 5.7907))
+        p.addCurve(to: pt(19.9477, 5.6680), control1: pt(20.0427, 5.7000), control2: pt(20.0249, 5.6760))
+        p.addLine(to: pt(19.8780, 5.6650))
+        p.closeSubpath()
+        p.move(to: pt(9.5000, 10.3350))
+        p.addCurve(to: pt(10.1650, 11.0000), control1: pt(9.8673, 10.3350), control2: pt(10.1650, 10.6327))
+        p.addCurve(to: pt(9.5983, 11.6578), control1: pt(10.1650, 11.3339), control2: pt(9.9189, 11.6103))
+        p.addLine(to: pt(9.5000, 11.6650))
+        p.addLine(to: pt(3.0000, 11.6650))
+        p.addCurve(to: pt(2.3350, 11.0000), control1: pt(2.6327, 11.6650), control2: pt(2.3350, 11.3673))
+        p.addCurve(to: pt(2.9017, 10.3422), control1: pt(2.3350, 10.6661), control2: pt(2.5811, 10.3897))
+        p.addLine(to: pt(3.0000, 10.3350))
+        p.addLine(to: pt(9.5000, 10.3350))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Matched line-art icon for the Recent category (Scheme A):
+/// shares Nagram `PinnedList`'s 24x24 grid, 1.33pt rounded stroke weight,
+/// and three staggered lower-left list lines paired with a counter-clockwise
+/// history clock (9-o'clock arrowhead + 12:00 / 4:00 hands).
+private struct NagramRecentListIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24.0
+        let ox = rect.minX + (rect.width - 24.0 * s) * 0.5
+        let oy = rect.minY + (rect.height - 24.0 * s) * 0.5
+        @inline(__always) func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: ox + x * s, y: oy + y * s)
+        }
+        var p = Path()
+        // Counter-clockwise 316-degree history clock arc (140 deg -> 184 deg).
+        // In SwiftUI's flipped screen space, `clockwise: true` sweeps in
+        // decreasing angle (visually counter-clockwise around bottom->right->top->left).
+        p.addArc(
+            center: pt(16.2, 10.6),
+            radius: 5.25 * s,
+            startAngle: .degrees(140),
+            endAngle: .degrees(184),
+            clockwise: true
+        )
+        // Arrowhead barbs at 184 deg pointing downward (96 deg).
+        p.move(to: pt(9.7046, 8.3684))
+        p.addLine(to: pt(10.9628, 10.2338))
+        p.addLine(to: pt(12.5813, 8.6708))
+        // Clock hands (12:00 vertical to center -> 4:00 diagonal).
+        p.move(to: pt(16.2, 7.9))
+        p.addLine(to: pt(16.2, 10.6))
+        p.addLine(to: pt(18.3, 11.95))
+        // Three staggered lower-left horizontal list lines matching PinnedList baseline.
+        p.move(to: pt(3.0, 11.0))
+        p.addLine(to: pt(7.5, 11.0))
+        p.move(to: pt(3.0, 15.0))
+        p.addLine(to: pt(9.6, 15.0))
+        p.move(to: pt(3.0, 19.0))
+        p.addLine(to: pt(15.0, 19.0))
+        return p
+    }
+}
+
+/// Borderless, backgroundless vector icon floating directly on the glass capsule.
+private struct RecentPinnedCategoryGlyph: View {
+    let tab: RecentPinnedCapsuleTab
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            if tab == .pinned {
+                NagramPinnedListIconShape()
+                    .fill(style: FillStyle(eoFill: true))
+            } else {
+                NagramRecentListIconShape()
+                    .stroke(
+                        style: StrokeStyle(
+                            lineWidth: 1.33 * (size / 24.0),
+                            lineCap: .round,
+                            lineJoin: .round
+                        )
+                    )
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+// MARK: - Capsule Gesture Bridge (Home-Swipe Exclusion + Instant Mid-Drag Flip)
+
+/// Pure UIKit gesture overlay for `RecentPinnedFloatingCapsule`:
+/// - Conforms to `ChatSwipeBackExcluded` so horizontal drags starting on the
+///   capsule immediately veto Home <-> Settings `ChatSwipeBackPanRecognizer` on
+///   `touchesBegan` before a single pixel moves.
+/// - Fires circular Recent <-> Pinned switches **immediately mid-drag** once
+///   horizontal travel crosses the threshold (no wait for finger lift), locked
+///   to one switch per gesture.
+/// - Handles body tap, body 0.35s long-press, trailing icon tap, and Nagram
+///   0.4 press-highlight dimming without gesture competition.
+@MainActor
+private final class RecentCapsuleGestureUIView: UIView, ChatSwipeBackExcluded {
+    var trailingButtonWidth: CGFloat = 48
+    var onBodyPressChanged: ((Bool) -> Void)?
+    var onTrailingPressChanged: ((Bool) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isExclusiveTouch = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func chatSwipeBackExcluded(at point: CGPoint) -> Bool {
+        true
+    }
+
+    func isTrailingZone(_ point: CGPoint) -> Bool {
+        guard bounds.width > 0 else { return false }
+        if effectiveUserInterfaceLayoutDirection == .rightToLeft {
+            return point.x <= trailingButtonWidth
+        }
+        return point.x >= bounds.width - trailingButtonWidth
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesBegan(touches, with: event)
+        guard let touch = touches.first else { return }
+        if isTrailingZone(touch.location(in: self)) {
+            onTrailingPressChanged?(true)
+        } else {
+            onBodyPressChanged?(true)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        onBodyPressChanged?(false)
+        onTrailingPressChanged?(false)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesCancelled(touches, with: event)
+        onBodyPressChanged?(false)
+        onTrailingPressChanged?(false)
+    }
+}
+
+private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
+    let hasBothTabs: Bool
+    let trailingButtonWidth: CGFloat
+    let onBodyTap: () -> Void
+    let onBodyLongPress: () -> Void
+    let onTrailingTap: () -> Void
+    let onBodyPressChanged: (Bool) -> Void
+    let onTrailingPressChanged: (Bool) -> Void
+    let onDragOffsetChanged: (CGFloat) -> Void
+    let onSwipeSwitch: (Int) -> Void
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var hasBothTabs: Bool = false
+        var onBodyTap: (() -> Void)?
+        var onBodyLongPress: (() -> Void)?
+        var onTrailingTap: (() -> Void)?
+        var onBodyPressChanged: ((Bool) -> Void)?
+        var onTrailingPressChanged: ((Bool) -> Void)?
+        var onDragOffsetChanged: ((CGFloat) -> Void)?
+        var onSwipeSwitch: ((Int) -> Void)?
+
+        weak var hostView: RecentCapsuleGestureUIView?
+        private weak var panRecognizer: UIPanGestureRecognizer?
+        private weak var tapRecognizer: UITapGestureRecognizer?
+        private weak var longPressRecognizer: UILongPressGestureRecognizer?
+        private var hasSwitchedThisDrag: Bool = false
+
+        func attach(to view: RecentCapsuleGestureUIView) {
+            hostView = view
+
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.delegate = self
+            pan.maximumNumberOfTouches = 1
+            pan.cancelsTouchesInView = true
+            view.addGestureRecognizer(pan)
+            panRecognizer = pan
+
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+            tap.delegate = self
+            tap.require(toFail: pan)
+            view.addGestureRecognizer(tap)
+            tapRecognizer = tap
+
+            let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+            longPress.delegate = self
+            longPress.minimumPressDuration = 0.35
+            longPress.allowableMovement = 10
+            view.addGestureRecognizer(longPress)
+            longPressRecognizer = longPress
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let hostView else { return true }
+            if gestureRecognizer === longPressRecognizer {
+                return !hostView.isTrailingZone(touch.location(in: hostView))
+            }
+            return true
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === panRecognizer,
+                  let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let hostView else {
+                return true
+            }
+            let v = pan.velocity(in: hostView)
+            let t = pan.translation(in: hostView)
+            let dx = abs(v.x) + abs(v.y) > 1 ? abs(v.x) : abs(t.x)
+            let dy = abs(v.x) + abs(v.y) > 1 ? abs(v.y) : abs(t.y)
+            return dx > dy * 1.25
+        }
+
+        @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+            guard let hostView else { return }
+            let dx = pan.translation(in: hostView).x
+            let vx = pan.velocity(in: hostView).x
+
+            switch pan.state {
+            case .began:
+                hasSwitchedThisDrag = false
+                onBodyPressChanged?(false)
+                onTrailingPressChanged?(false)
+                evaluateMidDragSwitch(dx: dx, vx: vx)
+            case .changed:
+                evaluateMidDragSwitch(dx: dx, vx: vx)
+            case .ended, .cancelled, .failed:
+                hasSwitchedThisDrag = false
+                onDragOffsetChanged?(0)
+            default:
+                break
+            }
+        }
+
+        private func evaluateMidDragSwitch(dx: CGFloat, vx: CGFloat) {
+            guard hasBothTabs else {
+                onDragOffsetChanged?(max(-12, min(12, dx * 0.15)))
+                return
+            }
+            if hasSwitchedThisDrag {
+                return
+            }
+            // Trigger immediately mid-drag once horizontal intent crosses threshold
+            // (24pt travel or a crisp flick >= 340pt/s with >= 10pt travel).
+            if abs(dx) >= 24 || (abs(vx) >= 340 && abs(dx) >= 10) {
+                hasSwitchedThisDrag = true
+                onDragOffsetChanged?(0)
+                onSwipeSwitch?(dx < 0 ? 1 : -1)
+            } else {
+                onDragOffsetChanged?(max(-24, min(24, dx * 0.45)))
+            }
+        }
+
+        @objc private func handleTap(_ tap: UITapGestureRecognizer) {
+            guard let hostView else { return }
+            let point = tap.location(in: hostView)
+            onBodyPressChanged?(false)
+            onTrailingPressChanged?(false)
+            if hostView.isTrailingZone(point) {
+                onTrailingTap?()
+            } else {
+                onBodyTap?()
+            }
+        }
+
+        @objc private func handleLongPress(_ lp: UILongPressGestureRecognizer) {
+            if lp.state == .began {
+                onBodyPressChanged?(false)
+                onBodyLongPress?()
+            } else if lp.state == .ended || lp.state == .cancelled || lp.state == .failed {
+                onBodyPressChanged?(false)
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> RecentCapsuleGestureUIView {
+        let view = RecentCapsuleGestureUIView()
+        context.coordinator.attach(to: view)
+        sync(view: view, coordinator: context.coordinator)
+        return view
+    }
+
+    func updateUIView(_ uiView: RecentCapsuleGestureUIView, context: Context) {
+        sync(view: uiView, coordinator: context.coordinator)
+    }
+
+    private func sync(view: RecentCapsuleGestureUIView, coordinator: Coordinator) {
+        view.trailingButtonWidth = trailingButtonWidth
+        view.onBodyPressChanged = onBodyPressChanged
+        view.onTrailingPressChanged = onTrailingPressChanged
+
+        coordinator.hasBothTabs = hasBothTabs
+        coordinator.onBodyTap = onBodyTap
+        coordinator.onBodyLongPress = onBodyLongPress
+        coordinator.onTrailingTap = onTrailingTap
+        coordinator.onBodyPressChanged = onBodyPressChanged
+        coordinator.onTrailingPressChanged = onTrailingPressChanged
+        coordinator.onDragOffsetChanged = onDragOffsetChanged
+        coordinator.onSwipeSwitch = onSwipeSwitch
     }
 }
 
@@ -301,8 +729,10 @@ private struct NagramNavigationStripeView: UIViewRepresentable {
 ///   + rounded-square session category avatar (`barHeight - 16`, concentric)
 /// - Middle: two-line content (Line 1 active tab title + `#N`, Line 2 `0.2s +/-10pt`
 ///   vertical sliding preview)
-/// - Right: one theme-accent circle (clock / pin), opening the current list.
-/// - Swipe left: Recent → Pinned; swipe right: Pinned → Recent. Short drags cancel.
+/// - Right: borderless Nagram-style line-art list icon (`PinnedList` / Scheme-A `RecentList`),
+///   floating directly on the glass capsule and opening the full list sheet.
+/// - Horizontal swipe (either direction): circularly toggles Recent <-> Pinned
+///   immediately mid-drag once threshold is crossed, without triggering Home <-> Settings.
 /// - Tap body: cycles next item (`0.2s +/-10pt` vertical slide + left stripe slide);
 ///   opens session directly when only 1 item exists
 /// - Long-press body: haptic + immediately opens the currently displayed session
@@ -321,9 +751,9 @@ struct RecentPinnedFloatingCapsule: View {
     @State private var slideDirection: Int = 1
     @State private var transitionRevision: Int = 0
     @State private var isBodyPressed: Bool = false
+    @State private var isTrailingPressed: Bool = false
     @State private var isCategoryTransition: Bool = false
-    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2)))
-    private var horizontalDrag: CGFloat = 0
+    @State private var horizontalDrag: CGFloat = 0
 
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
@@ -363,15 +793,23 @@ struct RecentPinnedFloatingCapsule: View {
         appTheme.isDefault ? Color.accentColor : appTheme.accent
     }
 
-    private var activeOnAccentColor: Color {
-        appTheme.isDefault ? Color.white : appTheme.textOnAccent
+    private var trailingIconColor: Color {
+        if colorScheme == .dark {
+            return appTheme.isDefault ? Color.white : appTheme.textPrimary
+        }
+        return appTheme.isDefault ? Color.primary : appTheme.textPrimary
     }
 
     private var stripeUIColor: UIColor {
         if let item = currentItem, item.isRunning {
             return UIColor(activeAccentColor)
         }
-        return UIColor(appTheme.isDefault ? Color.primary : appTheme.textPrimary)
+        if colorScheme == .dark {
+            return appTheme.isDefault ? UIColor.white : appTheme.textPrimaryUIColor
+        }
+        return appTheme.isDefault
+            ? UIColor.label.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+            : appTheme.textPrimaryUIColor
     }
 
     private var searchDownwardOffset: CGFloat {
@@ -418,12 +856,14 @@ struct RecentPinnedFloatingCapsule: View {
 
     private func capsuleBody(item: RecentPinnedCapsuleItem, barHeight: CGFloat) -> some View {
         let controlSize = max(30, barHeight - 16)
+        let trailingZoneWidth: CGFloat = 48
         return HStack(spacing: 0) {
             // Left: Nagram 2pt segmented vertical indicator
             NagramNavigationStripeView(
                 count: currentItems.count,
                 index: safeIndex,
-                foregroundColor: stripeUIColor
+                foregroundColor: stripeUIColor,
+                isDark: colorScheme == .dark
             )
             .frame(width: 2, height: barHeight)
             .padding(.leading, 18)
@@ -445,29 +885,21 @@ struct RecentPinnedFloatingCapsule: View {
                 removal: .offset(x: slideDirection > 0 ? -48 : 48).combined(with: .opacity)
             ))
             .padding(.leading, 9)
-            .padding(.trailing, 8)
+            .padding(.trailing, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(isBodyPressed ? 0.4 : 1.0)
             .contentShape(Rectangle())
             .onTapGesture {
                 handleBodyTap(item: item)
             }
-            .onLongPressGesture(minimumDuration: 0.35, pressing: { pressing in
-                if pressing {
-                    isBodyPressed = true
-                } else {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isBodyPressed = false
-                    }
-                }
-            }, perform: {
+            .onLongPressGesture(minimumDuration: 0.35, perform: {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onOpenSession(item.id)
             })
 
-            // One theme-coloured button, always representing the current category.
-            currentCategoryButton(diameter: controlSize)
-                .padding(.trailing, 8)
+            // Borderless Nagram-style line-art icon floating directly on the glass capsule.
+            currentCategoryButton(diameter: controlSize, barHeight: barHeight, width: trailingZoneWidth)
+                .padding(.trailing, 4)
         }
         .frame(maxWidth: .infinity)
         .frame(height: barHeight)
@@ -477,9 +909,56 @@ struct RecentPinnedFloatingCapsule: View {
             appTheme: appTheme,
             colorScheme: colorScheme
         ))
-        .offset(x: reduceMotion ? 0 : horizontalDrag * 0.35)
+        .offset(x: reduceMotion ? 0 : horizontalDrag)
         .contentShape(Capsule(style: .continuous))
-        .simultaneousGesture(horizontalSwipeGesture)
+        .overlay {
+            RecentCapsuleGestureOverlay(
+                hasBothTabs: data.hasBothTabs,
+                trailingButtonWidth: trailingZoneWidth + 4,
+                onBodyTap: {
+                    handleBodyTap(item: item)
+                },
+                onBodyLongPress: {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onOpenSession(item.id)
+                },
+                onTrailingTap: {
+                    onOpenFullList(resolvedTab)
+                },
+                onBodyPressChanged: { pressing in
+                    if pressing {
+                        isBodyPressed = true
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isBodyPressed = false
+                        }
+                    }
+                },
+                onTrailingPressChanged: { pressing in
+                    if pressing {
+                        isTrailingPressed = true
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isTrailingPressed = false
+                        }
+                    }
+                },
+                onDragOffsetChanged: { offset in
+                    if offset == 0 {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                            horizontalDrag = 0
+                        }
+                    } else {
+                        horizontalDrag = offset
+                    }
+                },
+                onSwipeSwitch: { direction in
+                    toggleTab(direction: direction)
+                }
+            )
+            .clipShape(Capsule(style: .continuous))
+            .accessibilityHidden(true)
+        }
     }
 
     private func sessionAvatarTile(item: RecentPinnedCapsuleItem, size: CGFloat) -> some View {
@@ -549,25 +1028,16 @@ struct RecentPinnedFloatingCapsule: View {
         .frame(height: 18)
     }
 
-    private func currentCategoryButton(diameter: CGFloat) -> some View {
-        Button {
+    private func currentCategoryButton(diameter: CGFloat, barHeight: CGFloat, width: CGFloat) -> some View {
+        let iconSize: CGFloat = diameter >= 35 ? 24 : 22
+        return Button {
             onOpenFullList(resolvedTab)
         } label: {
-            // Nagram's PinnedList affordance: three staggered horizontal
-            // strokes plus the current category, still ONE button/hit target.
-            HStack(spacing: 2) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Capsule().frame(width: 8, height: 1.5)
-                    Capsule().frame(width: 6, height: 1.5)
-                    Capsule().frame(width: 4, height: 1.5)
-                }
-                Image(systemName: resolvedTab == .recent ? "clock.arrow.circlepath" : "pin.fill")
-                    .font(.system(size: diameter >= 35 ? 14 : 12, weight: .semibold))
-            }
-                .foregroundStyle(activeOnAccentColor)
-                .frame(width: diameter, height: diameter)
-                .background(Circle().fill(activeAccentColor))
-                .contentShape(Circle())
+            RecentPinnedCategoryGlyph(tab: resolvedTab, size: iconSize)
+                .foregroundStyle(trailingIconColor)
+                .opacity(isTrailingPressed ? 0.4 : 1.0)
+                .frame(width: width, height: barHeight)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(resolvedTab == .recent ? AppLocalized("Recent") : AppLocalized("Pinned"))
@@ -602,33 +1072,11 @@ struct RecentPinnedFloatingCapsule: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: "\(resolvedTab.rawValue)-\(safeIndex)-\(transitionRevision)")
     }
 
-    private var horizontalSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 16)
-            .updating($horizontalDrag) { value, state, _ in
-                guard data.hasBothTabs,
-                      abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
-                let dx = value.translation.width
-                // Resist the unavailable outer edge; returning to the origin cancels.
-                let canSwitch = (dx < 0 && resolvedTab == .recent) || (dx > 0 && resolvedTab == .pinned)
-                state = max(-100, min(100, dx)) * (canSwitch ? 1 : 0.2)
-            }
-            .onEnded { value in
-                guard data.hasBothTabs else { return }
-                let dx = value.translation.width
-                let dy = value.translation.height
-                guard abs(dx) > abs(dy) * 1.4, abs(dx) > 44 else { return }
-                if dx < 0 && resolvedTab == .recent {
-                    switchTab(to: .pinned)
-                } else if dx > 0 && resolvedTab == .pinned {
-                    switchTab(to: .recent)
-                }
-            }
-    }
-
-    private func switchTab(to target: RecentPinnedCapsuleTab) {
-        guard resolvedTab != target else { return }
+    private func toggleTab(direction: Int) {
+        guard data.hasBothTabs else { return }
+        let target: RecentPinnedCapsuleTab = (resolvedTab == .recent) ? .pinned : .recent
         isCategoryTransition = true
-        slideDirection = target == .pinned ? 1 : -1
+        slideDirection = direction >= 0 ? 1 : -1
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
             activeTab = target
@@ -681,10 +1129,13 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
                 content.glassEffect(.regular, in: shape)
             } else if liquidGlassEnabled {
                 content.background {
+                    // Match Nagram `HeaderPanelContainerComponent` `.panel` glass
+                    // and Home top nav capsules: neutral transparent glass without
+                    // wallpaper color tinting.
                     NagramGlassSwiftUIBackdrop(
                         cornerMode: .capsule,
                         showsShadow: colorScheme != .light,
-                        usesWallpaperTint: true
+                        usesWallpaperTint: false
                     )
                     .allowsHitTesting(false)
                 }
@@ -720,8 +1171,14 @@ struct RecentPinnedFullListView: View {
     var isPresentedAsSheet: Bool = true
 
     @State private var selectedTab: RecentPinnedCapsuleTab
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var appTheme
+
+    private var usesGlassPillSwitcher: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassLegacyEnabled
+    }
 
     init(
         initialTab: RecentPinnedCapsuleTab,
@@ -752,8 +1209,7 @@ struct RecentPinnedFullListView: View {
         Group {
             if activeItems.isEmpty {
                 VStack(spacing: 10) {
-                    Image(systemName: selectedTab == .recent ? "clock.arrow.circlepath" : "pin.fill")
-                        .font(.system(size: 28, weight: .medium))
+                    RecentPinnedCategoryGlyph(tab: selectedTab, size: 32)
                         .foregroundStyle(appTheme.textTertiary)
                     Text(selectedTab == .recent ? AppLocalized("Recent") : AppLocalized("Pinned"))
                         .font(.headline)
@@ -805,22 +1261,32 @@ struct RecentPinnedFullListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("", selection: $selectedTab) {
-                    Text(
-                        pinnedItems.isEmpty
-                            ? AppLocalized("Pinned")
-                            : "\(AppLocalized("Pinned")) (\(pinnedItems.count))"
+                let pinnedTitle = pinnedItems.isEmpty
+                    ? AppLocalized("Pinned")
+                    : "\(AppLocalized("Pinned")) (\(pinnedItems.count))"
+                let recentTitle = recentUnreadCount > 0
+                    ? "\(AppLocalized("Recent")) (\(recentUnreadCount))"
+                    : AppLocalized("Recent")
+                if usesGlassPillSwitcher {
+                    LiquidGlassSegmentedControl(
+                        selection: $selectedTab,
+                        segments: [
+                            .init(option: RecentPinnedCapsuleTab.pinned, title: LocalizedStringKey(pinnedTitle)),
+                            .init(option: RecentPinnedCapsuleTab.recent, title: LocalizedStringKey(recentTitle)),
+                        ],
+                        size: .pageHeader
                     )
-                    .tag(RecentPinnedCapsuleTab.pinned)
-                    Text(
-                        recentUnreadCount > 0
-                            ? "\(AppLocalized("Recent")) (\(recentUnreadCount))"
-                            : AppLocalized("Recent")
-                    )
-                    .tag(RecentPinnedCapsuleTab.recent)
+                    .frame(width: 224)
+                } else {
+                    Picker("", selection: $selectedTab) {
+                        Text(verbatim: pinnedTitle)
+                            .tag(RecentPinnedCapsuleTab.pinned)
+                        Text(verbatim: recentTitle)
+                            .tag(RecentPinnedCapsuleTab.recent)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 224)
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 220)
             }
 
             if selectedTab == .recent && recentUnreadCount > 0 {

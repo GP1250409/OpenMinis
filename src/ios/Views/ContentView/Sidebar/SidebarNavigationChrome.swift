@@ -126,12 +126,22 @@ struct SidebarTopSearchBar: View {
         showSearchBar ? 1.0 : model.expansionProgress
     }
 
-    private var idleFillColor: Color {
+    private var hasActiveHomeWallpaper: Bool {
         _ = wallpaperId
         _ = homeWallpaperEnabled
-        if NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
-           let wpTint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
-            return Color(wpTint).opacity(colorScheme == .dark ? 0.72 : 0.68)
+        return NagramOpticsThemeBridge.hasActiveHomeWallpaper()
+    }
+
+    private var idleFillColor: Color {
+        if hasActiveHomeWallpaper {
+            // Over a Home wallpaper, never paint the dark wallpaper's own low-
+            // luminance tint back onto the pill (it blends into the wallpaper
+            // with near-zero contrast). Match Nagram's `navigationSearchBar`
+            // translucent light lift in dark mode and airy frosted white in
+            // light mode so the capsule reads cleanly over any pattern.
+            return colorScheme == .dark
+                ? Color.white.opacity(0.14)
+                : Color.white.opacity(0.54)
         }
         if !appTheme.isDefault {
             return appTheme.controlFill.opacity(colorScheme == .dark ? 0.90 : 0.92)
@@ -139,6 +149,20 @@ struct SidebarTopSearchBar: View {
         return colorScheme == .dark
             ? Color.white.opacity(0.11)
             : Color.black.opacity(0.065)
+    }
+
+    private var idleStrokeColor: Color {
+        guard hasActiveHomeWallpaper else { return .clear }
+        return colorScheme == .dark
+            ? Color.white.opacity(0.14)
+            : Color.black.opacity(0.08)
+    }
+
+    private var idlePlaceholderColor: Color {
+        if hasActiveHomeWallpaper && colorScheme == .dark {
+            return Color.white.opacity(0.76)
+        }
+        return appTheme.textSecondary.opacity(colorScheme == .dark ? 0.90 : 0.84)
     }
 
     var body: some View {
@@ -180,13 +204,17 @@ struct SidebarTopSearchBar: View {
             ZStack {
                 Capsule(style: .circular)
                     .fill(idleFillColor)
+                    .overlay(
+                        Capsule(style: .circular)
+                            .strokeBorder(idleStrokeColor, lineWidth: 0.5)
+                    )
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 16, weight: .medium))
                     Text(AppLocalized("Search"))
                         .font(.system(size: 17, weight: .regular))
                 }
-                .foregroundStyle(appTheme.textSecondary.opacity(colorScheme == .dark ? 0.90 : 0.84))
+                .foregroundStyle(idlePlaceholderColor)
                 .opacity(innerAlpha)
                 .allowsHitTesting(false)
             }
