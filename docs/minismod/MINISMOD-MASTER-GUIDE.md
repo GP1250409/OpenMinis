@@ -4,6 +4,10 @@
 
 ---
 
+### 2026-12-15 · 同步 CI 产物 SHA 命名、跳过回归开关与上传重试（`mod-upstream-116-integration`，父 `2c2a2023`，cherry-pick 自 `aaa2dee1`，未合入 `mod`）
+
+- **CI 构建工作流增强（`.github/workflows/build-ios.yml`、`scripts/ci_validation_scope.py`）**：新增 `skip_regressions`（默认 `false`）开关可跳过全部 12 组回归套件仅保留 `Bundle identity` 门禁与编译打包；打包文件名与上传工件名统一带上 8 位短提交号（`Minis-mod-unsigned-<sha>.ipa` / `Minis-mod-unsigned-<sha>`）；`Upload unsigned IPA` 增加一次 15 秒重试防御瞬时 DNS 故障。
+
 ### 2026-12-13 · 1.16 集成：键盘收回与置顶手风琴（父 6ec35e1，未合入 mod）
 
 - 下述历史 0.25s 置顶独立曲线、输入框整组 spring 已被本次取代。首页原生路径：置顶与普通分组共用 `beginMotion` / `retargetMotion` / `advance`、0.36s `AccordionMotion.ease`、固定高度行宿主和逐行裁剪。只对置顶单独切换允许 touch-up 尚在 tracking；保留真实拖动、减速、离窗与减弱动态效果保护。保留 32pt 原地标签、搜索栏锚点、组卡片焊接、Recent 行原样。

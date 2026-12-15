@@ -119,6 +119,14 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-15 · 同步 `build-ios.yml` 产物 SHA 命名、跳过回归开关与上传重试（`mod-upstream-116-integration`，父 `2c2a2023`，同步自 `aaa2dee1`，未合入正式 `mod`）
+
+- **同步原因**：将 `mod-glass-tint-120hz-20261214` 中 `aaa2dee1` 的 CI 规则同步至当前分支，使打包 IPA 与上传工件统一带上 8 位短提交号，并提供快速重出包与上传重试能力。
+- **核心改动**：
+  - `scripts/ci_validation_scope.py`：新增 `--mode skip`，输出 `mode=skip`、`skip_regressions=true`、`run_regressions=false` 及 8 项 `run_*=false`（不影响既有 `full` / `incremental` 逻辑）。
+  - `.github/workflows/build-ios.yml`：新增 `skip_regressions`（`boolean`，默认 `false`）；4 组无条件回归补齐 `if: steps.scope.outputs.run_regressions == 'true'`；`Package` 与 `Bundle identity IPA gate` 改为 `out/Minis-mod-unsigned-<8位SHA>.ipa`，工件名为 `Minis-mod-unsigned-<8位SHA>`；`Upload unsigned IPA` 增加 15 秒延迟重试（`overwrite: true`）。
+- **验证状态**：`build-ios.yml` YAML 解析、`ci_validation_scope.py` 三模式（`full` / `incremental` / `skip`）与 `--self-test-pbxproj`、`scope_contract.py`、`bundle_identity_check.py` 及 `git diff --check` 全通过。
+
 ### 2026-12-13 · 键盘收起与置顶按分组展开（`mod-upstream-116-integration`，父 `6ec35e1`）
 
 - `AIChatView` 去掉编辑态驱动整个工具预览 + 输入框 VStack 的 spring 以及 Hide/Show 的二次位置动画，仍在 willHide 选择紧凑布局，不动 `PastableUITextView` 的首次收键保护。
