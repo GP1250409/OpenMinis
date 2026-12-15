@@ -4,6 +4,10 @@
 
 ---
 
+### 2026-12-15 · 同步 CI 产物 SHA 命名、跳过回归开关与上传重试（`mod-chat-top-feather-nagram-20261215`，父 `0cd6564d`，cherry-pick 自 `aaa2dee1`，未合入 `mod`）
+
+- **CI 构建工作流增强（`.github/workflows/build-ios.yml`、`scripts/ci_validation_scope.py`）**：新增 `skip_regressions`（默认 `false`）开关可跳过全部 12 组回归套件仅保留 `Bundle identity` 门禁与编译打包；打包文件名与上传工件名统一带上 8 位短提交号（`Minis-mod-unsigned-<sha>.ipa` / `Minis-mod-unsigned-<sha>`）；`Upload unsigned IPA` 增加一次 15 秒重试防御瞬时 DNS 故障。
+
 ### 2026-12-15 · iOS 16–25 聊天页顶部羽化参数对齐 Nagram 频道效果（不动胶囊位置，`mod-chat-top-feather-nagram-20261215`，父 `db92e216`，未合入 `mod`）
 
 - **全参数对齐 Nagram `WallpaperEdgeEffectNodeImpl`（`NagramOptics.swift`、`ChatWallpaper.swift`、`NavBarModifiers.swift`、`AIChatView.swift`）**：
