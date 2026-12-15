@@ -25,6 +25,11 @@ on:
         options:
           - macos-latest
           - macos-26
+      skip_regressions:
+        description: 'Skip all regression test suites (keeps bundle ID gates, build & packaging)'
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: write
 jobs:
@@ -81,7 +86,9 @@ jobs:
           set -o pipefail
           MODE="${{ inputs.scope }}"
           BASE="${{ inputs.baseline_sha }}"
-          if [ -z "$MODE" ]; then
+          if [ "${{ inputs.skip_regressions }}" = "true" ]; then
+            MODE="skip"
+          elif [ -z "$MODE" ]; then
             MODE="incremental"
           fi
           if [ "$MODE" = "incremental" ] && [ -z "$BASE" ]; then
@@ -132,15 +139,18 @@ jobs:
           (cd src/ios/MinisTests/Standalone && swift SendButtonReturnModeMenuTests.swift) 2>&1 | tee send-return-menu-standalone.log
           python3 scripts/appearance_secondary_regression.py 2>&1 | tee appearance-secondary-regression.log
       - name: Attachment URL encoding & XML attribute codec (real production helpers)
+        if: steps.scope.outputs.run_regressions == 'true'
         run: |
           set -o pipefail
           python3 scripts/attachment_url_regression.py 2>&1 | tee attachment-url-regression.log
       - name: Composer keyboard ownership and pinned accordion motion
+        if: steps.scope.outputs.run_regressions == 'true'
         run: |
           python3 scripts/chat_keyboard_viewport_regression.py
           python3 scripts/composer_focus_handoff_regression.py
           python3 scripts/pinned_motion_regression.py
       - name: Status-bar native scroll-to-top lifecycle (real UIKit fixture)
+        if: steps.scope.outputs.run_regressions == 'true'
         run: |
           set -o pipefail
           python3 scripts/statusbar_scroll_regression.py 2>&1 | tee statusbar-scroll-regression.log
@@ -151,6 +161,7 @@ jobs:
       # stubs) and drives them, so it runs on Linux too; on the macOS runner the
       # same assertions go through real Combine + GCD and print the second marker.
       - name: Streaming resume-notification re-entry regression
+        if: steps.scope.outputs.run_regressions == 'true'
         run: |
           set -o pipefail
           python3 scripts/streaming_resume_regression.py 2>&1 | tee streaming-resume-regression.log
@@ -292,22 +303,50 @@ jobs:
             exit 1
           fi
       - name: Package
+        id: package
         run: |
           APP=$(python3 -c 'from pathlib import Path; print(next(Path("build/Build/Products").glob("*/Minis.app")))')
+          SHORT_SHA=$(git rev-parse --short=8 HEAD)
+          IPA_NAME="Minis-mod-unsigned-${SHORT_SHA}.ipa"
+          ARTIFACT_NAME="Minis-mod-unsigned-${SHORT_SHA}"
           echo "APP=$APP"
+          echo "IPA_NAME=$IPA_NAME"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "ipa_path=out/$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
           mkdir -p out/Payload && cp -R "$APP" out/Payload/
-          (cd out && zip -qry Minis-mod-unsigned.ipa Payload)
+          (cd out && zip -qry "$IPA_NAME" Payload)
           ls -la out
       - name: Bundle identity IPA gate
         run: |
           set -o pipefail
-          python3 scripts/bundle_identity_check.py --ipa out/Minis-mod-unsigned.ipa 2>&1 | tee bundle-identity-ipa.log
-      - uses: actions/upload-artifact@v4
-        with: { name: Minis-mod-unsigned, path: out/Minis-mod-unsigned.ipa }
-      - uses: actions/upload-artifact@v4
+          python3 scripts/bundle_identity_check.py --ipa "${{ steps.package.outputs.ipa_path }}" 2>&1 | tee bundle-identity-ipa.log
+      - name: Upload unsigned IPA
+        id: upload_ipa
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: ${{ steps.package.outputs.ipa_path }}
+          overwrite: true
+      - name: Wait before retrying IPA upload
+        if: steps.upload_ipa.outcome == 'failure'
+        run: sleep 15
+      - name: Retry upload unsigned IPA
+        if: steps.upload_ipa.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: ${{ steps.package.outputs.ipa_path }}
+          overwrite: true
+      - name: Upload validation logs
+        id: upload_logs
         if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: mod-validation-logs
+          overwrite: true
           path: |
             validation-scope.json
             validation-scope.log
