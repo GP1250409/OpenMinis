@@ -140,6 +140,12 @@ struct AgentCallbackCellView: View {
 
     let callback: AgentCallback
     let sessionId: String?
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassMenu: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
 
     private var accent: Color {
         // [T-scheduled-task-card] Amber for the scheduler, whatever its status:
@@ -296,40 +302,25 @@ struct AgentCallbackCellView: View {
         }
         .padding(.horizontal, 12)
         .frame(height: Self.cardHeight)
-        .background(RoundedRectangle(cornerRadius: 14).fill(ChatColors.fieldBg(.secondarySystemBackground)))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.25), lineWidth: 1))
-        .contentShape(Rectangle())
+        .modifier(LiquidGlassChatCardSurface(
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
+            fallbackFill: ChatColors.fieldBg(.secondarySystemBackground),
+            fallbackBorder: accent.opacity(0.25),
+            fallbackBorderWidth: 1,
+            accentBorder: accent
+        ))
+        .contentShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
         .onTapGesture {
+            guard !LiquidGlassPopoverMenu.wasJustPresented else { return }
             var info: [String: Any] = ["callback": callback]
             if let sessionId { info["sessionId"] = sessionId }
             NotificationCenter.default.post(name: .openAgentCallback, object: nil, userInfo: info)
         }
-        .contextMenu {
-            // [T-scheduled-cancel-from-card] Cancelling a timer required asking
-            // the model to run `minis-scheduled delete --id …`; the card the
-            // task fired into had no way to stop it. Shown only while the job is
-            // actually still live, so a card scrolled back to from history does
-            // not offer to cancel something already finished.
-            if callback.kind == .scheduled, isCancellable {
-                Button(role: .destructive) {
-                    AgentJobRegistry.shared.cancel(jobId: callback.jobId,
-                                                   reason: "user cancelled via card",
-                                                   silent: false)
-                } label: {
-                    Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
-                }
-            }
-            Button {
-                UIPasteboard.general.string = callback.body
-            } label: {
-                // [T-scheduled-task-card] The body of a scheduled firing is
-                // the injected prompt, not a result — say so.
-                Label(callback.kind == .scheduled
-                        ? AppLocalized("Copy prompt")
-                        : AppLocalized("Copy result"),
-                      systemImage: "doc.on.doc")
-            }
-        }
+        .modifier(AgentCallbackContextMenuModifier(
+            usesLegacyGlassMenu: usesLegacyGlassMenu,
+            callback: callback,
+            isCancellable: isCancellable
+        ))
         // [T-agent-callback-card-width] Horizontal inset deliberately NOT applied
         // here — see `AgentCallbackCellView.horizontalInset` and the call site in
         // ChatMessageViews. Applying it inside the 900pt content cap made the
@@ -337,5 +328,79 @@ struct AgentCallbackCellView: View {
         // outside the cap, measured the full 900.
         .padding(.vertical, 4)
         .accessibilityIdentifier("agentCallback")
+    }
+}
+
+private struct AgentCallbackContextMenuModifier: ViewModifier {
+    let usesLegacyGlassMenu: Bool
+    let callback: AgentCallback
+    let isCancellable: Bool
+
+    private func buildGlassSections() -> [LiquidGlassMenuSection] {
+        var sections: [LiquidGlassMenuSection] = [
+            LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(
+                    title: callback.kind == .scheduled
+                        ? AppLocalized("Copy prompt")
+                        : AppLocalized("Copy result"),
+                    systemImage: "doc.on.doc"
+                ) {
+                    UIPasteboard.general.string = callback.body
+                }
+            ])
+        ]
+        if callback.kind == .scheduled, isCancellable {
+            sections.append(LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(
+                    title: AppLocalized("Cancel scheduled task"),
+                    systemImage: "calendar.badge.minus",
+                    isDestructive: true
+                ) {
+                    AgentJobRegistry.shared.cancel(
+                        jobId: callback.jobId,
+                        reason: "user cancelled via card",
+                        silent: false
+                    )
+                }
+            ]))
+        }
+        return sections
+    }
+
+    func body(content: Content) -> some View {
+        if usesLegacyGlassMenu {
+            content.modifier(LiquidGlassLongPressMenuModifier(
+                previewCornerRadius: LiquidGlassPopupMetrics.cornerRadius
+            ) {
+                buildGlassSections()
+            })
+        } else {
+            content.contextMenu {
+                // [T-scheduled-cancel-from-card] Cancelling a timer required asking
+                // the model to run `minis-scheduled delete --id …`; the card the
+                // task fired into had no way to stop it. Shown only while the job is
+                // actually still live, so a card scrolled back to from history does
+                // not offer to cancel something already finished.
+                if callback.kind == .scheduled, isCancellable {
+                    Button(role: .destructive) {
+                        AgentJobRegistry.shared.cancel(jobId: callback.jobId,
+                                                       reason: "user cancelled via card",
+                                                       silent: false)
+                    } label: {
+                        Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                    }
+                }
+                Button {
+                    UIPasteboard.general.string = callback.body
+                } label: {
+                    // [T-scheduled-task-card] The body of a scheduled firing is
+                    // the injected prompt, not a result — say so.
+                    Label(callback.kind == .scheduled
+                            ? AppLocalized("Copy prompt")
+                            : AppLocalized("Copy result"),
+                          systemImage: "doc.on.doc")
+                }
+            }
+        }
     }
 }

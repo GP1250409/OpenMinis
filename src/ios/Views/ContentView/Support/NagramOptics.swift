@@ -111,6 +111,7 @@ enum NagramOpticsThemeBridge {
     nonisolated(unsafe) static var borderColor: () -> UIColor = { .separator }
     nonisolated(unsafe) static var activeWallpaperImage: (_ size: CGSize, _ isDark: Bool) -> UIImage? = { _, _ in nil }
     nonisolated(unsafe) static var hasActiveWallpaper: () -> Bool = { false }
+    nonisolated(unsafe) static var hasActiveHomeWallpaper: () -> Bool = { false }
     nonisolated(unsafe) static var isCustomImageWallpaper: () -> Bool = { false }
     nonisolated(unsafe) static var activeWallpaperTintColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var activeWallpaperCardColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
@@ -119,6 +120,7 @@ enum NagramOpticsThemeBridge {
     static let wallpaperDidChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
     static let wallpaperStorageKey = "nagramChatWallpaperId"
     static let wallpaperDimStorageKey = "nagramChatWallpaperDimPercent"
+    static let homeWallpaperStorageKey = "nagramHomeWallpaperEnabled"
     static let themeDidChangeNotification = Notification.Name("minis.chatThemeChanged")
     static let themeStorageKey = "chatThemeId"
     static let liquidGlassLegacyStorageKey = "liquidGlassLegacyEnabled"
@@ -2042,6 +2044,10 @@ final class NagramEdgeEffectUIView: UIView {
     var featherHeight: CGFloat = 80.0 { didSet { refresh() } }
     var blurEnabled: Bool = true { didSet { refresh() } }
     var usesChatWallpaper: Bool = true { didSet { refresh() } }
+    /// Optional dynamic override evaluated on every `refresh()` so surfaces
+    /// like the Home top edge veil can live-toggle wallpaper feathering when
+    /// the user enables or disables "Apply Wallpaper to Home".
+    var usesChatWallpaperProvider: (() -> Bool)? = nil { didSet { refresh() } }
     /// Trims `4pt` off `variableBlur`'s feather height (`EdgeEffectView` convention for
     /// non-chat nav/search veils). Set `false` for chat edge effects to match Nagram
     /// `WallpaperEdgeEffectNodeImpl` (`constantHeight: edge.size`, full `80pt`).
@@ -2181,7 +2187,8 @@ final class NagramEdgeEffectUIView: UIView {
         }
 
         let isDark = traitCollection.userInterfaceStyle == .dark
-        if usesChatWallpaper && NagramOpticsThemeBridge.hasActiveWallpaper() {
+        let allowsWallpaper = usesChatWallpaperProvider?() ?? usesChatWallpaper
+        if allowsWallpaper && NagramOpticsThemeBridge.hasActiveWallpaper() {
             let refSize = window?.bounds.size ?? (bounds.width > 1 ? CGSize(width: bounds.width, height: UIScreen.main.bounds.height) : UIScreen.main.bounds.size)
             wallpaperCloneView.image = NagramOpticsThemeBridge.activeWallpaperImage(refSize, isDark)
             wallpaperCloneView.isHidden = false

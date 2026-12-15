@@ -351,18 +351,32 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
                     self?.applyThemeBackground()
                 }
             })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.wallpaperDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyThemeBackground()
+                    self?.nativeTopFeather?.refresh()
+                }
+            })
     }
 
     private func applyThemeBackground() {
-        let bg = NagramOpticsThemeBridge.fallbackPageBackground()
+        let usesHomeWallpaper = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
+        let bg: UIColor = usesHomeWallpaper ? .clear : NagramOpticsThemeBridge.fallbackPageBackground()
         if view.backgroundColor != bg {
             view.backgroundColor = bg
         }
         if collection.backgroundColor != bg {
             collection.backgroundColor = bg
         }
-        let edge = NagramOpticsThemeBridge.sidebarCardEdgeColor()
-            .resolvedColor(with: collection.traitCollection)
+        let edge: UIColor = {
+            if usesHomeWallpaper {
+                let isDark = collection.traitCollection.userInterfaceStyle == .dark
+                return isDark ? UIColor(white: 1, alpha: 0.24) : UIColor(white: 0, alpha: 0.14)
+            }
+            return NagramOpticsThemeBridge.sidebarCardEdgeColor()
+                .resolvedColor(with: collection.traitCollection)
+        }()
         liveBottomCapLayer.strokeColor = edge.cgColor
         miniBarCache = nil
         updateMiniBar()

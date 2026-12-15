@@ -36,6 +36,11 @@ private let logger = AppLogger(category: "ScheduledBanner")
 struct ScheduledTaskDetailView: View {
     @StateObject private var store: ScheduledTaskDetailStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    #if os(iOS)
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    #endif
     @State private var promptExpanded = false
     @State private var confirmCancel = false
     @State private var copiedToast: String?
@@ -45,36 +50,73 @@ struct ScheduledTaskDetailView: View {
         _store = StateObject(wrappedValue: ScheduledTaskDetailStore(callback: callback, hostSessionId: hostSessionId))
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            // On the Mac the page is pushed in Settings, whose navigation bar
-            // has the back button and the title.
-            #if os(iOS)
-            navBar
-            #endif
-            ScrollView {
-                VStack(spacing: 14) {
-                    headerCard
-                    progressCard
-                    parametersCard
-                    promptCard
-                    historyCard
-                    actions
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-            }
-        }
-        .background(Color(NagramOpticsThemeBridge.groupedPageBackground()).ignoresSafeArea())
-        #if os(macOS)
-        .navigationTitle(Text("Scheduled task", comment: "Scheduled task detail page title"))
+    private var usesLegacyGlass: Bool {
+        #if os(iOS)
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+        #else
+        return false
         #endif
+    }
+
+    private var usesGlassCards: Bool {
+        #if os(iOS)
+        guard !reduceTransparency else { return false }
+        if #available(iOS 26.0, *) { return true }
+        return liquidGlassEnabled
+        #else
+        return false
+        #endif
+    }
+
+    private var detailScrollContent: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                headerCard
+                progressCard
+                parametersCard
+                promptCard
+                historyCard
+                actions
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+    }
+
+    var body: some View {
+        #if os(iOS)
+        NavigationStack {
+            detailScrollContent
+                .background {
+                    if !usesLegacyGlass {
+                        Color(NagramOpticsThemeBridge.groupedPageBackground()).ignoresSafeArea()
+                    }
+                }
+                .navigationTitle(Text("Scheduled task", comment: "Scheduled task detail page title"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .modifier(LiquidGlassNavBarIconChrome())
+                        }
+                        .accessibilityLabel(Text("Close", comment: "Close button"))
+                    }
+                }
+        }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         .overlay(alignment: .bottom) {
             if let copiedToast {
                 Text(copiedToast)
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .modifier(LiquidGlassFloatingSurface(
+                        shape: Capsule(),
+                        style: .pill,
+                        interactiveOnModernOS: false
+                    ))
                     .padding(.bottom, 24)
                     .transition(.opacity)
             }
@@ -93,29 +135,38 @@ struct ScheduledTaskDetailView: View {
         } message: {
             Text("It won't run again.", comment: "Scheduled task detail: cancel confirmation message")
         }
+        #else
+        detailScrollContent
+            .background(Color(NagramOpticsThemeBridge.groupedPageBackground()).ignoresSafeArea())
+            .navigationTitle(Text("Scheduled task", comment: "Scheduled task detail page title"))
+            .overlay(alignment: .bottom) {
+                if let copiedToast {
+                    Text(copiedToast)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.bottom, 24)
+                        .transition(.opacity)
+                }
+            }
+            .task { await store.load() }
+            .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { t in
+                now = t
+                store.rebuildHistory()
+            }
+            .alert(AppLocalized("Cancel this scheduled task?"), isPresented: $confirmCancel) {
+                Button(AppLocalized("Cancel scheduled task"), role: .destructive) {
+                    AgentJobRegistry.shared.cancel(jobId: store.callback.jobId,
+                                                   reason: "user cancelled via detail page", silent: false)
+                }
+                Button(AppLocalized("Keep"), role: .cancel) {}
+            } message: {
+                Text("It won't run again.", comment: "Scheduled task detail: cancel confirmation message")
+            }
+        #endif
     }
 
     // MARK: Sections
-
-    private var navBar: some View {
-        ZStack {
-            Text("Scheduled task", comment: "Scheduled task detail page title")
-                .font(.headline)
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color(.tertiarySystemFill)))
-                }
-                .accessibilityLabel(Text("Close", comment: "Close button"))
-                Spacer()
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-    }
 
     private var headerCard: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -141,11 +192,7 @@ struct ScheduledTaskDetailView: View {
             statusPill(store.status)
         }
         .padding(14)
-        .background(cardBackground)
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(ScheduledAccent.color.opacity(0.25), lineWidth: 0.5)
-        )
+        .background(cardSurface(accentBorder: ScheduledAccent.color))
     }
 
     @ViewBuilder
@@ -326,13 +373,66 @@ struct ScheduledTaskDetailView: View {
     private var actions: some View {
         VStack(spacing: 10) {
             if AgentJobRegistry.shared.isLiveScheduled(jobId: store.callback.jobId) {
+                #if os(iOS)
+                if usesLegacyGlass {
+                    Button(role: .destructive) { confirmCancel = true } label: {
+                        Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                    }
+                    .buttonStyle(LiquidGlassProminentPillButtonStyle(tint: ChatColors.danger))
+                } else if usesGlassCards {
+                    Button(role: .destructive) { confirmCancel = true } label: {
+                        Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(ChatColors.danger)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .modifier(LiquidGlassFloatingSurface(shape: Capsule(), style: .pill))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button(role: .destructive) { confirmCancel = true } label: {
+                        Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(cardBackground)
+                    }
+                }
+                #else
                 Button(role: .destructive) { confirmCancel = true } label: {
                     Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(cardBackground)
                 }
+                #endif
             }
+            #if os(iOS)
+            if usesGlassCards {
+                Button {
+                    Pasteboard.string = store.prompt
+                    flash(AppLocalized("Copied"))
+                } label: {
+                    Label(AppLocalized("Copy prompt"), systemImage: "doc.on.doc")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(ChatColors.primaryText)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .modifier(LiquidGlassFloatingSurface(shape: Capsule(), style: .pill))
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    Pasteboard.string = store.prompt
+                    flash(AppLocalized("Copied"))
+                } label: {
+                    Label(AppLocalized("Copy prompt"), systemImage: "doc.on.doc")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(cardBackground)
+                }
+                .foregroundStyle(.primary)
+            }
+            #else
             Button {
                 Pasteboard.string = store.prompt
                 flash(AppLocalized("Copied"))
@@ -343,14 +443,63 @@ struct ScheduledTaskDetailView: View {
                     .background(cardBackground)
             }
             .foregroundStyle(.primary)
+            #endif
         }
     }
 
     // MARK: Pieces
 
     private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(Color(NagramOpticsThemeBridge.groupedCardBackground()))
+        cardSurface(accentBorder: nil)
+    }
+
+    @ViewBuilder
+    private func cardSurface(accentBorder: Color?) -> some View {
+        #if os(iOS)
+        if usesGlassCards {
+            let shape = RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
+            let isDark = (colorScheme == .dark)
+            let fillColor: Color = {
+                if let themeSurface = NagramOpticsThemeBridge.customThemeSurfaceColor(isDark) {
+                    return Color(themeSurface).opacity(isDark ? 0.62 : 0.68)
+                }
+                return isDark
+                    ? Color(UIColor(white: 0.14, alpha: 0.62))
+                    : Color(UIColor(white: 1.0, alpha: 0.68))
+            }()
+            let strokeColor: Color = {
+                if let accentBorder {
+                    return accentBorder.opacity(isDark ? 0.45 : 0.36)
+                }
+                return isDark ? Color.white.opacity(0.16) : Color.black.opacity(0.08)
+            }()
+            ZStack {
+                shape.fill(.ultraThinMaterial)
+                shape.fill(fillColor)
+                shape.strokeBorder(strokeColor, lineWidth: accentBorder != nil ? 0.85 : 0.65)
+                if !isDark {
+                    shape.strokeBorder(Color.white.opacity(0.45), lineWidth: 0.5)
+                        .padding(0.5)
+                }
+            }
+        } else {
+            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            ZStack {
+                shape.fill(Color(NagramOpticsThemeBridge.groupedCardBackground()))
+                if let accentBorder {
+                    shape.strokeBorder(accentBorder.opacity(0.25), lineWidth: 0.5)
+                }
+            }
+        }
+        #else
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        ZStack {
+            shape.fill(Color(NagramOpticsThemeBridge.groupedCardBackground()))
+            if let accentBorder {
+                shape.strokeBorder(accentBorder.opacity(0.25), lineWidth: 0.5)
+            }
+        }
+        #endif
     }
 
     private func sectionTitle(_ title: String, systemImage: String) -> some View {

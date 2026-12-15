@@ -115,6 +115,8 @@ struct SidebarTopSearchBar: View {
 
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
     @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
 
@@ -123,6 +125,12 @@ struct SidebarTopSearchBar: View {
     }
 
     private var idleFillColor: Color {
+        _ = wallpaperId
+        _ = homeWallpaperEnabled
+        if NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
+           let wpTint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
+            return Color(wpTint).opacity(colorScheme == .dark ? 0.72 : 0.68)
+        }
         if !appTheme.isDefault {
             return appTheme.controlFill.opacity(colorScheme == .dark ? 0.90 : 0.92)
         }
@@ -370,6 +378,7 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
 func makeSidebarTopEdgeEffect() -> NagramEdgeEffectUIView {
     let view = NagramEdgeEffectUIView()
     view.usesChatWallpaper = false
+    view.usesChatWallpaperProvider = { NagramOpticsThemeBridge.hasActiveHomeWallpaper() }
     view.accessibilityElementsHidden = true
     return view
 }

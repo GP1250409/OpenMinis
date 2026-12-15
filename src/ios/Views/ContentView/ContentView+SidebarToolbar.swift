@@ -527,9 +527,13 @@ private struct SidebarSettingsCapsuleButton: View {
     let onTap: () -> Void
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
 
     var body: some View {
         let _ = compact40ptEnabled
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
         if #available(iOS 26.0, *) {
             Button(action: onTap) {
                 Image(systemName: "gear")
@@ -542,6 +546,7 @@ private struct SidebarSettingsCapsuleButton: View {
                 leading: true,
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                 suppressesShadowInLightMode: true,
+                usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
                 accessibilityId: "home.nav.settings",
                 accessibilityText: AppLocalized("Settings"),
                 onTap: { _ in onTap() }
@@ -564,9 +569,13 @@ private struct SidebarAlarmCapsuleButton: View {
     let onTap: () -> Void
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
 
     var body: some View {
         let _ = compact40ptEnabled
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
         if #available(iOS 26.0, *) {
             Button(action: onTap) {
                 Image(systemName: "alarm")
@@ -578,6 +587,7 @@ private struct SidebarAlarmCapsuleButton: View {
                 icon: .symbol(name: "alarm", pointSize: 15, weight: .medium),
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                 suppressesShadowInLightMode: true,
+                usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
                 accessibilityId: "home.nav.alarms",
                 onTap: { _ in onTap() }
             )
@@ -604,9 +614,13 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
     @ViewBuilder let nativeMenu: () -> NativeMenu
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
 
     var body: some View {
         let _ = compact40ptEnabled
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
         if #available(iOS 26.0, *) {
             nativeMenu()
         } else if liquidGlassEnabled {
@@ -614,6 +628,7 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
                 icon: .templateImage(icon),
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                 suppressesShadowInLightMode: true,
+                usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
                 accessibilityId: "home.nav.tools",
                 onTap: { anchorButton in
                     LiquidGlassPopoverMenu.present(

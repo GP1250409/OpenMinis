@@ -700,6 +700,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         private let iconView = UIImageView()
         private var highlightRecognizer: NagramHighlightGestureRecognizer?
         private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+        private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
         var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
         var leading: Bool = false
         var onTap: ((UIView) -> Void)?
@@ -740,6 +741,15 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
                     self?.applyThemeColors()
                 }
             }
+            wallpaperObserver = NotificationCenter.default.addObserver(
+                forName: NagramOpticsThemeBridge.wallpaperDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyThemeColors()
+                }
+            }
         }
 
         @available(*, unavailable)
@@ -748,6 +758,9 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         deinit {
             if let themeObserver {
                 NotificationCenter.default.removeObserver(themeObserver)
+            }
+            if let wallpaperObserver {
+                NotificationCenter.default.removeObserver(wallpaperObserver)
             }
         }
 

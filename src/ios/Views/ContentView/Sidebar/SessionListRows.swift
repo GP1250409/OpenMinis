@@ -434,9 +434,15 @@ struct SessionRowPressStyle: ButtonStyle {
 /// `ChatTheme` (ChatGPT / Claude / DeepSeek / Default) uniformly in production.
 struct ThemedSidebarPageBackground: View {
     @Environment(\.appTheme) private var appTheme
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
 
     var body: some View {
-        if appTheme.isDefault {
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
+        if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
+            Color.clear
+        } else if appTheme.isDefault {
             Color(NagramOpticsThemeBridge.fallbackPageBackground())
         } else {
             appTheme.pageBg

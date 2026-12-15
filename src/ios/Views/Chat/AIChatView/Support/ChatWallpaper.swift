@@ -88,6 +88,7 @@ final class ChatWallpaperStore: ObservableObject {
     nonisolated static let selectionDefaultsKey = "nagramChatWallpaperId"
     nonisolated static let blurDefaultsKey = "nagramChatWallpaperBlur"
     nonisolated static let dimDefaultsKey = "nagramChatWallpaperDimPercent"
+    nonisolated static let applyToHomeDefaultsKey = "nagramHomeWallpaperEnabled"
     static let didChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
 
     @Published var selectedId: String {
@@ -122,6 +123,14 @@ final class ChatWallpaperStore: ObservableObject {
         }
     }
 
+    @Published var applyToHome: Bool {
+        didSet {
+            guard applyToHome != oldValue else { return }
+            UserDefaults.standard.set(applyToHome, forKey: Self.applyToHomeDefaultsKey)
+            notifyChange()
+        }
+    }
+
     @Published private(set) var customImage: UIImage?
     @Published private(set) var cacheRevision: Int = 0
 
@@ -146,6 +155,7 @@ final class ChatWallpaperStore: ObservableObject {
         self.selectedId = d.string(forKey: Self.selectionDefaultsKey) ?? "none"
         self.blurEnabled = d.bool(forKey: Self.blurDefaultsKey)
         self.dimOpacityPercent = min(max(d.integer(forKey: Self.dimDefaultsKey), 0), 60)
+        self.applyToHome = d.bool(forKey: Self.applyToHomeDefaultsKey)
         if let data = try? Data(contentsOf: Self.customWallpaperFileURL),
            let img = UIImage(data: data) {
             self.customImage = img
@@ -159,6 +169,10 @@ final class ChatWallpaperStore: ObservableObject {
 
     var hasActiveWallpaper: Bool {
         activePreset != nil || (selectedId == "custom" && customImage != nil)
+    }
+
+    var hasActiveHomeWallpaper: Bool {
+        applyToHome && hasActiveWallpaper
     }
 
     var activePreset: TelegramWallpaperPreset? {
@@ -1007,6 +1021,9 @@ enum NagramOpticsBridgeInstaller {
         }
         NagramOpticsThemeBridge.hasActiveWallpaper = {
             MainActor.assumeIsolated { ChatWallpaperStore.shared.hasActiveWallpaper }
+        }
+        NagramOpticsThemeBridge.hasActiveHomeWallpaper = {
+            MainActor.assumeIsolated { ChatWallpaperStore.shared.hasActiveHomeWallpaper }
         }
         NagramOpticsThemeBridge.isCustomImageWallpaper = {
             MainActor.assumeIsolated { ChatWallpaperStore.shared.isCustomActive }

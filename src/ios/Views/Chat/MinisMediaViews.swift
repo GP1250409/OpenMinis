@@ -855,13 +855,14 @@ struct MinisImageFilePreviewView: View {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(ChatColors.primaryText)
+                        .foregroundStyle(.white)
                         .frame(
                             width: LiquidGlassChromeSizeSettings.controlDiameter,
                             height: LiquidGlassChromeSizeSettings.controlDiameter
                         )
                         .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                 }
+                .environment(\.colorScheme, .dark)
                 .padding(.horizontal)
                 .padding(.top, 2)
             }

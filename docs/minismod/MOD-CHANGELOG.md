@@ -119,6 +119,23 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-15 · 全屏媒体预览深色按钮对比度修复 + 「壁纸同时应用于首页」开关 + 定时任务卡片与详情页液态玻璃适配（`mod-card-fold-motion-20261215`，父 `f8bcdeb9`，未合入正式 `mod`）
+
+- **改动目标**：集中解决实机反馈的 3 项体验问题：① 浅色模式下点开上传图片/图库/视频全屏预览时，黑色画布上的顶部玻璃按钮和底部标题胶囊沿用黑色前景色导致看不清；② 壁纸目前仅作用于聊天页，外观设置缺少同步应用于首页的开关；③ 聊天内定时任务回调卡片及其展开详情页尚未适配液态玻璃。
+- **核心改动**：
+  1. **全屏媒体预览深色画布对比度修复**（`ImagePreview.swift`、`MessageImageGallery.swift`、`VideoPlayer.swift`、`MinisMediaViews.swift`、`AudioPreview.swift`）：
+     - 为黑底预览页（单图、异步图、本地文件图、多图图库、全屏视频）的悬浮操作栏与底部标题胶囊强制注入 `.environment(\.colorScheme, .dark)` + 白色图标/文字（保留复制成功绿勾、保存成功语义绿），并将 `pip.enter` 按钮统一升级为 `LiquidGlassFloatingSurface(shape: Circle())`；
+     - `AudioPreview` 在有深色封面背景时同步切换顶栏为深色玻璃 + 白色图标，无封面时保持随系统/主题色。
+  2. **外观新增「壁纸同时应用于首页」开关（默认关闭）**（`NagramOptics.swift`、`ChatWallpaper.swift`、`AppearanceSettingsView.swift`、`ContentView+SessionList.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`SessionListRows.swift`、`SidebarSurfaces.swift`、`ContentView+SidebarToolbar.swift`、`LiquidGlassSurface.swift`、`NagramSettingsChrome.swift`）：
+     - `ChatWallpaperStore` 新增持久化键 `nagramHomeWallpaperEnabled`（`applyToHome`，默认 `false`）与计算属性 `hasActiveHomeWallpaper`，通过 `NagramOpticsThemeBridge.hasActiveHomeWallpaper` 零耦合桥接至侧边栏组件；
+     - 外观设置「聊天壁纸」分节内（选中壁纸后）新增 `壁纸同时应用于首页` / `Apply Wallpaper to Home` 开关；
+     - 开启后：首页底层挂载同源 `ChatWallpaperBackdropView` 并启用 `\.chatWallpaperTintEnabled`，`NativeAccordionList`、`ThemedSidebarPageBackground`、`SplitColumnSurface`、`StablePinnedTitle` 自动透出壁纸；`NagramEdgeEffectUIView` 新增 `usesChatWallpaperProvider` 动态切换首页顶栏为窗口坐标对齐壁纸羽化；分组卡片（`FolderSurface` / `FolderCardFill`）与顶部搜索栏自动采用零离屏模糊的壁纸协调半透明表面，首页顶栏胶囊与主页↔聊天转场胶囊同步开启壁纸着色；关闭时 100% 保持原纯色行为不变。
+  3. **定时任务卡片与展开详情页液态玻璃全适配**（`AgentCallbackCellView.swift`、`ScheduledTaskDetailView.swift`）：
+     - `AgentCallbackCellView` 改用 `LiquidGlassChatCardSurface`（`20pt` 连续圆角、同色系强调描边，保留 `cardHeight = 56pt` / `horizontalInset = 16pt`），并在 iOS 16–25 液态玻璃模式下接入 `LiquidGlassLongPressMenuModifier`；
+     - `ScheduledTaskDetailView` 在 iOS 上改用 `NavigationStack` + 标准 `ToolbarItem` 玻璃关闭圆钮（`LiquidGlassNavBarIconChrome()`）+ `LiquidGlassSheetChrome(installsTopFeather: true)`（38pt/36pt 同心弹窗圆角 + 顶栏羽化模糊 + 透明磨砂弹窗底），5 组信息卡升级为 `20pt` 连续圆角半透明玻璃卡片，底部「取消定时任务 / 复制提示词」升级为液态玻璃胶囊按钮（含 `LiquidGlassProminentPillButtonStyle`），复制提示 Toast 升级为 `LiquidGlassFloatingSurface` 胶囊；macOS 路径保持原生兼容。
+  4. **回归门禁补充**（`scripts/nagram_optics_menu_regression.py`）：新增第 55 项接线合约断言。
+- **验证状态**：本地静态门禁（`bundle_identity_check.py`、`nagram_optics_menu_regression.py` 121 项 + 7 项、`thinking_transaction_regression.py --source-only`、`ask_card_anchor_regression.py`、`git diff --check`）全绿；已推送至 `mod-card-fold-motion-20261215` 并触发最新一版 `build-ios.yml` 构建。
+
 ### 2026-12-15 · 深度思考块与提问卡片 120Hz 纯展示层折叠动效（`mod-card-fold-motion-20261215`，父 `1fcdd5de`，未合入正式 `mod`）
 
 - **改动目标**：为聊天消息列表内此前故意保持无动画的**独立深度思考块**（`ThinkingBlockView`）、**已回答提问卡片**（`ResolvedUserAskCardView`）及**待回答提问卡片长问题/翻页重测**（`UserAskPendingCardView`）补齐与工具调用分组一致的 120Hz Nagram 临界阻尼弹簧展开/折叠手感，同时 100% 保持原有原子布局事务、高度缓存与锚定回归门禁零破坏。

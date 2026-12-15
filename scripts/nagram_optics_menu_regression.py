@@ -1068,6 +1068,23 @@ def check_wiring_contracts():
          and '"nagramCardFoldTranslateY"' in read('Agent/MessageList/MessageListInfrastructure.swift')
          and '"nagramCardFoldMask"' in read('Agent/MessageList/MessageListInfrastructure.swift'),
          'Chat thinking blocks and user_ask cards wrap atomic layout/anchor transactions with presentation-layer 120Hz NagramCardFoldMotion and clean up animation keys/masks on reuse'),
+        # 55. Dark-canvas media preview button legibility, Apply Wallpaper to Home toggle, and Scheduled Task Liquid Glass card & sheet
+        ('.environment(\\.colorScheme, .dark)' in read('Views/Chat/Media/ImagePreview.swift')
+         and '.environment(\\.colorScheme, .dark)' in read('Views/Chat/Media/MessageImageGallery.swift')
+         and '.environment(\\.colorScheme, .dark)' in read('Views/Chat/Media/VideoPlayer.swift')
+         and '.environment(\\.colorScheme, .dark)' in read('Views/Chat/MinisMediaViews.swift')
+         and 'applyToHomeDefaultsKey = "nagramHomeWallpaperEnabled"' in wallpaper
+         and 'NagramOpticsThemeBridge.hasActiveHomeWallpaper =' in wallpaper
+         and 'hasActiveHomeWallpaper' in optics
+         and 'usesChatWallpaperProvider' in optics
+         and '壁纸同时应用于首页' in appearance_settings
+         and 'HomeWallpaperBackdrop()' in session_list
+         and 'usesChatWallpaperProvider = { NagramOpticsThemeBridge.hasActiveHomeWallpaper() }' in sidebar_chrome
+         and 'LiquidGlassChatCardSurface(' in read('Views/Chat/AgentCallbackCellView.swift')
+         and 'LiquidGlassLongPressMenuModifier(' in read('Views/Chat/AgentCallbackCellView.swift')
+         and 'LiquidGlassSheetChrome(installsTopFeather: true)' in read('Views/Chat/ScheduledTaskDetailView.swift')
+         and 'LiquidGlassNavBarIconChrome()' in read('Views/Chat/ScheduledTaskDetailView.swift'),
+         'Dark-canvas media previews enforce dark glass + white chrome icons, Appearance exposes Apply Wallpaper to Home with full Home glass/feather wiring, and Scheduled Task card & detail sheet adopt Liquid Glass'),
     ]
 
     for ok, msg in checks:

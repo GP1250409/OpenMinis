@@ -746,6 +746,7 @@ struct AppearanceSettingsView: View {
                 }
 
                 if wallpaperStore.hasActiveWallpaper {
+                    Toggle(isZhLocale ? "壁纸同时应用于首页" : "Apply Wallpaper to Home", isOn: $wallpaperStore.applyToHome)
                     Toggle(isZhLocale ? "壁纸柔和虚化" : "Wallpaper Blur", isOn: $wallpaperStore.blurEnabled)
 
                     VStack(alignment: .leading, spacing: 4) {

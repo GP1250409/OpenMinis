@@ -38,6 +38,11 @@ extension ContentView {
                 splitList
             }
         }
+        .modifier(HomeWallpaperTintEnvironmentModifier())
+        .background {
+            HomeWallpaperBackdrop()
+                .ignoresSafeArea()
+        }
         // One stable toolbar owner across native/search/selection renderers.
         // A renderer swap must not remove the root's navigation preferences.
         .modifier(SidebarNavigationChrome(nativeFeather: useNavigationLinks && usesIdleNativeSidebar) { sidebarToolbarContent })
@@ -51,10 +56,7 @@ extension ContentView {
         )
         .overlay {
             if sidebarTopSearchBarEnabled && !isSelecting && showSearchBar && searchText.isEmpty {
-                Color(NagramOpticsThemeBridge.fallbackPageBackground())
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { dismissSearch() }
+                HomeSearchEmptyScrim(onTap: dismissSearch)
                     .transition(.opacity)
             }
         }
@@ -718,5 +720,41 @@ extension ContentView {
         .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         .navigationBarTitleDisplayMode(.inline)
         }
+    }
+}
+
+private struct HomeWallpaperBackdrop: View {
+    @ObservedObject private var store = ChatWallpaperStore.shared
+
+    var body: some View {
+        if store.hasActiveHomeWallpaper {
+            ChatWallpaperBackdropView()
+        }
+    }
+}
+
+private struct HomeWallpaperTintEnvironmentModifier: ViewModifier {
+    @ObservedObject private var store = ChatWallpaperStore.shared
+
+    func body(content: Content) -> some View {
+        content.environment(\.chatWallpaperTintEnabled, store.hasActiveHomeWallpaper)
+    }
+}
+
+private struct HomeSearchEmptyScrim: View {
+    let onTap: () -> Void
+    @ObservedObject private var store = ChatWallpaperStore.shared
+
+    var body: some View {
+        Group {
+            if store.hasActiveHomeWallpaper {
+                Rectangle().fill(.ultraThinMaterial)
+            } else {
+                Color(NagramOpticsThemeBridge.fallbackPageBackground())
+            }
+        }
+        .ignoresSafeArea()
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
     }
 }

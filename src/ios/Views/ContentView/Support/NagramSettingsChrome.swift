@@ -7430,6 +7430,7 @@ final class NagramMainNavPlatterCoordinator {
 
     private func buildHomeSide(in nav: UINavigationController) -> NagramSettingsPlatterTransitionView.Side {
         let isDark = nav.traitCollection.userInterfaceStyle == .dark
+        let homeUsesWallpaperTint = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
         var slots: [NagramSettingsPlatterTransitionView.Role: NagramSettingsPlatterTransitionView.SideSlot] = [:]
         var rowFrame = cachedHomeRowFrame
 
@@ -7457,7 +7458,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressScale: 1.0,
                     pressGlow: 0.0,
                     signature: "home.home.nav.settings",
-                    usesWallpaperTint: false,
+                    usesWallpaperTint: homeUsesWallpaperTint,
                     suppressesShadowInLightMode: true
                 )
                 slots[.trailing(0)] = NagramSettingsPlatterTransitionView.SideSlot(
@@ -7468,7 +7469,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressScale: 1.0,
                     pressGlow: 0.0,
                     signature: "home.home.nav.tools",
-                    usesWallpaperTint: false,
+                    usesWallpaperTint: homeUsesWallpaperTint,
                     suppressesShadowInLightMode: true
                 )
             }
@@ -7483,7 +7484,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressScale: item.pressScale,
                     pressGlow: item.pressGlow,
                     signature: "home.\(item.identifier)",
-                    usesWallpaperTint: false,
+                    usesWallpaperTint: homeUsesWallpaperTint,
                     suppressesShadowInLightMode: true
                 )
             }
