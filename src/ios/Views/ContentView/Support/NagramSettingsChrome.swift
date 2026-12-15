@@ -254,6 +254,7 @@ private struct NagramSettingsTrailingBarModifier<Trailing: View>: ViewModifier {
     @Environment(\.appTheme) private var appTheme
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var usesPerPageTrailingHost: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -271,6 +272,7 @@ private struct NagramSettingsTrailingBarModifier<Trailing: View>: ViewModifier {
             .environment(\.appTheme, appTheme)
             .environment(\.locale, locale)
             .environment(\.layoutDirection, layoutDirection)
+            .dynamicTypeSize(dynamicTypeSize)
             .fixedSize()
             .ignoresSafeArea()
             let hosted = AnyView(base)
@@ -383,6 +385,7 @@ final class NagramSettingsTrailingHostView: UIView {
     private var cachedContentOnlySnapshot: (size: CGSize, image: UIImage)?
     private weak var ownerVC: UIViewController?
     private(set) var hasVisibleCapsules: Bool = false
+    private(set) var reservedTrailingWidth: CGFloat = 0
 
     /// While true, the real SwiftUI trailing capsules stay visually hidden
     /// beneath `NagramSettingsPlatterTransitionView` while keeping `hitTest`
@@ -429,6 +432,7 @@ final class NagramSettingsTrailingHostView: UIView {
         hostingController.rootView = rootView
         self.contentOnlyView = contentOnlyView
         cachedContentOnlySnapshot = nil
+        hostingController.view.invalidateIntrinsicContentSize()
         syncGlassLightShadowSuppression()
     }
 
@@ -625,8 +629,12 @@ final class NagramSettingsTrailingHostView: UIView {
     }
 
     func detach() {
-        if let ownerVC {
-            NagramSettingsNavRegistry.unregisterTrailingHost(self, for: ownerVC)
+        let detachedOwner = ownerVC
+        ownerVC = nil
+        hasVisibleCapsules = false
+        reservedTrailingWidth = 0
+        if let detachedOwner {
+            NagramSettingsNavRegistry.unregisterTrailingHost(self, for: detachedOwner)
         }
         if hostingController.parent != nil {
             hostingController.willMove(toParent: nil)
@@ -635,7 +643,6 @@ final class NagramSettingsTrailingHostView: UIView {
         } else {
             removeFromSuperview()
         }
-        ownerVC = nil
     }
 
     func layout(in containerView: UIView, navBarMidYInContainer: CGFloat, sideInset: CGFloat, visible: Bool) {
@@ -650,8 +657,12 @@ final class NagramSettingsTrailingHostView: UIView {
         if isHidden != shouldBeHidden {
             isHidden = shouldBeHidden
         }
-        guard hasContent else { return }
+        guard hasContent else {
+            reservedTrailingWidth = 0
+            return
+        }
         let w = min(maxW, max(d, ceil(fitted.width)))
+        reservedTrailingWidth = w
         let h = max(d, ceil(fitted.height))
         let isRTL = containerView.effectiveUserInterfaceLayoutDirection == .rightToLeft
         let x = isRTL ? sideInset : max(0.0, containerWidth - sideInset - w)
@@ -1180,6 +1191,55 @@ final class NagramSettingsBackSpacerView: UIView {
     }
 }
 
+/// Invisible `reservedWidth×1pt` trailing placeholder placed in managed
+/// controllers' `rightBarButtonItems` while `NagramSettingsTrailingHostView`
+/// floats above `UINavigationBar`. UIKit honors this width so the inline title
+/// shifts or truncates instead of colliding with multi-button or wide-pill
+/// trailing glass capsules across compact widths, Dynamic Type, and RTL.
+final class NagramSettingsTrailingSpacerView: UIView {
+    private var widthConstraint: NSLayoutConstraint?
+    private(set) var reservedWidth: CGFloat
+
+    init(width: CGFloat) {
+        let clamped = max(0.0, width)
+        self.reservedWidth = clamped
+        super.init(frame: CGRect(x: 0, y: 0, width: clamped, height: 1))
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
+        let wc = widthAnchor.constraint(equalToConstant: clamped)
+        wc.priority = UILayoutPriority(999)
+        widthConstraint = wc
+        NSLayoutConstraint.activate([
+            wc,
+            heightAnchor.constraint(equalToConstant: 1),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @discardableResult
+    func updateWidth(_ width: CGFloat) -> Bool {
+        let clamped = max(0.0, width)
+        guard abs(reservedWidth - clamped) > 0.5 else { return false }
+        reservedWidth = clamped
+        widthConstraint?.constant = clamped
+        invalidateIntrinsicContentSize()
+        setNeedsUpdateConstraints()
+        return true
+    }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: reservedWidth, height: 1)
+    }
+}
+
 /// Keeps `UINavigationController.interactivePopGestureRecognizer` working when
 /// pushed settings controllers hide the system back button in favor of
 /// `NagramSettingsBackCapsuleButton`, while yielding to direct `UISlider` drags.
@@ -1270,6 +1330,7 @@ private enum NagramSettingsNavRegistry {
     nonisolated(unsafe) private static var attachmentKey: UInt8 = 0
     nonisolated(unsafe) private static var barAttachmentKey: UInt8 = 0
     nonisolated(unsafe) private static var managedNavItemKey: UInt8 = 0
+    nonisolated(unsafe) private static var managedTrailingNavItemKey: UInt8 = 0
     nonisolated(unsafe) private static var trailingHostKey: UInt8 = 0
     nonisolated(unsafe) private static var mainPlatterKey: UInt8 = 0
     nonisolated(unsafe) private static var mainPlatterBarKey: UInt8 = 0
@@ -1306,6 +1367,11 @@ private enum NagramSettingsNavRegistry {
         if let box = objc_getAssociatedObject(vc, &trailingHostKey) as? WeakTrailingHostBox,
            box.host === host {
             objc_setAssociatedObject(vc, &trailingHostKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            if let nav = vc.navigationController,
+               let attachBox = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
+               let attachment = attachBox.attachment {
+                attachment.removeTrailingSpacer(from: vc)
+            }
         }
     }
 
@@ -1351,6 +1417,24 @@ private enum NagramSettingsNavRegistry {
 
     static func unregisterNavItem(_ navItem: UINavigationItem) {
         objc_setAssociatedObject(navItem, &managedNavItemKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func registerTrailingNavItem(
+        _ navItem: UINavigationItem,
+        vc: UIViewController,
+        attachment: NagramSettingsNavBackdropAttachment
+    ) {
+        installHooksIfNeeded()
+        objc_setAssociatedObject(
+            navItem,
+            &managedTrailingNavItemKey,
+            ManagedNavItemBox(attachment: attachment, vc: vc),
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
+    }
+
+    static func unregisterTrailingNavItem(_ navItem: UINavigationItem) {
+        objc_setAssociatedObject(navItem, &managedTrailingNavItemKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
     static func snapshotTrailingButtonsBeforeTransition(on nav: UINavigationController) {
@@ -1411,6 +1495,20 @@ private enum NagramSettingsNavRegistry {
             return nil
         }
         return attachment.sanitizedLeftBarButtonItems(items, for: vc, navItem: navItem)
+    }
+
+    static func sanitizedRightBarButtonItems(
+        _ items: [UIBarButtonItem]?,
+        for navItem: UINavigationItem
+    ) -> [UIBarButtonItem]? {
+        if #available(iOS 26.0, *) { return nil }
+        guard let box = objc_getAssociatedObject(navItem, &managedTrailingNavItemKey) as? ManagedNavItemBox,
+              let attachment = box.attachment,
+              let vc = box.vc,
+              attachment.shouldInterceptTrailingNavItem(for: vc) else {
+            return nil
+        }
+        return attachment.sanitizedRightBarButtonItems(items, for: vc, navItem: navItem)
     }
 
     static func syncIfManaged(_ nav: UINavigationController) {
@@ -1541,6 +1639,16 @@ private enum NagramSettingsNavRegistry {
             original: #selector(setter: UINavigationItem.leftBarButtonItems),
             replacement: #selector(UINavigationItem.nagramSettings_setLeftBarButtonItemsDirect(_:))
         )
+        swizzle(
+            on: UINavigationItem.self,
+            original: #selector(UINavigationItem.setRightBarButtonItems(_:animated:)),
+            replacement: #selector(UINavigationItem.nagramSettings_setRightBarButtonItems(_:animated:))
+        )
+        swizzle(
+            on: UINavigationItem.self,
+            original: #selector(setter: UINavigationItem.rightBarButtonItems),
+            replacement: #selector(UINavigationItem.nagramSettings_setRightBarButtonItemsDirect(_:))
+        )
     }
 
     private static func swizzle(on targetClass: AnyClass, original: Selector, replacement: Selector) {
@@ -1669,6 +1777,22 @@ private extension UINavigationItem {
         }
         self.nagramSettings_setLeftBarButtonItemsDirect(items)
     }
+
+    @objc func nagramSettings_setRightBarButtonItems(_ items: [UIBarButtonItem]?, animated: Bool) {
+        if let sanitized = NagramSettingsNavRegistry.sanitizedRightBarButtonItems(items, for: self) {
+            self.nagramSettings_setRightBarButtonItems(sanitized, animated: animated)
+            return
+        }
+        self.nagramSettings_setRightBarButtonItems(items, animated: animated)
+    }
+
+    @objc func nagramSettings_setRightBarButtonItemsDirect(_ items: [UIBarButtonItem]?) {
+        if let sanitized = NagramSettingsNavRegistry.sanitizedRightBarButtonItems(items, for: self) {
+            self.nagramSettings_setRightBarButtonItemsDirect(sanitized)
+            return
+        }
+        self.nagramSettings_setRightBarButtonItemsDirect(items)
+    }
 }
 
 @MainActor
@@ -1701,6 +1825,22 @@ private final class NagramSettingsNavBackdropAttachment {
         }
     }
 
+    private final class TrackedTrailingSpacer {
+        weak var vc: UIViewController?
+        var reservedWidth: CGFloat
+        var rightItemsObservation: NSKeyValueObservation?
+
+        init(vc: UIViewController, reservedWidth: CGFloat) {
+            self.vc = vc
+            self.reservedWidth = reservedWidth
+        }
+
+        func invalidateObservation() {
+            rightItemsObservation?.invalidate()
+            rightItemsObservation = nil
+        }
+    }
+
     weak var nav: UINavigationController?
     private let installsTopFeather: Bool
     private let enablesTrailingHost: Bool
@@ -1718,6 +1858,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private var hasSavedAppearance = false
     private var popGestureDelegate: NagramSettingsPopGestureDelegate?
     private var trackedControllers: [ObjectIdentifier: TrackedController] = [:]
+    private var trackedTrailingSpacers: [ObjectIdentifier: TrackedTrailingSpacer] = [:]
     private var pendingOutgoingTrailingButtonIds: Set<ObjectIdentifier> = []
     private var activePlatterView: NagramSettingsPlatterTransitionView?
     private var isPlatterInteractive: Bool = false
@@ -1734,6 +1875,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
     private nonisolated(unsafe) var chromeSizeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var contentSizeObserver: NSObjectProtocol?
 
     init(
         nav: UINavigationController,
@@ -1757,6 +1899,7 @@ private final class NagramSettingsNavBackdropAttachment {
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
         if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
         if let chromeSizeObserver { NotificationCenter.default.removeObserver(chromeSizeObserver) }
+        if let contentSizeObserver { NotificationCenter.default.removeObserver(contentSizeObserver) }
     }
 
     private func installObservers(on nav: UINavigationController) {
@@ -1804,6 +1947,15 @@ private final class NagramSettingsNavBackdropAttachment {
         }
         chromeSizeObserver = NotificationCenter.default.addObserver(
             forName: LiquidGlassChromeSizeSettings.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.layoutBackdrop()
+            }
+        }
+        contentSizeObserver = NotificationCenter.default.addObserver(
+            forName: UIContentSizeCategory.didChangeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -1934,6 +2086,7 @@ private final class NagramSettingsNavBackdropAttachment {
                 self.persistentBackButton = nil
                 self.syncNavBarGlassCapsules(on: bar, suppressLightShadow: false)
                 self.restoreAllBackButtons()
+                self.restoreAllTrailingSpacers()
                 self.restorePopGestureDelegate(on: nav)
             }
         }
@@ -1972,6 +2125,10 @@ private final class NagramSettingsNavBackdropAttachment {
         if let chromeSizeObserver {
             NotificationCenter.default.removeObserver(chromeSizeObserver)
             self.chromeSizeObserver = nil
+        }
+        if let contentSizeObserver {
+            NotificationCenter.default.removeObserver(contentSizeObserver)
+            self.contentSizeObserver = nil
         }
     }
 
@@ -2060,10 +2217,46 @@ private final class NagramSettingsNavBackdropAttachment {
         return [spacerItem] + nonSpacerItems
     }
 
+    func shouldInterceptTrailingNavItem(for vc: UIViewController) -> Bool {
+        guard enabled, enablesTrailingHost, !isMutatingNavItems else { return false }
+        guard let entry = trackedTrailingSpacers[ObjectIdentifier(vc)],
+              entry.reservedWidth > 0.5 else {
+            return false
+        }
+        return true
+    }
+
+    func sanitizedRightBarButtonItems(
+        _ items: [UIBarButtonItem]?,
+        for vc: UIViewController,
+        navItem: UINavigationItem
+    ) -> [UIBarButtonItem]? {
+        guard let targetWidth = trackedTrailingSpacers[ObjectIdentifier(vc)]?.reservedWidth,
+              targetWidth > 0.5 else {
+            return nil
+        }
+        let incoming = items ?? []
+        if let firstSpacer = incoming.first?.customView as? NagramSettingsTrailingSpacerView,
+           incoming.dropFirst().allSatisfy({ !($0.customView is NagramSettingsTrailingSpacerView) }) {
+            firstSpacer.updateWidth(targetWidth)
+            return nil
+        }
+        let nonSpacerItems = incoming.filter { !($0.customView is NagramSettingsTrailingSpacerView) }
+        let existingSpacerItem = incoming.first(where: { $0.customView is NagramSettingsTrailingSpacerView })
+            ?? (navItem.rightBarButtonItems ?? []).first(where: { $0.customView is NagramSettingsTrailingSpacerView })
+        if let existingSpacerItem,
+           let existingSpacer = existingSpacerItem.customView as? NagramSettingsTrailingSpacerView {
+            existingSpacer.updateWidth(targetWidth)
+            return [existingSpacerItem] + nonSpacerItems
+        }
+        return [makeTrailingSpacerBarButtonItem(width: targetWidth)] + nonSpacerItems
+    }
+
     func syncBackButtons() {
         guard let nav else { return }
         guard enabled else {
             restoreAllBackButtons()
+            restoreAllTrailingSpacers()
             return
         }
         installPopGestureDelegateIfNeeded(on: nav)
@@ -2077,6 +2270,13 @@ private final class NagramSettingsNavBackdropAttachment {
                 NagramSettingsNavRegistry.unregisterNavItem(vc.navigationItem)
             }
             trackedControllers.removeValue(forKey: id)
+        }
+        for (id, entry) in trackedTrailingSpacers where !activeIDs.contains(id) || entry.vc == nil {
+            entry.invalidateObservation()
+            if let vc = entry.vc {
+                NagramSettingsNavRegistry.unregisterTrailingNavItem(vc.navigationItem)
+            }
+            trackedTrailingSpacers.removeValue(forKey: id)
         }
 
         for (index, vc) in stack.enumerated() {
@@ -2203,6 +2403,157 @@ private final class NagramSettingsNavBackdropAttachment {
 
     private func makeBackSpacerBarButtonItem() -> UIBarButtonItem {
         UIBarButtonItem(customView: NagramSettingsBackSpacerView())
+    }
+
+    private func makeTrailingSpacerBarButtonItem(width: CGFloat) -> UIBarButtonItem {
+        let item = UIBarButtonItem(customView: NagramSettingsTrailingSpacerView(width: width))
+        item.isAccessibilityElement = false
+        return item
+    }
+
+    private func syncTrailingSpacer(
+        for vc: UIViewController,
+        reservedWidth: CGFloat,
+        sideInset: CGFloat,
+        in nav: UINavigationController
+    ) {
+        guard enabled, enablesTrailingHost else {
+            removeTrailingSpacer(from: vc)
+            return
+        }
+        guard reservedWidth > 0.5 else {
+            removeTrailingSpacer(from: vc)
+            return
+        }
+
+        let barWidth = nav.navigationBar.bounds.width > 1.0
+            ? nav.navigationBar.bounds.width
+            : nav.view.bounds.width
+        let hasBack = nav.viewControllers.first !== vc
+        let leadingReserve = sideInset + (hasBack ? NagramSettingsIconMetrics.backCapsuleDiameter : 0.0)
+        let maxSafeWidth = barWidth > 1.0
+            ? max(0.0, barWidth - leadingReserve - sideInset - 60.0)
+            : reservedWidth
+        let targetWidth = min(reservedWidth, maxSafeWidth)
+        guard targetWidth > 0.5 else {
+            removeTrailingSpacer(from: vc)
+            return
+        }
+
+        guard !isMutatingNavItems else { return }
+
+        let id = ObjectIdentifier(vc)
+        let entry: TrackedTrailingSpacer
+        if let existing = trackedTrailingSpacers[id] {
+            existing.reservedWidth = targetWidth
+            entry = existing
+        } else {
+            entry = TrackedTrailingSpacer(vc: vc, reservedWidth: targetWidth)
+            trackedTrailingSpacers[id] = entry
+        }
+
+        let navItem = vc.navigationItem
+        NagramSettingsNavRegistry.registerTrailingNavItem(navItem, vc: vc, attachment: self)
+        if entry.rightItemsObservation == nil {
+            entry.rightItemsObservation = navItem.observe(\.rightBarButtonItems, options: [.new]) { [weak self, weak vc] _, _ in
+                Task { @MainActor [weak self, weak vc] in
+                    guard let self, self.enabled, self.enablesTrailingHost, !self.isMutatingNavItems,
+                          let nav = self.nav, let vc,
+                          nav.viewControllers.contains(where: { $0 === vc }),
+                          let tracked = self.trackedTrailingSpacers[ObjectIdentifier(vc)],
+                          tracked.reservedWidth > 0.5 else {
+                        return
+                    }
+                    let rawMargin = nav.navigationBar.layoutMargins.left
+                    let inset = max(16.0, min(20.0, rawMargin))
+                    self.syncTrailingSpacer(for: vc, reservedWidth: tracked.reservedWidth, sideInset: inset, in: nav)
+                }
+            }
+        }
+
+        let currentItems = navItem.rightBarButtonItems ?? []
+        if let firstSpacer = currentItems.first?.customView as? NagramSettingsTrailingSpacerView,
+           currentItems.dropFirst().allSatisfy({ !($0.customView is NagramSettingsTrailingSpacerView) }) {
+            if firstSpacer.updateWidth(targetWidth) {
+                nav.navigationBar.setNeedsLayout()
+            }
+            return
+        }
+
+        isMutatingNavItems = true
+        defer { isMutatingNavItems = false }
+
+        let nonSpacerItems = currentItems.filter { !($0.customView is NagramSettingsTrailingSpacerView) }
+        let spacerItem: UIBarButtonItem
+        if let existingItem = currentItems.first(where: { $0.customView is NagramSettingsTrailingSpacerView }),
+           let existingSpacer = existingItem.customView as? NagramSettingsTrailingSpacerView {
+            existingSpacer.updateWidth(targetWidth)
+            spacerItem = existingItem
+        } else {
+            spacerItem = makeTrailingSpacerBarButtonItem(width: targetWidth)
+        }
+        UIView.performWithoutAnimation {
+            navItem.setRightBarButtonItems([spacerItem] + nonSpacerItems, animated: false)
+        }
+        nav.navigationBar.setNeedsLayout()
+    }
+
+    func removeTrailingSpacer(from vc: UIViewController) {
+        let id = ObjectIdentifier(vc)
+        let entry = trackedTrailingSpacers.removeValue(forKey: id)
+        entry?.invalidateObservation()
+
+        let navItem = vc.navigationItem
+        NagramSettingsNavRegistry.unregisterTrailingNavItem(navItem)
+        let currentItems = navItem.rightBarButtonItems ?? []
+        guard currentItems.contains(where: { $0.customView is NagramSettingsTrailingSpacerView }) else {
+            return
+        }
+
+        guard !isMutatingNavItems else { return }
+        isMutatingNavItems = true
+        defer { isMutatingNavItems = false }
+
+        let remaining = currentItems.filter { !($0.customView is NagramSettingsTrailingSpacerView) }
+        UIView.performWithoutAnimation {
+            navItem.setRightBarButtonItems(remaining.isEmpty ? nil : remaining, animated: false)
+        }
+        nav?.navigationBar.setNeedsLayout()
+    }
+
+    private func restoreAllTrailingSpacers() {
+        let entries = trackedTrailingSpacers
+        trackedTrailingSpacers.removeAll()
+        for (_, entry) in entries {
+            entry.invalidateObservation()
+            guard let vc = entry.vc else { continue }
+            let navItem = vc.navigationItem
+            NagramSettingsNavRegistry.unregisterTrailingNavItem(navItem)
+            let currentItems = navItem.rightBarButtonItems ?? []
+            guard currentItems.contains(where: { $0.customView is NagramSettingsTrailingSpacerView }) else {
+                continue
+            }
+            let remaining = currentItems.filter { !($0.customView is NagramSettingsTrailingSpacerView) }
+            isMutatingNavItems = true
+            UIView.performWithoutAnimation {
+                navItem.setRightBarButtonItems(remaining.isEmpty ? nil : remaining, animated: false)
+            }
+            isMutatingNavItems = false
+        }
+        nav?.navigationBar.setNeedsLayout()
+    }
+
+    private func containsTrailingSpacerView(in view: UIView) -> Bool {
+        if view is NagramSettingsTrailingSpacerView { return true }
+        var queue: [UIView] = view.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if current is NagramSettingsTrailingSpacerView { return true }
+            queue.append(contentsOf: current.subviews)
+        }
+        return false
     }
 
     private func ensurePersistentBackButton(
@@ -2809,7 +3160,8 @@ private final class NagramSettingsNavBackdropAttachment {
             if current === persistentBackButton { continue }
             let className = NSStringFromClass(type(of: current))
             if className.contains("ButtonBarButton") {
-                if current.bounds.width > 1 && current.bounds.height > 1 {
+                if !containsTrailingSpacerView(in: current),
+                   current.bounds.width > 1 && current.bounds.height > 1 {
                     let frameInBar = current.convert(current.bounds, to: bar)
                     let isTrailing = isRTL ? (frameInBar.midX < midX) : (frameInBar.midX > midX)
                     if isTrailing {
@@ -3054,10 +3406,18 @@ private final class NagramSettingsNavBackdropAttachment {
         }
         var cursor: UIView? = hit
         while let current = cursor, current !== bar {
+            if current is NagramSettingsTrailingSpacerView {
+                cursor = current.superview
+                continue
+            }
+            let name = NSStringFromClass(type(of: current))
+            if name.contains("ButtonBarButton") && containsTrailingSpacerView(in: current) {
+                cursor = current.superview
+                continue
+            }
             if current is UIControl || current is UISearchBar || current is UITextField {
                 return false
             }
-            let name = NSStringFromClass(type(of: current))
             if name.contains("ButtonBarButton") || name.contains("Search") {
                 return false
             }
@@ -3088,7 +3448,10 @@ private final class NagramSettingsNavBackdropAttachment {
         let rawMargin = contentView?.layoutMargins.left ?? bar.layoutMargins.left
         let sideInset = max(16.0, min(20.0, rawMargin))
 
-        guard let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc) else { return }
+        guard let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc) else {
+            removeTrailingSpacer(from: vc)
+            return
+        }
 
         // Mount rest-state trailing host directly on `nav.view` right ABOVE
         // `nav.navigationBar` (and above the stationary top feather veil) so it
@@ -3112,6 +3475,10 @@ private final class NagramSettingsNavBackdropAttachment {
             sideInset: sideInset,
             visible: showInRest
         )
+        if !searchActive {
+            let spacerWidth = trailingHost.hasVisibleCapsules ? trailingHost.reservedTrailingWidth : 0.0
+            syncTrailingSpacer(for: vc, reservedWidth: spacerWidth, sideInset: sideInset, in: nav)
+        }
         let shouldHideTrailing = !isTop || barHidden || searchActive
         let targetAlpha: CGFloat = shouldHideTrailing ? 0.0 : 1.0
         if abs(trailingHost.alpha - targetAlpha) > 0.01 {

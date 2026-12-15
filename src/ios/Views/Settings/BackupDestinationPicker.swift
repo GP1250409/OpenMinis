@@ -78,6 +78,9 @@ struct BackupDestinationPicker: View {
             }
             .onAppear(perform: reload)
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
     }
 
     // MARK: - Already configured

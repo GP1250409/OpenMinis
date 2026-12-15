@@ -144,6 +144,7 @@ struct MountedFoldersSettingsView: View {
                         }
                     }
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .task { await refreshNetworkStates() }
         .sheet(isPresented: $showingPicker) {
@@ -602,6 +603,7 @@ private struct AddMountSheet: View {
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
     }
 }
 

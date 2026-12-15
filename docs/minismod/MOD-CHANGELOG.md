@@ -119,6 +119,22 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-15 · 修复跨文件编译可见性 + 五项页面液态玻璃与布局适配（父 `21f4865f`）
+
+- **修复 Build app 编译错误**：`HomeWallpaperBackdrop` 与 `HomeWallpaperTintEnvironmentModifier` 在 `ContentView+SessionList.swift` 中曾声明为 `private`，但被 `RecentPinnedFloatingCapsule.swift` 跨文件引用；已改为模块内可见并在 `scripts/recent_pinned_capsule_regression.py` 补齐守卫。
+- **1. 模型分组弹出菜单偶发失去玻璃效果**：
+  - 根因：① 动态 `List` 内 SwiftUI `Menu` 依赖全局 swizzle 拦截易偶发回退系统原生灰底菜单；② `NagramContextMenuOverlayView` 动画淡入淡出期间默认 `allowsGroupOpacity = true` 导致离屏隔离阻断 `CABackdropLayer` 采样，且缺少 `didMoveToWindow()` / `traitCollectionDidChange` / 降低透明度通知同步刷新。
+  - 改动：`LiquidGlassPopoverMenu.swift` 关闭玻璃容器与阴影宿主 `allowsGroupOpacity`、对齐宿主窗口外观与动态刷新并补齐无障碍容器/逃逸关闭/行激活；`AgentLoopModelsView.swift`、`GroupSlotPicker.swift`、`ModelGroupsView.swift`、`ModelGroupDetailView.swift`、`ProviderInstancesView.swift`、`OnboardingModelSelectionView.swift` 在 iOS 16–25 开启液态玻璃时直连锚点 `LiquidGlassAnchorMenuButton`，保留 iOS 26+ 与降级路径。
+- **2. 环境变量及多按钮顶栏居中标题避让**：
+  - 根因：`.nagramSettingsTrailingBar` 在 `nav.view` 上悬浮，未向 `UINavigationItem.rightBarButtonItems` 声明右侧占位宽度，导致 UIKit 居中标题撞上右侧胶囊/圆钮；环境变量页并排 3 圆钮（148pt）触发轻微重叠。
+  - 改动：`NagramSettingsChrome.swift` 新增透明无交互的 `NagramSettingsTrailingSpacerView`、实测同步与 `rightBarButtonItems` 拦截/KVO 保护（支持 RTL、动态字体、搜索态隔离、点击穿透、转场过滤与关闭清理），完全保留返回胶囊透出设置效果；`EnvironmentVariablesView.swift` 将 3 圆钮收拢为 `⋯`（导入/导出）+ `+` 2 圆钮。
+- **3. MCP 表单及同类底栏页面的顶底羽化玻璃与胶囊保存按钮**：
+  - `MCPFormSheet.swift`（新增/编辑共用）：接入 `LiquidGlassSheetChrome(installsTopFeather: true)`；底部移除 `.background(.bar)` 硬切灰底，改为 `NagramEdgeEffectUIView` 底部羽化玻璃；保存按钮改为全胶囊玻璃 `MCPFormSavePillButtonStyle`（兼容深浅色、主题、键盘、iOS 26、降低透明度与增强对比度），复制 Toast 改玻璃胶囊并抬高避让；同步为 `MCPJSONImportSheet.swift`、`MCPIntegrationsView.swift`（`MCPToolsSheet`）及 `EnvVarImportPreview.swift`（顶底羽化 + 胶囊主按钮）补齐适配。
+- **4. 新建子代理任务、Rootfs 管理及同类设置/工具弹窗顶栏羽化**：
+  - 为 `HelperSettingsView.swift`（`SubAgentEditorView`）、`ContentView.swift`（Rootfs / 浏览器设置 / 同步详情）、`ISHTerminalView.swift`（Rootfs / 文件浏览器）、`RootfsManagementView.swift`（文件浏览器）、`ContentView+RecentPinnedCapsule.swift`、`EnvironmentVariablesView.swift`（新增/编辑与导出弹窗）、`BackupDestinationDetailView.swift`、`BackupDestinationPicker.swift`、`BackupRestoreView.swift`、`RcloneAddServerView.swift`、`MountDetailView.swift`、`MountedFoldersSettingsView.swift`、`SoulSettingsView.swift`、`SkillsManagementView.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`、`ModelGroupDetailView.swift`、`GroupSlotPicker.swift`、`ThinkingRuleEditorView.swift` 及 `AIChatView.swift`（会话技能/MCP/记忆弹窗）按分组/纯色背景对应接入 `LiquidGlassSheetChrome(installsTopFeather: true)`。
+- **验证**：全部本地静态回归门禁（Nagram 光学接线 121 + 固定顶栏 7、胶囊 54、最近分区 56、玻璃描边、包标识、思考事务、词法括号/#if 平衡与 `git diff --check`）通过；Swift 编译与真机视觉/交互验收待 full CI 与真机确认。
+
+
 ### 2026-12-15 · 修复外观独立编译（父 `216f7e5e`）
 
 - 49503961475 attempt 6：AppearanceSettingsView.swift:432 引用了独立 fixture 未包含的首页类型。改用同名字面量 `nagramRecentPinnedCapsuleEnabled`，默认仍关闭。recent_pinned_capsule_regression.py 同时检查两端存储键、默认值及隔离；源码验证后重新 full CI，不跳过回归。

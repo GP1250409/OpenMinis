@@ -753,7 +753,7 @@ extension ContentView {
     }
 }
 
-private struct HomeWallpaperBackdrop: View {
+struct HomeWallpaperBackdrop: View {
     @ObservedObject private var store = ChatWallpaperStore.shared
 
     var body: some View {
@@ -763,7 +763,7 @@ private struct HomeWallpaperBackdrop: View {
     }
 }
 
-private struct HomeWallpaperTintEnvironmentModifier: ViewModifier {
+struct HomeWallpaperTintEnvironmentModifier: ViewModifier {
     @ObservedObject private var store = ChatWallpaperStore.shared
 
     func body(content: Content) -> some View {

@@ -29,6 +29,10 @@ for s, name, expr in [(content, 'home', 'RecentPinnedCapsuleSettings.defaultsKey
     check(re.search(r'@AppStorage\(' + re.escape(expr) + r'\) (?:private )?var recentPinnedCapsuleEnabled: Bool = false', s), name + ' opt-in defaults false')
 check('static let defaultsKey = ' + key in capsule, 'stable defaults key')
 check('RecentPinnedCapsuleSettings' not in settings, 'standalone appearance harness has no capsule type dependency')
+check('private struct HomeWallpaperBackdrop' not in listing and 'struct HomeWallpaperBackdrop:' in listing,
+      'HomeWallpaperBackdrop is internal for capsule full list')
+check('private struct HomeWallpaperTintEnvironmentModifier' not in listing and 'struct HomeWallpaperTintEnvironmentModifier:' in listing,
+      'HomeWallpaperTintEnvironmentModifier is internal for capsule full list')
 check('recentPinnedCapsuleEnabled && !isSelecting && !isSearching && !showSearchBar' in data,
       'search/select retain original renderer')
 check('list: sessions, folders: folders, snapshot: snapshot' in data, 'real complete source including folders')

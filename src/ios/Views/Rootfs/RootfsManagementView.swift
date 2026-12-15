@@ -202,6 +202,7 @@ struct RootfsManagementView: View {
             NavigationStack {
                 FileBrowserView(rootPath: RootfsManager.shared.dataPath, rootLabel: "/")
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         }
         #endif
     }

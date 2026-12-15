@@ -466,6 +466,9 @@ private struct ImportSkillSheet: View {
                 SkillFileDocumentPicker(onImport: importPicked)
             }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
         .settingsSheetForm()
     }
 
@@ -1237,6 +1240,9 @@ struct MinisSkillsBrowserView: View {
                 Text(AppLocalized("\"\(coordinator.pendingOverwriteName)\" is already installed. Update to the latest version?"))
             }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
+        #endif
     }
 
     @ViewBuilder

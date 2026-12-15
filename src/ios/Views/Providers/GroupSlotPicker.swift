@@ -10,6 +10,7 @@ import SwiftUI
 
 struct GroupSlotPicker: View {
     @ObservedObject private var store = ProviderConfigStore.shared
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     let label: LocalizedStringKey
     @Binding var selection: String?
     var voiceDirection: VoiceDirection? = nil
@@ -27,6 +28,43 @@ struct GroupSlotPicker: View {
     }
 
     var body: some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                slotMenu
+            } else if liquidGlassEnabled {
+                LiquidGlassAnchorMenuButton(
+                    horizontalAnchor: .trailing,
+                    buildSections: buildGlassMenuSections
+                ) {
+                    slotLabel
+                }
+            } else {
+                slotMenu
+            }
+        }
+        .sheet(isPresented: $showCreate) {
+            NavigationStack {
+                UnifiedModelPicker(config: createGroupConfig())
+            }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        }
+    }
+
+    private var slotLabel: some View {
+        HStack {
+            Text(label)
+                .foregroundStyle(Color(UIColor.label))
+            Spacer()
+            Text(selectedName)
+                .foregroundStyle(.secondary)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var slotMenu: some View {
         Menu {
             // [T-ios-groupslot-ipad-submenu] The group list is emitted as plain
             // Buttons, NOT as a nested `Picker`.
@@ -71,22 +109,42 @@ struct GroupSlotPicker: View {
                 Label("Create group from models…", systemImage: "plus.rectangle.on.folder")
             }
         } label: {
-            HStack {
-                Text(label)
-                    .foregroundStyle(Color(UIColor.label))
-                Spacer()
-                Text(selectedName)
-                    .foregroundStyle(.secondary)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
+            slotLabel
         }
-        .sheet(isPresented: $showCreate) {
-            NavigationStack {
-                UnifiedModelPicker(config: createGroupConfig())
+    }
+
+    private func buildGlassMenuSections() -> [LiquidGlassMenuSection] {
+        var groupItems: [LiquidGlassMenuItem] = [
+            LiquidGlassMenuItem(
+                title: AppLocalized("None", comment: "No group selected"),
+                isSelected: selection == nil
+            ) {
+                selection = nil
             }
+        ]
+        for group in store.modelGroups {
+            let groupId = group.id
+            groupItems.append(
+                LiquidGlassMenuItem(
+                    title: group.name,
+                    isSelected: selection == groupId
+                ) {
+                    selection = groupId
+                }
+            )
         }
+        let createSection = LiquidGlassMenuSection(items: [
+            LiquidGlassMenuItem(
+                title: AppLocalized("Create group from models…"),
+                systemImage: "plus.rectangle.on.folder"
+            ) {
+                showCreate = true
+            }
+        ])
+        return [
+            LiquidGlassMenuSection(items: groupItems),
+            createSection,
+        ]
     }
 
     @MainActor

@@ -920,12 +920,14 @@ struct ContentView: View {
                             }
                         }
                 }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
             case .browser:
                 BrowserSheetView(pool: browserPool)
             case .browserManagement:
                 NavigationStack {
                     BrowserManagementView(pool: browserPool)
                 }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
             case .syncMigrationDetail:
                 NavigationStack {
                     SyncMigrationDetailView()
@@ -940,6 +942,7 @@ struct ContentView: View {
                             }
                         }
                 }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
             }
         }
         // Something else is taking over the screen (an incoming share, a

@@ -83,45 +83,48 @@ struct EnvironmentVariablesView: View {
         .navigationTitle("Environment Variables")
         .navigationBarTitleDisplayMode(.inline)
         .nagramSettingsTrailingBar {
+            // [OpenMinis/OpenMinis#548] Fold Import (clipboard/file) and Export
+            // into one overflow menu beside `+` so the bar stays at 2 capsules
+            // (`96pt` / `88pt` compact) instead of 3 (`148pt` / `136pt`), keeping
+            // the centered title unclipped on 375–390pt phones and Dynamic Type.
+            Menu {
+                Section {
+                    Button {
+                        startImport(text: Pasteboard.string ?? "", fileName: nil)
+                    } label: {
+                        Label(AppLocalized("Paste", comment: "Env var import source"), systemImage: "doc.on.clipboard")
+                    }
+                    Button {
+                        showingImportFile = true
+                    } label: {
+                        Label(AppLocalized("Choose File…", comment: "Env var import source"), systemImage: "doc")
+                    }
+                } header: {
+                    Text(AppLocalized("Import", comment: "Env var import menu"))
+                }
+                Divider()
+                Button {
+                    showingExport = true
+                } label: {
+                    Label(AppLocalized("Export", comment: "Env var export button"), systemImage: "square.and.arrow.up")
+                }
+                .disabled(store.waitingForProtectedData || store.entries.isEmpty)
+            } label: {
+                Label(AppLocalized("More"), systemImage: "ellipsis")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 16, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
+            }
+            .disabled(store.waitingForProtectedData)
             Button {
                 showingAddSheet = true
             } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .medium))
-                    .modifier(LiquidGlassNavBarIconChrome())
-            }
-            .disabled(store.waitingForProtectedData)
-            // [OpenMinis/OpenMinis#548] Import from the clipboard or a file
-            // (.env or JSON); both open the preview, nothing is written first.
-            Menu {
-                Button {
-                    startImport(text: Pasteboard.string ?? "", fileName: nil)
-                } label: {
-                    Label(AppLocalized("Paste", comment: "Env var import source"), systemImage: "doc.on.clipboard")
-                }
-                Button {
-                    showingImportFile = true
-                } label: {
-                    Label(AppLocalized("Choose File…", comment: "Env var import source"), systemImage: "doc")
-                }
-            } label: {
-                Label(AppLocalized("Import", comment: "Env var import menu"), systemImage: "square.and.arrow.down")
+                Label(AppLocalized("Add Variable"), systemImage: "plus")
                     .labelStyle(.iconOnly)
                     .font(.system(size: 16, weight: .medium))
                     .modifier(LiquidGlassNavBarIconChrome())
             }
             .disabled(store.waitingForProtectedData)
-            // [OpenMinis/OpenMinis#548] Export: template / base64 / plain,
-            // to the save panel or the clipboard (EnvVarExportSheet).
-            Button {
-                showingExport = true
-            } label: {
-                Label(AppLocalized("Export", comment: "Env var export button"), systemImage: "square.and.arrow.up")
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 16, weight: .medium))
-                    .modifier(LiquidGlassNavBarIconChrome())
-            }
-            .disabled(store.waitingForProtectedData || store.entries.isEmpty)
         }
         .fileImporter(isPresented: $showingImportFile, allowedContentTypes: [.json, .plainText, .data]) { result in
             switch result {
@@ -510,6 +513,9 @@ private struct EnvVarFormSheet: View {
                 }
             }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
         .presentationDetents([.medium, .large])
         .alert(
             AppLocalized("Delete this variable?"),
@@ -761,6 +767,9 @@ private struct EnvVarExportSheet: View {
                 }
             }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
     }
 
     private var modeFooter: String {
