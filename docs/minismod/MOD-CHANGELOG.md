@@ -119,6 +119,311 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-15 · 同步 `build-ios.yml` 产物 SHA 命名、跳过回归开关与上传重试（`mod-chat-top-feather-nagram-20261215`，父 `0cd6564d`，同步自 `aaa2dee1`，未合入正式 `mod`）
+
+- **同步原因**：将 `mod-glass-tint-120hz-20261214` 中 `aaa2dee1` 的 CI 规则同步至当前分支，使打包 IPA 与上传工件统一带上 8 位短提交号，并提供快速重出包与上传重试能力。
+- **核心改动**：
+  - `scripts/ci_validation_scope.py`：新增 `--mode skip`，输出 `mode=skip`、`skip_regressions=true`、`run_regressions=false` 及 8 项 `run_*=false`（不影响既有 `full` / `incremental` 逻辑）。
+  - `.github/workflows/build-ios.yml`：新增 `skip_regressions`（`boolean`，默认 `false`）；4 组无条件回归补齐 `if: steps.scope.outputs.run_regressions == 'true'`；`Package` 与 `Bundle identity IPA gate` 改为 `out/Minis-mod-unsigned-<8位SHA>.ipa`，工件名为 `Minis-mod-unsigned-<8位SHA>`；`Upload unsigned IPA` 增加 15 秒延迟重试（`overwrite: true`）。
+- **验证状态**：`build-ios.yml` YAML 解析、`ci_validation_scope.py` 三模式（`full` / `incremental` / `skip`）与 `--self-test-pbxproj`、`scope_contract.py`、`bundle_identity_check.py` 及 `git diff --check` 全通过。
+
+### 2026-12-15 · iOS 16–25 聊天页顶部羽化参数对齐 Nagram 频道效果（不动胶囊位置，`mod-chat-top-feather-nagram-20261215`，父 `db92e216`，未合入正式 `mod`）
+
+- **目标与约束**：仅修改 `NavBarStyleModifier` 挂载的顶部羽化遮罩及其底层 `NagramEdgeEffectUIView` 参数，完全不动 `NagramChatFixedChromeHost`、`ChatLegacyGlassNavBar` 与 `.safeAreaInset(edge: .top)` 占位槽，保持胶囊位置与尺寸不变，无顶部横幅时保留胶囊行下缘下方 `36pt` 延伸。
+- **核心改动**：
+  - `src/ios/Views/ContentView/Support/NagramOptics.swift`：`NagramOpticsThemeBridge` 新增 `isCustomImageWallpaper`；`NagramEdgeEffectUIView` 新增 `trimsBlurFeather: Bool = true`（设为 `false` 时 `NagramVariableBlurUIView.featherHeight` 传完整 `80.0pt`，对齐 Nagram `WallpaperEdgeEffectNodeImpl` 而非 `EdgeEffectView` 的 `featherHeight - 4.0`），并将自定义图片壁纸的顶部 `maskedContainer.alpha` 细分为 `0.70`（预设渐变/图案壁纸仍为 `0.75`，纯色仍为 `0.85`，减弱透明度仍为 `0.96`）。
+  - `src/ios/Views/Chat/AIChatView/Support/ChatWallpaper.swift`：`NagramOpticsBridgeInstaller` 桥接 `isCustomImageWallpaper` 至 `ChatWallpaperStore.shared.isCustomActive`；`NagramChatEdgeEffect` 新增 `trimsBlurFeather: Bool = false` 并透传至 `NagramEdgeEffectUIView`。
+  - `src/ios/Views/Chat/AIChatView/Toolbar/NavBarModifiers.swift` & `AIChatView.swift`：`NavBarStyleModifier` 新增 `topChromeHeight: CGFloat = 0`（默认 `0`，兼容 `HelperSheet` 与单测），`AIChatView` 传入 `topBannersHeight`；`ChatLegacyTopEdgeBlurVeil` 监听 `LiquidGlassChromeSizeSettings.defaultsKey`，在保持无横幅时 `topSafeArea + (chatCapsuleHeight + 40)`（胶囊行下 `36pt`）基础上自动叠加 `max(0, topChromeHeight - rowHeight)` 横幅高度并加 `max(100.0, ...)` 保底，同时显式传 `trimsBlurFeather: false` 启用完整 `80pt` 模糊羽化。
+  - `scripts/nagram_optics_menu_regression.py`：同步更新第 2 组羽化接线与透明度断言。
+- **验证状态**：4 份改动 Swift 文件通过 Swift 5 & 6 `-frontend -parse`；`nagram_optics_menu_regression.py`（8/119/7/1163/838）、`bundle_identity_check.py`（4/14）、`chat_keyboard_viewport_regression.py`（8/10）、`composer_focus_handoff_regression.py`（5,6/9）、`pinned_motion_regression.py`（32/722/2166）、`chat_swipe_back_regression.py --source-only`（79/86）、实编几何/参数验算（12 项）及 `git diff --check` 全通过；已推送独立分支并触发 `build-ios.yml`（`scope=full`、`macos-latest`），真机效果待实测。
+
+### 2026-12-14 · Section Header 液态玻璃按钮全适配 + 分组卡片/长按预览底边框修复 + 120Hz Nagram 柔和展开折叠动效（`mod-nagram-composer-focus-20261213`，父 `93714cdf`，未合入正式 `mod`）
+
+- **改动目标**：解决实机反馈的 3 项细节问题：① 模型选择器、模型分组详情及全站列表 Section Header 中「编辑 / 刷新 / 新建文件夹」等按钮未适配液态玻璃；② 展开分组卡片底部边框被裁半偏细，及深色模式下展开分组头长按抬起预览卡底边框缺失；③ 聊天工具调用分组展开/折叠偏生硬，以及全站其余展开/折叠动画统一柔化为 Nagram 丝滑手风琴质感。
+- **核心改动**：
+  1. **Section Header 液态玻璃按钮全站覆盖**（`LiquidGlassSurface.swift`、`UnifiedModelPicker.swift`、`ModelGroupDetailView.swift`、`ThinkingRulesSection.swift`、`ProviderInstanceDetailView.swift`、`BackupDestinationDetailView.swift`、`RcloneAddServerView.swift`）：
+     - 新增 `LiquidGlassSectionHeaderPillChrome`（`26pt` 高胶囊、`.navBarButton`、`.nagramTouchEffect`）与 `LiquidGlassSectionHeaderIconChrome`（`28×28pt` 圆钮，支持关闭玻璃/iOS 26+ 降级）；
+     - 全站 7 处 Section Header 按钮 + 2 处模型选择器折叠圆钮全部接入，并消除全局最后 1 处系统 `EditButton()`（`ThinkingRulesSection` 改用 `@Environment(\.editMode)`）。
+  2. **分组卡片与长按预览底边框精确修复**（`SidebarSurfaces.swift`、`NativeAccordionList.swift`、`LiquidGlassPopoverMenu.swift`）：
+     - `FolderSegmentBorder.bottom` 与动画期 `liveBottomCapLayer` 底边内缩 `folderEdgeWidth * 0.5`（`0.5pt`），保证 `1pt` 描边完整落在 `clipsToBounds` 裁剪框内，不再被裁掉一半；
+     - `NagramContextMenuOverlayView.init` 改从 `hostWindow.traitCollection` 解析深浅色模式（修正挂载前读到 `.light` 而在深色模式画黑色边框的缺陷），预览卡外框升至 `1.0pt`（深色白 28%、浅色黑 10%）。
+  3. **120Hz Nagram 丝滑展开/折叠动效**（`NagramSendFlightAnimator.swift`、`MessageListV3Coordinator+ToolFolding.swift`、`MessageListInfrastructure.swift`、`LiquidGlassSurface.swift` + 11 个视图）：
+     - 新增纯展示层 120Hz 临界阻尼弹簧驱动 `NagramToolGroupMotion`（`stiffness: 256, damping: 32`），包裹在 `ToolGroupOriginalToggle.run` 原子布局外侧，展开时成员行柔滑舒展、下方消息顺滑让位，收起时离场行轻柔上收淡出、下方消息顺滑合拢，同时保持布局缓存、锚定偏移与 `ToolGroupOriginalToggle` 全套门禁零破坏；`SelfSizingCell.prepareForReuse()` 同步清理动画键；
+     - 定义 `NagramMotion.smoothFold`（`.spring(response: 0.36, dampingFraction: 0.94)`）统一升级全站 11 处展开/折叠过渡（含模型选择器 180° 平滑旋转箭头）。
+- **验证状态**：22 份改动 Swift 文件全过 Swift 5 & 6 解析；`nagram_optics_menu_regression.py`（119 项契约 + 838）、`toolgroup_accordion_regression.py`、`toolfold_linux_check.py`、`ask_card_anchor_regression.py`、`browser_reader_chrome_regression.py`、`browser_tab_ui_regression.py`、`bundle_identity_check.py`、`composer_focus_handoff_regression.py`、`pinned_motion_regression.py`、`home_settings_swipe_regression.py`、`chat_keyboard_viewport_regression.py`、`statusbar_scroll_regression.py`、`streaming_resume_regression.py`、`sidebar_recent_regression.py --source-only`、`chat_swipe_back_regression.py --source-only`、`settings_menu_regression.py --source-only`、`ModelPickerProviderEditTests.swift`、`AppearanceSecondarySettingsTests.swift`、`FolderPagesTests.swift`、`ToggleAnchorMathTests.swift`、`SearchFolderPagesTests.swift` 及 `git diff --check` 全绿；待推远端跑全量 macOS CI 及真机验收。
+
+### 2026-12-14 · 浏览器 Tab Overview 液态玻璃适配 + 合入 `44694147`（120Hz ProMotion / 自定义 Liquid Glass 色调强度 / 移除虹彩微光）（`mod-nagram-composer-focus-20261213`，父 `e99a7f65`，未合入正式 `mod`）
+
+- **改动目标**：修复浏览器新页面 `BrowserTabOverview`（标签页总览）在 iOS 16–25 液态玻璃模式下仍显示原生蓝色 `+` / `完成` 且缺同心玻璃弹窗顶栏的问题；同时将 `44694147`（`mod-glass-tint-120hz-20261214` 的 `b1ce43fc` + `44694147`）全部新增能力合入当前含「胶囊与图标尺寸」与各项精修的版本。
+- **核心改动**：
+  1. **浏览器 Tab Overview 液态玻璃与主题适配**（`src/ios/Agent/BrowserUse/BrowserSheetView.swift`、`src/ios/Localizable.xcstrings`）：
+     - `BrowserTabOverview` 顶栏左上 `+` 接入 `LiquidGlassNavBarIconChrome()`，右上 `Done` 接入 `LiquidGlassNavBarPillChrome()`，外层挂载 `.modifier(LiquidGlassSheetChrome(installsTopFeather: true))` 自动跟随 `38pt`/`36pt` 同心圆角与顶部羽化；
+     - 同步读取 `@Environment(\.appTheme)` 适配自定义主题背景、`BrowserTabCard` 占位底色与选中高亮描边；补齐 `"Tab Overview"` 的简/繁体中文本地化（「标签页总览」/「標籤頁總覽」）。
+  2. **合入 `44694147` 全部能力**：
+     - **120Hz ProMotion**：`src/ios/Info.plist` 启用 `CADisableMinimumFrameDurationOnPhone = true`；6 处自定义 `CADisplayLink` / `CAAnimation` 驱动补齐 `preferredFrameRateRange = (60...120, preferred: 120)`；`scripts/home_settings_swipe_regression.py` 同步补齐 `CAFrameRateRange` 替身；
+     - **自定义 Liquid Glass 色调强度（0%–100%）**：`NagramOptics.swift`、`LiquidGlassSurface.swift` 与 `AppearanceSettingsView.swift` 接入 `Liquid Glass`（`跟随系统` / `自定义`）及 `色调强度` 实时滑块，与「胶囊与图标尺寸」（默认 44pt / 紧凑 40pt）在「液态玻璃」分组内共存无冲突；
+     - **彻底移除虹彩微光胶囊**：清理 `NagramOptics.swift`、`LiquidGlassSurface.swift`、`ComposerSurface.swift`、`AppearanceSettingsView.swift` 全部 `iridescentCapsuleGlow` / `allowsIridescentGlow` 代码并同步 `scripts/nagram_optics_menu_regression.py`。
+- **验证状态**：`Info.plist` `plistlib` 校验、全部改动 Swift 文件 Swift 5 & 6 解析、`src/ios` 零 `iridescent` 残留、`nagram_optics_menu_regression.py`（838）、`browser_reader_chrome_regression.py`、`browser_tab_ui_regression.py`、`bundle_identity_check.py`（4/14）、`composer_focus_handoff_regression.py`、`sidebar_recent_regression.py --source-only`、`pinned_motion_regression.py`、`chat_swipe_back_regression.py --source-only`（86）、`settings_menu_regression.py --source-only`、`home_settings_swipe_regression.py`（17）、`chat_keyboard_viewport_regression.py`、`statusbar_scroll_regression.py`、`streaming_resume_regression.py`（70）、`AppearanceSecondarySettingsTests.swift`、`Localizable.xcstrings` JSON 校验及 `git diff --check` 全绿；推至 `mod-nagram-composer-focus-20261213` 触发全量 macOS CI。
+
+### 2026-12-14 · 外观「胶囊与图标尺寸」44pt/40pt 全站联动切换 + 首页/聊天/列表折叠/朗读胶囊多项实机精修（`mod-nagram-composer-focus-20261213`，父 `23526022`，未合入正式 `mod`）
+
+- **改动目标**：基于 `23526022` 真机实测反馈，将全站 `44pt` / `40pt` 改造升级为默认 `标准 (44pt)` 的外观联动切换（方案 B，五类界面同步缩放不错位），并一并修复首页分节居中、长按预览卡片尺寸统一、聊天顶栏 `16pt` 屏距、输入框浅色按钮背景、分组列表动态展开/折叠圆角闪变与文字重叠、6 处遗漏导航栏胶囊按钮及朗读悬浮胶囊暂停/继续热区。
+- **核心改动**：
+  1. **外观设置「胶囊与图标尺寸」（方案 B，默认 44pt）**：
+     - `LiquidGlassSurface.swift` 新增 `LiquidGlassChromeSizeSettings`（`compact40ptChromeEnabled`，默认 `false` = `44pt / 38pt`，开启 = `40pt / 36pt`）；`LiquidGlassNavBarMetrics`、`LiquidGlassSheetMetrics`、`LiquidGlassNavBarIconChrome`、`LiquidGlassNavBarPillChrome`、`NagramSettingsChrome.swift`（`backCapsuleDiameter`、返回按钮与占位约束监听通知）、`ChatFixedChromeHost.swift`、`ChatToolbarHost.swift`、`ContentView.swift`、`ContentView+SidebarToolbar.swift`、`ContentView+NativeAccordion.swift`、`SidebarNavigationChrome.swift`、`SidebarSurfaces.swift`、`SessionRow.swift`、`NagramGroupedListStyle.swift`（搜索栏高度/圆角/缓存与通知刷新）、`BrowserWebView.swift`、`BrowserSheetView.swift`、`FloatingDocumentContent.swift` 及媒体/表单共 11 个视图全部动态响应；
+     - `AppearanceSettingsView.swift` 在「液态玻璃」区新增「胶囊与图标尺寸」下拉菜单（`标准 (44pt)` / `紧凑 (40pt)`）。
+  2. **首页视觉对齐与长按预览统一**：
+     - `ContentView+NativeAccordion.swift` 恢复 `.padding(.leading, 22)`，`ContentView+SessionList.swift` 恢复 Section header 默认内边距；
+     - `SidebarSurfaces.swift` 新增 `memberContextPreviewVerticalInset = 4`（保留 `FolderMemberRowBackground` 的 `memberPreviewInset(compact: true) = 0` 不动）；`SessionListRows.swift` 与 `ContentView+SectionHeaders.swift` 统一独立会话行、分组成员行、折叠分组卡长按抬起预览为 `12pt` 侧距、`icon + 8pt` 同高与动态 `folderCardCornerRadius`。
+  3. **聊天顶栏 `16pt` 边距与输入框浅色按钮调淡**：
+     - `ChatFixedChromeHost.swift`、`ChatToolbarHost.swift` 与 `NagramSettingsChrome.swift` 统一聊天顶栏水平边距为 `16pt`；
+     - `ChatColors.swift` 调淡默认浅色主题 `inputIconBg` 至 `RGB(246,246,249)`（深色与自定义主题不变）。
+  4. **`.insetGrouped` 展开/折叠圆角与裁剪修复 + 补齐 6 处次级导航栏胶囊**：
+     - `NagramGroupedListStyle.swift` 拦截离场/越界/极矮单元格免刷直角、保持 `UICollectionViewListCell` `masksToBounds = true` 防文字重叠，并在 section 行数变化当帧即时重刷存活单元格圆角；
+     - 为 `ThinkingFullSheet.swift`、`FolderAlertsModifier.swift`、`EnvVarImportPreview.swift`、`EnvironmentVariablesView.swift`、`MountedFoldersSettingsView.swift`、`NetworkMountEditorView.swift` 补齐 `LiquidGlassNavBarPillChrome` / `LiquidGlassNavBarIconChrome`。
+  5. **朗读悬浮胶囊暂停/继续与点击热区修复（系统语音保持原生）**：
+     - `SpeechPlayerControl.swift` 将 `dragGesture` `minimumDistance` 由 `3` 调为 `10`，首钮扩至 `36×40pt` `.contentShape(Rectangle())` 并改为朗读中点击执行 `state.togglePause()`（切换 `pause.fill` / `play.fill`），模型与倍速芯片补齐 `40pt` 点击高度；系统语音保持原生 `AVSpeechSynthesizer`。
+- **验证状态**：36 份库文件 + 2 份独立测试脚本通过 Swift 5 & 6 解析；`nagram_optics_menu_regression.py`（838）、`browser_reader_chrome_regression.py`（44pt 默认 + 40pt 紧凑双模式）、`bundle_identity_check.py`（4/14）、`composer_focus_handoff_regression.py`（Swift 5/6 + 9）、`sidebar_recent_regression.py --source-only`、`pinned_motion_regression.py`（32/722/2166）、`chat_swipe_back_regression.py --source-only`（86）、`settings_menu_regression.py --source-only`、`home_settings_swipe_regression.py`（17）、`chat_keyboard_viewport_regression.py`（8/10）、`statusbar_scroll_regression.py`、`streaming_resume_regression.py`（70）、`AppearanceSecondarySettingsTests.swift`（7 个灰色菜单 Picker 全过）、双模式几何实编（`44/38/10/16` 与 `40/36/8/14`）及 `git diff --check` 全绿；待推远端跑全量 macOS CI 及真机验收。
+
+### 2026-12-14 · 全站 44pt 胶囊/圆形/分组方块统一收紧至 40pt 并保持外缘屏距与齿轮等径（`mod-nagram-composer-focus-20261213`，父 `136f9904`，未合入正式 `mod`）
+
+- **改动目标**：在 `136f9904` 基线上将全站 `44pt` 顶部胶囊/圆形按钮、搜索栏胶囊与关闭圆、媒体/浏览器顶部圆形菜单、首页会话头像圆及分组圆角正方形统一改为 `40pt`，同时严格保持左右外缘控件距屏幕边缘的当前距离不变，并将首页左上角设置齿轮放大至与右上角 `>_` 圆圈外径一致（`22pt`）。
+- **核心改动**：
+  - **导航栏胶囊与屏缘锁定**（`LiquidGlassSurface.swift`、`ContentView+SidebarToolbar.swift`、`NagramSettingsChrome.swift`、`ChatFixedChromeHost.swift`、`ChatToolbarHost.swift`）：
+    - `LiquidGlassNavBarMetrics` 保留 `navSlotDiameter = 44`，将 `toolbarCapsuleDiameter` 与 `chatCapsuleHeight` 改为 `40`；
+    - `NagramNavBarIconCapsuleButton` 新增 `leading` 靠边对齐（`44pt` 槽内将 `40pt` 圆贴齐左缘或右缘，`16pt` 屏距不变，点击热区维持 `44pt`）；`LiquidGlassNavBarIconChrome` 新增 `alignsToNavSlotEdge` + `NagramNavEdgeSlotProbe`，在 `UINavigationBar` 内保持 `40pt` 视觉圆贴齐 `44pt` 槽外缘（`16pt` 屏距不变）；
+    - `NagramSettingsBackCapsuleButton`、`NagramSettingsTrailingHostView`（`16pt` 侧边距）、`ChatLegacyGlassNavBar` / `NagramChatFixedChromeRow`（`12pt` 侧边距）同步为 `40pt` 且外缘屏距不变，并同步更新 `NagramMainNavPlatterCoordinator` 过渡快照与 `installHomeSettingsTapTarget`；
+    - 首页左上角 `gear` 在 `ContentView+SidebarToolbar.swift` 与 `NagramSettingsChrome.makeHomeGlyphContentView` 中统一从 `16pt` 调至 `19.5pt`（可视直径 `22pt`，与 `TerminalCircle` 24pt×92% = `22.08pt` 一致）。
+  - **搜索栏与媒体/浏览器顶部圆形菜单**（`SidebarNavigationChrome.swift`、`NagramGroupedListStyle.swift`、`ImagePreview.swift`、`MessageImageGallery.swift`、`VideoPlayer.swift`、`AudioPreview.swift`、`MinisMediaViews.swift`、`BrowserWebView.swift`、`BrowserSheetView.swift`、`WebPreviewSheet.swift`、`FloatingDocumentContent.swift`、`SessionEditSheet.swift`、`ScheduledTaskDetailView.swift`）：
+    - `SidebarTopSearchMetrics.barHeight = 40.0`（取消圆显式设 `alignsToNavSlotEdge: false`，保持 `16pt` 侧边距）、`NagramGroupedListStyle` 搜索栏高 `40.0` / 圆角 `20.0` / 关闭圆 `40.0`（联动 `capsuleBottomInNavBar` 与 `16pt` 侧边距不变）；
+    - 图片预览（`ImagePreview` / `MessageImageGallery` / `MinisMediaViews`）、视频/音频播放器顶栏圆按钮、浏览器 `BrowserReaderChrome.controlSize`（`40pt`）与全屏退出圆、`WebPreviewSheet` 更多圆、QuickLook 浮窗按钮、会话分类圆及定时任务头圆统一为 `40×40pt`，保留原有 `.padding(.horizontal)` 外边距不变。
+  - **首页会话圆与分组圆角正方形**（`SidebarSurfaces.swift`、`SessionRow.swift`）：
+    - `CompactSidebarRowMetrics.icon = 40`、`folderCardCornerRadius = 15`（`48pt` 卡高 / `52pt` header / `56pt` 步距，保留 `folderSideInset = 12 + folderContentInset = 4 = 16pt` 图标左缘网格与 `10pt` 右内边距）；
+    - `FolderComposedIcon` 默认 `diameter = 40`（等比缩放内圆角至 `10.91pt` 与内部四宫格及 `FolderLoadingBorder`）；`SessionRow` 与 `RemoteSessionRow` 头像圆改为 `40×40pt`，运行/挂起环内收为 `38×38pt`（外框 `40×40pt`）。
+  - **首页左侧列统一 16pt 左缘对齐**（`ContentView+NativeAccordion.swift`、`ContentView+SessionList.swift`、`nagram_optics_menu_regression.py`）：
+    - 手风琴 `.label` 槽位将 `.padding(.leading, 22)` 改为 `.padding(.leading, 16)`，并在搜索/多选回退 `stackList` 的 `Section` `header` 补齐 `.listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))`；
+    - 顶部左上 `⚙️` 胶囊（`leading: true` 贴槽左缘 `16pt`）、`"置顶"`/`"最近"`/`"分组"` 标签（`16pt`）、`SessionRow` 圆形头像（`16..56pt`）及分组卡内 `FolderComposedIcon`（`12 + 4 = 16..56pt`）全部严格沿 `16pt` 左缘垂直对齐。
+  - **Modal Sheet 外框圆角同心收至 36pt**（`LiquidGlassSurface.swift`、`NagramGroupedListStyle.swift`、`nagram_optics_menu_regression.py`）：
+    - `LiquidGlassSheetMetrics.cornerRadius` 由 `38.0` 调至 `36.0`，配合 `40pt`（`R = 20pt`）顶栏胶囊使 `concentricTopInset(forNavBarHeight:)` 顶部边距回到 `36 - 20 = 16pt`（`56pt` 导航栏增 `8pt`、`44pt` 导航栏增 `14pt`），与左右 `16pt` 侧边距严格等宽同心。
+  - **文档与回归测试同步**：同步更新 `FolderAppearanceTests.swift`、`GroupedListCornerTests.swift`、`browser_reader_chrome_regression.py`、`nagram_optics_menu_regression.py`、`minismod_accordion_regression.py` 及三份文档。
+- **验证状态**：全部 18 份改动 Swift 文件与 2 份测试 Swift 文件通过 Swift 5 & 6 解析；`bundle_identity_check`（4/14）、`nagram_optics_menu_regression`（118/1163/838）、`browser_reader_chrome_regression`（436）、`sidebar_recent_regression --source-only`（56）、`composer_focus_handoff_regression`、`pinned_motion_regression`、`chat_keyboard_viewport_regression`、`chat_swipe_back_regression`、`home_settings_swipe_regression`、`statusbar_scroll_regression`、`streaming_resume_regression`（70/30）、`IOS16PropertyListMitigationTests`（9/9）、`40pt` 实编几何验算、`fixed_pop`、`home_settings_tap`、`chat_back_reliability`、`git diff --check` 全通过；推至 `mod-nagram-composer-focus-20261213` 并触发 `build-ios.yml`（`scope=full`、`macos-latest`）。
+
+### 2026-12-14 · 恢复分组卡片原 52pt 行高与 16pt 同心圆角（保留全部近期修复，`mod-nagram-composer-focus-20261213`，父 `988053fd`，未合入正式 `mod`）
+
+- **改动原因**：`988053fd`（56pt / 18pt 方案 A，Run `49169879766` 全量绿包）构建完成后，用户要求再出一版**行高保持 52pt 不变**的对照/回归版本，保留 `56a26c23`（最近分组防闪现 + 用量页 40pt 玻璃分段与非默认主题对比度）、`75b45a6b`（iOS 16 CoreAnimation 流动边框）以及 `AccordionTestApp.swift` 替身修复与 `folderCardCornerRadius` 统一常量架构。
+- **核心改动**：
+  - `src/ios/Views/ContentView/Sidebar/SidebarSurfaces.swift`：`CompactSidebarRowMetrics` 恢复 `folderSideInset = 12pt`、`folderContentInset = 4pt`、`folderCardCornerRadius = 16pt`（`folderCardHeight = 52pt`、`folderHeaderHeight = 56pt`、卡片外缝 `8pt`、步距 `60pt`，与 `12pt` 图标圆角 + `4pt` 内边距严格同心；全部卡片表面/遮罩/裁剪/预览继续统一引用 `folderCardCornerRadius`）。
+  - `src/ios/Views/ContentView/ContentView+SectionHeaders.swift`：分组卡片右侧内边距恢复为 `10pt`（保持 `12 + 10 = 22pt` 距屏缘不变）。
+  - `scripts/accordion-tests/FolderAppearanceTests.swift`：`compactSidebarGeometryTest()` 同步恢复至 `52pt` 卡片、`60pt` 分组步距、`12/4` 边距与 `16pt` 圆角断言。
+- **验证状态**：3 份改动 Swift 文件全过 Swift 5 & 6 解析；`CompactSidebarRowMetrics` 52pt/16pt 实编算术验算 PASS；`pinned_motion_regression.py`、`composer_focus_handoff_regression.py`、`sidebar_recent_regression.py --source-only`(56)、`nagram_optics_menu_regression.py`(118)、`bundle_identity_check.py`(4/14)、`fixed_pop`、`home_settings_tap`、`chat_back_reliability`、`git diff --check` 全通过；推至 `mod-nagram-composer-focus-20261213` 并触发 `build-ios.yml`（`scope=full`、`macos-latest`）。
+
+### 2026-12-14 · 分组卡片升级 56pt / 18pt 同心圆角（方案 A）并修复 `MOD UIKit regression tests` 替身编译（`mod-nagram-composer-focus-20261213`，父 `75b45a6b`，未合入正式 `mod`）
+
+- **问题与背景**：
+  1. **CI 编译修复（Run `49148113435` / `49149498847`）**：`56a26c23` 在 `NativeAccordionList.swift` 引入 `group.isUnreadSection`，而 `scripts/accordion-tests/AccordionTestApp.swift` 中的测试替身 `struct SidebarGroup` 缺少 `var isUnreadSection = false`，导致 `MOD UIKit regression tests` 编译失败（`SessionRow.swift` 的 iOS 16 CoreAnimation 流动边框已 0 报错通过 macOS Xcode 编译）。
+  2. **分组卡片方案 A 呼吸感升级**：恢复 iOS 16 `2pt` 流动方框后，原 `52pt` 分组卡片内边距仅 `4pt`（扣 `1pt` 外卡描边仅余 `3~3.5pt` 净空），视觉偏紧。按用户选定的方案 A，只将分组卡片本体升至 `56pt`（对齐设置页 `56pt` 行高），独立会话与展开组内成员保持 `16pt` 图标净距不变。
+- **核心改动**：
+  - `scripts/accordion-tests/AccordionTestApp.swift`：`SidebarGroup` 测试替身补齐 `var isUnreadSection = false`。
+  - `src/ios/Views/ContentView/Sidebar/SidebarSurfaces.swift`：
+    - `CompactSidebarRowMetrics`：`folderSideInset: 12 → 10pt`、`folderContentInset: 4 → 6pt`（保持 `10 + 6 = 16pt` 图标左缘网格不变）、新增 `folderCardCornerRadius = 18pt`（与 `12pt` 流动方框 + `6pt` 内边距严格同心）、`folderCardHeight = 56pt`、`folderHeaderHeight = 60pt`、`folderOuterGap = 4pt`（卡片间外缝保持 `8pt`，折叠分组步距 `64pt`）；独立会话（`52pt` + `8pt` 行距 = 步距 `60pt`）与展开组内成员（`60pt`）保持 `16pt` 图标净距不变。
+    - `FolderSegmentBorder`、`FolderSurface`、`FolderCardBackground`、`FolderCardFill`、`FolderWeldStrip`、`FolderMemberRowDropTint` 全部改用 `CompactSidebarRowMetrics.folderCardCornerRadius`（`18pt`）。
+  - `src/ios/Views/ContentView/ContentView+SectionHeaders.swift`：分组卡片右侧内边距同步调为 `12pt`（`10 + 12 = 22pt`，右侧时间/图标距屏缘不动）；`FolderDropZone` 侧边距、展开焊接遮罩、`FolderCardPreviewShape` 及 `FolderHeaderContextMenuModifier` 预览圆角同步为 `18pt`。
+  - `src/ios/Views/ContentView/Sidebar/SessionListRows.swift` & `NativeAccordionList.swift`：`SessionRowContextMenu`、`FolderLiftPreviewShape`、`liveCardClipPath` 与 `updateLiveCardClips` 全部同步 `CompactSidebarRowMetrics.folderCardCornerRadius`（`18pt`）。
+  - `scripts/accordion-tests/FolderAppearanceTests.swift`：`compactSidebarGeometryTest()` 同步更新至 `56pt` 卡片、`64pt` 分组步距、`10/6` 边距与 `18pt` 圆角断言。
+- **验证状态**：6 份改动 Swift 文件全过 Swift 5 & 6 解析；模拟 `minismod_accordion_regression.py` 全部 4 份生产切片生成并过 Swift 5 解析；`CompactSidebarRowMetrics` 方案 A 实编算术验算 PASS；`pinned_motion_regression.py`、`sidebar_recent_regression.py --source-only`(56)、`composer_focus_handoff_regression.py`、`nagram_optics_menu_regression.py`(118)、`bundle_identity_check.py`(4/14)、`fixed_pop`、`home_settings_tap`、`chat_back_reliability`、`git diff --check` 全部通过；推送并触发 `build-ios.yml`（`scope=full`、`macos-latest`）。
+
+### 2026-12-14 · iOS 16 安全恢复分组方形流动边框（纯 CoreAnimation GPU 渲染，`mod-nagram-composer-focus-20261213`，父 `56a26c23`，未合入正式 `mod`）
+
+- **问题与背景**：官方 OpenMinis 1.16 在 `[FIX-261107-07]` 中为规避 iOS 16 侧边栏常驻 SwiftUI `TimelineView(.animation)` 引发的 `PropertyList` 栈溢出崩溃（`INV-261104-04`），将 `FolderLoadingBorder` 在 iOS 16 强制设为静态常亮边框（`stillOnThisOS = true`），导致 iOS 16 折叠分组卡片有运行中会话时方形边框不再流动（而头像圆环 `SpinningRing` 仍在转）。
+- **核心改动**：
+  - `src/ios/Views/ContentView/Sidebar/SessionRow.swift`：
+    - 保留 `if #available(iOS 17, *)` 门禁，确保 SwiftUI `TimelineView(.animation)` 严格仅在 iOS 17+ 运行，iOS 16 保持零 `TimelineView`、零 SwiftUI 逐帧失效（完全守住 `[FIX-261107-07]` 崩溃防线）；
+    - 为 iOS 16 新增 `FolderLoadingBorderCoreAnimationArc` + `FolderLoadingBorderCAView`：使用纯 UIKit/CoreAnimation `CAGradientLayer(type: .conic)`（起止点 `(0.5, 0.5) → (1.0, 0.5)`，透明/高亮色标 `[0.0, 0.55, 0.97, 1.0]`，尺寸取 `ceil(hypot(w, h)) + 4` 居中防旋转裁角）+ `CAShapeLayer` 连续圆角 `strokeBorder` 遮罩 + `CABasicAnimation(keyPath: "transform.rotation.z")`（1.4s 顺时针匀速循环，60–120Hz `preferredFrameRateRange`，零主线程/AttributeGraph 消耗）；
+    - 完整遵守 `accessibilityReduceMotion`（静置 `0.9` 常亮环）、`scenePhase != .active` 暂停、`didMoveToWindow` 离屏停动画、`dismantleUIView` 清理，并同步支持浅/深色外观切换与自定义 `AppTheme.accentUIColor` / `tintColorDidChange()`。
+  - 回归门禁同步更新：`src/ios/MinisTests/Standalone/IOS16PropertyListMitigationTests.swift`、`scripts/nagram_optics_menu_regression.py`（118 项接线契约）。
+- **验证状态**：`SessionRow.swift` 通过 Swift 5 & 6 `-frontend -parse`；`IOS16PropertyListMitigationTests.swift`（`swiftc` 实编 9/9）全通过；`FolderLoadingBorderTests.swift` 瓦片与边框 9/9 项全通过；`sidebar_recent_regression.py --source-only`（56 项）、`nagram_optics_menu_regression.py`（118 项）、`bundle_identity_check.py`（4/14）、`git diff --check` 全通过；推至 `mod-nagram-composer-focus-20261213` 并触发全量构建，真机待验。
+
+### 2026-12-14 · 修复「最近」分组展开闪现置顶首条 + 用量页玻璃分段与非默认主题胶囊对比度（`mod-nagram-composer-focus-20261213`，父 `4e81ef0d`，未合入正式 `mod`）
+
+- **问题与根因**：
+  1. **「最近」展开瞬间闪现「置顶」首条再淡变**（60fps 录屏 `video_1AB84EA3.mp4` + 13P 真机数据实证）：1.16 合并时 `RecentSectionHeaderRow` 改接官方 `UnreadSectionModel.shared.toggleCollapsed()`（带 `withAnimation(.easeInOut(duration: 0.25))`）；同时 `NativeAccordionList.canStartReveal` 仅豁免了 `"Pinned"` 漏了 `"Recent"` 导致点击落入无动画瞬切兜底，`AccordionHostingCell.set` 未隔离复用身份与外部动画事务，使复用池中刚收起的置顶第 1 行 cell 继承了 0.25s crossfade 事务，展开瞬间先画置顶首条再花 0.250s 交叉淡变成真正的最近会话。
+  2. **用量页分段控件未适配玻璃 + 顶部分割线闪现 + 胶囊过大与非默认主题偏暗**（截图 `photo_D8F0A340.jpeg`/`photo_EC58B5C7.jpg` + 录屏 `video_17BA721A.mp4` 实证）：`UsageStatsView` 两处 `.pickerStyle(.segmented)`（时间范围、按服务商/按模型）未接入 `LiquidGlassSegmentedControl`；`vm.load()` 本地 SQLite 仅需 ~20ms 却立即把 `vm.isLoading` 置 `true`，导致顶栏下方 `.overlay(alignment: .top)` 的线性 `ProgressView().padding(.horizontal)` 每点一次就闪现 1 帧横线；`LiquidGlassSegmentedControl.Size.pageHeader` 为 52pt 过大，且非默认深色主题（如 Night Tinted）把滑块填成 `appTheme.groupedCardBgUIColor`、轨道填成 `controlFill`，导致在卡片内滑块与底卡同色几乎看不清。
+- **核心改动**：
+  - `src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`：`canStartReveal` 与 `dateBucketFoldChanged`、`AccordionRenderSection.expanded` 同步覆盖 `"Recent"` / `isUnreadSection`；`AccordionHostingCell` 新增 `reuseIdentity` 追踪，`.id(reuseIdentity)` + `.transition(.identity)` + `.transaction { $0.animation = nil }` + `UIView.performWithoutAnimation` + `CATransaction.setDisableActions(true)` 同步刷布局，彻底杜绝复用 cell 跨行残影/淡变。
+  - `src/ios/Views/ContentView/Sidebar/AccordionCollectionLayout.swift`：`clipsMembersFromTop` 扩展覆盖 `"u:unread"` 与 `"b:Recent"`，使「最近」与「置顶」共享顶部锚定平滑裁剪展开。
+  - `src/ios/Views/ContentView/Sidebar/UnreadSectionModel.swift` & `SidebarSurfaces.swift`：`toggleCollapsed()` 仅在挂载了 `UnreadListProbe` 的普通 SwiftUI `List` 路径包 `withAnimation(.easeInOut(duration: 0.25))`，手风琴路径直接改态交由 0.36s UIKit 手风琴驱动；移除 `RecentSectionHeaderRow` 外层多余 `.animation(.easeInOut(duration: 0.25))`。
+  - `src/ios/Views/ContentView/Support/LiquidGlassSurface.swift`：`LiquidGlassSegmentedControl.Size.pageHeader` 统一对齐 `.inline` 推理强度胶囊参数（`40pt` 高、`3pt` 内边距、`13.5pt` 字号）；深色模式统一采用高对比度半透明磨砂玻璃（轨道 `white 0.10` + 描边 `0.15`，滑块 `white 0.24` + 描边 `0.22` + 阴影 `black 0.34`），非默认浅色主题采用 `black 0.08` 凹槽 + `white 0.94` 滑块，在 `groupedPageBg` 与 `groupedCardBg` 上均清晰可辨。
+  - `src/ios/Views/Chat/UsageStatsView.swift`：时间范围与按服务商/按模型两处接入 `LiquidGlassSegmentedControl(..., size: .inline)`（保留 iOS 26+ / 关闭旧玻璃时的原生 `.pickerStyle(.segmented)` 降级）；`UsageStatsViewModel` 增加带 `loadGeneration` 的 200ms 防抖 `showLoadingBar`，消除快速切换时顶部 1 帧进度条闪现。
+  - 回归门禁同步扩展：`scripts/pinned_motion_regression.py`、`scripts/nagram_optics_menu_regression.py`。
+- **验证状态**：6 份改动 Swift 文件全过 Swift 5 & 6 解析；`pinned_motion_regression.py`（32/722/2166）、`sidebar_recent_regression.py`（56 源码 + 42 逻辑）、`composer_focus_handoff_regression.py`（Swift 5/6 + 9 接线）、`UsageStatsPageWiringTests.swift`、`nagram_optics_menu_regression.py`（118 项）、`bundle_identity_check.py`（4/14）、`git diff --check` 全部通过；推送至 `mod-nagram-composer-focus-20261213` 并触发 `build-ios.yml`（`scope=full`、`macos-latest`），真机待复测。
+
+### 2026-12-14 · 修复紧凑输入框收起后半段外壳回正（严格底边锚定 + 160ms 有限收拢，`mod-nagram-composer-focus-20261213`，父 `a678832a`，未合入正式 `mod`）
+
+- **真机实证（13P `a678832a` 日志 `00:29:55` & `00:29:58`）**：
+  - `[FocusGate]` 两次精准拦截了微信键盘 `dismissKeyboard()` 外部 resign 后 `~10ms` 到达的陈旧 `updateUIView(wants=true)`，确认微信键盘收起键已一次彻底收回。
+  - 同时日志揭露了外壳后半段“回正”的三重实证根因：
+    1. `.animation(spring, value: isEditingLayout)` 挂在 `inputBar` 内层，外层 `VStack` 在第 0 帧（`00:29:55.629`，`+380ms = 00:29:56.024` 恰好打印 `settled=74.0`）已瞬切到 `54pt` 槽位、`+` 按钮直接随键盘安全区动画（`~250ms`）落底停住；而内层 `ComposerSurface` 围绕中心点 `(0.5, 0.5)` 按弹簧慢缩，导致外壳底边先向下偏移 `+19·(p_kb - p_morph)` 越底，后半段 `+` 已停住而外壳还在往回缩。
+    2. 临界阻尼弹簧（`response: 0.30, dampingFraction: 1.0`）物理长尾远超键盘下落时长（真机实测 `+0.48s` 仍有残余，`+1.06s` 仍在回调）。
+    3. `.animation` 同时包住 `PastableTextView` 水平 padding，每帧改宽触发 12+ 次 `TextContainerGuard` 告警与 TextKit 重排。
+- **核心改动**：
+  - `src/ios/Views/Chat/AIChatView/Composer/ComposerCompactLayout.swift`：移除长尾弹簧参数，新增纯 Foundation 的 `ComposerCompactMorphGeometry`（`collapseDuration = 0.16s` 严格先于/同步键盘落底、`expandDuration = 0.24s`、严格底边锚定 `shellOriginY = boundsMaxY - shellHeight`、`floatingPreviewOffsetY`、中间控件渐隐与单行垂直纯 GPU 滑移，所有量在任意进度打断均数学 C0 连续）。
+  - `src/ios/Views/Chat/AIChatView/AIChatView+ComposerControls.swift`：新增 `ComposerBottomAnchoredShellLayout: Layout`（3 层：`surface`、`content`、`glow`）、`ComposerBottomAnchoredMorphContainer: View, Animatable`（内部 `.transaction { txn.animation = nil }` 消除子 UIKit/CALayer 中心缩放残留动画与 `PastableUITextView` 逐帧宽重排）、`ComposerFloatingPreviewLiftModifier`、以及由 `Environment` 进度驱动的中间控件淡入淡出与单行纯 GPU 位移修饰器（带附件/多行时自动归零）。
+  - `src/ios/Views/Chat/AIChatView/AIChatView+InputBar.swift`：iPhone 紧凑模式切入 `ComposerBottomAnchoredMorphContainer`（iPad/Mac 零改动）。
+  - `src/ios/Views/Chat/AIChatView/AIChatView.swift`：仅在 `floatingToolPreview` 上同步挂载 `ComposerFloatingPreviewLiftModifier`，外层 dock `VStack` 保持零 `isEditingLayout` 弹簧。
+  - 同步增强 `scripts/composer_focus_handoff_regression.py`（Swift 5 & 6 真编译校验 101 步零底边漂移与双向打断连续性 + 9 项接线）、`ComposerCompactLayoutTests.swift` 及三份文档。
+- **验证状态**：Swift 5/6 解析、`composer_focus_handoff_regression.py`（Swift 5/6 + 9 接线）、`chat_keyboard_viewport_regression.py`、`pinned_motion_regression.py`、`ComposerCompactLayoutTests`、`ListDrawerAutoFocusTests`、`ComposerKeyboardRulesTests`、`bundle_identity_check.py`（4/14）、Nagram 118 项接线、`git diff --check` 全部通过；推送至 `mod-nagram-composer-focus-20261213` 并触发 `build-ios.yml`（`scope=full`、`macos-latest`），真机效果待实测。
+
+### 2026-12-13 · 微信键盘一次收起焦点仲裁 + Claude 单实例内层形变与 Nagram 外层同步（`mod-nagram-composer-focus-20261213`，父 `2c2a2023`，未合入正式 `mod`）
+
+- **根因定位（经官方 Minis 与 MinisMod 真机日志交叉验证）**：第三方输入法 `UIInputViewController.dismissKeyboard()`（微信键盘收起键）触发外部 resign 后，`PastableTextView.Coordinator.textViewDidEndEditing` 同步将 `lastRequestedFocus` 置 `false` 而 `parent.isFocused = false` 异步送达 SwiftUI；同一安全区更新周期内落入的旧 `updateUIView(isFocused: true)` 将其误判为新 `false → true` 上升沿，派发未取消且未复核状态的 `DispatchQueue.main.async { tv.allowsFirstResponder = true; tv.becomeFirstResponder() }`，同时因 `isSyncingFocus == true` 跳过回写 `parent.isFocused = true`，导致首击键盘复活、SwiftUI 却落回 `inputFocused == false`，直到第二击才真正收起。
+- **焦点同步修复（`src/ios/Views/Chat/ChatInputBar.swift`）**：
+  - 新增纯值类型 `ComposerFocusSyncGate`（单调递增 `syncGeneration` + `awaitingResignEcho`）与可取消 `pendingFocusWorkItem: DispatchWorkItem?`。
+  - 外部 resign 后吸收 SwiftUI 送达 `isFocused == false` 前的任何陈旧 `updateUIView(true)`，取消在途聚焦任务，并补齐与 `textViewDidBeginEditing` 对称的异步写回兜底；`isSyncingFocus` 仅在真实调用 `becomeFirstResponder()`/`resignFirstResponder()` 时短暂置位，且异步任务执行前二次校验票据与实时 `parent.isFocused` / `tv.isFirstResponder`。
+- **单实例连续形变 + 外层键盘零脱节同步（`ComposerCompactLayout.swift`、`AIChatView+ComposerControls.swift`、`AIChatView+InputBar.swift`）**：
+  - 外层 dock 保持零独立弹簧，由 UIKit/SwiftUI 键盘安全区唯一驱动（借鉴 Nagram 零脱节原则，避免 Claude 60fps 下弹出压字、收起拉大缝）。
+  - `composerCompactBody` 重构为底边锚定单一 `ZStack(alignment: .bottom)`：利用 `hitSlotInset(5) + hitSlot(44) + hitSlotInset(5) == 54 == idleMinHeight` 几何同位，让 `+`、右侧语音/发送槽与 `PastableTextView` 全程保持唯一视图身份不销毁、不交叉闪切；编辑态预留 `editingFieldBottomInset = 51pt` 给常驻底栏，仅底栏中间独有控件（模型胶囊、朗读、退出编辑）平滑淡入淡出并按 `isEditingLayout` 控制 `allowsHitTesting` 与无障碍可见性。
+  - 在 `inputBar` 卡片层挂载临界阻尼弹簧（`response: 0.30, dampingFraction: 1.0`，零过冲，尊重减弱动态效果），同步平滑过渡卡片高度（`54pt ↔ 92pt`）、背景玻璃/描边、文本域内边距与中间控件显隐。
+- **回归测试与 CI**：新增 `scripts/composer_focus_handoff_regression.py`（Swift 5 & 6 真编译执行生产 `ComposerFocusSyncGate` + 8 项接线校验）并接入 `.github/workflows/build-ios.yml`；同步更新 `ComposerCompactLayoutTests.swift`、`MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`upgrade-1.16/TESTS.md`。
+- **验证状态**：改动 Swift 5/6 解析、`composer_focus_handoff_regression.py`（Swift 5/6 + 8 接线）、`chat_keyboard_viewport_regression.py`（8+8+9+10）、`pinned_motion_regression.py`、`ComposerCompactLayoutTests`、`ListDrawerAutoFocusTests`、`ComposerKeyboardRulesTests`、`bundle_identity_check.py`（4 目标 14 项）、Nagram 118 项接线全部通过；推送独立分支并触发 `build-ios.yml`（`scope=full`，`macos-latest`），完整编译、UIKit 模拟器测试与真机手感待 CI 及实机复测。
+
+### 2026-12-13 · 键盘收起与置顶按分组展开（`mod-upstream-116-integration`，父 `6ec35e1`）
+
+- `AIChatView` 去掉编辑态驱动整个工具预览 + 输入框 VStack 的 spring 以及 Hide/Show 的二次位置动画，仍在 willHide 选择紧凑布局，不动 `PastableUITextView` 的首次收键保护。
+- `CollectionViewMessageListV3` 及 `Coordinator` 的 Scroll、Delegate、Setup、Snapshot、Streaming、PreviewTuck：键盘期间实时高度与临时范围独立于贴底资格；拖动和减速不强置 auto；避免预览额外 glide、延时提交重复扣减和普通更新抢位。手势先结束时等最终视口再判断。录屏无精确事件栈，真机修复效果待复测。
+- `NativeAccordionList`、`AccordionCollectionLayout`、`SidebarSurfaces`：置顶同步通知曾可因轻触 tracking 落到无动画路径，且有专用曲线及半行 alpha。删除置顶专用时钟，共用分组的 0.36s 归一化临界阻尼、顶部逐行裁剪、箭头弹簧和下方分区逐帧布局。保留标题固定、真实滚动和 Reduce Motion。快速点按从当前展示进度反转，不把其他分区的中间高度当目标。未改变普通分组曲线及尺寸。
+- `scripts/chat_keyboard_viewport_regression.py`、`pinned_motion_regression.py` 新增门禁并接 CI；模拟器 `AccordionTestApp` 走真实 store.toggle，双向检验分组 label/card 物理位移和半行裁剪；同步紧凑布局测试的 1.16 picker 签名。Linux 测试结果见 `upgrade-1.16/TESTS.md`，完整 iOS 编译及 UIKit 待 CI，真机待确认。
+
+### 2026-12-13 · 修复置顶菜单展开折叠时标题位移与抖动（`mod-upstream-116-integration`，父 `f2d326bb`，未合入正式 `mod`）
+
+- **目的**：保留置顶菜单的平滑展开/折叠与箭头旋转动画，彻底消除动画过程中「置顶」标题发生位移、被顶部搜索栏补偿拉动或粘性挤压的问题。
+- **改动文件**：
+  - `src/ios/Views/ContentView/Sidebar/AccordionCollectionLayout.swift`：新增 `AccordionMotion.easeInOut(_:)`（三次平滑 `3t² - 2t³`）、`visualHeaderY(section:contentOffsetY:adjustedTopInset:)` 与 `anchoredFoldingLabelSection` / `anchoredFoldingLabelY`；展开折叠期间将 Header 单元直接锚定在固定视觉位置且 `alpha = 1`、`zIndex = 1000`，彻底与下方动态高度/裁剪的 Content 分离。
+  - `src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`：置顶分组折叠使用专用 `pinnedDuration = 0.25s` + `AccordionMotion.easeInOut`（分组卡片仍保留原 `0.36s` 弹簧合约）；`beginMotion` / `retargetMotion` 改用 `visibleTop = inset.top - stickyTopOffset` 与 `effectiveContentHeight = max(naturalHeight, searchClearanceMinHeight)` 并禁止隐藏态下拉搜索栏被拖出，消除首屏 52pt 补偿位移；置顶成员行关闭 `slidesDuringReveal` 以 Content 顶部为严格锚点（`y = 0`）做动态高度裁剪；`refreshVisible(skippingLabels: true)` 避免动画起止时重建 Header 宿主视图；`finishMotion` 在偏移未变化时跳过冗余 `setContentOffset`。
+  - `src/ios/Views/ContentView/Sidebar/SidebarSurfaces.swift`：`PinnedSectionHeaderRow` 将 `.animation(.easeInOut(duration: 0.25), value: state.isCollapsed)` 严格收敛到 `chevron.down` 箭头图标，标题文字不再参与任何隐式动画。
+  - `scripts/accordion-tests/AccordionTestApp.swift`：新增 `pinnedHeaderStationaryFoldTest()` 验证 0.25s `easeInOut`、零标题位移（`< 0.5pt`）、零滚动补偿、Header 恒定 `alpha == 1` 与下方分区平滑跟随。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：3 份 Swift 源码通过 Swift 5 & Swift 6 `-frontend -parse`；`sidebar_recent_regression.py`（56+42）、`toolgroup_accordion_regression.py`（27+284+48）、`nagram_optics_menu_regression.py`（118 项）、`bundle_identity_check.py`、手风琴 14 份切片 Swift 5 解析与置顶锚点纯 Swift 数学验证全绿；推送后触发新一轮 `build-ios.yml`（`scope=full`）。
+
+### 2026-12-13 · 真机首轮实测 8 项 UI 与输入交互修复（`mod-upstream-116-integration`，父 `5b69c365`，提交 `f2d326bb`，未合入正式 `mod`）
+
+- **目的**：基于 Run `#49063729740`（`b4b52b6d`）真机实测截图与录屏，一次修复 8 项视觉与交互回归：
+  1. **分组内会话与未分组会话间距不一致**：为紧凑侧栏新增 `CompactSidebarRowMetrics.folderMemberVerticalInset = normalRowVerticalInset + sessionRowSpacing / 2`（8pt）与 `folderMemberHeight(title:subtitle:)`（默认字号 60pt），与未分组行 `52pt + 8pt rowSpacing = 60pt` 步距完全对齐，头像间距同为 16pt 且保留分组卡片无缝焊接。
+  2. **长按展开分组标题下方边框截断**：`FolderHeaderContextMenuModifier` 的 `previewInsets.bottom` 由硬编码 `4` 改为 `isExpanded ? 0 : 4`，避免展开态 `padding(.bottom, 0)` 下被多裁掉 4pt 切入图标底部。
+  3. **Sheet 底层页面圆角先保持 10pt 结束后再跳变同心圆角**：重构 `NagramGroupedListStyle.swift` 的 Sheet 底层圆角接管机制——新增 `containerViewDidLayoutSubviews` swizzle 与 `beginRearPresentation` / `beginRearDismissal` / `finishRearDismissal` / `applyRearCornerRadius` / `retargetRearCornerAnimationValues` / `patchedDismissalFromValue`，在弹出首帧即同步并原地重定目标 UIKit 的非加性/加性（`UIViewPropertyAnimator` / `CASpringAnimation`）`"cornerRadius"` 动画，同时在关闭时修补 `fromValue` 避免先回跳 10pt。
+  4. **移除分组图标圆角正方形边框线**：`FolderComposedIcon` 移除静态 `plateEdge` 描边（保留底板填充与动态 `FolderLoadingBorder` 加载环）。
+  5. **设置与网络/Rootfs/服务商/技能子页图标统一为 29×29 圆角方形**：将残留的 21×21 / 28×28 圆形图标统一迁移为 `NagramSettingsIconBadge` / `NagramSettingsAssetIconBadge`。
+  6. **聊天页顶部胶囊下移且出现原生 `< 返回`**：`AIChatView.swift` 将 `.toolbar(.visible, for: .navigationBar)` 改为 `.toolbar(usesFixedChatChrome ? .hidden : .visible, for: .navigationBar)`，紧凑 iOS 16–25 固定玻璃顶栏下彻底隐藏系统导航栏，同时保留 iPad / iOS 26+ / 玻璃关闭时的 `.visible` 保护（同步更新 `TerminalCloseToolbarTests.swift`）。
+  7. **紧凑输入框收缩动画生硬卡顿**：在 `AIChatView` 增加 `composerKeyboardHiding` 与 `composerCompactState.isEditingLayout` 弹簧动画（`.spring(response: 0.28, dampingFraction: 0.94)`）及子元素 `.transition(.opacity)`，监听 `keyboardWillHideNotification` / `keyboardWillShowNotification`（并在 `onDisappear` 清理）使输入框与键盘同步平滑收缩而非延迟 300ms 瞬切。
+  8. **点击第三方输入法收起键盘按钮需点两次**：`PastableUITextView` 覆写 `resignFirstResponder()` 立即关闭 `allowsFirstResponder = false`、`textViewDidEndEditing` 双重关闸、`hitTest` 仅在 `event?.type == .touches` 时开闸、`textViewDidBeginEditing` 同步刷新 `lastRequestedFocus` 并补充异步回写保护，阻断第三方键盘（微信输入法等）`dismissKeyboard()` 期间随紧凑输入框重排触发的 UIKit 响应链二次回弹。
+- **改动文件**：
+  - 分组间距、预览与图标：`SidebarSurfaces.swift`、`ContentView+NativeAccordion.swift`、`SessionListRows.swift`、`SessionRow.swift`、`ContentView+SectionHeaders.swift`、`scripts/accordion-tests/FolderAppearanceTests.swift`。
+  - Sheet 底层圆角重定目标：`NagramGroupedListStyle.swift`、`scripts/mod_sheet_readback_regression.py`。
+  - 设置子页图标统一：`LocalDiscoveryToggle.swift`、`ContainerDnsSettingsView.swift`、`RootfsManagementView.swift`、`MirrorSpeedTestView.swift`、`ModelGroupDetailView.swift`、`ShadowVoiceProviderDetailView.swift`、`SkillsManagementView.swift`、`NetworkMountEditorView.swift`。
+  - 聊天顶栏与输入框：`AIChatView.swift`、`AIChatView+ComposerControls.swift`、`ChatInputBar.swift`、`TerminalCloseToolbarTests.swift`。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：17 份非脚本改动 Swift 文件全部通过 Swift 5 与 Swift 6 `-frontend -parse -enable-bare-slash-regex`；`mod_sheet_readback_regression.py`（新增非加性/加性重定目标与关闭修补用例）、`nagram_optics_menu_regression.py`（118 项）、`bundle_identity_check.py`（4 目标 14 项）、`sidebar_recent_regression.py`（56+42）、`toolfold_fixture_lint.py`、`mod_stability_regression.py`、手风琴 Python 子脚本与 14 份切片解析、`TerminalCloseToolbarTests`、`AppearanceSecondarySettingsTests`、`SendButtonReturnModeMenuTests` 全部通过；待推送后触发 `build-ios.yml`（`scope=full`）做 macOS/Simulator 全量验证与出包。
+
+### 2026-12-13 · 记录 1.16 集成全量 CI 绿包验收（`mod-upstream-116-integration`，仅文档提交，父 `b4b52b6d`，未合入正式 `mod`）
+
+- **目的**：补记源码提交 `b4b52b6d` 的全量 macOS CI 构建结果，不改任何构建源码。
+- **CI 验证结果**：[Run #49063729740](https://github.com/GP1250409/OpenMinis/actions/runs/49063729740)（`scope=full`，`macos-latest`）**`completed/success`**：
+  - `BUNDLE_ID_SOURCE_PASS targets=4 legacy_entries=14`；`PREBUILT_DEPS_HIT tag=native-deps-1b6045e5468b660a`（含 25 项 `aot-bd14aa62`）。
+  - 全部全量回归（Card dark、Layered theme/image/appearance、Attachment URL、Status-bar scroll、Streaming resume、ShowUI、Map、MOD UIKit & 手风琴、Chart layout/bitmap、Tool fold & ask_card_anchor）全绿。
+  - `[SDK] iPhoneOS SDK 26.5 < 27.0: passing NO_IOS27_SDK guard for iOS 27 Duo APIs` → `** BUILD SUCCEEDED **`；产出 `Minis-mod-unsigned.ipa`（147,900,473 字节）；`BUNDLE_ID_IPA_PASS signed=False`（四目标 `com.minismod.*` 全通过）；上传工件 `Minis-mod-unsigned` 与 `mod-validation-logs`。
+- **改动文件**：仅更新 `docs/minismod/MINISMOD-MASTER-GUIDE.md`、`docs/minismod/MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/PROGRESS.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+
+### 2026-12-13 · 补回 `BrowserSheetView.tabLabel` 与 Xcode 26.6 SDK 下的 `#if !NO_IOS27_SDK` 编译守卫（`mod-upstream-116-integration`，父 `2da970b7`，提交 `b4b52b6d`，未合入正式 `mod`）
+
+- **目的**：Run `49056760361`（`2da970b7`，`scope=full`）已完整通过步骤 1–24（含全部回归测试、25 项 `aot-bd14aa62` 校验、`lame`/`ffmpeg`/`ish`+`libish_aot.a`/`alpine-rootfs`/`rclone` 全量编译并发布缓存 Release `native-deps-1b6045e5468b660a`），在步骤 25 `Build app` 暴露 27 处 Swift 编译报错：1) `BrowserSheetView.swift:614` 调用 `tabLabel(for:)`（1.16 合并时漏留）；2) GitHub 托管 `macos-latest` 最高为 Xcode 26.6 / iPhoneOS 26.5 SDK，不含上游 1.16 新增的 iOS 27.0/27.1 iPhone Duo API（`GeometryProxy.reservedRegions(kind: .division)`、`ToolbarItemVisibilityPriority`、`UIBarButtonItem.visibilityPriority`、`UIBarButtonItemVisibilityPriority`、`UITraitCollection.verticalBarEdge`、`UITraitCollection.systemTraitsAffectingVerticalBarEdge`）。
+- **改动文件**：
+  - `src/ios/Agent/BrowserUse/BrowserSheetView.swift`：恢复 `private func tabLabel(for tab: BrowserTabPool.Tab) -> String`（与合并前逻辑一致）。
+  - `src/ios/Views/ContentView/Support/FoldAvoidance.swift`、`ToolbarVisibilityPriority.swift`、`VerticalBarProbe.swift`、`src/ios/Views/Chat/AIChatView/Floating/FloatingWindowChrome.swift`、`src/ios/Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift`：以 `#if !NO_IOS27_SDK` 包裹全部 14 处 iOS 27.0/27.1 API 调用，在 iOS < 27 上等价保持原运行期 no-op 返回值，且完整保留上游源码供 Xcode 27+ 无损编译。
+  - `.github/workflows/build-ios.yml`：`Build app` 自动检测 `xcrun --sdk iphoneos --show-sdk-version`，SDK 主版本 < 27 时附加 `SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) NO_IOS27_SDK'`，且在构建失败时直接打印 `build.log` 前 80 行 `: error:` 便于排障。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：全工程 iOS 27 API 守卫扫描 `matches=14 unguarded=0`；6 份 Swift 文件在默认与 `-D NO_IOS27_SDK` 双模式下均通过 Swift 5/6 `-frontend -parse -enable-bare-slash-regex`；`build-ios.yml` YAML 合法；`bundle_identity_check.py`、Nagram 118 项接线、`browser_reader_chrome_regression.py`（436 项）、`browser_tab_ui_regression.py`（27 项）、`TerminalCloseToolbarTests.swift` 与 `ci_validation_scope.py --self-test-pbxproj` 全绿；即将推送并重触发 `build-ios.yml`（`scope=full`，预计命中 `PREBUILT_DEPS_HIT`）。
+
+### 2026-12-13 · 修复 `ChatFixedChromeHost.placeholderKey` 缺少 1.16 `overlayCloseEpoch` 参数（`mod-upstream-116-integration`，父 `886f7ad1`，提交 `2da970b7`，未合入正式 `mod`）
+
+- **目的**：Run `49054947322`（`886f7ad1`）已通过步骤 1–15 与 `MINISMOD_REGRESSION_PASS 10`，并在步骤 16 `minismod_accordion_regression.py` 全量编译 26 份真实 UIKit 生产/测试源码时暴露出唯一 1 处真实生产编译缺口：Mod 独有文件 `ChatFixedChromeHost.swift` 中的 `placeholderKey = ChatToolbarKey(...)` 未传入 1.16 `[FIX-261107-16]` 新增的 `overlayCloseEpoch: Int`。
+- **改动文件**：
+  - `src/ios/Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift`：`placeholderKey` 补齐 `overlayCloseEpoch: 0`。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：已排查全部 43 份 Mod 独有 Swift 文件的 1.16 构造器引用无其他遗漏；`ChatFixedChromeHost.swift` 通过 Swift 5/6 `-frontend -parse -enable-bare-slash-regex`，`TerminalCloseToolbarTests.swift`、`chat_swipe_back_regression.py`（86 项）与 `bundle_identity_check.py` 全通过；即将推送并重触发 `build-ios.yml`（`scope=full`）。
+
+### 2026-12-13 · 补齐 `minismod_regression` 侧栏桩与 `MessageListLayout` `AppLogger.fault` 桩（`mod-upstream-116-integration`，父 `abb47315`，提交 `886f7ad1`，未合入正式 `mod`）
+
+- **目的**：Run `49051994884`（`abb47315`）已通过步骤 1–15（含 `Card dark`、`Layered theme` + `appearance_secondary`、`Attachment URL`、`Status-bar scroll`、`Streaming resume`、`ShowUI interaction`、`Map` 模拟器渲染），但在步骤 16 `minismod_regression.py` 报 `cannot find 'UnreadSectionModel' in scope`（1.16 融合后 `SidebarSurfaces.swift` 末尾新增的 `RecentSectionHeaderRow` / `RecentBucketRows` 引用 `UnreadSectionModel.shared`）。同步全量静态闭包审计步骤 16–20，提前发现 `MessageListLayout.deinit`（1.16 `[INV-261109-03]`）调用的 `AppLogger.fault(_:)` 在 `genui-height-tests` 与 `thinking-transaction-tests`（被 `thinking_transaction_regression` 和 `ask_card_anchor_uikit` 共用）的 `ProductionStubs.swift` 中缺失，一并补齐，零改动生产代码。
+- **改动文件**：
+  - `scripts/minismod_regression.py`：`Pinned.swift` 切片加入最小 `UnreadSectionModel` 测试替身。
+  - `scripts/genui-height-tests/ProductionStubs.swift`、`scripts/thinking-transaction-tests/ProductionStubs.swift`：`AppLogger` 补齐 `func fault(_ m: String)`。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：`minismod_regression --generate-only`、生成切片与两份 `ProductionStubs.swift` 的 Swift 5/6 `-parse`、`ask_card_anchor_uikit --selftest`（26 项）、`toolfold_uikit_regression --source-only`、`chat_swipe_back_regression`（86 项）、`home_settings_swipe_regression`（17 项）与 `bundle_identity_check.py` 全通过；即将推送并重触发 `build-ios.yml`（`scope=full`）。
+
+### 2026-12-13 · 补齐 `appearance_secondary_regression.py` 的 `SettingsList.swift` 依赖（`mod-upstream-116-integration`，父 `fe60e7fb`，提交 `abb47315`，未合入正式 `mod`）
+
+- **目的**：修复 Run `49049892778` 中 `appearance_secondary_regression.py` 唯一剩余编译报错 `value of type 'some View' has no member 'settingsRowButton'`（1.16 `LanguageSettingsView` 调用了 `src/ios/Shared/Platform/SettingsList.swift` 中的跨平台扩展）。
+- **改动文件**：`scripts/appearance_secondary_regression.py`（加入 `SettingsList.swift`）；同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：已核查 `Shared/Platform/` 全部扩展在侧栏/MinisUI/外观页无其他遗漏引用，`py_compile` 通过；即将推送并重触发 `build-ios.yml`（`scope=full`）。
+
+### 2026-12-13 · 适配 `appearance_secondary_regression.py` 到 1.16 `BundleLanguageOverride.swift`（`mod-upstream-116-integration`，父 `bf842878`，提交 `fe60e7fb`，未合入正式 `mod`）
+
+- **目的**：修复 Run `49049002161` 中 `appearance_secondary_regression.py` 仍从 `MinisApp.swift` 切片 `extension Bundle {` 的问题（1.16 已将其独立移至 `src/ios/Shared/BundleLanguageOverride.swift`）。Run `49049002161` 中 `Card dark`、`image_geometry`、`theme_matrix`（720 项 + 99 张 PNG + `IMAGE_REFLOW_UIKIT_PASS`）、`settings_menu`、`AppearanceSecondarySettingsTests`、`SendButtonReturnModeMenuTests` 与 `APPEARANCE_SECONDARY_SOURCE_PASS` 均已通过。
+- **改动文件**：`scripts/appearance_secondary_regression.py`（改为直接编译 `src/ios/Shared/BundleLanguageOverride.swift`）；同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：`py_compile`、`minismod_regression --generate-only`、`chat_swipe_back_regression`（86 项）、`home_settings_swipe_regression`（17 项）、`genui_height_regression --source-only`（14/14）、`thinking_transaction_regression --source-only` 全部通过；即将推送并重触发 `build-ios.yml`（`scope=full`）。
+
+### 2026-12-13 · 补齐 macOS UIKit 回归夹具 1.16 符号依赖（`mod-upstream-116-integration`，父 `c08fe26c`，提交 `bf842878`，未合入正式 `mod`）
+
+- **目的**：修复首轮 macOS CI（Run `49045525362`）在 `theme_matrix_regression.py` 暴露的 `SceneMetrics` 缺漏，并顺带审计并一次性补齐全部其余 macOS UIKit 回归夹具在 1.16 生产代码演进后新增的符号与切片边界，零修改生产业务逻辑。
+- **改动文件**：
+  - `scripts/theme_matrix_regression.py`：编译列表加入生产 `SceneMetrics.swift`（供 `ImageAttachment.swift` 的 `SceneMetrics.bounds.height / 2` 使用）。
+  - `scripts/appearance_secondary_regression.py`：`bridges` 补齐 1.16 新增的 `AIChatViewModel.autoCompactKey`、`AutoGroupingSetting` 与 `ProtectedDataGate`。
+  - `scripts/minismod_accordion_regression.py`、`scripts/accordion-tests/RowClippingTests.swift`、`WrappedRowGeometryTests.swift`、`AccordionTestApp.swift`：修正 `ProductionUsageCapsule` 切片终点（避开 1.16 文件末尾新增的 `CompletedAtFormat`）、在 `ProductionStackRow` 补齐 `dropRole` 与 `SessionRowInsets`、链接真实 `UnreadPartition.swift`，并补齐 1.16 侧栏测试替身与 `ChatSession`/`MenuKey`/`SidebarGroup` 新增字段。
+  - `scripts/genui-height-tests/ProductionStubs.swift`、`scripts/thinking-transaction-tests/ProductionStubs.swift`：补齐 `AssistantTextVisibility` 供 `MessageListLayout.swift` 编译（同时覆盖 `genui_height`、`thinking_transaction` 与 `ask_card_anchor_uikit`）。
+  - 同步更新 `MINISMOD-MASTER-GUIDE.md`、`MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/TESTS.md`。
+- **验证状态**：修改的 3 份 Python 脚本语法编译、`theme_matrix_regression.py --source-only`、`bundle_identity_check.py`、Nagram 118 项接线以及全部生成切片与测试桩 Swift 5 parse 通过；即将推送并重跑 macOS CI（`scope=full`）。
+
+### 2026-12-13 · 同步 1.16 AOT `aot-bd14aa62` 目录与 CI 下载配置（`mod-upstream-116-integration`，父 `e9597c01`，提交 `c08fe26c`，未合入正式 `mod`）
+
+- **目的**：接入在独立分支 `aot-record-bd14aa62`（Run `49043292785`，`ef6a6f63`）真实录制并发布的 `OpenMinis/ish-arm64` `8a61cd5d`（`JIT_CODE_VERSION 10`，ABI `bd14aa62`）全 6 组 25 项 AOT 镜像 Release `aot-bd14aa62`，同步 15 项 Alpine 3.21 最新 `apk add` 包的真实包版本与 40 位 build-id，解除 1.16 远端构建阻断。
+- **改动文件**：
+  - `src/ios/Agent/ISH/AOJITCatalog.swift`、`src/ios/MinisTests/Standalone/AOJITTests.swift`、`deps/aot/README.md`、`deps/aot/tools/record_local.sh`：保持 5 项 Alpine 3.21.0 捆绑核心库及 sqlite/pillow/webp/jpeg/numpy 共 10 项版本与 build-id 不变；同步 `python3`（`3.12.16-r0` + 10 个 lib-dynload）、`nodejs`（`22.23.5-r0`）、`pcre2`（`10.43-r1`）、`openssh-client-default`/`common`（`9.9_p2-r1`）共 15 项实录文件名、build-id 与 `apkSpec`。
+  - `.github/workflows/build-ios.yml`：`AOJIT images` 步骤改为拉取 `aot-bd14aa62` 的 6 份归档（`core imaging node python ssh pcre2`），按目录映射 25 份 `aot_*.S`、清理 `rel.json` 并运行 `verify_aot_inputs.py`。
+  - `docs/minismod/MINISMOD-MASTER-GUIDE.md`、`docs/minismod/MOD-CHANGELOG.md`、`docs/minismod/upgrade-1.16/PROGRESS.md`、`docs/minismod/upgrade-1.16/TESTS.md`：同步记录录制、核验与推流状态。
+- **验证状态**：`verify_aot_inputs.py` 目录与 `aot-bd14aa62-manifest.json` 25/25 100% 匹配（`abi=bd14aa62`）；抽检 `aot-pcre2.tar.xz` 尾表通过；`AOJITCatalog.swift` Swift 5/6 解析通过；`AOJITTests.swift` 107/107 项全过（`FAIL_COUNT=0`）；`SendButtonReturnModeMenuTests.swift` 与 `bundle_identity_check.py`（`targets=4 legacy_entries=14`）均通过。即将推送并触发 `build-ios.yml`（`scope=full`）做 macOS 全量回归与打包验证。
+
+### 2026-12-13 · 官方 OpenMinis 1.16 正式三方合并（`mod-upstream-116-integration`，双父 `cf87b36` + `91901db`，提交 `e9597c01`，未合入正式 `mod`）
+
+- **目的与基线**：按方案 C 在独立集成分支以真实双父 Git 三方合并同步官方 OpenMinis 1.16（`91901db`，含 v1.16 `57175b98`，共同祖先 1.15 `6eda552`），完整保留上游历史与 MinisMod 全部视觉/交互/稳定性定制。
+- **冲突与审查范围**：81/81 显式冲突（79 `UU` + 2 `UD`：删除已迁至 `Shared/Platform/MinisToast.swift` 的旧 `Markdown/Support/MinisToast.swift`，保留 `DraggableFAB.swift`）全部语义合并，116/116 自动合并双改文件全部人工核查完毕（共 197 项，逐项决策见 `docs/minismod/upgrade-1.16/DECISIONS.md`）。
+- **核心合并变更**：
+  - **身份与工程**：4 目标 / 12 配置（含 `Release-AppStore`）、Handoff 云容器、代理/挂载钥匙串严格保持 `com.minismod.*` / `minismod://` 独立共存；`Localizable.xcstrings` 合并为 4648 条（官方 4592 + Mod 56）；`build-ios.yml` 对齐 1.16 `ish-arm64 8a61cd5d` / `aot-bd14aa62` 25 项镜像校验。
+  - **聊天、V3 列表与工具折叠**：融合首屏尾部预览、首填回调、原位测高、键盘跟随叠加 `composerDrop`/`previewTuck`、FNV 稳定 `foldKey`、`resumedFloor` + Mod 双开关（结束后默认开、实时默认关、0–3 尾项可见）、手动折叠锚点与孤儿块显式标记（`restoredWithoutToolResult`）；同步分享导出与 V3 列表。
+  - **首页与侧栏**：统一以 1.16 `UnreadPartition`/`UnreadSectionModel` 为单源最近/未读分区，单向迁移旧 Mod 偏好键；保留原生手风琴、52pt 行/卡、顶部搜索栏、`DraggableFAB`（含 `homeFAB` 避让）与玻璃胶囊顶栏；玻璃右键菜单补齐标记已读/未读与移出分组。
+  - **浏览器与浮窗**：`BrowserWebView` 迁至 `WebViewSlotView` + `WebViewPlacement` 并新增 `onRelinquish` 移交前恢复阅读器内边距；`BrowserSheetView` 融合 Mod 浮动阅读器与 1.16 标签页概览/全屏/接管交还；`BrowserUseManager` 4 处 KVO 回调补齐 `webView === wv` 校验；`WebPreviewSheet` 玻璃与原生菜单均接浮窗入口。
+  - **外观、服务商与回归脚本**：承接 1.16 全部 25 项语言选项、100K–1M 上下文阶梯、`UsageReport`、自定义音色弹窗（补齐 `LiquidGlassNavBarPillChrome`）与跨平台权限列表；同步适配 `appearance_secondary_regression.py`（25 语种与 1.16 桥接）、`streaming_resume_regression.py`（宿主切片 `#if os(iOS)`）、`toolfold_fixture_lint.py`（本文件同名嵌套类型过滤）、`toolfold_uikit_regression.py`（切片边界与 5 项 1.16 桩）及分页/外观独立测试。
+- **验证状态与阻断**：
+  - Linux 已通过：全量 `src/ios` 898 份 Swift 文件 Swift 5/6 解析、`project.pbxproj` 引用核验、`bundle_identity_check.py`（`targets=4 legacy_entries=14`）、`nagram_optics_menu_regression` 118 项接线、`mod_stability`、`browser_reader_chrome`、`browser_tab_ui`、`sidebar_recent`、`image_geometry`(2251)、`ask_card_anchor`(30)、`statusbar_scroll`、`genui_fold_barrier`(188)、`toolfold_live_thinking_flash`、`attachment_url`、`streaming_resume`(70+30+selftest)、`streaming_resume_scope`(34)、`toolgroup_accordion`(27+284+48)、`toolfold_fixture_lint`、`toolfold_uikit --source-only`、`chart_layout`(3291)、`showui_interaction`(372)、`map_regression`(1294)、`accordion` 静态与 3 子脚本，以及折叠/分享/收缩/标题间隙/导航 UAF/FAB/分页/未读/外观/朗读浮囊/浮窗图文等全部独立单测（详见 `docs/minismod/upgrade-1.16/TESTS.md`）。
+  - 待后续完成：macOS Xcode 全量编译与 UIKit 模拟器验收、**私仓 AOT `aot-bd14aa62` 真实录制产出（当前 404，严禁复用旧 `aot-1f3bb5a0`）**、隔离数据升级/回退演练及真机验收。尚未推送、未修改正式 `mod`、未安装。
+
+### 2026-12-12 · 朗读悬浮喇叭锚点稳定（父 73f7cbf，独立候选）
+
+- 录屏 video_41EBC725 中页面静止而喇叭跨过预览和麦克风；旧版本位置恢复吃到自动抬升后的坐标，产生重复限幅风险。
+- `SpeechPlayerControl.swift`：无外边距尺寸 + 窗口安全区、右16/底12构造未抬升锚点；每播放器实例首次有效测量恢复一次，同窗超下限旧 Y 修正。避让只动显示；主动拖动接管可见位置，松手重新计算，取消时解除暂停。保留原顶部限制、收起、速度及关闭行为。
+- `SpeechCapsuleGeometryTests.swift`：新增 390×844 / dy=94.33、尺寸切换与拖动接管；空轴断言直接比较 CGSize.zero 而非平台格式。Linux 拆跑生产几何与接线、万组随机窗口、Swift 5/6 parse 通过。完整构建待 CI；真机验带工具卡片静置、键盘开关、拖放、退出重进和旋转，未证实运行时唯一根因。
+
+### 2026-12-12 · Sheet 后层圆角与长草稿回读（父 ccca365，独立候选）
+
+- `NagramGroupedListStyle.swift`：旧玻璃 iPhone 上，前层 38pt 不动；仅对已裁切、有圆角且缩窄、露顶的 presenting view / 上层容器按显示宽度折算半径，不修改 UIWindow。关闭前还原，取消关闭重套，关玻璃还原。未匹配 UIKit 宿主时不动。真机验模型选择、连续开关与取消拖退。
+- `ChatInputBar.swift`：只在溢出草稿手拖后抑制不变插入点的可见请求；不固定 offset。编辑、换选区、替换文本或失焦释放，输入法标记及 VoiceOver 放行；避免重复改色与滚动开关。真机验长中文停在开头、再输入、选区、上滑发送。
+- 新 `scripts/mod_sheet_readback_regression.py` 跑生产方法及替身；本地几何、回读、IME 分支、Swift 5/6 parse、Nagram 通过。无真机事件追踪，不能据此断言 UIKit 实际裁切层和自动定位路径；完整编译待 CI。
+
+### 2026-12-12 · 持久化顺序、诊断隐私与设置竞争（候选，父 4acb160）
+
+- 独立后台快照可能乱序：共享 JSON 代次和 SQL 任务尾链，串接显式删除与恢复 diff，读回防旧；旧同步及恢复避免先报告后延迟发布。未改变合并优先级或引入跨库事务。
+- 删除发送、草稿、分享、队列、停止、标题及分组建议诊断的正文片段，保留结构数据；不追溯清理旧日志，不代表全应用日志已审计。
+- 审计查询只接收可见且版本相符的结果，日志路由白名单与加载代次，推理等级提交检查当前组与可选值。未改手势及动画。
+- 本地 Swift 5/6 parse，新回归 80 快照/160 顺序事件、读回与路由，拆跑恢复接线及规则，侧滑和 Nagram 通过。Linux 无 xcrun，未验完整 iOS 编译、模拟器、真机和实际 iCloud 交错。双文档同提交。
+
 ### 2026-12-12｜紧凑首页列表与分组主题描边（快进合入 `mod`）
 
 - 基线：原 `mod` 为 `f4c1e7d`，是 `c9df90c` 的祖先，本次快进保留原提交链；本组首页改动从 `fb77dc4`（共享页面滑动松手弹簧）起步。

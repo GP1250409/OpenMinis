@@ -21,7 +21,7 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FORMAT_VERSION = "native-deps-v1"
-AOT_TAG = "aot-1f3bb5a0"
+AOT_TAG = "aot-bd14aa62"
 
 ARCHIVE_DIRS = [
     "deps/libs",
@@ -45,6 +45,8 @@ KEY_PATHSPECS = [
     ".gitmodules",
     "deps/*.sh",
     "deps/aot/README.md",
+    "src/ios/Agent/ISH/AOJITCatalog.swift",
+    "scripts/verify_aot_inputs.py",
     "deps/ffmpeg-patch",
     "deps/rclone-mobile",
     "deps/talloc",

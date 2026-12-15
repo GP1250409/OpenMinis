@@ -20,6 +20,19 @@ import UIKit
 
 // Keep the keyboard's temporary scroll range separate from the resting inset.
 enum KeyboardViewportGeometry {
+    /// A resize cannot turn a browsing gesture into a request to follow.
+    static func mayPin(auto: Bool, interacting: Bool, otherOwner: Bool) -> Bool {
+        auto && !interacting && !otherOwner
+    }
+
+    /// The live value already includes the full shrink. Offset the absorption
+    /// ledger once so the existing inset formula won't subtract it twice.
+    static func heightOverride(live: CGFloat, committed: CGFloat, absorbed: CGFloat) -> CGFloat? {
+        guard live > 0, committed > 0 else { return nil }
+        let accounted = live + absorbed
+        return abs(accounted - committed) > 0.5 ? accounted : nil
+    }
+
     static func follow(content: CGFloat, modelHeight: CGFloat, visibleHeight: CGFloat,
                        base: CGFloat, safeBottom: CGFloat, top: CGFloat) -> (offset: CGFloat, reserve: CGFloat) {
         let target = max(top, content - visibleHeight + base + safeBottom)
@@ -436,9 +449,9 @@ extension CollectionViewMessageListV3.Coordinator {
             keyboardIsHiding = toY >= bottom - 0.5
             guard toY < bottom - 0.5 || ownedBefore else { return }
             keyboardSawComposerFocus = ownedBefore
+            if !continuing { keyboardNeedsGestureSettle = false }
             keyboardFollowsBottom = (continuing ? keyboardFollowsBottom : nearBottom)
-                && scrollMode == .autoScrolling && !statusBarScrollToTop.isActive
-                && !isAnimatingScrollToBottom && !cv.isTracking && !cv.isDecelerating
+                && mayFollowComposer(cv)
             let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
             keyboardFollowDeadline = CACurrentMediaTime() + max(0, duration) + 0.05
             if keyboardDisplayLink == nil {
@@ -461,38 +474,49 @@ extension CollectionViewMessageListV3.Coordinator {
             let visibleHeight = cv.layer.presentation()?.bounds.height ?? cv.bounds.height
             let finished = time >= keyboardFollowDeadline
                 && (abs(cv.bounds.height - visibleHeight) <= 0.5 || time >= keyboardFollowDeadline + 0.20)
-            if keyboardSawComposerFocus {
-                if scrollMode != .autoScrolling || cv.isTracking || cv.isDecelerating
-                    || statusBarScrollToTop.isActive || isAnimatingScrollToBottom {
-                    keyboardFollowsBottom = false
-                    removeKeyboardPresentationReserve(cv)
+            if hasComposerKeyboardTransition {
+                // A drag revokes the offset pin for this entire transition, not
+                // the live inset. Dropping the reserve mid-hide let UIKit clamp
+                // to the *model* bottom before it was actually visible.
+                keyboardFollowsBottom = keyboardFollowsBottom && mayFollowComposer(cv)
+                if let live = composerLiveHeight?.value, live > 0, composerShrink.committed > 0 {
+                    keyboardComposerHeight = KeyboardViewportGeometry.heightOverride(
+                        live: live, committed: composerShrink.committed, absorbed: composerShrink.absorbed)
+                    baseBottomInset = max(0, live + floatingBarHeightForKeyboard + 8
+                                          - appliedComposerDrop - previewTuck.applied)
                 }
-                if keyboardFollowsBottom {
-                    if let live = composerLiveHeight?.value, live > 0, composerShrink.committed > 0 {
-                        keyboardComposerHeight = abs(live - composerShrink.committed) > 0.5 ? live : nil
-                        baseBottomInset = live + floatingBarHeightForKeyboard + 8 - composerShrink.absorbed
+                let height = finished ? cv.bounds.height : visibleHeight
+                let base = effectiveBottomInsetBase(cv, rawBase: baseBottomInset)
+                lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
+                let frame = KeyboardViewportGeometry.follow(
+                    content: cv.contentSize.height, modelHeight: cv.bounds.height,
+                    visibleHeight: height, base: base, safeBottom: cv.safeAreaInsets.bottom,
+                    top: -cv.adjustedContentInset.top)
+                keyboardPresentationReserve = frame.reserve
+                UIView.performWithoutAnimation {
+                    if abs(cv.contentInset.bottom - (base + frame.reserve)) > 0.5 {
+                        cv.contentInset.bottom = base + frame.reserve
                     }
-                    let height = finished ? cv.bounds.height : visibleHeight
-                    let base = effectiveBottomInsetBase(cv, rawBase: baseBottomInset)
-                    lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
-                    // The hide animation can have a longer model viewport than the
-                    // onscreen viewport. Give UIKit enough scroll range to keep the anchor.
-                    let frame = KeyboardViewportGeometry.follow(
-                        content: cv.contentSize.height, modelHeight: cv.bounds.height,
-                        visibleHeight: height, base: base, safeBottom: cv.safeAreaInsets.bottom,
-                        top: -cv.adjustedContentInset.top)
-                    keyboardPresentationReserve = frame.reserve
-                    UIView.performWithoutAnimation {
-                        if abs(cv.contentInset.bottom - (base + frame.reserve)) > 0.5 {
-                            cv.contentInset.bottom = base + frame.reserve
-                        }
-                        if abs(frame.offset - cv.contentOffset.y) > 0.5 { cv.contentOffset.y = frame.offset }
+                    if keyboardFollowsBottom, abs(frame.offset - cv.contentOffset.y) > 0.5 {
+                        cv.contentOffset.y = frame.offset
                     }
                 }
             }
             if finished {
+                let owned = hasComposerKeyboardTransition
                 if keyboardIsHiding { keyboardOwnedByComposer = false }
                 endKeyboardViewportFollow()
+                if owned {
+                    // If the gesture ended first, decide once using final geometry.
+                    // Otherwise the regular delegate settle owns this decision.
+                    if keyboardNeedsGestureSettle, !cv.isTracking, !cv.isDragging, !cv.isDecelerating,
+                       !statusBarScrollToTop.isActive, !isAnimatingScrollToBottom,
+                       isWithinBottom(reacquireAutoScrollThreshold) {
+                        scrollMode = .autoScrolling
+                    }
+                    schedulePreviewTuckCheck()
+                }
+                keyboardNeedsGestureSettle = false
                 syncScrollFlags()
             }
         }
@@ -514,8 +538,23 @@ extension CollectionViewMessageListV3.Coordinator {
             cv.contentInset.bottom = effectiveBottomInsetBase(cv, rawBase: raw)
         }
 
+        var hasComposerKeyboardTransition: Bool {
+            isKeyboardTransitionActive && keyboardSawComposerFocus
+        }
+
         var hasKeyboardBottomPin: Bool {
-            isKeyboardTransitionActive && keyboardSawComposerFocus && keyboardFollowsBottom
+            hasComposerKeyboardTransition && keyboardFollowsBottom
+        }
+
+        private func mayFollowComposer(_ cv: UIScrollView) -> Bool {
+            KeyboardViewportGeometry.mayPin(
+                auto: scrollMode == .autoScrolling,
+                interacting: cv.isTracking || cv.isDragging || cv.isDecelerating,
+                otherOwner: statusBarScrollToTop.isActive || isAnimatingScrollToBottom)
+        }
+
+        func canRepinAfterComposerResize(_ cv: UIScrollView) -> Bool {
+            !hasComposerKeyboardTransition && mayFollowComposer(cv)
         }
 
         /// Synchronously re-balances `cv.contentInset.bottom` at the exact
@@ -523,7 +562,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// on keyboard presentation/dismissal), keeping
         /// `cv.adjustedContentInset.bottom` invariant with zero bounce.
         func handleSafeAreaInsetsChanged() {
-            guard !hasKeyboardBottomPin, ignoresBottomSafeArea, let cv = viewController?.collectionView else { return }
+            guard !hasComposerKeyboardTransition, ignoresBottomSafeArea, let cv = viewController?.collectionView else { return }
             let rawBase = searchHidesComposer ? Self.searchBottomInset : baseBottomInset
             guard rawBase > 0 else {
                 lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
@@ -544,7 +583,7 @@ extension CollectionViewMessageListV3.Coordinator {
         @discardableResult
         func applySubViewportCompensation(caller: String = "?", forceRelax: Bool = false) -> Bool {
             guard let cv = viewController?.collectionView else { return false }
-            if hasKeyboardBottomPin { return false }
+            if hasComposerKeyboardTransition { return false }
             let safeAreaTop = cv.safeAreaInsets.top
             // Use baseBottomInset (set by updateUIViewController) as the truth
             // for the non-compensated bottom. Reading cv.adjustedContentInset.bottom
@@ -637,7 +676,7 @@ extension CollectionViewMessageListV3.Coordinator {
             // `scrollViewDidEndScrollingAnimation` re-aligns to it.
             if StatusBarScrollToTopPolicy.allowsBottomPin(
                    isActive: statusBarScrollToTop.isActive,
-                   isAutoScrolling: scrollMode == .autoScrolling,
+                   isAutoScrolling: scrollMode == .autoScrolling && !cv.isTracking && !cv.isDragging && !cv.isDecelerating,
                    isAnimatingScrollToBottom: isAnimatingScrollToBottom || hasKeyboardBottomPin),
                let target = bottomRestingOffset(cv, bottomInsetBase: bottomInsetBase),
                abs(cv.contentOffset.y - target) > 0.5 {
@@ -654,20 +693,22 @@ extension CollectionViewMessageListV3.Coordinator {
         /// taken out of the bottom inset instead - the appended rows fill the
         /// space the composer released and the rows above them do not move.
         func absorbPendingComposerShrink(caller: String) {
-            guard CFAbsoluteTimeGetCurrent() < composerShrinkAbsorbDeadline,
+            guard !hasComposerKeyboardTransition, keyboardComposerHeight == nil,
+                  CFAbsoluteTimeGetCurrent() < composerShrinkAbsorbDeadline,
                   scrollMode == .autoScrolling,
                   let cv = viewController?.collectionView,
                   let live = composerLiveHeight?.value,
                   composerShrink.pending(live: live) > 0.5 else { return }
             // Only from the plain pinned state: with sub-viewport compensation
             // inflating the inset, that function owns it.
-            guard abs(cv.contentInset.bottom - baseBottomInset) <= 0.5 else { return }
+            let available = effectiveBottomInsetBase(cv, rawBase: baseBottomInset)
+            guard !hasKeyboardBottomPin, abs(cv.contentInset.bottom - available) <= 0.5 else { return }
             let reach = cv.contentSize.height - cv.bounds.height
                 + cv.adjustedContentInset.bottom - cv.contentOffset.y
-            let take = composerShrink.absorb(live: live, reach: reach)
+            let take = composerShrink.absorb(live: live, reach: min(available, reach))
             guard take > 0 else { return }
             baseBottomInset -= take
-            cv.contentInset.bottom = baseBottomInset
+            cv.contentInset.bottom = effectiveBottomInsetBase(cv, rawBase: baseBottomInset)
             AppLogger(category: "ScrollDiag").info("[ScrollDiag][composerShrinkAbsorb] from=\(caller) took=\(String(format: "%.1f", take)) of reach=\(String(format: "%.1f", reach)) live=\(String(format: "%.1f", live)) committed=\(String(format: "%.1f", composerShrink.committed)) absorbed=\(String(format: "%.1f", composerShrink.absorbed)) base=\(String(format: "%.1f", baseBottomInset))")
         }
 
@@ -679,11 +720,22 @@ extension CollectionViewMessageListV3.Coordinator {
                   let live = composerLiveHeight?.value else { return }
             let give = composerShrink.release(live: live)
             guard give > 0 else { return }
-            let wasPlain = abs(cv.contentInset.bottom - baseBottomInset) <= 0.5
+            if hasComposerKeyboardTransition { return } // live pass recomputes the full base
+            let wasPlain = abs(cv.contentInset.bottom - effectiveBottomInsetBase(cv, rawBase: baseBottomInset)) <= 0.5
             baseBottomInset += give
-            if wasPlain { cv.contentInset.bottom = baseBottomInset }
+            if wasPlain { cv.contentInset.bottom = effectiveBottomInsetBase(cv, rawBase: baseBottomInset) }
             AppLogger(category: "ScrollDiag").info("[ScrollDiag][composerShrinkRelease] gave=\(String(format: "%.1f", give)) live=\(String(format: "%.1f", live)) committed=\(String(format: "%.1f", composerShrink.committed)) base=\(String(format: "%.1f", baseBottomInset))")
             if scrollMode == .autoScrolling, !hasKeyboardBottomPin { scrollToBottomNow(animated: false) }
+        }
+
+        /// [FIX-261027-32] How long the glide below takes: a base inset that
+        /// shrank because the composer's vertical-bar drop changed moves with
+        /// the composer - its 0.2 s ease-in-out (`.easeInOut(duration: 0.2)`
+        /// on `verticalBarComposerOffset`, the same curve as
+        /// `kCAMediaTimingFunctionEaseInEaseOut`) - not the 0.25 s used for a
+        /// composer that shrank.
+        static func composerDropGlideDuration(previousDrop: CGFloat, newDrop: CGFloat) -> CFTimeInterval {
+            abs(previousDrop - newDrop) > 0.5 ? 0.2 : 0.25
         }
 
         /// A pinned list just followed a composer shrink: `contentOffset` is
@@ -691,7 +743,7 @@ extension CollectionViewMessageListV3.Coordinator {
         /// `oldY` instead of a one-frame drop. Additive, so a pin that lands
         /// while it runs is not fought, and presentation-only: nothing is laid
         /// out here (this is called from updateUIViewController).
-        func glideContentDown(fromOffsetY oldY: CGFloat) {
+        func glideContentDown(fromOffsetY oldY: CGFloat, duration: CFTimeInterval = 0.25) {
             guard !hasKeyboardBottomPin else { return }
             guard let cv = viewController?.collectionView, cv.window != nil,
                   !UIAccessibility.isReduceMotionEnabled,
@@ -702,7 +754,7 @@ extension CollectionViewMessageListV3.Coordinator {
             glide.isAdditive = true
             glide.fromValue = NSValue(cgPoint: CGPoint(x: 0, y: dy))
             glide.toValue = NSValue(cgPoint: .zero)
-            glide.duration = 0.25
+            glide.duration = duration
             glide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             cv.layer.add(glide, forKey: "composerShrinkGlide")
         }
@@ -715,6 +767,14 @@ extension CollectionViewMessageListV3.Coordinator {
         }
 
         func scrollToBottomNow(animated: Bool = false) {
+            // Only a force-scroll (send / down button) can take over. Do not
+            // turn an ordinary streaming signal into a second keyboard pin.
+            if !animated, let cv = viewController?.collectionView,
+               !canRepinAfterComposerResize(cv) { return }
+            if animated, hasComposerKeyboardTransition {
+                keyboardFollowsBottom = false
+                keyboardNeedsGestureSettle = false
+            }
             // [T-statusbar-native-scroll] A send / down-button jump supersedes
             // a status-bar flight: restore ownership before writing an offset,
             // otherwise the system animation would be cancelled by this pin

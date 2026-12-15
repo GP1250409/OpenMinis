@@ -390,8 +390,9 @@ check("expanded speech close is a child button with a full target, not consumed 
       && speechControls.contains(".frame(width: 44, height: 44)")
       && speechControls.contains(".simultaneousGesture(dragGesture)"))
 check("speech close stops output even if there is no active chat controller",
-      voiceState.contains("controller.disableSpeech(resetSpeed: true)")
-      && voiceState.contains("} else {\n            stop()\n            VoiceOutputPreferences.speedMultiplier"))
+      voiceState.contains("activeController?.silenceCurrentTurn()\n        activeController?.disableSpeech(resetSpeed: false)")
+      && voiceState.contains("if activeController == nil { stop() }\n        isEnabled = false")
+      && voiceState.contains("else { VoiceOutputPlayer.shared.stopAll() }"))
 
 print("\n▶️  G. Home plain-title reveal on an interactive pop")
 

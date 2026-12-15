@@ -12,6 +12,8 @@ def check_info(main,fp):
  assert [x['UTTypeIdentifier'] for x in main['UTExportedTypeDeclarations']]==[NEW+'.minisbak']
  assert OLD+'.minisbak' in [x['UTTypeIdentifier'] for x in main['UTImportedTypeDeclarations']]
  assert main['CFBundleURLTypes'][0]['CFBundleURLSchemes']==[NEW]
+ schemes=[s for item in main['CFBundleURLTypes'] for s in item['CFBundleURLSchemes']]
+ assert sorted(schemes)==sorted([NEW,'minismod','minismod-mcp']), 'unexpected public URL scheme'
 def source():
  allowed=json.loads((R/'docs/bundleid-legacy-allowlist.json').read_text()); expected=collections.Counter((x['path'],x['line']) for x in allowed); actual=collections.Counter()
  for p in I.rglob('*'):
@@ -20,7 +22,39 @@ def source():
     if OLD in line:actual[(str(p.relative_to(R)),line.strip())]+=1
  assert actual==expected, 'unreviewed legacy source reference'
  bundle_ids=re.findall(r'PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);',(I/'Minis.xcodeproj/project.pbxproj').read_text())
- assert collections.Counter(x for x in bundle_ids if x.startswith(NEW))==collections.Counter({v:2 for v in IDS.values()})
+ assert collections.Counter(x for x in bundle_ids if x.startswith(NEW))==collections.Counter({v:3 for v in IDS.values()})
+ project=(I/'Minis.xcodeproj/project.pbxproj').read_text()
+ assert not any(x.startswith('com.openminis.app') for x in bundle_ids)
+ seen=[]
+ for block in project.split('isa = XCBuildConfiguration;')[1:]:
+  block=block.split('\n\t\t};',1)[0]
+  def field(key):
+   match=re.search(r'^\s*'+key+r' = "?([^";]+)"?;',block,re.M)
+   return match.group(1) if match else None
+  bundle=field('PRODUCT_BUNDLE_IDENTIFIER')
+  if bundle not in IDS.values():continue
+  kind=next(k for k,v in IDS.items() if v==bundle)
+  assert field('CODE_SIGN_ENTITLEMENTS')==TARGETS[kind][2],bundle
+  assert field('MARKETING_VERSION')=='1.16' and field('IPHONEOS_DEPLOYMENT_TARGET')==('16.2' if kind=='widget' else '16.0'),bundle
+  seen.append((bundle,field('name')))
+ assert sorted(seen)==sorted((v,name) for v in IDS.values() for name in ['Debug','Release','Release-AppStore'])
+ for file,required in {
+  'Agent/Handoff/HandoffAudit.swift':'iCloud.'+NEW,
+  'Agent/Handoff/HandoffStore.swift':NEW+'.handoff',
+  'Agent/Network/NetworkSettings.swift':NEW+'.network.proxy',
+  'Views/Settings/NetworkMountStore.swift':NEW+'.rclone',
+  'Agent/Backup/Remote/RcloneRemoteStore.swift':NEW+'.rclone',
+  'Shared/SharedContainerStore.swift':GROUP,
+  'Agent/Sync/CloudSyncEngine.swift':'iCloud.'+NEW,
+  'Agent/Sync/V2/ICloudSharedZoneTransport.swift':'iCloud.'+NEW,
+  'Agent/Sync/ICloudBackupManager.swift':'iCloud.'+NEW,
+  'ShareExtension/ShareViewController.swift':'minismod://share',
+ }.items():
+  text=(I/file).read_text()
+  assert '"'+required+'"' in text and 'com.openminis.app' not in text and 'com.openminis.network.proxy' not in text,file
+ app=(I/'MinisApp.swift').read_text()
+ assert 'for d in domains where d.identifier == fileProviderDomain.identifier' in app and 'contains("com.openminis")' not in app
+ assert pl(I/'Minis.entitlements')['com.apple.developer.kernel.extended-virtual-addressing'] is True
  for _,_,ent in TARGETS.values():
   e=pl(I/ent); assert e['com.apple.security.application-groups']==[GROUP]
   assert OLD not in str(e)
@@ -55,6 +89,8 @@ def ipa(path,signed,allowed):
   for key,(exe,tail,ent) in TARGETS.items():
    info=plistlib.loads(z.read(base+tail+'Info.plist')); assert info['CFBundleIdentifier']==IDS[key],key
    assert info['CFBundleExecutable']==exe
+   assert info['CFBundleShortVersionString']=='1.16' and info['CFBundleVersion']=='11601', key
+   assert info['MinimumOSVersion']==('16.2' if key=='widget' else '16.0'),key
    b=z.read(base+tail+exe); hits={m.decode() for m in re.findall(pattern,b)};assert hits<=allow,(key,sorted(hits-allow))
    if signed:
     actual=embedded(b);assert actual==pl(I/ent),key+' entitlements'

@@ -54,7 +54,7 @@ def prepare():
 
     abv = (IOS / 'Views/Chat/AssistantBlockView.swift').read_text()
     row_start = abv.index('struct ToolGroupRowView: View {')
-    row_end = abv.index('\nextension Notification.Name {', row_start)
+    row_end = abv.index('\n/// Listens for `.rerunFromToolBlock`', row_start)
     row_slice = abv[row_start:row_end]
     for token in [
         'struct ToolGroupRowView: View {',

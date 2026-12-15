@@ -25,6 +25,7 @@ final class AppLogger {
     func info(_ m: String) { record("INFO", m) }
     func warning(_ m: String) { record("WARN", m) }
     func error(_ m: String) { record("ERROR", m) }
+    func fault(_ m: String) { record("FAULT", m) }
     private func record(_ level: String, _ m: String) {
         AppLogger.lock.lock()
         AppLogger.lines.append("[\(category)][\(level)] \(m)")
@@ -98,6 +99,19 @@ final class NoAnimationCollectionView: UICollectionView {
     var animatesNextLayoutPass = false
     var isApplyingSnapshot = false
     var streamingGrowAnimationEnabled = false
+}
+
+enum AssistantTextVisibility {
+    static let maxInvisibleLength = 256
+    static func rendersNothing(_ content: String) -> Bool {
+        if content.isEmpty { return true }
+        guard content.utf8.count <= maxInvisibleLength else { return false }
+        var rest = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let r = rest.range(of: #"\[\s*\]\(\s*\)"#, options: .regularExpression) {
+            rest.removeSubrange(r)
+        }
+        return rest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 /// Diagnostic only: stdout can be truncated when simctl detaches or the app

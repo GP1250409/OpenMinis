@@ -329,6 +329,13 @@ def build_slice(inline_queue: bool = False) -> tuple[pathlib.Path, str]:
     methods = re.sub(r'(?m)^\s*@MainActor\s*\n', '', methods)
     if '@MainActor' in methods:
         fail('an @MainActor survived extraction (inline form?)')
+    # 1.16 wraps the iOS-only StreamingHangLogger call in `#if os(iOS)`; the
+    # host harness compiles on macOS/Linux against a stub StreamingHangLogger,
+    # so evaluate that iOS guard as active in the extracted slice.
+    methods = methods.replace(
+        '#if os(iOS)\n        StreamingHangLogger.shared.recordStreamingFlush(',
+        '#if true // os(iOS) in host test harness\n        StreamingHangLogger.shared.recordStreamingFlush(',
+    )
     if platform.system() != 'Darwin' or inline_queue:
         # Linux (or the mutation build on ANY platform): the main queue of a script
         # process is not drained, so the ONE

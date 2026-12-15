@@ -12,6 +12,8 @@ struct ChatSession {
     var category: String? = "support"
     var source: String? = nil
     var isFiled: Bool = false
+    var folderId: String? = nil
+    var isAutoFiled: Bool = false
     var remoteDeviceId: String? = nil
     var isPinned: Bool { pinnedAt != nil }
     var isRemote: Bool { remoteDeviceId != nil }
@@ -52,6 +54,79 @@ enum SearchKeywords {
     static func hitRanges(in text: String, terms: [String]) -> [Range<String.Index>] { [] }
 }
 struct SpinningRing: View { let color: Color; var body: some View { Circle().stroke(color) } }
+
+@MainActor
+final class UnreadSectionModel: ObservableObject {
+    static let shared = UnreadSectionModel()
+    @Published var isCollapsed: Bool = false
+    func toggleCollapsed() {
+        isCollapsed.toggle()
+        NotificationCenter.default.post(name: Notification.Name("RecentSectionStateDidChange"), object: self)
+    }
+}
+
+@MainActor
+final class FloatingPendingBadges: ObservableObject {
+    static let shared = FloatingPendingBadges()
+    @Published var keys: Set<String> = []
+}
+
+@MainActor
+final class UserAskPendingIndex: ObservableObject {
+    static let shared = UserAskPendingIndex()
+    static let glyph = "questionmark.bubble.fill"
+    @Published var sessionIds: Set<String> = []
+}
+
+enum FolderDropRole: Equatable {
+    case folder(id: String, inset: UIEdgeInsets)
+    case member(folderId: String)
+    case dateHeader(key: String)
+    case catcher
+}
+
+struct FolderDropZone: View {
+    let role: FolderDropRole
+    static let headerBleed = EdgeInsets(top: -10, leading: -20, bottom: -10, trailing: -20)
+    var body: some View { Color.clear }
+}
+
+struct UnreadSourceLabel: View {
+    static let minWidth: CGFloat = 56
+    let text: String
+    init?(source: UnreadPartition.Source) {
+        switch source {
+        case .none: return nil
+        case .pinned: text = "Pinned"
+        case .folder(_, let name): text = name
+        }
+    }
+    var body: some View { Text(verbatim: text).font(.system(size: 11, weight: .medium)).lineLimit(1) }
+}
+
+struct TitleTagLayout: Layout {
+    var spacing: CGFloat
+    var minWidths: [CGFloat]
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let totalW = sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(0, sizes.count - 1))
+        let width = proposal.width.map { min(totalW, $0) } ?? totalW
+        return CGSize(width: width, height: sizes.map(\.height).max() ?? 0)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for sub in subviews {
+            let s = sub.sizeThatFits(ProposedViewSize(width: max(0, bounds.maxX - x), height: bounds.height))
+            sub.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: s.width, height: s.height))
+            x += s.width + spacing
+        }
+    }
+}
+
+struct UnreadFlashBackground: View {
+    let sessionId: String
+    var body: some View { Color.clear }
+}
 
 extension AccordionTestApp {
     func rowRaster(_ view: UIView) -> [UInt8] {

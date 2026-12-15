@@ -42,16 +42,16 @@ import UIKit
 // MARK: - Metrics & activation
 
 enum NagramChatFixedChromeMetrics {
-    /// Same 44pt capsule row + 2pt vertical breathing room the in-page
+    /// Same 44pt/40pt capsule row + 2pt vertical breathing room the in-page
     /// `ChatLegacyGlassNavBar` used, so the `.safeAreaInset` placeholder keeps
-    /// every downstream inset (messages list, composer) byte-for-byte stable.
-    static let capsuleDiameter: CGFloat = LiquidGlassNavBarMetrics.chatCapsuleHeight
+    /// every downstream inset (messages list, composer) stable.
+    static var capsuleDiameter: CGFloat { LiquidGlassNavBarMetrics.chatCapsuleHeight }
     static let verticalPadding: CGFloat = 2.0
-    static let rowHeight: CGFloat = capsuleDiameter + verticalPadding * 2.0
-    static let horizontalPadding: CGFloat = 12.0
+    static var rowHeight: CGFloat { capsuleDiameter + verticalPadding * 2.0 }
+    static let horizontalPadding: CGFloat = 16.0
     /// Vertical band, measured from the safe-area top, that the fixed host
     /// owns. Points outside it pass straight through to the page.
-    static let hitBandHeight: CGFloat = rowHeight + 8.0
+    static var hitBandHeight: CGFloat { rowHeight + 8.0 }
 }
 
 enum NagramChatFixedChromeSettings {
@@ -90,8 +90,10 @@ struct NagramChatFixedChromeRow<Title: View, Trailing: View>: View {
     let onBack: () -> Void
     @ViewBuilder let title: () -> Title
     @ViewBuilder let trailing: () -> Trailing
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
 
     var body: some View {
+        let _ = compact40ptEnabled
         ZStack(alignment: .center) {
             HStack(spacing: 0) {
                 NagramChatBackCapsuleButton(
@@ -691,6 +693,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
             showFastModeToggle: false,
             speedTier: .standard,
             showUltrafast: false,
+            overlayCloseEpoch: 0,
             keepAwakeEnabled: false,
             screenSaverNowEnabled: false
         )

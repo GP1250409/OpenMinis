@@ -1050,7 +1050,10 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     /// nothing of the TYPED text to clip; once it scrolls (past maxHeight) it
     /// must clip, or the scrolled-away lines would draw over the chat.
     override var isScrollEnabled: Bool {
-        didSet { clipsToBounds = isScrollEnabled }
+        didSet {
+            clipsToBounds = isScrollEnabled
+            if !isScrollEnabled { endManualReading() }
+        }
     }
 
     /// Replace the whole text from code (the SwiftUI binding changed: cleared
@@ -1064,9 +1067,32 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     /// with no app frames (crashpoint CvY8hje8GickQbwj8mQbej, iOS 16.2 iPad).
     /// Those operations describe text that no longer exists, so drop them;
     /// typing after this write registers fresh, valid ones.
+    ///
+    /// [FIX-261022-04] Never clear while an undo group is open. This write can
+    /// run inside UIKit's own typing group (send from the Return key, an IME
+    /// commit): removeAllActions() resets the grouping level to 0, the next
+    /// registration opens a by-event group that UIKit's endUndoGrouping then
+    /// closes, and the run loop's scheduled close finds no group -> uncaught
+    /// "endUndoGrouping called with no matching begin" from
+    /// __NSFirePerformWithOrder (crashpoint 2SdAqenz-eCKdwDZeULO, 1.16 (8),
+    /// iOS 27.2). Clearing on a later main-queue turn, once the groups have
+    /// closed, still drops the stale ranges before the user can press Undo.
     func applyProgrammaticText(_ newText: String) {
+        endManualReading()
         text = newText
-        undoManager?.removeAllActions()
+        clearUndoWhenNoGroupIsOpen(attemptsLeft: 8)
+    }
+
+    private func clearUndoWhenNoGroupIsOpen(attemptsLeft: Int) {
+        guard let manager = undoManager else { return }
+        guard manager.groupingLevel > 0 else {
+            manager.removeAllActions()
+            return
+        }
+        guard attemptsLeft > 0 else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.clearUndoWhenNoGroupIsOpen(attemptsLeft: attemptsLeft - 1)
+        }
     }
 
     var onPasteImage: ((UIImage) -> Void)?
@@ -1103,6 +1129,74 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     /// scrolling inside it. Raised while the user drags the composer taller.
     var maxHeight: CGFloat = PastableUITextView.defaultMaxHeight
 
+    // MARK: Content direction [FEAT-261105-13]
+
+    /// Whether the composer is currently laid out right-to-left.
+    private(set) var contentIsRightToLeft = false
+
+    /// Follow the typed text's own direction: Arabic / Persian (first strong
+    /// character) reads and aligns right-to-left with the caret on the right;
+    /// anything else stays as it always was. An empty composer follows the
+    /// app language, so the caret starts on the same side as the placeholder.
+    /// Text with no strong character yet (digits, punctuation) keeps the
+    /// current direction, so typing "123" or a slash never flips the line.
+    /// Only the paragraph style changes - container, buttons and gestures do
+    /// not - and nothing is written while an IME composition is open.
+    func updateContentDirection() {
+        guard markedTextRange == nil else { return }
+        let wantRightToLeft: Bool
+        if let decided = ContentDirection.firstStrong(in: text) {
+            wantRightToLeft = decided == .rightToLeft
+        } else if text.isEmpty {
+            wantRightToLeft = AppLayoutDirection.appTextIsRightToLeft
+        } else {
+            wantRightToLeft = contentIsRightToLeft
+        }
+        defer { updateLeftToRightTokens() }
+        guard wantRightToLeft != contentIsRightToLeft else { return }
+        contentIsRightToLeft = wantRightToLeft
+        let style = (typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle
+            ?? NSMutableParagraphStyle()
+        style.baseWritingDirection = wantRightToLeft ? .rightToLeft : .natural
+        style.alignment = wantRightToLeft ? .right : .natural
+        var typing = typingAttributes
+        typing[.paragraphStyle] = style
+        typingAttributes = typing
+        let length = textStorage.length
+        if length > 0 {
+            // Attribute-only edit: the text, selection and undo stack stay as they are.
+            textStorage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: length))
+        }
+    }
+
+    /// Paths and URLs typed into a right-to-left line (`/usr/local/bin`,
+    /// `https://…/v1`) are embedded left-to-right, so their slashes stay put
+    /// and the caret does not jump inside them. Attribute-only; nothing is
+    /// written to left-to-right text.
+    private var hasLeftToRightTokens = false
+    private func updateLeftToRightTokens() {
+        let full = NSRange(location: 0, length: textStorage.length)
+        guard contentIsRightToLeft || hasLeftToRightTokens else { return }
+        if hasLeftToRightTokens, full.length > 0 {
+            textStorage.removeAttribute(.writingDirection, range: full)
+        }
+        hasLeftToRightTokens = false
+        if typingAttributes[.writingDirection] != nil {
+            var typing = typingAttributes
+            typing[.writingDirection] = nil
+            typingAttributes = typing
+        }
+        guard contentIsRightToLeft else { return }
+        for range in ContentDirection.leftToRightTokenRanges(in: text) where NSMaxRange(range) <= full.length {
+            textStorage.addAttribute(.writingDirection, value: Self.leftToRightEmbedding, range: range)
+            hasLeftToRightTokens = true
+        }
+    }
+
+    private static let leftToRightEmbedding: [NSNumber] = [
+        NSNumber(value: NSWritingDirection.leftToRight.rawValue | NSWritingDirectionFormatType.embedding.rawValue)
+    ]
+
     /// [T-ipad-composer-resize] A FIXED height the user dragged the composer to.
     ///
     /// Distinct from `maxHeight`, which is only a cap: with a cap, short text
@@ -1129,6 +1223,16 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
 
     override var canBecomeFirstResponder: Bool {
         allowsFirstResponder && super.canBecomeFirstResponder
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let wasAllowed = allowsFirstResponder
+        allowsFirstResponder = false
+        let resigned = super.resignFirstResponder()
+        if !resigned {
+            allowsFirstResponder = wasAllowed
+        }
+        return resigned
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -1188,7 +1292,8 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     // stays shut.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
-        if hit === self || (hit.map { $0.isDescendant(of: self) } ?? false) {
+        if event?.type == .touches,
+           hit === self || (hit.map { $0.isDescendant(of: self) } ?? false) {
             allowsFirstResponder = true
         }
         return hit
@@ -1351,7 +1456,19 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
         return [send, newline, up, down, tab]
     }
 
+    /// [FIX-261103-06] A press with a key comes only from a hardware keyboard
+    /// (the software keyboard sends none): tell the tracker, which decides
+    /// whether a send keeps the focus.
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.key != nil }) {
+            SoftKeyboardTracker.shared.noteHardwareKey()
+        }
+        super.pressesBegan(presses, with: event)
+    }
+
     @objc private func handleReturnKey() {
+        // Key commands fire only for hardware keys and may skip pressesBegan.
+        SoftKeyboardTracker.shared.noteHardwareKey()
         onReturnKey?()
     }
 
@@ -1393,7 +1510,8 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
             return CGSize(width: UIView.noIntrinsicMetric, height: Self.minHeight(for: font))
         }
         let size = sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
-        isScrollEnabled = size.height > maxHeight
+        let scroll = size.height > maxHeight
+        if isScrollEnabled != scroll { isScrollEnabled = scroll }
         // [T-ipad-composer-resize] A dragged composer keeps its height even when
         // the text is short; otherwise the box would shrink back around one line.
         if let pinnedHeight {
@@ -1471,6 +1589,36 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
               center.isActive != centered || top.isActive == centered else { return }
         if centered { top.isActive = false; center.isActive = true }
         else { center.isActive = false; top.isActive = true }
+    }
+
+    // Manual reading owns the viewport, not the selection. No offset pinning:
+    // UIScrollView retains its native pan, momentum and overscroll behavior.
+    private var readingCaret: NSRange?
+    func beginManualReading() {
+        guard isScrollEnabled, isFirstResponder, selectedRange.length == 0,
+              markedTextRange == nil else { return }
+        readingCaret = selectedRange
+    }
+    func endManualReading() { readingCaret = nil }
+    func releaseChangedSelection() {
+        if readingCaret != selectedRange { endManualReading() }
+    }
+
+    private var readingUnchangedCaret: Bool {
+        guard let anchor = readingCaret else { return false }
+        return selectedRange == anchor && markedTextRange == nil && isFirstResponder
+            && isScrollEnabled && !UIAccessibility.isVoiceOverRunning
+    }
+
+    override func scrollRangeToVisible(_ range: NSRange) {
+        if readingUnchangedCaret, range == selectedRange { return }
+        super.scrollRangeToVisible(range)
+    }
+
+    override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+        if readingUnchangedCaret, let selection = selectedTextRange,
+           rect.intersects(caretRect(for: selection.start).insetBy(dx: -4, dy: -3)) { return }
+        super.scrollRectToVisible(rect, animated: animated)
     }
 
     var onPlaceholderWidthChange: ((UITextView) -> Void)?
@@ -1662,6 +1810,165 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
     }
 }
 
+/// [FIX-261030-10] Moves VoiceOver to a chat's composer when the chat is
+/// entered. VoiceOver users reported that the text field became hard to find:
+/// its touch target is one line tall inside a much taller card, and in the
+/// swipe order it came after every message. The chat page asks once per entry
+/// (`request`); the composer of that session answers by posting
+/// `.screenChanged` with its text view, after the push transition's own
+/// screen change has settled.
+enum ComposerVoiceOverFocus {
+    static let requestNotification = Notification.Name("ComposerVoiceOverFocus.request")
+    /// Delay before the post, so it lands after the navigation push's own
+    /// screen-change announcement instead of being overridden by it.
+    static let settleDelay: TimeInterval = 0.8
+
+    /// [FIX-261030-14] Delay used when the user activates the composer's
+    /// landing strip: just long enough for the text view to become first
+    /// responder before VoiceOver is pointed at it.
+    static let activationDelay: TimeInterval = 0.3
+
+    /// No-op unless VoiceOver is running. `activation` is a double-tap on the
+    /// landing strip: the composer then posts `.layoutChanged` (a focus move
+    /// inside the page) after `activationDelay`, instead of `.screenChanged`
+    /// after `settleDelay`.
+    static func request(sessionId: String?, activation: Bool = false) {
+        guard ComposerVoiceOverRuntime.isRunning() else { return }
+        NotificationCenter.default.post(name: requestNotification, object: nil,
+                                        userInfo: ["sessionId": sessionId ?? "", "activation": activation])
+    }
+
+    /// True when a request for `requested` addresses the composer of `own`.
+    /// An empty id is a new chat that has no session yet.
+    static func matches(requested: String, own: String?) -> Bool {
+        requested == (own ?? "")
+    }
+}
+
+// BEGIN composer-voiceover-runtime
+/// [FIX-261030-14] Whether VoiceOver-only composer affordances are on.
+/// Debug builds also honour `MINIS_UITEST_FORCE_VOICEOVER=1` in the launch
+/// environment: VoiceOver cannot run in the iOS Simulator, so the UI tests
+/// switch the VoiceOver-only elements on this way to assert on them. Release
+/// builds read the system flag only.
+enum ComposerVoiceOverRuntime {
+    static let forceEnvironmentKey = "MINIS_UITEST_FORCE_VOICEOVER"
+
+    static func isRunning(environment: [String: String] = ProcessInfo.processInfo.environment,
+                          systemRunning: Bool = UIAccessibility.isVoiceOverRunning) -> Bool {
+        #if DEBUG
+        if environment[forceEnvironmentKey] == "1" { return true }
+        #endif
+        return systemRunning
+    }
+}
+// END composer-voiceover-runtime
+
+// BEGIN ComposerFocusSyncGate
+/// Monotonic focus-sync arbiter between SwiftUI's `isFocused` binding and
+/// UIKit's `UITextView` first-responder state.
+///
+/// Prevents third-party IME dismissal (`UIInputViewController.dismissKeyboard()`,
+/// e.g. WeChat Keyboard) from requiring two taps:
+/// 1. On external resign, `textViewDidEndEditing` writes `parent.isFocused = false`
+///    (delivered asynchronously by SwiftUI) and sets `lastRequestedFocus = false`
+///    synchronously. Any intervening `updateUIView(isFocused: true)` triggered
+///    by the keyboard safe-area pass mistook the stale `true` for a new
+///    `false -> true` focus request.
+/// 2. The queued `DispatchQueue.main.async` refocus was neither cancelled nor
+///    re-validated against current state, so it blindly called
+///    `becomeFirstResponder()` while `isSyncingFocus == true` — bouncing the
+///    keyboard back up while leaving SwiftUI's `inputFocused == false`.
+struct ComposerFocusSyncGate: Equatable {
+    private(set) var syncGeneration: UInt64 = 0
+    private(set) var awaitingResignEcho: Bool = false
+
+    mutating func evaluateUpdate(wantsFocus: Bool,
+                                 hasFocus: Bool,
+                                 requestChanged: Bool) -> UInt64? {
+        if !wantsFocus {
+            awaitingResignEcho = false
+            syncGeneration &+= 1
+            guard requestChanged && hasFocus else { return nil }
+            return syncGeneration
+        }
+        if awaitingResignEcho {
+            // Stale `isFocused == true` arriving before SwiftUI delivers the
+            // `false` written by `textViewDidEndEditing`. Absorb it and bump
+            // generation so no earlier async focus task can execute.
+            syncGeneration &+= 1
+            return nil
+        }
+        guard requestChanged && wantsFocus != hasFocus else { return nil }
+        syncGeneration &+= 1
+        return syncGeneration
+    }
+
+    mutating func noteExternalResign(hadBindingTrue: Bool) {
+        syncGeneration &+= 1
+        if hadBindingTrue {
+            awaitingResignEcho = true
+        }
+    }
+
+    mutating func noteFocusAcquired() {
+        awaitingResignEcho = false
+    }
+
+    mutating func noteProgrammaticRestore() {
+        awaitingResignEcho = false
+        syncGeneration &+= 1
+    }
+
+    func shouldExecuteAsyncBecome(ticket: UInt64, currentBinding: Bool, hasFocus: Bool) -> Bool {
+        ticket == syncGeneration && !awaitingResignEcho && currentBinding && !hasFocus
+    }
+
+    func shouldExecuteAsyncResign(ticket: UInt64, currentBinding: Bool, hasFocus: Bool) -> Bool {
+        ticket == syncGeneration && !currentBinding && hasFocus
+    }
+}
+// END ComposerFocusSyncGate
+
+/// [FIX-261030-14] A transparent, VoiceOver-only element filling the gap
+/// between the composer's leading and trailing buttons. The text field's own
+/// accessibility frame is one line tall, so touching the bottom of the screen
+/// under VoiceOver landed on the message list behind the composer; this strip
+/// gives that touch something to say ("Message field") and, on double-tap,
+/// moves into the text field.
+///
+/// - Absent unless VoiceOver runs (tracked live), so sighted users never meet it.
+/// - Declared in an `.overlay` of the button row's spacer: it takes no layout
+///   space, changes no frame, and goes away with the composer.
+/// - `allowsHitTesting(false)`: ordinary touches fall through to what is below.
+struct ComposerLandingStrip: View {
+    /// The row's control height; the strip is at least this tall.
+    let minHeight: CGFloat
+    let onActivate: () -> Void
+    @State private var voiceOverRunning = ComposerVoiceOverRuntime.isRunning()
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+            .overlay {
+                if voiceOverRunning {
+                    Color.clear
+                        .frame(minHeight: minHeight)
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityLabel(Text("Message field", comment: "VoiceOver label for the empty strip between the composer's buttons; double-tapping it moves into the message text field"))
+                        .accessibilityHint(Text("Double-tap to start typing", comment: "VoiceOver hint for the composer's message-field strip"))
+                        .accessibilityAction { onActivate() }
+                        .accessibilityIdentifier("composerLandingStrip")
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
+                voiceOverRunning = ComposerVoiceOverRuntime.isRunning()
+            }
+    }
+}
+
 struct PastableTextView: UIViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
@@ -1733,6 +2040,9 @@ struct PastableTextView: UIViewRepresentable {
         tv.onPlaceholderWidthChange = { [weak coordinator = context.coordinator] textView in
             coordinator?.refreshPlaceholderText(in: textView)
         }
+        context.coordinator.observeVoiceOverFocusRequests(textView: tv)
+        // [FIX-261030-14] Lets UI tests find the composer's text view.
+        tv.accessibilityIdentifier = "composerTextView"
         tv.font = UIFont.systemFont(ofSize: FontSettings.shared.scaledChatInput(16.5))
         tv.textColor = ChatColors.primaryTextUIColor
         tv.tintColor = ChatColors.tintUIColor
@@ -1829,12 +2139,18 @@ struct PastableTextView: UIViewRepresentable {
         tv.placeholderCenter = placeholderLabel.centerYAnchor.constraint(equalTo: tv.frameLayoutGuide.centerYAnchor)
         tv.alignPlaceholder(centered: centerPlaceholderVertically)
         placeholderLabel.isHidden = !text.isEmpty
+        // [FEAT-261105-13] The placeholder is app text: right-aligned when the
+        // app is in Arabic / Persian, unchanged otherwise.
+        if AppLayoutDirection.appTextIsRightToLeft {
+            placeholderLabel.textAlignment = .right
+        }
+        tv.updateContentDirection()
 
         return tv
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView tv: PastableUITextView, context: Context) -> CGSize? {
-        let width = proposal.width ?? UIScreen.main.bounds.width
+        let width = proposal.width ?? SceneMetrics.bounds.width
         // [T-share-url-input-height] UITextView.sizeThatFits returns the
         // height typeset against the CURRENT textContainer width, not the
         // requested one. When a large block of text lands via the shared-
@@ -1856,7 +2172,8 @@ struct PastableTextView: UIViewRepresentable {
         let effective = max(tv.text.isEmpty ? lineH : fitSize.height,
                             PastableUITextView.minHeight(for: tv.font))
         let maxH = tv.maxHeight
-        tv.isScrollEnabled = fitSize.height > maxH
+        let scroll = fitSize.height > maxH
+        if tv.isScrollEnabled != scroll { tv.isScrollEnabled = scroll }
         // [T-ipad-composer-resize] When the user has dragged the composer to an
         // explicit height, that height IS the answer — report it verbatim.
         //
@@ -1881,9 +2198,15 @@ struct PastableTextView: UIViewRepresentable {
         // the placeholder. The @Binding writes kept working, which is why
         // the freeze went unnoticed. Standard UIViewRepresentable practice.
         context.coordinator.parent = self
+        // [FIX-261030-10] Which chat's VoiceOver focus requests this answers.
+        context.coordinator.sessionId = context.environment.chatSessionId
         let _ = chatThemeId
-        tv.textColor = ChatColors.primaryTextUIColor
-        tv.tintColor = ChatColors.tintUIColor
+        // Publishing the bottom flag also revisits updateUIView. Reassigning
+        // textColor mutates UITextView's text attributes and can reveal the caret.
+        let ink = ChatColors.primaryTextUIColor
+        if tv.textColor != ink { tv.textColor = ink }
+        let accent = ChatColors.tintUIColor
+        if tv.tintColor != accent { tv.tintColor = accent }
         if let placeholderLabel = tv.viewWithTag(999) as? UILabel {
             placeholderLabel.textColor = ChatColors.placeholderTextUIColor
         }
@@ -1968,6 +2291,9 @@ struct PastableTextView: UIViewRepresentable {
                 tv.layoutIfNeeded()
             }
         }
+        // [FEAT-261105-13] A programmatic write (send clears it, a draft or a
+        // share fills it) gets the direction of its new text.
+        tv.updateContentDirection()
         tv.onPasteImage = onPasteImage
         tv.onPasteFile = onPasteFile
         tv.onPasteLongText = onPasteLongText
@@ -1982,6 +2308,7 @@ struct PastableTextView: UIViewRepresentable {
             let length = (tv.text as NSString).length
             let clamped = max(0, min(want, length))
             if tv.selectedRange.location != clamped || tv.selectedRange.length != 0 {
+                tv.endManualReading()
                 tv.selectedRange = NSRange(location: clamped, length: 0)
             }
         }
@@ -2049,12 +2376,33 @@ struct PastableTextView: UIViewRepresentable {
         let hasFocus = tv.isFirstResponder
         let requestChanged = context.coordinator.lastRequestedFocus != wantsFocus
         context.coordinator.lastRequestedFocus = wantsFocus
+        let coordinator = context.coordinator
+        if !wantsFocus || coordinator.focusGate.awaitingResignEcho {
+            coordinator.cancelPendingFocusSync()
+        }
         if requestChanged && wantsFocus != hasFocus {
+            guard let ticket = coordinator.focusGate.evaluateUpdate(
+                wantsFocus: wantsFocus,
+                hasFocus: hasFocus,
+                requestChanged: requestChanged
+            ) else {
+                pasteLog.verbose("[FocusGate] absorbed stale updateUIView wants=\(wantsFocus) has=\(hasFocus) awaitingEcho=\(coordinator.focusGate.awaitingResignEcho)")
+                return
+            }
             pasteLog.debug("[updateUIView] focus sync: wantsFocus=\(wantsFocus) hasFocus=\(hasFocus)")
-            let coordinator = context.coordinator
-            coordinator.isSyncingFocus = true
+            coordinator.cancelPendingFocusSync()
             if wantsFocus {
-                DispatchQueue.main.async {
+                let work = DispatchWorkItem { [weak tv, weak coordinator] in
+                    guard let tv, let coordinator else { return }
+                    coordinator.pendingFocusWorkItem = nil
+                    guard coordinator.focusGate.shouldExecuteAsyncBecome(
+                        ticket: ticket,
+                        currentBinding: coordinator.parent.isFocused,
+                        hasFocus: tv.isFirstResponder
+                    ) else {
+                        pasteLog.verbose("[FocusGate] dropped stale async become ticket=\(ticket) gen=\(coordinator.focusGate.syncGeneration) binding=\(coordinator.parent.isFocused) has=\(tv.isFirstResponder)")
+                        return
+                    }
                     // Only become first responder when no sheet /
                     // fullScreenCover is presented above this view.
                     // SwiftUI sheets share the same window on iOS, so
@@ -2071,7 +2419,6 @@ struct PastableTextView: UIViewRepresentable {
                     }()
                     guard !blocked else {
                         pasteLog.debug("[updateUIView] skipping becomeFirstResponder — a modal is presented")
-                        coordinator.isSyncingFocus = false
                         // Level-triggered retry for this case only: the next
                         // update after the modal closes tries again.
                         coordinator.lastRequestedFocus = nil
@@ -2096,7 +2443,6 @@ struct PastableTextView: UIViewRepresentable {
                     pasteLog.debug("[updateUIView] refocus check leaving=\(leavingNow) hold=\(coordinator.holdFocusForTransition) interactive=\(leavingTransition?.isInteractive ?? false)")
                     guard !leaving else {
                         pasteLog.debug("[updateUIView] skipping becomeFirstResponder — page is leaving")
-                        coordinator.isSyncingFocus = false
                         // [T-focus-refused-writes-back] Report the refusal the
                         // way textViewDidEndEditing reports an external resign.
                         // The request was already recorded (lastRequestedFocus =
@@ -2112,6 +2458,7 @@ struct PastableTextView: UIViewRepresentable {
                         leavingTransition?.animate(alongsideTransition: nil) { [weak tv, weak coordinator] context in
                             guard context.isCancelled, let tv, tv.window != nil, !tv.isFirstResponder else { return }
                             pasteLog.debug("[updateUIView] swipe cancelled — restoring focus")
+                            coordinator?.focusGate.noteProgrammaticRestore()
                             coordinator?.lastRequestedFocus = true
                             coordinator?.parent.isFocused = true
                             tv.allowsFirstResponder = true
@@ -2124,17 +2471,29 @@ struct PastableTextView: UIViewRepresentable {
                     // deliberately requesting focus — open the gate so
                     // canBecomeFirstResponder permits it (it defaults closed to
                     // block unsolicited chain hand-offs on mount).
+                    coordinator.isSyncingFocus = true
+                    defer { coordinator.isSyncingFocus = false }
                     tv.allowsFirstResponder = true
                     tv.becomeFirstResponder()
-                    coordinator.isSyncingFocus = false
                 }
+                coordinator.pendingFocusWorkItem = work
+                DispatchQueue.main.async(execute: work)
             } else {
-                DispatchQueue.main.async {
+                let work = DispatchWorkItem { [weak tv, weak coordinator] in
+                    guard let tv, let coordinator else { return }
+                    coordinator.pendingFocusWorkItem = nil
+                    guard coordinator.focusGate.shouldExecuteAsyncResign(
+                        ticket: ticket,
+                        currentBinding: coordinator.parent.isFocused,
+                        hasFocus: tv.isFirstResponder
+                    ) else { return }
                     pasteLog.debug("[updateUIView] calling resignFirstResponder")
                     // [T-voice-text-switch-autofocus-race] Re-close the gate on
                     // resign so a later unsolicited chain hand-off (if UIKit
                     // reuses this instance) is refused again until the next real
                     // tap or focus-sync request.
+                    coordinator.isSyncingFocus = true
+                    defer { coordinator.isSyncingFocus = false }
                     tv.allowsFirstResponder = false
                     coordinator.isResigningForSync = true
                     tv.resignFirstResponder()
@@ -2142,9 +2501,16 @@ struct PastableTextView: UIViewRepresentable {
                     // Re-measure after keyboard dismiss so the text view
                     // doesn't retain its keyboard-present height (iOS 16).
                     tv.invalidateIntrinsicContentSize()
-                    coordinator.isSyncingFocus = false
                 }
+                coordinator.pendingFocusWorkItem = work
+                DispatchQueue.main.async(execute: work)
             }
+        } else {
+            _ = coordinator.focusGate.evaluateUpdate(
+                wantsFocus: wantsFocus,
+                hasFocus: hasFocus,
+                requestChanged: requestChanged
+            )
         }
 
         // Sync scroll state back to SwiftUI.
@@ -2220,6 +2586,17 @@ struct PastableTextView: UIViewRepresentable {
         /// not re-focus until that transition completes (cancel restores
         /// focus) or the user focuses the field again.
         var holdFocusForTransition = false
+        /// Monotonic focus-sync arbiter preventing stale `isFocused == true`
+        /// echoes from bouncing third-party IME dismissal back up.
+        var focusGate = ComposerFocusSyncGate()
+        /// Most recently queued async focus/resign task; cancelled on any newer
+        /// update or external resign so stale closures cannot execute.
+        var pendingFocusWorkItem: DispatchWorkItem?
+
+        func cancelPendingFocusSync() {
+            pendingFocusWorkItem?.cancel()
+            pendingFocusWorkItem = nil
+        }
         /// [T-ios-composer-residual-text-33549] When `updateUIView` clears
 
         init(_ parent: PastableTextView) {
@@ -2641,8 +3018,47 @@ struct PastableTextView: UIViewRepresentable {
         }
 
         deinit {
+            pendingFocusWorkItem?.cancel()
             contextHintDebounce?.cancel()
             hintPageTimer?.invalidate()
+            if let voiceOverFocusObserver {
+                NotificationCenter.default.removeObserver(voiceOverFocusObserver)
+            }
+        }
+
+        // MARK: - [FIX-261030-10] VoiceOver focus on chat entry
+
+        /// The chat this composer belongs to (nil for a new chat).
+        var sessionId: String?
+        private var voiceOverFocusObserver: NSObjectProtocol?
+
+        func observeVoiceOverFocusRequests(textView: UITextView) {
+            guard voiceOverFocusObserver == nil else { return }
+            voiceOverFocusObserver = NotificationCenter.default.addObserver(
+                forName: ComposerVoiceOverFocus.requestNotification, object: nil, queue: .main
+            ) { [weak self, weak textView] note in
+                guard let self, let textView,
+                      let requested = note.userInfo?["sessionId"] as? String,
+                      ComposerVoiceOverFocus.matches(requested: requested, own: self.sessionId) else { return }
+                let activation = note.userInfo?["activation"] as? Bool ?? false
+                let delay = activation ? ComposerVoiceOverFocus.activationDelay : ComposerVoiceOverFocus.settleDelay
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak textView] in
+                    // Gone, hidden or off-screen by now (popped, searching):
+                    // leave VoiceOver where it is.
+                    guard let textView, textView.window != nil, !textView.isHidden,
+                          ComposerVoiceOverRuntime.isRunning() else { return }
+                    if activation {
+                        // [FIX-261030-14] Double-tap on the landing strip.
+                        pasteLog.info("[VoiceOver] composer focus from landing strip")
+                        (textView as? PastableUITextView)?.allowsFirstResponder = true
+                        if !textView.isFirstResponder { textView.becomeFirstResponder() }
+                        UIAccessibility.post(notification: .layoutChanged, argument: textView)
+                    } else {
+                        pasteLog.info("[VoiceOver] composer focus on chat entry")
+                        UIAccessibility.post(notification: .screenChanged, argument: textView)
+                    }
+                }
+            }
         }
 
         /// Rotate to a random pool entry on focus gain. Called from
@@ -2761,6 +3177,10 @@ struct PastableTextView: UIViewRepresentable {
         /// `UITextViewDelegate` refines `UIScrollViewDelegate`, so the text
         /// view's existing delegate already receives this — no separate delegate
         /// or KVO observer is needed.
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            (scrollView as? PastableUITextView)?.beginManualReading()
+        }
+
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             guard let tv = scrollView as? PastableUITextView else { return }
             publishAtBottom(tv)
@@ -2791,6 +3211,7 @@ struct PastableTextView: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            (textView as? PastableUITextView)?.endManualReading()
             // [T-ios-composer-input-frozen 2026-05-19] Earlier swallow-flag
             // mechanism (T-ios-composer-residual-text-33549) was removed —
             // it stayed `true` indefinitely on non-IME input paths and
@@ -2824,6 +3245,8 @@ struct PastableTextView: UIViewRepresentable {
             if let label = textView.viewWithTag(999) as? UILabel {
                 label.isHidden = !textView.text.isEmpty
             }
+            // [FEAT-261105-13] Follow the direction of what was just typed.
+            (textView as? PastableUITextView)?.updateContentDirection()
             // Publish caret position for `@`-mention detection. The selectedRange
             // here is in UTF-16 units, which matches NSString offsets used by the
             // view model's mention detector.
@@ -2840,6 +3263,7 @@ struct PastableTextView: UIViewRepresentable {
         func textView(_ textView: UITextView,
                       shouldChangeTextIn range: NSRange,
                       replacementText text: String) -> Bool {
+            (textView as? PastableUITextView)?.endManualReading()
             // [T-text-input-correction-source] Passive capture of
             // select-and-replace edits (the composer analogue of a voice
             // transcript fix). A non-empty replaced range with non-empty new
@@ -2868,10 +3292,21 @@ struct PastableTextView: UIViewRepresentable {
 
         func textViewDidBeginEditing(_ textView: UITextView) {
             pasteLog.debug("[Coordinator] textViewDidBeginEditing isSyncing=\(self.isSyncingFocus)")
+            cancelPendingFocusSync()
+            focusGate.noteFocusAcquired()
             // Focus is back (user tap or restore): no transition hold applies.
             holdFocusForTransition = false
             if !isSyncingFocus {
+                lastRequestedFocus = true
                 parent.isFocused = true
+                // Guard against SwiftUI dropping a synchronous binding write if
+                // UIKit triggered begin-editing during a layout/update pass.
+                DispatchQueue.main.async { [weak self, weak textView] in
+                    guard let self, let textView, textView.isFirstResponder,
+                          !self.isSyncingFocus, !self.parent.isFocused else { return }
+                    self.lastRequestedFocus = true
+                    self.parent.isFocused = true
+                }
             }
             // [T-ios-composer-placeholder-rotation] Focus gain is the sole
             // trigger. Fired here rather than off the `isFocused` binding
@@ -2882,15 +3317,32 @@ struct PastableTextView: UIViewRepresentable {
         }
 
         func textViewDidEndEditing(_ textView: UITextView) {
+            (textView as? PastableUITextView)?.endManualReading()
+            (textView as? PastableUITextView)?.allowsFirstResponder = false
             pasteLog.debug("[Coordinator] textViewDidEndEditing isSyncing=\(self.isSyncingFocus) forSync=\(self.isResigningForSync)")
             // [T-pop-keyboard-flash-home] Any resign the focus sync did not
             // make (SwiftUI on viewWillDisappear, endEditing, another
             // responder) is reported to SwiftUI, even mid-sync: a binding left
             // at true while unfocused made later `inputFocused = true`
             // requests no-ops under the edge-triggered sync.
+            let hadBindingTrue = parent.isFocused
             if !isResigningForSync {
                 if parent.isFocused { parent.isFocused = false }
                 lastRequestedFocus = false
+                cancelPendingFocusSync()
+                focusGate.noteExternalResign(hadBindingTrue: hadBindingTrue)
+                pasteLog.verbose("[FocusGate] external resign hadBindingTrue=\(hadBindingTrue) gen=\(self.focusGate.syncGeneration)")
+                // Symmetric fallback for SwiftUI dropping a synchronous binding
+                // write when UIKit delivers external resign (e.g. third-party
+                // IME `dismissKeyboard()`) inside a safe-area/layout pass.
+                if hadBindingTrue {
+                    DispatchQueue.main.async { [weak self, weak textView] in
+                        guard let self, let textView, !textView.isFirstResponder,
+                              !self.isSyncingFocus, self.parent.isFocused else { return }
+                        self.lastRequestedFocus = false
+                        self.parent.isFocused = false
+                    }
+                }
                 // Resigned because the page is being swiped away: if the swipe
                 // is cancelled the page stays, so give the focus back.
                 let (isLeaving, leaving) = PastableTextView.leavingTransition(of: textView)
@@ -2906,6 +3358,7 @@ struct PastableTextView: UIViewRepresentable {
                     guard context.isCancelled, let self, let textView,
                           textView.window != nil, !textView.isFirstResponder else { return }
                     pasteLog.debug("[Coordinator] swipe cancelled — restoring focus")
+                    self.focusGate.noteProgrammaticRestore()
                     self.lastRequestedFocus = true
                     self.parent.isFocused = true
                     (textView as? PastableUITextView)?.allowsFirstResponder = true
@@ -2919,6 +3372,7 @@ struct PastableTextView: UIViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
+            (textView as? PastableUITextView)?.releaseChangedSelection()
             parent.hasSelection = textView.selectedRange.length > 0
             parent.onCaretChange?(textView.selectedRange.location)
         }

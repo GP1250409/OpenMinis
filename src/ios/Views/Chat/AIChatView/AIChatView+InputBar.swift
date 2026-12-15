@@ -13,7 +13,6 @@
 import AVFoundation
 import AVKit
 import Combine
-import GameController
 import PhotosUI
 import QuickLook
 import QuickLook
@@ -40,6 +39,20 @@ extension AIChatView {
             case .caret(let caret): handleCaretChange(caret); return true
             case .submitAfterVoice: submitAfterVoice(); return true
             case .releaseFocus: inputFocused = false; return true
+            case .send: performSend(); return true
+            case .enqueue: performEnqueue(); return true
+            case .openSoulSettings:
+                // Same handler every `minis://` link in the transcript uses.
+                guard let url = URL(string: "minis://settings/soul") else { return false }
+                _ = handleMinisURLTap(url)
+                return true
+            case .editMessage(let id):
+                vm.editMessage(id)
+                inputFocused = true
+                return true
+            case .compactMessage(let id): compactConfirmMessageId = id; return true
+            case .shareMessage(let id): openSharePicker(selecting: id); return true
+            case .menu(let menuAction): handleMenuAction(menuAction); return true
             }
         }
     }
@@ -94,13 +107,15 @@ extension AIChatView {
             // [T-ios-chat-body-stack-erase] Same as body: erase the composer
             // before its modifier chain so each opaque step copies a pointer,
             // not the whole composer (30 dynamic stack buffers in this closure).
-            AnyView(VStack(spacing: 5) {
+            let cardContent = AnyView(VStack(spacing: 5) {
                 // [T-paste-placeholder] Stashed long pastes referenced by the
                 // draft. Removal also strips the literal from the input text.
                 if !vm.pastedTexts.isEmpty {
                     PastedTextChipRow(pastedTexts: vm.pastedTexts) { id in
                         vm.removePastedText(id: id)
                     }
+                    // [FIX-261026-01] For `composerChromeHeight`.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerPastedRowHeight = $0 }
                 }
                 // Attachment preview chips — 3 per row
                 if !vm.attachments.isEmpty || vm.loadingVideoCount > 0 {
@@ -142,6 +157,8 @@ extension AIChatView {
                         // constant subtracted back out of it.
                         .padding(.horizontal, ComposerGeometry.edgeInset)
                         .padding(.bottom, ComposerGeometry.edgeInset)
+                    // [FIX-261026-01] For `composerChromeHeight`.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerBottomRowHeight = $0 }
                 }
             })
             .contentShape(RoundedRectangle(cornerRadius: composerShapeRadius))
@@ -176,14 +193,34 @@ extension AIChatView {
                     .padding(.trailing, 10)
                 }
             }
-            .modifier(ComposerSurface(cornerRadius: composerShapeRadius))
-            // [T-ios-context-usage-hint] Inner glow along the glass wall.
-            // An overlay ABOVE the material (so the Liquid Glass backdrop
-            // sampler never sees it) that clips itself to the same shape, so
-            // it cannot spill past the outline (see ComposerContextGlow).
-            .overlay {
-                ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal,
-                                    cornerRadius: composerShapeRadius)
+
+            Group {
+                if composerCompactState.isEnabled {
+                    let state = composerCompactState
+                    ComposerBottomAnchoredMorphContainer(
+                        progress: state.isEditingLayout ? 1 : 0,
+                        isEditing: state.isEditingLayout,
+                        enabled: true,
+                        targetMinHeight: state.minHeight,
+                        surface: Color.clear.modifier(ComposerSurface(cornerRadius: composerShapeRadius)),
+                        content: cardContent,
+                        glow: ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal,
+                                                  cornerRadius: composerShapeRadius)
+                    )
+                    .animation(composerCompactMorphAnimation(expanding: state.isEditingLayout),
+                               value: state.isEditingLayout)
+                } else {
+                    cardContent
+                        .modifier(ComposerSurface(cornerRadius: composerShapeRadius))
+                        // [T-ios-context-usage-hint] Inner glow along the glass wall.
+                        // An overlay ABOVE the material (so the Liquid Glass backdrop
+                        // sampler never sees it) that clips itself to the same shape, so
+                        // it cannot spill past the outline (see ComposerContextGlow).
+                        .overlay {
+                            ComposerContextGlow(tier: vm.contextUsage?.tier ?? .normal,
+                                                cornerRadius: composerShapeRadius)
+                        }
+                }
             }
             .frame(maxWidth: maxContentWidth)
             .background(
@@ -389,12 +426,14 @@ extension AIChatView {
                         }
                         // Priority in voice mode: component gestures > collapse/
                         // expand > swipe-to-send. The panel's own drags (collapse/
-                        // expand, delete control) are handled inside the panel; the
-                        // swipe-to-send only engages once the finger has been
-                        // dragged ABOVE the input container (location.y < 0), i.e.
-                        // out toward the message area — making it the lowest
-                        // priority and never colliding with in-panel drags.
-                        if voiceInputActive && value.location.y >= 0 {
+                        // expand, delete control) are handled inside the panel.
+                        // [FIX-261025-25] Swipe-to-send engages above the input
+                        // container, or in the expanded panel once its
+                        // transcript has nothing left to scroll (see
+                        // `voiceSwipeMayEngage`); until then the anchor stays
+                        // clear so the scrolling part is not counted.
+                        if voiceInputActive && !voiceSwipeMayEngage(at: value.location) {
+                            sendSwipeAnchor = nil
                             if sendSwipeProgress != 0 { sendSwipeProgress = 0 }
                             return
                         }
@@ -444,24 +483,13 @@ extension AIChatView {
                             sendSwipeProgress = 0
                             return
                         }
-                        // Voice mode: only a release dragged OUT of the input
-                        // container (toward the message area) sends — in-panel
-                        // drags belong to collapse/expand and the delete control.
-                        //
-                        // [T-voice-scroll-gesture-priority] This location test is
-                        // also what already satisfies "scroll must win over
-                        // swipe-to-send" inside the voice panel's transcript, in
-                        // BOTH the editing and read-only modes: any drag whose
-                        // release lands inside the input container (y >= 0) —
-                        // which is every drag that stays within the transcript
-                        // ScrollView — is rejected here before it can send. So a
-                        // scroll gesture can never be reinterpreted as a send,
-                        // and no separate isScrollable/at-bottom channel needs to
-                        // be plumbed from the panel to this gesture. Send only
-                        // engages once the finger has genuinely left the panel and
-                        // moved up toward the message list, which is exactly the
-                        // required behaviour.
-                        if voiceInputActive && value.location.y >= 0 {
+                        // Voice mode: a release in the panel sends only where
+                        // the drag could engage (`voiceSwipeMayEngage`): above
+                        // the input container, or in the expanded panel with a
+                        // transcript that is short or scrolled to its end. A
+                        // drag that is still scrolling the transcript never
+                        // sends.
+                        if voiceInputActive && !voiceSwipeMayEngage(at: value.location) {
                             if sendSwipeProgress != 0 { sendSwipeProgress = 0 }
                             return
                         }

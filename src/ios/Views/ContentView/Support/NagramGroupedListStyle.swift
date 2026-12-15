@@ -192,9 +192,11 @@ enum NagramGroupedListStyler {
     private static var didInstall = false
     private static var toggleObserver: NSObjectProtocol?
     private static var themeObserver: NSObjectProtocol?
+    private static var chromeSizeObserver: NSObjectProtocol?
 
     nonisolated(unsafe) private static var layerBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var collectionBackupKey: UInt8 = 0
+    nonisolated(unsafe) private static var sectionCountSnapshotKey: UInt8 = 0
     nonisolated(unsafe) private static var insetGroupedFlagKey: UInt8 = 0
     nonisolated(unsafe) private static var sheetCornerBackupKey: UInt8 = 0
     nonisolated(unsafe) private static var searchBarBackupKey: UInt8 = 0
@@ -344,10 +346,26 @@ enum NagramGroupedListStyler {
         }
     }
 
+    private final class RearCorner {
+        weak var layer: CALayer?
+        let original: CGFloat
+        let originalCurve: CALayerCornerCurve
+        var applied: CGFloat
+        init(_ layer: CALayer, target: CGFloat) {
+            self.layer = layer
+            original = layer.cornerRadius
+            originalCurve = layer.cornerCurve
+            applied = target
+        }
+    }
+
     private final class SheetCornerBackup: NSObject {
         let originalRadius: CGFloat?
         let originalAdditionalTopInset: CGFloat
         var didApplyConcentricTopInset: Bool = false
+        var rearCorners: [RearCorner] = []
+        var settled = false
+        var isDismissing = false
 
         init(originalRadius: CGFloat?, originalAdditionalTopInset: CGFloat) {
             self.originalRadius = originalRadius
@@ -450,6 +468,30 @@ enum NagramGroupedListStyler {
             from: UISheetPresentationController.self
         )
         swizzleInstanceMethod(
+            on: UISheetPresentationController.self,
+            original: #selector(UIPresentationController.containerViewDidLayoutSubviews),
+            swizzled: #selector(UISheetPresentationController.nagramGrouped_containerViewDidLayoutSubviews),
+            from: UISheetPresentationController.self
+        )
+        swizzleInstanceMethod(
+            on: UISheetPresentationController.self,
+            original: #selector(UIPresentationController.presentationTransitionDidEnd(_:)),
+            swizzled: #selector(UISheetPresentationController.nagramGrouped_presentationTransitionDidEnd(_:)),
+            from: UISheetPresentationController.self
+        )
+        swizzleInstanceMethod(
+            on: UISheetPresentationController.self,
+            original: #selector(UIPresentationController.dismissalTransitionWillBegin),
+            swizzled: #selector(UISheetPresentationController.nagramGrouped_dismissalTransitionWillBegin),
+            from: UISheetPresentationController.self
+        )
+        swizzleInstanceMethod(
+            on: UISheetPresentationController.self,
+            original: #selector(UIPresentationController.dismissalTransitionDidEnd(_:)),
+            swizzled: #selector(UISheetPresentationController.nagramGrouped_dismissalTransitionDidEnd(_:)),
+            from: UISheetPresentationController.self
+        )
+        swizzleInstanceMethod(
             on: UISearchBar.self,
             original: #selector(UISearchBar.layoutSubviews),
             swizzled: #selector(UISearchBar.nagramGrouped_searchBarLayoutSubviews),
@@ -515,6 +557,17 @@ enum NagramGroupedListStyler {
             queue: .main
         ) { _ in
             MainActor.assumeIsolated {
+                themedSearchCapsuleCache.removeAll()
+                refreshAllActiveCollectionViews(animated: false)
+            }
+        }
+        chromeSizeObserver = NotificationCenter.default.addObserver(
+            forName: LiquidGlassChromeSizeSettings.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                defaultSearchCapsuleCache.removeAll()
                 themedSearchCapsuleCache.removeAll()
                 refreshAllActiveCollectionViews(animated: false)
             }
@@ -621,6 +674,37 @@ enum NagramGroupedListStyler {
                 let updated = compLayout.configuration
                 updated.interSectionSpacing = targetSpacing
                 compLayout.configuration = updated
+            }
+        }
+
+        // When an insetGrouped section expands or collapses dynamically (e.g.
+        // UnifiedModelPicker, AppearanceSettingsView preview), surviving rows
+        // (first/last) may not receive a separate layoutSubviews pass immediately.
+        // Detect per-section item-count changes and re-apply corners on visible cells
+        // in those sections on the same layout pass.
+        let sectionCount = collectionView.numberOfSections
+        var currentCounts: [Int] = []
+        currentCounts.reserveCapacity(sectionCount)
+        for s in 0..<sectionCount {
+            currentCounts.append(collectionView.numberOfItems(inSection: s))
+        }
+        let previousCounts = objc_getAssociatedObject(collectionView, &sectionCountSnapshotKey) as? [Int]
+        if previousCounts != currentCounts {
+            objc_setAssociatedObject(collectionView, &sectionCountSnapshotKey, currentCounts, .OBJC_ASSOCIATION_COPY_NONATOMIC)
+            if let prev = previousCounts {
+                for cell in collectionView.visibleCells {
+                    guard let listCell = cell as? UICollectionViewListCell,
+                          let ip = collectionView.indexPath(for: listCell) else { continue }
+                    let changed = ip.section >= prev.count || prev[ip.section] != currentCounts[ip.section]
+                    if changed, isDataRowListCell(listCell, in: collectionView), isInsetGroupedCell(listCell, in: collectionView),
+                       let spec = resolveCornerSpec(for: listCell, in: collectionView) {
+                        let customView = listCell.backgroundConfiguration?.customView
+                        for bg in resolveCellBackgroundViews(of: listCell) {
+                            applyCornerSpec(spec, toBackgroundView: bg, customView: customView)
+                        }
+                        applyCellLayerIfNativeGrouped(spec, to: listCell)
+                    }
+                }
             }
         }
     }
@@ -747,7 +831,16 @@ enum NagramGroupedListStyler {
         in collectionView: UICollectionView,
         hintIndexPath: IndexPath? = nil
     ) -> NagramGroupedListMetrics.RowCornerSpec? {
-        guard let indexPath = collectionView.indexPath(for: cell) ?? hintIndexPath else {
+        let liveIndexPath = collectionView.indexPath(for: cell)
+        let alreadyStyled = objc_getAssociatedObject(cell, &layerBackupKey) != nil
+        // During animated section collapse, exiting cells detach from the data
+        // source (`liveIndexPath == nil`) while UIKit still calls `apply(_:)` with
+        // their old `hintIndexPath`. Preserve their existing corners instead of
+        // clobbering them with an out-of-bounds 0pt square spec.
+        if liveIndexPath == nil && alreadyStyled {
+            return nil
+        }
+        guard let indexPath = liveIndexPath ?? hintIndexPath else {
             return nil
         }
         let section = indexPath.section
@@ -755,7 +848,13 @@ enum NagramGroupedListStyler {
             return nil
         }
         let rowCount = collectionView.numberOfItems(inSection: section)
+        guard indexPath.item >= 0, indexPath.item < rowCount else {
+            return nil
+        }
         let height = cell.bounds.height
+        if height < 12.0 && alreadyStyled {
+            return nil
+        }
         return NagramGroupedListMetrics.cornerSpec(
             row: indexPath.item,
             rowCount: rowCount,
@@ -822,7 +921,10 @@ enum NagramGroupedListStyler {
         layer.cornerRadius = spec.radius
         layer.cornerCurve = .continuous
         layer.maskedCorners = spec.maskedCorners
-        layer.masksToBounds = spec.clipsToBounds
+        // Keep `masksToBounds = true` on `UICollectionViewListCell` even for middle
+        // rows (`radius == 0`) so dynamically expanding/collapsing rows clip cleanly
+        // to their animating bounds instead of spilling text over neighboring rows.
+        layer.masksToBounds = (view is UICollectionViewListCell) ? true : spec.clipsToBounds
         CATransaction.commit()
         if isAnimatingToggleTransition && abs(previousRadius - spec.radius) > 0.5 {
             let anim = CABasicAnimation(keyPath: "cornerRadius")
@@ -977,7 +1079,7 @@ enum NagramGroupedListStyler {
         return isMarkedInsetGrouped(collectionView)
     }
 
-    // MARK: Global Sheet Corner Radius & Concentric Top Inset (Nagram SheetComponent 38pt)
+    // MARK: Global Sheet Corner Radius & Concentric Top Inset (36pt Concentric with 40pt Capsules)
 
     /// Returns `true` only for app-owned sheets (SwiftUI `PresentationHostingController` /
     /// `UIHostingController` or app-bundle view controllers) so system sheets such as
@@ -993,7 +1095,7 @@ enum NagramGroupedListStyler {
     }
 
     /// Locates a visible `UINavigationController` hosted by a modal sheet so we can
-    /// align its `44pt` top-corner capsules concentrically with the `38pt` sheet corners.
+    /// align its `40pt` top-corner capsules concentrically with the `36pt` sheet corners.
     private static func findVisibleNavigationController(
         in vc: UIViewController,
         depth: Int = 0
@@ -1011,8 +1113,8 @@ enum NagramGroupedListStyler {
     }
 
     /// Aligns all app-owned `UISheetPresentationController` sheets across the app to
-    /// Nagram `SheetComponent.swift` (`topCornerRadius = 38.0`, concentric with
-    /// `44pt` top-corner circular buttons via `additionalSafeAreaInsets.top`) on
+    /// `LiquidGlassSheetMetrics.cornerRadius` (`36.0pt`, concentric with `40pt`
+    /// top-corner circular buttons via `additionalSafeAreaInsets.top`) on
     /// iOS 16–25 when Liquid Glass is enabled. Preserves any sheet that explicitly
     /// set a custom radius `>= 16pt`, and restores both corner radius and safe-area
     /// inset immediately when Liquid Glass is turned OFF.
@@ -1046,8 +1148,8 @@ enum NagramGroupedListStyler {
             sheet.preferredCornerRadius = target
         }
 
-        // Shift navigation-bar sheets down so 44pt top-corner capsules sit at exact
-        // `38 - 22 = 16pt` from the top edge (concentric with the 38pt sheet corners).
+        // Shift navigation-bar sheets down so 40pt top-corner capsules sit at exact
+        // `36 - 20 = 16pt` from the top edge (concentric with the 36pt sheet corners).
         // Skip full-height presentations that already extend under the status bar.
         if let nav = findVisibleNavigationController(in: presentedVC) {
             nav.navigationBar.nagramSuppressesLightModeGlassShadow = true
@@ -1071,7 +1173,257 @@ enum NagramGroupedListStyler {
         }
     }
 
+    // A page sheet rounds the foreground only. Match the *visible* radius
+    // of the UIKit-scaled presenter. Do not mask a window or touch descendants.
+    static func rearRadius(width: CGFloat, rendered: CGFloat, window: CGFloat,
+                           top: CGFloat, frontTop: CGFloat, target: CGFloat) -> CGFloat? {
+        guard width > 0, window > 0, rendered > window * 0.80,
+              rendered < window - 1, top > 0, top < frontTop - 1 else { return nil }
+        let scale = rendered / width
+        guard scale >= 0.80, scale <= 1.001 else { return nil }
+        return target / scale
+    }
+
+    /// Pure decision helper for live-transition rear-corner retargeting:
+    /// returns `true` when an active non-additive `"cornerRadius"` animation is
+    /// still aiming at a different radius (e.g. UIKit's 10pt default) and should
+    /// be retargeted in place while preserving its native `fromValue` and spring
+    /// physics.
+    static func shouldRetargetRearCornerAnimation(
+        existingTo: CGFloat?,
+        modelRadius: CGFloat,
+        target: CGFloat
+    ) -> Bool {
+        if let existingTo {
+            return abs(existingTo - target) > 0.01
+        }
+        return abs(modelRadius - target) > 0.01
+    }
+
+    /// Computes retargeted `(from, to)` values for BOTH non-additive and
+    /// additive (`UIViewPropertyAnimator` / `CASpringAnimation`) `"cornerRadius"`
+    /// animations, preserving the visible starting radius while moving the
+    /// destination directly to `target` with zero snap. Returns `nil` when the
+    /// animation already targets `target`.
+    static func retargetRearCornerAnimationValues(
+        isAdditive: Bool,
+        existingFrom: CGFloat?,
+        existingTo: CGFloat?,
+        modelRadius: CGFloat,
+        presentationRadius: CGFloat?,
+        target: CGFloat
+    ) -> (from: CGFloat, to: CGFloat)? {
+        if isAdditive {
+            let oldToDelta = existingTo ?? 0
+            guard abs((modelRadius + oldToDelta) - target) > 0.01 else { return nil }
+            let startVisible = existingFrom.map { modelRadius + $0 }
+                ?? presentationRadius
+                ?? modelRadius
+            return (from: startVisible - target, to: 0)
+        }
+        guard shouldRetargetRearCornerAnimation(
+            existingTo: existingTo,
+            modelRadius: modelRadius,
+            target: target
+        ) else { return nil }
+        let startVisible = existingFrom ?? presentationRadius ?? modelRadius
+        return (from: startVisible, to: target)
+    }
+
+    /// Pure decision helper for dismissal transitions: if UIKit explicitly seeded
+    /// a dismissal `"cornerRadius"` animation (non-additive or additive) from
+    /// `original` (10pt) instead of our applied concentric radius, patch
+    /// `fromValue` so dismissal smoothly interpolates back to full-screen corners.
+    static func patchedDismissalFromValue(
+        isAdditive: Bool = false,
+        existingFrom: CGFloat?,
+        modelRadius: CGFloat = 0,
+        original: CGFloat,
+        applied: CGFloat
+    ) -> CGFloat? {
+        guard let existingFrom, abs(applied - original) > 0.5 else { return nil }
+        if isAdditive {
+            let startVisible = modelRadius + existingFrom
+            guard abs(startVisible - original) < 0.5 else { return nil }
+            return applied - modelRadius
+        }
+        guard abs(existingFrom - original) < 0.5 else { return nil }
+        return applied
+    }
+
+    static func refreshRearIfSettled(_ sheet: UISheetPresentationController) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup,
+              backup.settled, !backup.isDismissing else { return }
+        syncRear(sheet, preserveAnimation: true)
+    }
+
+    static func beginRearPresentation(_ sheet: UISheetPresentationController) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
+        backup.isDismissing = false
+        backup.settled = true
+        syncRear(sheet, preserveAnimation: true)
+        sheet.presentedViewController.transitionCoordinator?.animate(alongsideTransition: { _ in
+            syncRear(sheet, preserveAnimation: true)
+        }, completion: nil)
+        DispatchQueue.main.async { [weak sheet] in
+            guard let sheet else { return }
+            refreshRearIfSettled(sheet)
+        }
+    }
+
+    static func beginRearDismissal(_ sheet: UISheetPresentationController) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
+        backup.isDismissing = true
+        // Keep the concentric rear radius during dismissal instead of snapping
+        // back to UIKit's 10pt before the sheet slides down; if UIKit seeds a
+        // dismissal animation from 10pt, patch its `fromValue` to our applied
+        // concentric radius so it un-rounds seamlessly.
+        sheet.presentedViewController.transitionCoordinator?.animate(alongsideTransition: { _ in
+            patchDismissalRearAnimations(sheet)
+        }, completion: nil)
+        DispatchQueue.main.async { [weak sheet] in
+            guard let sheet else { return }
+            patchDismissalRearAnimations(sheet)
+        }
+    }
+
+    static func finishRearDismissal(_ sheet: UISheetPresentationController, completed: Bool) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
+        backup.isDismissing = false
+        if completed {
+            settleRear(sheet, visible: false)
+        } else {
+            backup.settled = true
+            syncRear(sheet, preserveAnimation: true)
+        }
+    }
+
+    private static func patchDismissalRearAnimations(_ sheet: UISheetPresentationController) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup,
+              backup.isDismissing else { return }
+        for entry in backup.rearCorners {
+            guard let layer = entry.layer, let keys = layer.animationKeys() else { continue }
+            for key in keys {
+                guard let anim = layer.animation(forKey: key) as? CABasicAnimation,
+                      anim.keyPath == "cornerRadius",
+                      let fromNum = anim.fromValue as? NSNumber,
+                      let patchedFrom = patchedDismissalFromValue(
+                        isAdditive: anim.isAdditive,
+                        existingFrom: CGFloat(fromNum.doubleValue),
+                        modelRadius: layer.cornerRadius,
+                        original: entry.original,
+                        applied: entry.applied
+                      ),
+                      let copy = anim.copy() as? CABasicAnimation else { continue }
+                copy.fromValue = patchedFrom
+                layer.add(copy, forKey: key)
+            }
+        }
+    }
+
+    private static func applyRearCornerRadius(
+        _ target: CGFloat,
+        to layer: CALayer,
+        preserveAnimation: Bool
+    ) {
+        var retargeted = false
+        if preserveAnimation, let keys = layer.animationKeys() {
+            for key in keys {
+                guard let anim = layer.animation(forKey: key) as? CABasicAnimation,
+                      anim.keyPath == "cornerRadius" else { continue }
+                let existingFrom = (anim.fromValue as? NSNumber).map { CGFloat($0.doubleValue) }
+                let existingTo = (anim.toValue as? NSNumber).map { CGFloat($0.doubleValue) }
+                guard let retargetedValues = retargetRearCornerAnimationValues(
+                    isAdditive: anim.isAdditive,
+                    existingFrom: existingFrom,
+                    existingTo: existingTo,
+                    modelRadius: layer.cornerRadius,
+                    presentationRadius: layer.presentation()?.cornerRadius,
+                    target: target
+                ), let copy = anim.copy() as? CABasicAnimation else {
+                    retargeted = true
+                    continue
+                }
+                copy.fromValue = retargetedValues.from
+                copy.toValue = retargetedValues.to
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.cornerRadius = target
+                layer.cornerCurve = .continuous
+                CATransaction.commit()
+                layer.add(copy, forKey: key)
+                retargeted = true
+            }
+        }
+        guard !retargeted else { return }
+        if abs(layer.cornerRadius - target) > 0.01 || layer.cornerCurve != .continuous {
+            if preserveAnimation && UIView.inheritedAnimationDuration > 0 {
+                layer.cornerCurve = .continuous
+                layer.cornerRadius = target
+            } else {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.cornerRadius = target
+                layer.cornerCurve = .continuous
+                CATransaction.commit()
+            }
+        }
+    }
+
+    private static func syncRear(_ sheet: UISheetPresentationController, preserveAnimation: Bool) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
+        guard LiquidGlassLegacySettings.isEnabledNow,
+              UIDevice.current.userInterfaceIdiom == .phone,
+              let front = sheet.presentedView, let window = front.window,
+              let rear = sheet.presentingViewController.viewIfLoaded, rear.window === window,
+              !backup.isDismissing,
+              !sheet.presentedViewController.isBeingDismissed else { return }
+        let frontFrame = front.convert(front.bounds, to: window)
+        guard frontFrame.width >= window.bounds.width - 2 else { return }
+        var cursor: UIView? = rear
+        while let v = cursor, v !== window, v !== sheet.containerView {
+            cursor = v.superview
+            let layer = v.layer
+            guard layer.cornerRadius > 0, layer.masksToBounds,
+                  layer.maskedCorners.contains(.layerMinXMinYCorner),
+                  layer.maskedCorners.contains(.layerMaxXMinYCorner) else { continue }
+            let frame = v.convert(v.bounds, to: window)
+            guard abs(frame.midX - window.bounds.midX) < 2,
+                  frame.height > window.bounds.height * 0.7,
+                  let r = rearRadius(width: v.bounds.width, rendered: frame.width,
+                    window: window.bounds.width, top: frame.minY, frontTop: frontFrame.minY,
+                    target: LiquidGlassSheetMetrics.cornerRadius) else { continue }
+            if let entry = backup.rearCorners.first(where: { $0.layer === layer }) {
+                entry.applied = r
+            } else {
+                backup.rearCorners.append(RearCorner(layer, target: r))
+            }
+            applyRearCornerRadius(r, to: layer, preserveAnimation: preserveAnimation)
+        }
+    }
+
+    static func settleRear(_ sheet: UISheetPresentationController, visible: Bool) {
+        guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else { return }
+        backup.settled = visible
+        if !visible {
+            backup.isDismissing = false
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            for entry in backup.rearCorners {
+                if let layer = entry.layer, abs(layer.cornerRadius - entry.applied) < 0.01 {
+                    layer.cornerRadius = entry.original
+                    layer.cornerCurve = entry.originalCurve
+                }
+            }
+            backup.rearCorners.removeAll()
+            return
+        }
+        syncRear(sheet, preserveAnimation: false)
+    }
+
     private static func restoreSheetPresentationIfNeeded(_ sheet: UISheetPresentationController) {
+        settleRear(sheet, visible: false)
         guard let backup = objc_getAssociatedObject(sheet, &sheetCornerBackupKey) as? SheetCornerBackup else {
             return
         }
@@ -1094,6 +1446,7 @@ enum NagramGroupedListStyler {
             if let sheet = vc.sheetPresentationController {
                 if enabled {
                     styleSheetPresentationIfNeeded(sheet)
+                    settleRear(sheet, visible: true)
                 } else {
                     restoreSheetPresentationIfNeeded(sheet)
                 }
@@ -1130,8 +1483,8 @@ enum NagramGroupedListStyler {
     /// pill never crowds `<`, sort, or `+` circles even inside UIKit's 52pt
     /// `_UINavigationBarSearchContainer`), `+6pt` search loupe leading inset
     /// (~14–16pt from left rim), and `8pt` gap before the `44×44pt` `×` glass pill.
-    static let searchFieldTargetHeight: CGFloat = 44.0
-    static let searchFieldCornerRadius: CGFloat = 22.0
+    static var searchFieldTargetHeight: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }
+    static var searchFieldCornerRadius: CGFloat { searchFieldTargetHeight * 0.5 }
     static let searchBarTopCapsuleGap: CGFloat = 14.0
     /// Extra `contentInset.top` applied to `.searchable` SwiftUI lists so the
     /// `6pt` bottom overhang of our `44pt` pill inside UIKit's `52pt` search
@@ -1146,7 +1499,7 @@ enum NagramGroupedListStyler {
     static let searchIconHorizontalOffset: CGFloat = 6.0
     static let searchTextHorizontalOffset: CGFloat = 4.0
     static let searchClearHorizontalOffset: CGFloat = -4.0
-    static let searchCancelCapsuleDiameter: CGFloat = 44.0
+    static var searchCancelCapsuleDiameter: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }
     static let searchCancelGap: CGFloat = 8.0
     private static var isStylingSearchBar = false
 
@@ -1159,15 +1512,21 @@ enum NagramGroupedListStyler {
         }
     }
 
-    private static let lightSearchCapsuleImage: UIImage = makeSearchCapsuleImage(isDark: false, fillOverride: nil, strokeOverride: nil)
-    private static let darkSearchCapsuleImage: UIImage = makeSearchCapsuleImage(isDark: true, fillOverride: nil, strokeOverride: nil)
+    private static var defaultSearchCapsuleCache: [String: UIImage] = [:]
     private static var themedSearchCapsuleCache: [String: UIImage] = [:]
 
     private static func resolvedSearchCapsuleImage(isDark: Bool, themeRevision: String) -> UIImage {
+        let sizeTag = LiquidGlassChromeSizeSettings.isCompact40ptNow ? "40" : "44"
         guard NagramOpticsThemeBridge.isCustomThemeActive(), !themeRevision.isEmpty else {
-            return isDark ? darkSearchCapsuleImage : lightSearchCapsuleImage
+            let key = "\(sizeTag)|\(isDark ? "d" : "l")"
+            if let hit = defaultSearchCapsuleCache[key] {
+                return hit
+            }
+            let built = makeSearchCapsuleImage(isDark: isDark, fillOverride: nil, strokeOverride: nil)
+            defaultSearchCapsuleCache[key] = built
+            return built
         }
-        let cacheKey = "\(themeRevision)|\(isDark ? "d" : "l")"
+        let cacheKey = "\(sizeTag)|\(themeRevision)|\(isDark ? "d" : "l")"
         if let hit = themedSearchCapsuleCache[cacheKey] {
             return hit
         }
@@ -1522,7 +1881,7 @@ enum NagramGroupedListStyler {
         if original { return true }
         if #available(iOS 26.0, *) { return false }
         guard LiquidGlassLegacySettings.isEnabledNow else { return false }
-        guard !searchBar.isHidden, searchBar.alpha > 0.05, searchBar.bounds.height >= 44.0 else {
+        guard !searchBar.isHidden, searchBar.alpha > 0.05, searchBar.bounds.height >= 40.0 else {
             return false
         }
         let fieldRect = searchBar.searchTextField.convert(searchBar.searchTextField.bounds, to: searchBar)
@@ -1695,7 +2054,7 @@ enum NagramGroupedListStyler {
                           !contentView.isHidden,
                           contentView.alpha > 0.05,
                           contentView.frame.height > 1.0 {
-                    let capsuleBottomInNavBar = contentView.frame.midY + 22.0
+                    let capsuleBottomInNavBar = contentView.frame.midY + LiquidGlassNavBarMetrics.toolbarCapsuleDiameter * 0.5
                     let capsuleBottomInSearchBar = searchBar.convert(
                         CGPoint(x: 0, y: capsuleBottomInNavBar),
                         from: navBar
@@ -2126,11 +2485,33 @@ private extension UISheetPresentationController {
     @objc func nagramGrouped_presentationTransitionWillBegin() {
         NagramGroupedListStyler.styleSheetPresentationIfNeeded(self)
         self.nagramGrouped_presentationTransitionWillBegin()
+        NagramGroupedListStyler.beginRearPresentation(self)
     }
 
     @objc func nagramGrouped_containerViewWillLayoutSubviews() {
         NagramGroupedListStyler.styleSheetPresentationIfNeeded(self)
         self.nagramGrouped_containerViewWillLayoutSubviews()
+        NagramGroupedListStyler.refreshRearIfSettled(self)
+    }
+
+    @objc func nagramGrouped_containerViewDidLayoutSubviews() {
+        self.nagramGrouped_containerViewDidLayoutSubviews()
+        NagramGroupedListStyler.refreshRearIfSettled(self)
+    }
+
+    @objc func nagramGrouped_presentationTransitionDidEnd(_ completed: Bool) {
+        self.nagramGrouped_presentationTransitionDidEnd(completed)
+        NagramGroupedListStyler.settleRear(self, visible: completed)
+    }
+
+    @objc func nagramGrouped_dismissalTransitionWillBegin() {
+        self.nagramGrouped_dismissalTransitionWillBegin()
+        NagramGroupedListStyler.beginRearDismissal(self)
+    }
+
+    @objc func nagramGrouped_dismissalTransitionDidEnd(_ completed: Bool) {
+        self.nagramGrouped_dismissalTransitionDidEnd(completed)
+        NagramGroupedListStyler.finishRearDismissal(self, completed: completed)
     }
 }
 

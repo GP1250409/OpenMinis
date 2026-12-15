@@ -106,6 +106,13 @@ import Foundation
 /// folds. Without it a live run would open again the moment the model
 /// followed a remark with another call (the remark turns into a note right
 /// then), and close again once that call finished.
+///
+/// [FEAT-261105-06] The reply rule and the soft end hold only while the turn
+/// runs (`turnEnded == false`). Once the turn is over, every run of at least
+/// `minimumToolCount` finished tools folds whole, whatever ends it: reply
+/// text, a barrier (sub agent call, user_ask, info row), an unfinished or
+/// cancelled call, or the end of the message. A long turn interleaved with
+/// sub agent calls used to leave every run before a sub agent card unfolded.
 enum ToolFoldPlanner {
     /// The minimum number of tool blocks in a run before it folds.
     /// [T-fold-all-process] 1: a single call between two replies is process
@@ -144,6 +151,7 @@ enum ToolFoldPlanner {
         /// Always visible and ends a run WITHOUT folding it: info rows and sub
         /// agent delegations.
         case barrier
+        case orphan
         /// [T-fold-open-card] A card for the user that has NOT landed yet: a
         /// `show_ui` that is still streaming / running (or never got a status).
         /// It is never a member and it closes the run before it, exactly like
@@ -294,6 +302,15 @@ enum ToolFoldPlanner {
                                 runningCount: running,
                                 isLive: false))
         }
+        /// The run was cut without a reply. [FEAT-261105-06] After the turn
+        /// the whole run folds; while it runs, only up to the soft end.
+        func closeCut() {
+            guard ended, endFolding, let s = start, foldsAtClose() else {
+                if endFolding { closeAtSoftEnd() }
+                return
+            }
+            closeAtCard(from: s)
+        }
 
         for (i, block) in blocks.enumerated() {
             switch block {
@@ -319,18 +336,14 @@ enum ToolFoldPlanner {
                 if foldsHere, let s = start, foldsAtClose() { closeAtCard(from: s) }
                 reset()
             case .barrier:
-                // A row that stays always visible (info banner, delegation, or
-                // a streaming show_ui before it validates) cuts the run without
-                // folding what has not yet reached a soft end.
-                // [T-fold-card-boundary] A CARD closes the run before it instead.
-                closeAtSoftEnd()
+                closeCut()
+                reset()
+            // [FIX-261030-11 F4] On reload a cancelled call might never have run.
+            case .orphan:
+                closeCut()
                 reset()
             case .tool(.unfinished) where !liveFolding:
-                // [T-fold-two-switches] "Fold while replying" off: a call that
-                // can still make progress cuts the run exactly as it did before
-                // live folding existed — the capsules stay open while the tool
-                // runs, and what a note already closed still folds.
-                closeAtSoftEnd()
+                closeCut()
                 reset()
             case .tool(let outcome):
                 // [T-fold-all-process] [T-fold-live-process] Any tool call
@@ -448,7 +461,7 @@ enum ToolFoldPlanner {
                                 visibleGaps: gaps(s, lastBlock()),
                                 runningCount: running,
                                 isLive: !ended))
-        } else if tailFolds || !ended {
+        } else if endFolding && (tailFolds || !ended) {
             closeAtSoftEnd()
         }
         return groups
@@ -585,6 +598,18 @@ enum ToolFoldPlanner {
         return horizon
     }
 
+    /// [FIX-261030-11] The same, never below `resumedFloor`: the number of
+    /// blocks the message already had in the store when this loop resumed it
+    /// (0 for a loop that did not resume one). That content is finished and
+    /// was planned whole before; the separator for it is kept by block id, and
+    /// a resume after a crash rebuilds the message from the store with new
+    /// block ids, so it no longer matched - the horizon fell to 0 and the
+    /// whole message unfolded. The count does not depend on the ids. Capped at
+    /// the blocks the message has.
+    static func foldHorizon<ID: Hashable>(blockIds: [ID], separators: Set<ID>, resumedFloor: Int) -> Int {
+        max(foldHorizon(blockIds: blockIds, separators: separators), min(max(0, resumedFloor), blockIds.count))
+    }
+
     /// [T-fold-browse-hold] Whether a run that is due to fold is held back
     /// for now because folding it would move what the user is reading: only
     /// while they are scrolled up (`browsing`), never for a run already folded
@@ -614,6 +639,7 @@ extension ToolFoldPlanner {
 
     /// The planner's view of a live block.
     static func input(for block: AssistantBlock) -> Input {
+        if block.restoredWithoutToolResult { return .orphan }
         switch block.kind {
         case .text:
             // Stops at the first visible character: this runs for every text
@@ -689,14 +715,16 @@ extension ToolFoldPlanner {
     /// or — [T-fold-all-process] for a run with no call at all — one
     /// "Thinking process" row.
     struct FoldedRun: Equatable {
-        /// Expanded-state key: the first TOOL's provider `toolUseId`, which
-        /// survives a session reload (block ids are regenerated on every
-        /// load); its block id when there is none. [T-fold-lead-thinking]
-        /// The first TOOL, not the first block: the run may open on a
-        /// thinking block, which has neither. [T-fold-all-process] A run of
-        /// thinking only has no provider id anywhere, so it keys on its first
-        /// block and comes back CLOSED after a reload — the same direction the
-        /// row starts in, never a fold that reopens on its own.
+        /// Expanded-state key: the first TOOL's name and normalized input
+        /// (`callIdentity`), numbered by how often that identity already led
+        /// a run earlier in the conversation ("#2", "#3"…). It survives a
+        /// session reload (block ids are regenerated on every load) and - the
+        /// reason it is not the provider's `toolUseId` any more
+        /// [FIX-261030-11 F4] - a re-run that sends the same call under a new
+        /// id: the group the user opened stays open instead of closing, and a
+        /// second group for the same call is told apart by its number.
+        /// [T-fold-lead-thinking] The first TOOL, not the first block: the run
+        /// may open on a thinking block. Its block id when there is no tool.
         let key: String
         /// The first folded block (a thinking block when lead thinking folds).
         let firstBlockId: UUID
@@ -735,11 +763,28 @@ extension ToolFoldPlanner {
     static func foldedRuns(in blocks: [AssistantBlock], ended: Bool,
                            liveFolding: Bool = true, endFolding: Bool = true,
                            liveVisibleCount: Int = 0) -> [FoldedRun] {
+        var occurrences: [String: Int] = [:]
+        return foldedRuns(in: blocks, ended: ended, occurrences: &occurrences,
+                          liveFolding: liveFolding, endFolding: endFolding, liveVisibleCount: liveVisibleCount)
+    }
+
+    static func foldedRuns(in blocks: [AssistantBlock], ended: Bool, occurrences: inout [String: Int],
+                           liveFolding: Bool = true, endFolding: Bool = true,
+                           liveVisibleCount: Int = 0) -> [FoldedRun] {
         plan(inputs(for: blocks), enabled: true, ended: ended,
              liveFolding: liveFolding, endFolding: endFolding,
              liveVisibleCount: liveVisibleCount).map { group in
             let members = blocks[group.range]
-            let firstTool = members.first { $0.toolUseId != nil } ?? members[members.startIndex]
+            let firstTool = members.first { $0.toolUseId != nil || $0.toolInputArgs != nil }
+            let identity = firstTool.map { callIdentity(kind: $0.kind, inputJSON: $0.toolInputArgs) }
+            let key: String
+            if let identity {
+                let n = (occurrences[identity] ?? 0) + 1
+                occurrences[identity] = n
+                key = foldKey(identity: identity, occurrence: n)
+            } else {
+                key = members[members.startIndex].id.uuidString
+            }
             let durations = members.compactMap(\.toolDuration)
             // [T-fold-lead-gap] The gaps keep their rows; the fold row anchors
             // on the first block that is really hidden behind it.
@@ -748,7 +793,7 @@ extension ToolFoldPlanner {
             // is what moves into the row).
             let anchor = group.visibleGaps.last.map { min($0 + 1, group.range.upperBound) }
                 ?? group.range.lowerBound
-            return FoldedRun(key: firstTool.toolUseId ?? firstTool.id.uuidString,
+            return FoldedRun(key: key,
                              firstBlockId: members[members.startIndex].id,
                              anchorBlockId: blocks[anchor].id,
                              visibleIds: group.visibleGaps.filter { group.range.contains($0) }.map { blocks[$0].id },
@@ -758,13 +803,68 @@ extension ToolFoldPlanner {
         }
     }
 
-    /// [T-fold-live-process] Plan all current blocks even while the task is
-    /// still running so active tools and thinking fold live instead of stopping
-    /// at the previous reply separator.
+    /// [FIX-261030-11 F4] "shell:<16 hex>": the tool and a hash of its input
+    /// with object keys sorted, so the live call (args serialized in any key
+    /// order) and the reloaded one (the stored string) agree.
+    static func callIdentity(kind: AssistantBlockKind, inputJSON: String?) -> String {
+        "\(toolName(kind)):\(normalizedInputHash(inputJSON))"
+    }
+
+    static func toolName(_ kind: AssistantBlockKind) -> String {
+        switch kind {
+        case .shellTool: return "shell"
+        case .fileReadTool: return "file_read"
+        case .fileWriteTool: return "file_write"
+        case .fileEditTool: return "file_edit"
+        case .browserTool: return "browser"
+        case .readImageTool: return "read_image"
+        case .memoryTool: return "memory"
+        case .delegateTool: return "delegate"
+        case .userAskTool: return "user_ask"
+        case .genuiTool: return "show_ui"
+        case .text: return "text"
+        case .thinking: return "thinking"
+        case .info: return "info"
+        }
+    }
+}
+
+// BEGIN ToolFoldKey
+extension ToolFoldPlanner {
+    /// The identity, then "#n" from the second run on.
+    static func foldKey(identity: String, occurrence: Int) -> String {
+        occurrence <= 1 ? identity : "\(identity)#\(occurrence)"
+    }
+
+    /// 64-bit FNV-1a of the input, as JSON with sorted keys when it parses
+    /// (the raw text otherwise), in 16 hex digits. Stable across launches,
+    /// unlike Hasher.
+    static func normalizedInputHash(_ inputJSON: String?) -> String {
+        let raw = inputJSON ?? ""
+        var text = raw
+        if let data = raw.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+           let sorted = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .fragmentsAllowed]),
+           let s = String(data: sorted, encoding: .utf8) {
+            text = s
+        }
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in text.utf8 { h ^= UInt64(b); h = h &* 0x100000001b3 }
+        let hex = String(h, radix: 16)
+        return String(repeating: "0", count: max(0, 16 - hex.count)) + hex
+    }
+}
+// END ToolFoldKey
+
+extension ToolFoldPlanner {
+
+    /// [T-fold-at-request-end] How many of `message`'s leading blocks may be
+    /// planned now: all of them, unless it is the message the running loop is
+    /// writing into — then only through its latest fold separator.
     @MainActor
     static func foldHorizon(for message: ChatMessage, runningMessageId: UUID?,
                             separators: [UUID: Set<UUID>],
-                            liveFolding: Bool = true) -> Int {
+                            resumedFloor: [UUID: Int] = [:], liveFolding: Bool = true) -> Int {
         // [T-fold-two-switches] "Fold while replying" off: the running message
         // is planned again the way `7d8cea3` did — through the last request that
         // ended with a real reply (a fold separator) and the settled cards after
@@ -775,26 +875,20 @@ extension ToolFoldPlanner {
         // [T-fold-card-boundary] The cards already on screen may be planned
         // through (see the generic rule above).
         let cards = Set(message.blocks.filter(isCard).map(\.id))
-        return foldHorizon(blockIds: message.blocks.map(\.id),
-                           separators: separators[message.id] ?? [],
-                           isCard: { cards.contains($0) })
+        let ids = message.blocks.map(\.id)
+        let bound = foldHorizon(blockIds: ids, separators: separators[message.id] ?? [],
+                                resumedFloor: resumedFloor[message.id] ?? 0)
+        var horizon = bound
+        while horizon < ids.count, cards.contains(ids[horizon]) { horizon += 1 }
+        return horizon
     }
 
-    // MARK: Two independent switches [T-fold-two-switches]
-    //
-    // The user asked for two separate booleans, NOT a master switch with a
-    // conditional child:
-    //   - `settingsKey`     "fold tools after the reply" (the original key,
-    //                       default OFF — same meaning as before: the calls of
-    //                       a finished reply become one row).
-    //   - `liveSettingsKey` "fold tools while replying" (default OFF): the run
-    //                       that is still growing folds too.
-    // The four combinations are the product: off/off expands everything,
-    // off/on is the pre-live behavior, on/on is live folding, and on/off folds
-    // while the model works and expands again once its reply lands.
-
-    /// Settings key for "fold tools after the reply". Off unless the user turns it on.
+    /// Default ON for an unset preference. A stored false is authoritative.
     static let settingsKey = "chat.foldConsecutiveTools"
+    /// [PAR-261022-04] ON unless the user turned it off, as on Windows and
+    /// Android. MinisApp registers this as the UserDefaults default; every
+    /// read site falls back to the same value.
+    static let defaultValue = true
 
     /// [T-fold-two-switches] Settings key for "fold tools while replying".
     static let liveSettingsKey = "chat.foldToolsWhileReplying"
@@ -807,7 +901,7 @@ extension ToolFoldPlanner {
 
     /// "Fold after the reply": a run a reply or a card closed becomes one row.
     static var isEndFoldingEnabled: Bool {
-        (UserDefaults.standard.object(forKey: settingsKey) as? Bool) ?? false
+        (UserDefaults.standard.object(forKey: settingsKey) as? Bool) ?? defaultValue
     }
 
     /// "Fold while replying": the run still growing at the tail folds too.

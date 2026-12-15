@@ -60,6 +60,7 @@ def check_wiring_contracts():
     env_vars = read('Views/Settings/EnvironmentVariablesView.swift')
     helper_settings = read('Views/Settings/HelperSettingsView.swift')
     provider_instances = read('Views/Providers/ProviderInstancesView.swift')
+    provider_row_cache = read('Providers/ProviderRowCredentialCache.swift')
     delete_sheet = read('Views/ContentView/Sheets/DeleteConfirmSheet.swift')
     export_sheet = read('Views/ContentView/Sheets/ExportPreviewSheet.swift')
     selection_toolbar = read('Views/ContentView/ContentView+SelectionToolbar.swift')
@@ -85,7 +86,7 @@ def check_wiring_contracts():
     minis_media = read('Views/Chat/MinisMediaViews.swift')
     web_preview = read('Views/Chat/WebPreviewSheet.swift')
     table_att = read('Views/Chat/Markdown/Attachments/Table/TableAttachment.swift')
-    minis_toast = read('Views/Chat/Markdown/Support/MinisToast.swift')
+    minis_toast = read('Shared/Platform/MinisToast.swift')
     nav_title = read('Views/Chat/AIChatView/AIChatView+NavigationTitle.swift')
     composer_surface = read('Views/Chat/AIChatView/Composer/ComposerSurface.swift')
     toolbar_host = read('Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift')
@@ -146,12 +147,15 @@ def check_wiring_contracts():
          'MinisApp installs NagramOpticsThemeBridge on launch'),
         # 2. Seamless wallpaper & edge feathering (Option A Nagram proportions)
         ('ChatWallpaperBackdropView()' in ai_chat, 'AIChatView mounts ChatWallpaperBackdropView'),
-        ('NagramChatEdgeEffect' in nav_mod and 'edge: .top' in nav_mod and 'chatCapsuleHeight + 40' in nav_mod,
-         'NavBarModifiers uses NagramChatEdgeEffect(.top) with Option A veilHeight (topSafeArea + 84)'),
-        ('b.height - 24.0' in optics and 'maxBlurRadius: CGFloat = 1.0' in optics and 'vb.maxBlurRadius = 1.0' in optics,
-         'NagramEdgeEffectUIView uses Option A blurHeight (height - 24) and maxBlurRadius = 1.0'),
-        ('reduce ? 0.96 : 0.75' in optics and '(edge == .top) ? 0.85 : 0.94' in optics,
-         'NagramEdgeEffectUIView uses Option A top alphas (0.75 wallpaper / 0.85 solid)'),
+        ('NagramChatEdgeEffect' in nav_mod and 'edge: .top' in nav_mod and 'chatCapsuleHeight + 40' in nav_mod
+         and 'trimsBlurFeather: false' in nav_mod and 'topChromeHeight' in nav_mod and 'max(100.0,' in nav_mod,
+         'NavBarModifiers uses NagramChatEdgeEffect(.top) with full 80pt blur feather, dynamic topChromeHeight banner extension, and 36pt base extension below capsule row'),
+        ('b.height - 24.0' in optics and 'maxBlurRadius: CGFloat = 1.0' in optics and 'vb.maxBlurRadius = 1.0' in optics
+         and 'trimsBlurFeather' in optics,
+         'NagramEdgeEffectUIView uses Option A blurHeight (height - 24), maxBlurRadius = 1.0, and supports full 80pt chat blur feather'),
+        ('isCustomImageWallpaper()' in optics and '0.70 : 0.75' in optics and '(edge == .top) ? 0.85 : 0.94' in optics
+         and 'isCustomImageWallpaper' in wallpaper,
+         'NagramEdgeEffectUIView uses Nagram top alphas (0.70 image / 0.75 preset wallpaper / 0.85 solid)'),
         ('NagramChatEdgeEffect' in input_bar and 'edge: .bottom' in input_bar,
          'AIChatView+InputBar uses NagramChatEdgeEffect(.bottom)'),
         ('NagramEdgeEffectUIView' in sidebar_chrome and 'fallbackPageBackground()' in optics and 'band + 24' in sidebar_chrome,
@@ -239,33 +243,35 @@ def check_wiring_contracts():
          'SettingsSheet uses NagramSettingsChrome and 29pt NagramSettingsIconBadge for all rows'),
         ('badgeSize: CGFloat = 29.0' in settings_chrome
          and 'badgeCornerRadius: CGFloat = 7.5' in settings_chrome
-         and 'backCapsuleDiameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter' in settings_chrome
+         and 'backCapsuleDiameter: CGFloat { LiquidGlassNavBarMetrics.toolbarCapsuleDiameter }' in settings_chrome
          and 'NagramSettingsBackCapsuleButton' in settings_chrome
          and 'NagramSettingsPopGestureDelegate' in settings_chrome
          and 'NagramEdgeEffectUIView' in settings_chrome
          and 'findDescendantNavigationController' in settings_chrome
          and 'compactScrollEdgeAppearance' in settings_chrome
          and 'UICollectionViewListCell' not in settings_chrome,
-         'NagramSettingsChrome defines 29pt icon badges, unified 44pt < glass back capsule, swipe-back preservation, and descendant-safe feathered top nav bar'),
+         'NagramSettingsChrome defines 29pt icon badges, unified 44pt/40pt < glass back capsule, swipe-back preservation, and descendant-safe feathered top nav bar'),
         ('ToolbarItem(placement: .topBarLeading)' not in provider_instances
          and 'EditButton()' not in provider_instances
          and '.environment(\\.editMode, $editMode)' in provider_instances
          and 'LiquidGlassNavBarPillChrome()' in provider_instances
          and 'LiquidGlassNavBarIconChrome()' in provider_instances,
          'ProviderInstancesView keeps leading edge exclusively for < back capsule and places Edit pill beside trailing + circle'),
-        # 10. Nagram 1:1 capsule sizing (44pt), modal sheet 38pt corner radius, 50pt CTA pills & 48pt floating action circles
-        ('var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter' in surface
+        # 10. Unified capsule sizing (default 44pt / compact 40pt), modal sheet 38pt/36pt concentric corner radius, 50pt CTA pills & 48pt floating action circles
+        ('enum LiquidGlassChromeSizeSettings' in surface
+         and 'defaultsKey = "compact40ptChromeEnabled"' in surface
+         and 'var diameter: CGFloat? = nil' in surface
          and '.frame(height: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter)' in surface
          and 'enum LiquidGlassSheetMetrics' in surface
-         and 'static let cornerRadius: CGFloat = 38.0' in surface
+         and 'static var cornerRadius: CGFloat { LiquidGlassChromeSizeSettings.sheetCornerRadius }' in surface
          and 'static let ctaHeight: CGFloat = 50.0' in surface
          and 'static let actionCircleDiameter: CGFloat = 48.0' in surface,
-         'LiquidGlassSurface aligns nav bar icon/text capsules to 44pt and defines Nagram 38pt sheet corner, 50pt CTA pill, and 48pt action circle metrics'),
+         'LiquidGlassSurface aligns nav bar icon/text capsules to 44pt/40pt and defines 38pt/36pt concentric sheet corner, 50pt CTA pill, and 48pt action circle metrics'),
         ('.presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)' in surface
          and 'sheet.preferredCornerRadius = LiquidGlassSheetMetrics.cornerRadius' in surface
          and 'styleSheetPresentationIfNeeded' in grouped_list
          and 'nagramGrouped_presentationTransitionWillBegin' in grouped_list,
-         'LiquidGlassSheetChrome and NagramGroupedListStyler enforce Nagram 38pt concentric corner radius across modal sheets'),
+         'LiquidGlassSheetChrome and NagramGroupedListStyler enforce 36pt concentric corner radius across modal sheets'),
         ('LiquidGlassProminentPillButtonStyle(tint: .red)' in delete_sheet
          and 'LiquidGlassSecondaryPillButtonStyle()' in delete_sheet
          and 'LiquidGlassFloatingActionCircle(' in selection_toolbar
@@ -362,11 +368,11 @@ def check_wiring_contracts():
          and 'ChatColors.onTint' in offload_dialog
          and 'ChatColors.primaryText' in move_sheet,
          'Back capsule chevron, ChatToolbarHost menu buttons, OffloadPermissionDialog, and MoveToSessionSheet stay in sync with active ChatTheme'),
-        # 13. Concentric 38pt modal sheets, clipped-shadow fix, double-back guard, unified nav chrome & browser progress bar
+        # 13. Concentric 36pt modal sheets, clipped-shadow fix, double-back guard, unified nav chrome & browser progress bar
         ('concentricTopInset(forNavBarHeight' in surface
          and 'additionalSafeAreaInsets.top' in grouped_list
          and 'didApplyConcentricTopInset' in grouped_list,
-         'Modal sheets compute and apply concentric 38pt top inset (38 - 22 = 16pt) with clean glass-OFF restoration'),
+         'Modal sheets compute and apply concentric 36pt top inset (36 - 20 = 16pt) with clean glass-OFF restoration'),
         ('nagramSuppressesLightModeGlassShadow' in optics
          and 'unclipNavigationBarAncestorsIfNeeded' in optics
          and 'suppressesShadowInLightMode' in optics
@@ -420,8 +426,8 @@ def check_wiring_contracts():
          and 'styleSearchBarIfNeeded' in grouped_list
          and 'styleSearchTextFieldIfNeeded' in grouped_list
          and 'restoreSearchBarIfNeeded' in grouped_list
-         and 'searchFieldTargetHeight: CGFloat = 44.0' in grouped_list
-         and 'searchFieldCornerRadius: CGFloat = 22.0' in grouped_list
+         and 'searchFieldTargetHeight: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }' in grouped_list
+         and 'searchFieldCornerRadius: CGFloat { searchFieldTargetHeight * 0.5 }' in grouped_list
          and 'searchBarTopCapsuleGap: CGFloat = 14.0' in grouped_list
          and 'searchBarExpandedHeight: CGFloat = 60.0' in grouped_list
          and 'searchIconHorizontalOffset: CGFloat = 6.0' in grouped_list
@@ -455,9 +461,15 @@ def check_wiring_contracts():
          and 'LiquidGlassSegmentedControl(' in model_group_detail
          and 'LiquidGlassSegmentedControl(' in helper_settings
          and 'LiquidGlassSegmentedControl(' in skills_mgmt
+         and usage_stats.count('LiquidGlassSegmentedControl(') >= 2
          and '.pickerStyle(.segmented)' in backup_restore_container
-         and '.pickerStyle(.segmented)' in log_mgmt,
-         'All segmented controls (Backup & Restore, Logs, ModelGroupDetail, HelperSettings, ImportSkillSheet) use shared LiquidGlassSegmentedControl with native fallback'),
+         and '.pickerStyle(.segmented)' in log_mgmt
+         and usage_stats.count('.pickerStyle(.segmented)') >= 2
+         and 'case .pageHeader: return 40' in surface
+         and 'UIColor(white: 1.0, alpha: 0.24)' in surface
+         and 'UIColor(white: 1.0, alpha: 0.94)' in surface
+         and 'if vm.showLoadingBar && vm.report != nil' in usage_stats,
+         'All segmented controls (Backup & Restore, Logs, ModelGroupDetail, HelperSettings, ImportSkillSheet, UsageStatsView) share unified 40pt LiquidGlassSegmentedControl with crisp dark/light non-default theme contrast, native fallback, and debounced Usage loading bar'),
         ('enum NagramSystemMenuInterceptor' in popover
          and 'nagramMenu_controlContextMenuInteraction' in popover
          and 'nagramMenu_buttonContextMenuInteraction' in popover
@@ -654,6 +666,9 @@ def check_wiring_contracts():
          and 'if appTheme.isDefault { return folderEdgeHighlight }' in sidebar_surfaces
          and 'SidebarFolderPalette.outerEdge(appTheme.cardEdgeUIColor,' in sidebar_surfaces
          and '@Environment(\\.appTheme) private var appTheme' in session_row
+         and 'FolderLoadingBorderCoreAnimationArc(' in session_row
+         and 'gradientLayer.type = .conic' in session_row
+         and 'CABasicAnimation(keyPath: "transform.rotation.z")' in session_row
          and '@Environment(\\.appTheme) private var appTheme' in browser_sheet
          and '@Environment(\\.appTheme) private var appTheme' in unified_model_picker
          and '.foregroundStyle(.blue)' not in unified_model_picker
@@ -735,7 +750,7 @@ def check_wiring_contracts():
          and 'scrollView.layer.cornerRadius = min(theme.tableCornerRadius, stackHeight / 2)' in table_att
          and 'scrollView.layer.cornerCurve = .continuous' in table_att
          and '.padding(.leading, 22)' in native_accordion,
-         'Code blocks avoid Default-light double-darkening and use 20pt continuous capsule corners + dynamic 0.5pt hairline borders, Markdown tables use 14pt continuous corners, and home section labels center their 2-char titles beneath the top-left Settings capsule'),
+         'Code blocks avoid Default-light double-darkening and use 20pt continuous capsule corners + dynamic 0.5pt hairline borders, Markdown tables use 14pt continuous corners, and home section labels align to the 16pt leading column grid'),
         (minis_media.count('LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true)') >= 3
          and 'private final class MinisPreviewTextView: UITextView' in minis_media
          and 'MinisTextView(text: text)\n                        .ignoresSafeArea(.container, edges: [.top, .bottom])' in minis_media
@@ -829,9 +844,15 @@ def check_wiring_contracts():
         # 35. Uniform fast Settings push latency (snapshot-cropped trailing platter slices, off-main Provider Keychain prewarm, cached/lazy wallpaper tiles, off-main Settings disk I/O)
         ('private var cachedContentOnlySnapshot: (size: CGSize, image: UIImage)?' in settings_chrome
          and 'snapshotContainsVisiblePixels(' in settings_chrome
-         and 'func cachedValue(for instanceId: String, revision: UInt) -> Display?' in provider_instances
-         and 'func prewarmAsync(instances: [ProviderInstance], revision: UInt)' in provider_instances
+         and 'func cachedValue(for instanceId: String, revision: UInt) -> Display?' in provider_row_cache
+         and 'func prewarmAsync(instances: [ProviderInstance], revision: UInt)' in provider_row_cache
          and 'ProviderRowCredentialCache.shared.prewarmAsync(' in settings_sheet
+         and 'ProviderRowCredentialCache.shared.prewarmAsync(' in provider_instances
+         and 'credentialCache.cachedValue(for: instance.id, revision: store.authRevision)' in provider_instances
+         and 'guard batch == generation else { return false }' in provider_row_cache
+         and 'in results where inFlight[id] == revision' in provider_row_cache
+         and 'ProviderKeychainHelper.loadAPIKey(' not in provider_instances
+         and r'ForEach(shadowVoiceRows, id: \.voiceRowID)' in provider_instances
          and 'tileCache: NSCache<NSString, UIImage>' in wallpaper
          and 'LazyHStack(spacing: 10)' in appearance_settings
          and 'private func loadFilesAsync() async' in memory_mgmt
@@ -933,17 +954,24 @@ def check_wiring_contracts():
          and 'SQLITE_OPEN_READONLY' in read('Shared/Config/Audit/ConfigAuditLog.swift')
          and 'await ConfigAuditLog.shared.loadSnapshotAsync(limit: 200)' in read('Views/Settings/ConfigAuditView.swift'),
          'ModelGroupDetailView and LogManagementView isolate segmented switching from parent Lists, ConfigAuditView reads WAL SQLite off-main, and LiquidGlassSegmentedThumbUIView preserves in-flight GPU springs across layoutSubviews jitter'),
-        # 44. Optional Iridescent Glow Capsules toggle (iOS 16-25 only, default OFF, excluded on iOS 26+)
-        ('static let iridescentCapsuleGlowStorageKey = "iridescentCapsuleGlowEnabled"' in optics
-         and 'static var isIridescentCapsuleGlowEnabled: Bool' in optics
-         and 'if #available(iOS 26.0, *) { return false }' in optics
-         and 'private func applyIridescentColors(isDark: Bool)' in optics
-         and '@AppStorage("iridescentCapsuleGlowEnabled") private var iridescentCapsuleGlowEnabled: Bool = false' in appearance_settings
-         and 'NagramOpticsThemeBridge.iridescentCapsuleGlowDidChangeNotification' in appearance_settings
-         and 'private var isIridescentCapsuleFallbackActive: Bool' in surface,
-         'AppearanceSettingsView exposes Iridescent Glow Capsules toggle under iOS < 26 Liquid Glass section, and NagramGlassUIView/LiquidGlassSurface render cyan-lavender radial glow + 1pt 4-stop gradient rim when enabled'),
+        # 44. Custom Liquid Glass & 0%-100% Tint Strength (iOS 16-25 only, iridescent glow removed)
+        ('static let glassTransparencyModeStorageKey = "nagramGlassTransparencyMode"' in optics
+         and 'static let glassTintStrengthPercentStorageKey = "nagramGlassTransparencyPercent"' in optics
+         and 'static let glassTintDidChangeNotification = Notification.Name("NagramGlassTintStrengthDidChange")' in optics
+         and 'static func glassTintStrength(mode: String, percent: Int) -> CGFloat' in optics
+         and 'static var currentGlassTintStrength: CGFloat' in optics
+         and 'static func makeNagramColorMatrixFilter(strength: CGFloat = 1.0)' in optics
+         and 'iridescentCapsuleGlow' not in optics
+         and 'applyIridescentColors' not in optics
+         and '@AppStorage("nagramGlassTransparencyMode") private var glassTransparencyMode: String = "system"' in appearance_settings
+         and '@AppStorage("nagramGlassTransparencyPercent") private var glassTintStrengthPercent: Int = 100' in appearance_settings
+         and 'NagramOpticsThemeBridge.glassTintDidChangeNotification' in appearance_settings
+         and 'iridescentCapsuleGlow' not in appearance_settings
+         and 'isIridescentCapsuleFallbackActive' not in surface
+         and 'private var glassTintStrength: Double' in surface,
+         'AppearanceSettingsView exposes Custom Liquid Glass mode & 0%-100% Tint Strength slider under iOS < 26 (iridescent glow removed), wired live to NagramGlassUIView and LiquidGlassSurface'),
         # 45. Title timing has two independent inputs: known title and usable overlay geometry.
-        ('_titlePillSession = State(initialValue: initialSession)' in ai_chat
+        ('_titlePillSession = State(initialValue: initialSession ?? sessionId.flatMap { ViewModelCache.sessionSeeds[$0] })' in ai_chat
          and 'initialSession: initialSession,' in content_layout
          and 'NagramChatTitleLayoutProbe()' in toolbar_host
          and 'private(set) static var shouldStartNewChatBarHeld' in settings_chrome
@@ -957,13 +985,18 @@ def check_wiring_contracts():
         (re.search(r'if other\.slots\[role\]\?\.signature == slot\.signature[\s\S]*?\n                        }\n                        platter\.pulse = currentMotion\.pulseCurve', settings_chrome) is not None
          and 'reduce ? nil : NagramGlassPulseCurve' in settings_chrome,
          'Matching glyphs skip the cross-blur, not the in-place pulse; Reduce Motion still suppresses the pulse'),
-        # 47. The input bar opts in explicitly, without widening search/menu/bubble scope.
-        ('allowsIridescentGlow: true' in composer_surface
-         and 'eligibleCapsule || allowsIridescentGlow' in surface
-         and 'allowsIridescentGlow: allowsIridescentGlow' in surface
-         and 'cornerMode == .capsule || allowsIridescentGlow' in optics
-         and 'rimMask.cornerCurve = curve' in optics,
-         'The rounded chat composer uses the existing iridescent switch on both render paths, keeping its continuous outline'),
+        # 47. 120Hz ProMotion frame-rate opt-in in Info.plist and custom DisplayLink/CoreAnimation drivers (and no iridescent opt-in on ComposerSurface).
+        ('<key>CADisableMinimumFrameDurationOnPhone</key>\n\t<true/>' in read('Info.plist')
+         and 'allowsIridescentGlow' not in composer_surface
+         and 'allowsIridescentGlow' not in surface
+         and 'allowsIridescentGlow' not in optics
+         and 'anim.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in optics
+         and 'link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in read('Views/Chat/AIChatView/Support/ChatSwipeBackGesture.swift')
+         and 'spring.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in settings_chrome
+         and 'l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in read('Agent/MessageList/CollectionViewMessageListV3/Support/ToolGroupAccordionFlight.swift')
+         and 'link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)' in popover,
+         'Info.plist enables CADisableMinimumFrameDurationOnPhone for 120Hz ProMotion, custom animations/DisplayLinks request 60-120Hz, and iridescent glow is completely removed'),
         # 48. UIKit completion releases real controls; hit-testing is read-only.
         ('releaseHomeHoldForTouch' not in settings_chrome
          and 'didCompleteHomePop' not in settings_chrome
@@ -1006,6 +1039,27 @@ def check_wiring_contracts():
          and 'holdState?.requestVisibility(held: held, centerHeld: effectiveCenter, from: self)' in settings_chrome
          and re.search(r'func requestVisibility\([\s\S]*?DispatchQueue\.main\.async \{[\s\S]*?withTransaction\(tx\) \{ self\.visibility = next \}', settings_chrome) is not None,
          'Layout, navigation callbacks and probe disposal cannot publish synchronously into the SwiftUI graph'),
+        # 53. Section Header Liquid Glass buttons + unclipped folder bottom border & dark context-menu preview border + 120Hz Nagram smooth fold animations
+        ('struct LiquidGlassSectionHeaderPillChrome: ViewModifier' in surface
+         and 'struct LiquidGlassSectionHeaderIconChrome: ViewModifier' in surface
+         and 'enum NagramMotion' in surface
+         and 'static let smoothFold: Animation = .spring(response: 0.36, dampingFraction: 0.94)' in surface
+         and unified_model_picker.count('LiquidGlassSectionHeaderPillChrome()') >= 2
+         and unified_model_picker.count('LiquidGlassSectionHeaderIconChrome(') >= 2
+         and 'LiquidGlassSectionHeaderPillChrome()' in model_group_detail
+         and 'EditButton()' not in read('Views/Providers/ThinkingRulesSection.swift')
+         and 'LiquidGlassSectionHeaderPillChrome()' in read('Views/Providers/ThinkingRulesSection.swift')
+         and 'LiquidGlassSectionHeaderPillChrome()' in read('Views/Providers/ProviderInstanceDetailView.swift')
+         and 'LiquidGlassSectionHeaderIconChrome(diameter: 28)' in read('Views/Settings/BackupDestinationDetailView.swift')
+         and 'LiquidGlassSectionHeaderIconChrome(diameter: 28)' in read('Views/Settings/RcloneAddServerView.swift')
+         and 'let bottomY = rect.maxY - CompactSidebarRowMetrics.folderEdgeWidth * 0.5' in sidebar_surfaces
+         and 'let bottomY = cardRect.maxY - CompactSidebarRowMetrics.folderEdgeWidth * 0.5' in accordion
+         and 'let isDark = hostWindow.traitCollection.userInterfaceStyle == .dark' in popover
+         and 'enum NagramToolGroupMotion' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'NagramToolGroupMotion.capture(' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+ToolFolding.swift')
+         and 'NagramToolGroupMotion.animate(' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+ToolFolding.swift')
+         and '"nagramToolFoldTransform"' in read('Agent/MessageList/MessageListInfrastructure.swift'),
+         'Section header buttons use LiquidGlassSectionHeaderPill/IconChrome, folder bottom borders and dark long-press preview borders avoid clipping/light-trait bugs, and chat tool-group & view folds run 120Hz critically-damped NagramMotion springs'),
     ]
 
     for ok, msg in checks:

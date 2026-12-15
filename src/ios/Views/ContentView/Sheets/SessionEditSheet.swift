@@ -55,9 +55,12 @@ struct SessionEditSheet: View {
                             } label: {
                                 VStack(spacing: 6) {
                                     Image(systemName: cat.icon)
-                                        .font(.system(size: 20))
+                                        .font(.system(size: LiquidGlassChromeSizeSettings.isCompact40ptNow ? 18 : 20))
                                         .foregroundStyle(editCategory == cat.key ? .white : cat.color)
-                                        .frame(width: 44, height: 44)
+                                        .frame(
+                                            width: LiquidGlassChromeSizeSettings.controlDiameter,
+                                            height: LiquidGlassChromeSizeSettings.controlDiameter
+                                        )
                                         .background(
                                             Circle()
                                                 .fill(editCategory == cat.key ? cat.color : cat.color.opacity(0.12))

@@ -13,7 +13,7 @@ enum SidebarTopSearchMetrics {
     }
 
     nonisolated static let defaultsKey = "sidebarTopSearchBarEnabled"
-    static let barHeight: CGFloat = 44.0
+    static var barHeight: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }
     /// Matches `.searchable` top capsule gap (`NagramGroupedListStyler.searchBarTopCapsuleGap = 14pt`)
     /// so Home's top search bar breathes evenly below `⚙️` / `>_` capsules.
     static let topPadding: CGFloat = 14.0
@@ -23,7 +23,7 @@ enum SidebarTopSearchMetrics {
     /// Top inset when search is active and the Home navigation bar collapses, leaving
     /// `slotHeight - activeTopPadding - barHeight = 14pt` below the active search pill.
     static let activeTopPadding: CGFloat = 5.0
-    static let slotHeight: CGFloat = topPadding + barHeight + bottomPadding
+    static var slotHeight: CGFloat { topPadding + barHeight + bottomPadding }
     static let horizontalInset: CGFloat = 16.0
 
     static func expansionProgress(forScrolledDistance scrolled: CGFloat) -> CGFloat {
@@ -114,6 +114,7 @@ struct SidebarTopSearchBar: View {
     let onDismiss: () -> Void
 
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
     @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
 
@@ -131,6 +132,7 @@ struct SidebarTopSearchBar: View {
     }
 
     var body: some View {
+        let _ = compact40ptEnabled
         let progress = effectiveProgress
         let currentHeight = SidebarTopSearchMetrics.barHeight * progress
         let innerAlpha = SidebarTopSearchMetrics.innerContentAlpha(for: progress)
@@ -231,7 +233,8 @@ struct SidebarTopSearchBar: View {
                     .modifier(
                         LiquidGlassNavBarIconChrome(
                             diameter: SidebarTopSearchMetrics.barHeight,
-                            shadowPolicy: .noneInLightMode
+                            shadowPolicy: .noneInLightMode,
+                            alignsToNavSlotEdge: false
                         )
                     )
             }

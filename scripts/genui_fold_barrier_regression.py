@@ -51,6 +51,7 @@ import Foundation
 
 // Only model storage is stubbed (same shape as scripts/toolfold-adapter-tests.swift);
 // the planner below is the production file, verbatim.
+typealias AssistantBlockKind = AssistantBlock.Kind
 struct AssistantBlock {
     enum Kind { case text, thinking, info, delegateTool, userAskTool, genuiTool, shellTool,
                 fileReadTool, fileWriteTool, fileEditTool, browserTool, readImageTool, memoryTool }
@@ -60,6 +61,8 @@ struct AssistantBlock {
     var toolStatus: Status? = nil
     var content = ""
     var thinkingContentBuffer = ""
+    var restoredWithoutToolResult = false
+    var toolInputArgs: String? = nil
     var toolUseId: String? = nil
     var toolDuration: TimeInterval? = nil
 }
@@ -231,7 +234,7 @@ walk("note", prefix: [think(907), note("Now let me check the logs."), ok(), ok()
 walk("trailing-think", prefix: [think(907), ok(), ok(), think(120)],
      terminal: [.success, .failed, .cancelled])
 // D. info / delegate barriers must keep the historical contract: never folded,
-//    never closing a run into a row.
+//    only closing a finished prefix when end folding is enabled.
 for (combo, live, end) in combos {
     for ended in [false, true] {
         emit("barrier/\(combo)/ended=\(ended)", "info",
@@ -393,7 +396,7 @@ for combo in ('live+end', 'live-only'):
     expect(before['live'] == '1', f'{combo} before: the tail run is the live row ({before["live"]})')
     for status in ('ui.streaming', 'ui.running', 'ui.none'):
         kv = steps[(f'plain/{combo}/ended=false', status)]
-        expect(kv['key'] == before['key'] and kv['key'] == 'tool-1',
+        expect(kv['key'] == before['key'] and kv['key'] == 'shell:cbf29ce484222325',
                f'{combo} {status}: row key unchanged ({kv["key"]}) so manual expand/close still applies')
         expect(kv['live'] == '0',
                f'{combo} {status}: the closed run is a settled row (isLive false) like the card')
@@ -428,13 +431,15 @@ tt_card = steps[('trailing-think/live+end/ended=false', 'ui.success')]
 expect(tt_open['shape'] == tt_card['shape'] and 'G[0...3 t=2' in tt_open['shape'],
        f'trailing thinking: same shape before and after the card lands ({tt_open["shape"]})')
 
-# 8. Ordinary barriers keep the historical contract (discard, never fold).
+# 8. Ordinary barriers stay out; 1.16 folds the finished prefix after the turn.
 for combo in ('live+end', 'live-only', 'end-only', 'off-off'):
     for kind in ('info', 'delegate'):
         for ended in ('true', 'false'):
             kv = steps[(f'barrier/{combo}/ended={ended}', kind)]
-            expect(kv['uiMember'] == '0' and kv['runs'] == '0',
-                   f'{combo} ended={ended} {kind}: plain barrier still discards the run, never folds it')
+            closed = ended == 'true' and combo in ('live+end', 'end-only')
+            expect(kv['uiMember'] == '0' and kv['runs'] == ('1' if closed else '0')
+                   and (not closed or 'G[0...2 t=2' in kv['shape']),
+                   f'{combo} ended={ended} {kind}: barrier stays out, completed prefix folded={closed}')
 
 # 9. user_ask: still a card in every state.
 for combo in ('live+end', 'live-only', 'end-only', 'off-off'):

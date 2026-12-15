@@ -14,7 +14,6 @@
 import AVFoundation
 import AVKit
 import Combine
-import GameController
 import PhotosUI
 import QuickLook
 import QuickLook
@@ -241,8 +240,7 @@ struct ComposerSurface: ViewModifier {
                 .modifier(LiquidGlassSurface(
                     shape: shape,
                     style: .composer,
-                    shadowCornerRadius: cornerRadius,
-                    allowsIridescentGlow: true
+                    shadowCornerRadius: cornerRadius
                 ))
         } else {
             content

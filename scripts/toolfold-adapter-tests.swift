@@ -2,6 +2,7 @@ import Foundation
 
 // Only model storage is stubbed. Compile the entire production planner and
 // adapters verbatim, including input(for:), foldedRuns and history horizons.
+typealias AssistantBlockKind = AssistantBlock.Kind
 struct AssistantBlock {
     enum Kind { case text, thinking, info, delegateTool, userAskTool, genuiTool, shellTool, fileReadTool, fileWriteTool, fileEditTool, browserTool, readImageTool, memoryTool }
     enum Status: CaseIterable { case success, failed, cancelled, streaming, running }
@@ -10,6 +11,8 @@ struct AssistantBlock {
     var toolStatus: Status? = nil
     var content = ""
     var thinkingContentBuffer = ""
+    var restoredWithoutToolResult = false
+    var toolInputArgs: String? = nil
     var toolUseId: String? = nil
     var toolDuration: TimeInterval? = nil
 }
@@ -161,6 +164,18 @@ func tool(_ kind: AssistantBlock.Kind, _ status: AssistantBlock.Status?) -> Assi
     let tailSettled = ToolFoldPlanner.foldedRuns(in: liveTail, ended: true, liveFolding: true, endFolding: true, liveVisibleCount: 2)
     check(tailSettled.count == 1 && tailSettled[0].group.range == 0...3 && !tailSettled[0].group.isLive,
           "when ended, liveVisibleCount no longer holds back settled tail tools")
+    var orphan = tool(.shellTool, .cancelled)
+    orphan.restoredWithoutToolResult = true
+    let finished = tool(.shellTool, .success)
+    let recovered = ToolFoldPlanner.foldedRuns(in: [finished, orphan, tool(.fileReadTool, .success)], ended: true)
+    check(recovered.map(\.group.range) == [0...0, 2...2], "restored orphan stays visible")
+    check(!recovered.flatMap(\.memberIds).contains(orphan.id), "orphan never counted")
+    var occurrences: [String: Int] = [:]
+    let first = ToolFoldPlanner.foldedRuns(in: [finished], ended: true, occurrences: &occurrences)
+    let next = ToolFoldPlanner.foldedRuns(in: [tool(.shellTool, .success)], ended: true, occurrences: &occurrences)
+    check(next.first?.key == first[0].key + "#2", "duplicate identity across messages")
+    check(ToolFoldPlanner.foldHorizon(for: live, runningMessageId: live.id, separators: [:],
+                                      resumedFloor: [live.id: 2], liveFolding: false) == 3, "resume after id loss extends through settled card")
     print("TOOLFOLD_ADAPTER_PASS checks=\(checks)")
 }
 MainActor.assumeIsolated { runAdapters() }

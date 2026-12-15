@@ -13,9 +13,9 @@ sheet = (browser / 'BrowserSheetView.swift').read_text()
 bridge = (browser / 'BrowserWebView.swift').read_text()
 history = (browser / 'BrowserHistory.swift').read_text()
 catalog = json.loads((ios / 'Localizable.xcstrings').read_text())['strings']
-page = sheet.split('// Live webview + agent overlay', 1)[1].split('// Download progress banner', 1)[0]
+page = sheet.split('NavigationStack {', 1)[1].split('// Download progress banner', 1)[0]
 page_surface = sheet.split('private var readerPage:', 1)[1].split('private var readerControls:', 1)[0]
-assert sheet.count('BrowserWebView(') == 1 and '.id(ObjectIdentifier(manager.webView))' in page_surface
+assert sheet.count('BrowserWebView(') == 2 and sheet.count('.id(ObjectIdentifier(manager.webView))') >= 2 and '.id(ObjectIdentifier(manager.webView))' in page_surface
 assert 'readerPage' in page and 'usesFloatingChrome && !readerBusy' in page_surface
 assert 'usesReaderPadding: extendsUnderBottom' in page_surface
 assert 'topViewportOffset: topViewportOffset' in page_surface and '.padding(.top, topViewportOffset)' in page_surface
@@ -28,8 +28,10 @@ exit_button = sheet.split('if isFullscreen {\n                Button {', 1)[1].s
 assert 'BrowserReaderCircleIcon(symbol: "arrow.down.right.and.arrow.up.left")' in exit_button
 assert '.accessibilityLabel(Text("Exit Fullscreen"))' in exit_button
 assert 'Label("Exit Fullscreen"' not in exit_button and 'Text("Exit Fullscreen")' not in exit_button.split('.accessibilityLabel', 1)[0]
-assert 'if !usesFloatingChrome && isFullscreen' in page and 'AgentBrowsingOverlay(onTakeover:' in page
-assert 'takeoverRequested: readerTakeoverRequested' in page
+assert 'BrowserFullscreenPage(pool: pool,' in sheet and 'BrowserAgentActivityCard(activity:' in page
+assert 'WebViewPlacement.shared.claim(slot)' in bridge and 'WebViewPlacement.shared.release(slot)' in bridge
+assert 'slot.onRelinquish =' in bridge and 'slot.webView.superview === slot' in bridge
+assert 'takeoverPending: isTakeoverActive || readerTakeoverRequested' in page and 'requestReaderTakeover' in page
 assert 'BrowserDownloadBanner(manager: manager, bottomClearance:' in sheet and 'tab.manager.restoreViewportFrame()' in sheet
 assert 'return legacyGlassEnabled' in sheet and 'if #available(iOS 26.0, *) { return true }' in sheet
 assert 'dismantleUIView' in bridge and 'enabled: false' in bridge
@@ -122,9 +124,15 @@ func expect(_ pass: Bool, _ message: String) {
     precondition(pass, message)
     checks += 1
 }
+UserDefaults.standard.removeObject(forKey: "compact40ptChromeEnabled")
 let chromeSize = BrowserReaderChrome.controlSize
 let barSize = BrowserReaderChrome.toolbarHeight
-expect(chromeSize == 44 && barSize == 48, "the new panel does not resize the controls")
+expect(chromeSize == 44 && barSize == 44, "default standard mode keeps controls at 44pt")
+UserDefaults.standard.set(true, forKey: "compact40ptChromeEnabled")
+expect(BrowserReaderChrome.controlSize == 40 && BrowserReaderChrome.toolbarHeight == 44, "compact mode shrinks top controls to 40pt while keeping 44pt toolbar")
+let compactPanel = BrowserReaderPanelLayout(safeTop: 47, safeBottom: 34, safeLeft: 0, safeRight: 0, displayCornerRadius: 47.33)
+expect(compactPanel.topRadius == 36, "compact 40pt panel top corner is strictly concentric 36pt")
+UserDefaults.standard.removeObject(forKey: "compact40ptChromeEnabled")
 for (width, height, top, bottom, left, right, screenCorner) in [
     (320.0, 568.0, 20.0, 0.0, 0.0, 0.0, 0.0),
     (375.0, 667.0, 20.0, 0.0, 0.0, 0.0, 0.0),
@@ -194,7 +202,7 @@ for value in ["https://", "file:///tmp/site", "mailto:user@example.org", "javasc
 expect(BrowserReaderChrome.domain(for: "https://www.google.com/search?x=1") == "google.com", "host only")
 expect(BrowserReaderChrome.domain(for: "about:blank") == nil, "blank tab uses localized placeholder")
 expect(BrowserReaderChrome.webURL("file:///tmp/test") == nil, "fail closed for system share")
-expect(BrowserReaderChrome.controlSize == 44, "header targets are 44pt")
+expect(BrowserReaderChrome.controlSize == 44, "header targets default to 44pt")
 let view = UIScrollView()
 let coordinator = Coordinator()
 let original = view.contentInset
@@ -202,7 +210,7 @@ let indicators = view.verticalScrollIndicatorInsets
 coordinator.updatePadding(on: view, enabled: false)
 expect(view.contentInset == original, "glass disabled means no mutation")
 coordinator.updatePadding(on: view, enabled: true)
-expect(view.contentInset == UIEdgeInsets(top: 64, left: 1, bottom: 68, right: 3), "chrome clearance")
+expect(view.contentInset == UIEdgeInsets(top: 64, left: 1, bottom: 64, right: 3), "chrome clearance")
 expect(view.contentOffset.y == -64 && view.contentOffset.x == 2, "top stays top")
 let padded = view.contentInset
 coordinator.updatePadding(on: view, enabled: true)
@@ -227,13 +235,13 @@ for overflow: CGFloat in [0, 21, 34, 50] {
         let baseIndicators = page.verticalScrollIndicatorInsets
         let extra = max(0, overflow - automatic)
         padding.updatePadding(on: page, enabled: true, bottomOverflow: overflow)
-        expect(page.contentInset.bottom == baseInsets.bottom + 66 + extra, "compensate only the part not provided by UIKit")
-        expect(page.verticalScrollIndicatorInsets.bottom == baseIndicators.bottom + 66 + extra, "scroll thumb stays above bottom controls")
+        expect(page.contentInset.bottom == baseInsets.bottom + 62 + extra, "compensate only the part not provided by UIKit")
+        expect(page.verticalScrollIndicatorInsets.bottom == baseIndicators.bottom + 62 + extra, "scroll thumb stays above bottom controls")
         for _ in 0..<3 { padding.updatePadding(on: page, enabled: true, bottomOverflow: overflow) }
-        expect(page.contentInset.bottom == baseInsets.bottom + 66 + extra, "safe-area padding never stacks")
+        expect(page.contentInset.bottom == baseInsets.bottom + 62 + extra, "safe-area padding never stacks")
         page.contentOffset.y = 250
         padding.updatePadding(on: page, enabled: true, bottomOverflow: 0)
-        expect(page.contentOffset.y == 250 && page.contentInset.bottom == baseInsets.bottom + 66, "download banner or rotation removes only measured overflow")
+        expect(page.contentOffset.y == 250 && page.contentInset.bottom == baseInsets.bottom + 62, "download banner or rotation removes only measured overflow")
         padding.updatePadding(on: page, enabled: false, bottomOverflow: overflow)
         expect(page.contentInset == baseInsets && page.verticalScrollIndicatorInsets == baseIndicators, "Agent or glass-off restores exact original insets")
         expect(page.contentOffset.y == 250, "turning off reader padding preserves a scrolled page")

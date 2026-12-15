@@ -48,6 +48,14 @@ struct SessionStackRow: View {
     let inFolder: Bool
     let isLastInFolder: Bool
     var compactSidebar = false
+    /// [FIX-261103-10] A drag is over this row's folder: the member rows
+    /// light up with the card, the same area that takes the drop.
+    var isDropTarget = false
+    /// [FEAT-261024-04] Set for a chat's mirror row in the Unread section:
+    /// where the chat lives. nil everywhere else.
+    var unreadSource: UnreadPartition.Source? = nil
+    /// The chat is unread (the menu offers Mark as Read, else Mark as Unread).
+    var isUnread = false
     let menuActions: SessionMenuActionChannel
 
     var body: some View {
@@ -64,12 +72,16 @@ struct SessionStackRow: View {
                 isActive: isActive,
                 isSuspended: isSuspended,
                 highlightQuery: highlightQuery,
-                matchSnippet: matchSnippet
+                matchSnippet: matchSnippet,
+                topInset: SessionRowInsets.top(inFolder: inFolder, compactSidebar: compactSidebar),
+                bottomInset: SessionRowInsets.bottom(inFolder: inFolder, isLast: isLastInFolder, compactSidebar: compactSidebar),
+                unreadSource: unreadSource
             )
             // [T-ios-session-list-equatable-jank] Gate parent-driven re-eval on
             // SessionRow's cheap custom ==.
             .equatable()
         }
+        .background { FolderDropZone(role: dropRole) }
         .buttonStyle(SessionRowPressStyle(inFolder: inFolder, isLast: isLastInFolder, compactSidebar: compactSidebar))
         // Entry D: long-press then move drags the session id; skipped on
         // iOS 16–25 when legacy Liquid Glass is ON so UIDragInteraction does
@@ -88,7 +100,7 @@ struct SessionStackRow: View {
         .listRowSeparatorTint(.clear)
         .listRowBackground(Color.clear)
         .modifier(SessionRowContextMenu(
-            key: MenuKey(sid: session.id, pinned: session.isPinned, title: session.title, filed: session.isFiled),
+            key: MenuKey(sid: session.id, pinned: session.isPinned, title: session.title, filed: session.isFiled, unread: isUnread, autoFiled: session.isAutoFiled),
             actions: menuActions,
             inFolder: inFolder,
             compactSidebar: compactSidebar))
@@ -102,6 +114,7 @@ struct SessionStackRow: View {
             .background {
                 if inFolder {
                     FolderMemberRowBackground(isLast: isLastInFolder, compactSidebar: compactSidebar)
+                        .overlay { if isDropTarget { FolderMemberRowDropTint(isLast: isLastInFolder, compactSidebar: compactSidebar) } }
                         .allowsHitTesting(false)
                 }
             }
@@ -144,6 +157,7 @@ struct SessionRowContextMenu: ViewModifier {
     let inFolder: Bool
     var compactSidebar = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
 
     private var usesLegacyGlassMenu: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -151,15 +165,17 @@ struct SessionRowContextMenu: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let _ = compact40ptEnabled
         let side = CompactSidebarRowMetrics.sideInset(compact: compactSidebar)
-        let vertical = CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar)
+        let memberVertical = CompactSidebarRowMetrics.memberContextPreviewVerticalInset
+        let looseVertical: CGFloat = compactSidebar ? 0 : 4
         if usesLegacyGlassMenu {
             content
                 .modifier(LiquidGlassLongPressMenuModifier(
                     previewInsets: inFolder
-                        ? EdgeInsets(top: vertical, leading: side, bottom: vertical, trailing: side)
-                        : EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8),
-                    previewCornerRadius: inFolder ? 16 : 14
+                        ? EdgeInsets(top: memberVertical, leading: side, bottom: memberVertical, trailing: side)
+                        : EdgeInsets(top: looseVertical, leading: side, bottom: looseVertical, trailing: side),
+                    previewCornerRadius: CompactSidebarRowMetrics.folderCardCornerRadius
                 ) {
                     SessionContextMenu.liquidGlassSections(key: key, actions: actions)
                 })
@@ -194,6 +210,15 @@ struct SessionSplitRow: View {
     let menuSid: String?
     let inFolder: Bool
     let isLastInFolder: Bool
+    /// [FIX-261103-10] A drag is over this row's folder: the member rows
+    /// light up with the card, the same area that takes the drop.
+    var isDropTarget = false
+    /// [FEAT-261024-04] See SessionStackRow.
+    var unreadSource: UnreadPartition.Source? = nil
+    var isUnread = false
+    /// [FEAT-261024-06] A mirror row's own tag ("unread:<sessionId>"); the
+    /// List's selection binding maps it back to the chat.
+    var rowTag: String? = nil
     let menuActions: SessionMenuActionChannel
     @Environment(\.appTheme) private var appTheme
 
@@ -211,9 +236,13 @@ struct SessionSplitRow: View {
             isActive: isActive,
             isSuspended: isSuspended,
             highlightQuery: highlightQuery,
-            matchSnippet: matchSnippet
+            matchSnippet: matchSnippet,
+            topInset: SessionRowInsets.top(inFolder: inFolder),
+            bottomInset: SessionRowInsets.bottom(inFolder: inFolder, isLast: isLastInFolder),
+            unreadSource: unreadSource
         )
         .equatable()
+        .background { FolderDropZone(role: dropRole) }
         .modifier(SessionRowDraggableModifier(sessionId: session.id))
         .overlay {
             if isRegeneratingTitle {
@@ -230,10 +259,11 @@ struct SessionSplitRow: View {
             pinned: session.isPinned,
             title: session.title,
             filed: session.isFiled,
+            unread: isUnread, autoFiled: session.isAutoFiled,
             actions: menuActions,
             inFolder: inFolder
         ))
-        .tag(session.id)
+        .tag(rowTag ?? session.id)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowSeparatorTint(.clear)
@@ -241,6 +271,7 @@ struct SessionSplitRow: View {
             ZStack {
                 if inFolder {
                     FolderMemberRowBackground(isLast: isLastInFolder)
+                        .overlay { if isDropTarget { FolderMemberRowDropTint(isLast: isLastInFolder) } }
                     // Flush selection band inside the group; the last member's
                     // band takes the container's bottom radii.
                     if isHighlighted {
@@ -274,19 +305,37 @@ private struct SessionSplitRowContextMenu: ViewModifier {
     let pinned: Bool
     let title: String?
     let filed: Bool
+    let unread: Bool
+    let autoFiled: Bool
     let actions: SessionMenuActionChannel
     let inFolder: Bool
 
     func body(content: Content) -> some View {
         if let menuSid {
             content.modifier(SessionRowContextMenu(
-                key: MenuKey(sid: menuSid, pinned: pinned, title: title, filed: filed),
+                key: MenuKey(sid: menuSid, pinned: pinned, title: title, filed: filed, unread: unread, autoFiled: autoFiled),
                 actions: actions,
                 inFolder: inFolder
             ))
         } else {
             content
         }
+    }
+}
+
+/// [FIX-261103-10] A row's drop zone: part of its folder's card when it is a
+/// member row, otherwise a catcher for whatever target is near.
+extension SessionStackRow {
+    var dropRole: FolderDropRole {
+        if inFolder, let fid = session.folderId { return .member(folderId: fid) }
+        return .catcher
+    }
+}
+
+extension SessionSplitRow {
+    var dropRole: FolderDropRole {
+        if inFolder, let fid = session.folderId { return .member(folderId: fid) }
+        return .catcher
     }
 }
 
@@ -301,10 +350,35 @@ extension ChatSession {
     }
 }
 
+/// [PAR-261022-01] A row's space above and below the avatar (see
+/// `SessionRow.topInset`): keeps inter-avatar vertical spacing identical inside
+/// expanded folder cards and outside in ungrouped sections.
+enum SessionRowInsets {
+    static func top(inFolder: Bool, compactSidebar: Bool = false) -> CGFloat {
+        if compactSidebar {
+            return inFolder ? CompactSidebarRowMetrics.folderMemberVerticalInset : CompactSidebarRowMetrics.normalRowVerticalInset
+        }
+        return 12
+    }
+    /// The last member's 4 extra (non-compact List) is the card's bottom gutter
+    /// (`FolderMemberRowBackground` ends 4pt above the row).
+    static func bottom(inFolder: Bool, isLast: Bool, compactSidebar: Bool = false) -> CGFloat {
+        if compactSidebar {
+            return inFolder ? CompactSidebarRowMetrics.folderMemberVerticalInset : CompactSidebarRowMetrics.normalRowVerticalInset
+        }
+        return inFolder ? (isLast ? 16 : 12) : 12
+    }
+}
+
 /// [T-nav-ghost-row-link] Press feedback for SessionStackRow's Button: the whole
-/// row is the hit area and dims while pressed, standing in for the cell
+/// row is the hit area and shows a fill while pressed, standing in for the cell
 /// highlight the hidden NavigationLink used to get. A custom style also keeps
 /// List from tinting the row's text with the accent colour.
+///
+/// [PAR-261022-01] The fill has the iPad selection's shape: a loose row's is a
+/// rounded rect 6pt in from the sides and 2pt from top and bottom; a group
+/// member's is a square band across the card's inner width, the last one
+/// rounded by the card's bottom corners - not spilling into the gutters.
 struct SessionRowPressStyle: ButtonStyle {
     var inFolder = false
     var isLast = false
@@ -340,7 +414,7 @@ struct SessionRowPressStyle: ButtonStyle {
                 .background {
                     if configuration.isPressed {
                         FolderLiftedCard(
-                            bottomInset: CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar),
+                            bottomInset: CompactSidebarRowMetrics.memberContextPreviewVerticalInset,
                             compactSidebar: compactSidebar
                         ).allowsHitTesting(false)
                     }
@@ -382,7 +456,7 @@ struct FolderLiftedCard: View {
         Color.clear
             .modifier(FolderCardBackground(isDropTarget: isDropTarget, isExpanded: false))
             .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: compactSidebar))
-            .padding(.top, CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar))
+            .padding(.top, CompactSidebarRowMetrics.memberContextPreviewVerticalInset)
             .padding(.bottom, bottomInset)
     }
 }
@@ -396,13 +470,13 @@ struct FolderLiftedCard: View {
 /// of the welded segment around it bleeding into the lift.
 struct FolderLiftPreviewShape: Shape {
     var compactSidebar = false
-    static let cornerRadius: CGFloat = 16
+    static var cornerRadius: CGFloat { CompactSidebarRowMetrics.folderCardCornerRadius }
 
     func path(in rect: CGRect) -> Path {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
             .path(in: rect.insetBy(
                 dx: CompactSidebarRowMetrics.sideInset(compact: compactSidebar),
-                dy: CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar)
+                dy: CompactSidebarRowMetrics.memberContextPreviewVerticalInset
             ))
     }
 }

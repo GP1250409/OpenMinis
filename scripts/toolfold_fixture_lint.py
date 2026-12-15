@@ -469,9 +469,10 @@ def rule_nested_type_scope(raw: str, clean: str, owners: dict, filename: str, fi
     ToolGroupAccordionFlight.swift was therefore "cannot find
     'ToolGroupAccordionSpan' in scope" — run 44490117255:137.
     """
+    local_types = set(re.findall(r"\b(?:class|struct|enum|actor|typealias)\s+(\w+)\b", clean))
     for name, owner in owners.items():
-        if filename == LAYOUT.name:
-            continue          # its own file: unqualified is legal inside the owner
+        if filename == LAYOUT.name or name in local_types:
+            continue          # its own file or shadowed by a type declared in this file
         for m in re.finditer(r"(?<![\w.])%s\b" % re.escape(name), clean):
             before = clean[max(0, m.start() - 40):m.start()]
             if re.search(r"(?:class|struct|enum|actor|typealias)\s+$", before):

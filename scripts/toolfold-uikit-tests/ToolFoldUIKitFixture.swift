@@ -23,6 +23,8 @@ struct AssistantBlock {
     var toolStatus: ToolBlockStatus? = nil
     var content = ""
     var thinkingContentBuffer = ""
+    var restoredWithoutToolResult = false
+    var toolInputArgs: String? = nil
     var toolUseId: String? = nil
     var toolDuration: TimeInterval? = nil
 }
@@ -62,6 +64,25 @@ final class AppLogger {
     func info(_ m: String) {}
     func warning(_ m: String) {}
     func error(_ m: String) {}
+    func fault(_ m: String) {}
+}
+
+enum CrashBreadcrumbs {
+    static func record(_ event: String, detail: String = "") {}
+}
+
+enum AssistantTextVisibility {
+    static func rendersNothing(_ content: String) -> Bool {
+        content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+struct TailLineMarker: View {
+    var body: some View { Color.clear }
+}
+
+extension View {
+    func toolCapsuleWidthCap() -> some View { self }
 }
 
 enum TableColumnPlanner {

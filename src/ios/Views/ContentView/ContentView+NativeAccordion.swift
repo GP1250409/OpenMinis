@@ -3,25 +3,33 @@ import UIKit
 
 extension ContentView {
     var nativeAccordionSidebar: AnyView {
-        let groups = groupedSessionIDs(filteredSessions)
+        let _ = compact40ptChromeEnabled
+        let groups = groupedSessionIDs(filteredSessions).filter { !$0.isUnreadSection || $0.showsUnreadHeader }
         // Normal (non-search) rows have exactly two single-line texts and a
         // 44pt icon. Calculate their invariant height without instantiating
         // thousands of SessionRow views. Search snippets retain the old List.
         let title = UIFont.systemFont(ofSize: accordionFontSettings.scaledApp(16), weight: .semibold).lineHeight
         let subtitle = UIFont.systemFont(ofSize: accordionFontSettings.scaledApp(14)).lineHeight
         let rowHeight = CompactSidebarRowMetrics.sessionHeight(title: title, subtitle: subtitle)
+        let folderRowHeight = CompactSidebarRowMetrics.folderMemberHeight(title: title, subtitle: subtitle)
         let items: [AccordionRenderSection] = groups.enumerated().map { index, group in
+            var group = group
+            group.hiddenMatchCount = group.accordionHiddenCount
             let folder = group.folderId != nil
-            let members = folder ? group.accordionMemberIDs : group.ids
+            var members = folder ? group.accordionMemberIDs : group.ids
+            // The extra slot is local to the collection. Never resolve it as a session.
+            if group.hiddenMatchCount > 0 || group.unreadHiddenCount > 0 {
+                members.append("__mod_more__:" + group.id)
+            }
             let hasLabel = folder ? group.showsGroupsHeader
                 // [T-sidebar-recent-section] Both labelled date buckets keep
                 // their 32pt label slot even when they are the first section —
                 // Recent is always index 0, and a zero-height label would drop
                 // its clock/title/chevron row entirely.
-                : (index > 0 || group.label == "Pinned" || group.label == "Recent")
+                : (group.showsUnreadHeader || index > 0 || group.label == "Pinned" || group.label == "Recent")
             return AccordionRenderSection(group: group, members: members,
                 geometry: AccordionSectionGeometry(id: group.id, folderID: group.folderId,
-                    count: members.count, rowHeight: rowHeight,
+                    count: members.count, rowHeight: folder ? folderRowHeight : rowHeight,
                     labelHeight: hasLabel ? 32 : 0,
                     headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0,
                     footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0,
@@ -48,7 +56,11 @@ extension ContentView {
                 .opacity(didInitialLoad ? 1 : 0)
                 .overlay { if didInitialLoad, filteredSessions.isEmpty { emptyState } }
             } controls: {
-                if !hidesFABForOnboarding(listIsEmpty: filteredSessions.isEmpty) {
+                if homeUsesVerticalBar {
+                    homeSearchRow
+                        .onAppear { nativeFabInset = showSearchBar ? 76 : 0 }
+                        .onChange(of: showSearchBar) { nativeFabInset = $0 ? 76 : 0 }
+                } else if !hidesFABForOnboarding(listIsEmpty: filteredSessions.isEmpty) {
                     fabRow
                         .background {
                             GeometryReader { geo in
@@ -68,7 +80,12 @@ extension ContentView {
         case .label:
             return AnyView(
                 HStack {
-                    if group.folderId != nil {
+                    if group.isUnreadSection && UnreadPartition.mode == .recent {
+                        RecentSectionHeaderRow(label: "Recent", unreadCount: group.unreadTotal,
+                                               markAllRead: { markAllSessionsRead() })
+                    } else if group.isUnreadSection {
+                        unreadHeaderRow(group)
+                    } else if group.folderId != nil {
                         Text("Groups").font(.subheadline.weight(.semibold)).foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
                     } else {
                         sectionHeader(index: index, group: group)
@@ -83,7 +100,14 @@ extension ContentView {
         case .folder:
             return AnyView(folderSectionHeader(group, nativeAccordion: true))
         case .member(let row):
+            guard group.ids.indices.contains(row) else { return AnyView(EmptyView()) }
             let id = group.ids[row]
+            if row == group.ids.count - 1, id == "__mod_more__:" + group.id {
+                if group.unreadHiddenCount > 0 { return AnyView(UnreadShowMoreRow(hiddenCount: group.unreadHiddenCount)) }
+                if group.hiddenMatchCount > 0 {
+                    return AnyView(folderShowMoreRow(group).background(FolderMemberRowBackground(isLast: true, compactSidebar: true)))
+                }
+            }
             return AnyView(
                 // The row paints its own background (inside the context-menu
                 // preview); nothing is added around it here.

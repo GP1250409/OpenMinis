@@ -25,7 +25,7 @@ out.mkdir(parents=True, exist_ok=True)
 planner_src = planner_path.read_text()
 start = planner_src.index('enum ToolFoldPlanner {')
 end = planner_src.index('// END ToolFoldPlanner', start)
-planner = planner_src[start:end]
+planner = planner_src[start:end] + planner_src.split('// BEGIN ToolFoldKey', 1)[1].split('// END ToolFoldKey', 1)[0]
 
 test = test_path.read_text()
 h_start = test.index('#"""')
@@ -54,9 +54,9 @@ checks = re.findall(r'check\(\s*"((?:[^"\\]|\\.)*)"', test)
 # check's description argument and the has(...) literals beside it.
 asserted = []
 for c in checks:
-    asserted += re.findall(r'([A-Za-z][A-Za-z0-9]*)=([^"\s]+)', c)
+    asserted += re.findall(r'([A-Za-z][A-Za-z0-9_]*)=([^"\s]+)', c)
 for lit in re.findall(r'has\("([^"]*)"\)', test):
-    asserted += re.findall(r'([A-Za-z][A-Za-z0-9]*)=([^"\s]+)', lit)
+    asserted += re.findall(r'([A-Za-z][A-Za-z0-9_]*)=([^"\s]+)', lit)
 missing = []
 for name, value in asserted:
     if not any(l == f'{name}={value}' for l in lines):
@@ -136,7 +136,7 @@ switch_checks = [
      'toolGroupManuallyFolded.insert(run.key)' in coord_src
      and 'toolGroupManuallyFolded.remove(run.key)' in coord_src),
     ('settings shows two independent toggles with accurate copy',
-     '@AppStorage("chat.foldConsecutiveTools") private var foldConsecutiveTools: Bool = false' in appearance
+     '@AppStorage(ToolFoldPlanner.settingsKey) private var foldConsecutiveTools: Bool = ToolFoldPlanner.defaultValue' in appearance
      and '@AppStorage("chat.foldToolsWhileReplying") private var foldToolsWhileReplying: Bool = false' in appearance
      and '@AppStorage("chat.liveVisibleToolCount") private var liveVisibleToolCount: Int = 0' in appearance
      and 'Toggle(AppLocalized("Fold Consecutive Tool Calls"), isOn: $foldConsecutiveTools)' in appearance

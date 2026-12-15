@@ -62,7 +62,7 @@ let logger = SilentLogger()
 final class BrowserUseManager { var currentURL = ""; func loadURL(_ url: String) { currentURL = url } }
 enum FixtureError: Error { case expected }
 @MainActor final class BrowserTabPool {
-    struct Tab { var id: Int; var manager: BrowserUseManager; var inUse = false }
+    struct Tab { var id: Int; var manager: BrowserUseManager; var inUse = false; var lastActivityDate = Date() }
     static let maxTabs = 3
     static let agentTabQuota = 2
     var sessionId = "main"
@@ -71,6 +71,12 @@ enum FixtureError: Error { case expected }
     var tabOwner: [Int: String] = [:]
     var lastTabByOwner: [String: Int] = [:]
     var graceArmed: Set<Int> = []
+    var syncCount = 0
+    func anchorSyncNow() { syncCount += 1 }
+    struct AgentActivity { let id: UInt64; let action: Action; let detail: String?; let tabId: Int? }
+    var nextActivityId: UInt64 = 0
+    var agentActivities: [AgentActivity] = []
+    static func activityDetail(_ input: BrowserActionInput) -> String? { input.url }
     @Published private(set) var activeBrowserActionCount = 0
     var activeManager: BrowserUseManager? { tabs.first { $0.id == selectedTabId }?.manager }
     func effectiveMaxTabs(requestingOwner: String?) -> Int { Self.maxTabs }
@@ -141,6 +147,7 @@ checks = r'''
         expect(a.tabOwner[result.tabId!] == "helper", "agent ownership is retained")
         expect(a.tabs[0].inUse && a.graceArmed.contains(result.tabId!), "tool new_tab has a finite routing grace reservation")
         expect(!a.isAgentBrowsing && a.activeBrowserActionCount == 0, "routing grace does not block manual input")
+        expect(a.agentActivities.isEmpty && a.syncCount == 1, "reservation and placement complete")
         let b = BrowserTabPool()
         _ = b.newTab()
         b.tabs[0].inUse = true // pre-fix phantom reservation in a reused pool
@@ -163,6 +170,7 @@ checks += r'''
             await Task.yield()
         }
         expect(b.activeBrowserActionCount == 2 && b.isAgentBrowsing, "concurrent actions are counted independently")
+        expect(b.agentActivities.count == 2 && Set(b.agentActivities.map(\.id)).count == 2, "concurrent agent cards")
         let intent = SheetIntentFixture(b)
         let countBefore = b.tabs.count
         intent.newReaderTab()
@@ -179,6 +187,7 @@ checks += r'''
         two.cancel()
         _ = await two.result
         expect(b.activeBrowserActionCount == 0 && !b.isAgentBrowsing, "last cancellation unlocks UI even with a reserved tab")
+        expect(b.agentActivities.isEmpty, "cancelled agent cards removed")
         expect(BrowserResourceMonitor.shared.starts == BrowserResourceMonitor.shared.ends, "every tool call closes its diagnostic lifecycle")
         print("BROWSER_TAB_UI_LOGIC_OK checks=\(checks)")
     }
@@ -189,13 +198,13 @@ if not rev:
     chat = read('src/ios/Views/Chat/AIChatView/AIChatView.swift')
     tool = read('src/ios/Views/Chat/ToolLiveSheet.swift')
     catalog = json.loads(read('src/ios/Localizable.xcstrings'))['strings']
-    assert 'isAgentBusy' not in sheet and 'private var readerBusy: Bool { pool.isAgentBrowsing }' in sheet
+    assert 'isAgentBusy' not in sheet and 'private var readerBusy: Bool { agentDriving }' in sheet
     assert '@Published private(set) var activeBrowserActionCount = 0' in pool
     assert 'activeBrowserActionCount += 1\n        defer { activeBrowserActionCount -= 1 }' in execute
-    assert '.browserReaderSheet(isPresented: $showBrowserSheet, onDismiss: {\n            vm.resumeFromBrowserTakeover()' in chat
-    assert 'BrowserSheetView(pool: pool, onTakeover: onBrowserTakeover)' in tool
+    assert 'if vm.browserTakeoverActive { vm.resumeFromBrowserTakeover() }' in between(chat, '.browserReaderSheet(isPresented: $showBrowserSheet, onDismiss: {', '}) {')
+    assert 'BrowserSheetView(pool: pool, isTakeoverActive: true,' in tool and 'onHandBack: { activeSheet = nil }' in tool
     assert 'readerTabError = created.text' in ui_new and 'guard created.success' in ui_new
-    assert '.disabled(takeoverRequested)' in sheet and 'readerTakeoverRequested = false' in sheet
+    assert 'if takeoverPending {' in sheet and 'isTakeoverActive || readerTakeoverRequested' in sheet and 'readerTakeoverRequested = false' in sheet
     assert 'guard !readerTakeoverRequested, let onTakeover else' in takeover
     assert 'releaseAllTabs' not in takeover
     for key in ('Could Not Open Tab', 'Waiting for current browser action'):

@@ -10,7 +10,6 @@
 import AVFoundation
 import AVKit
 import Combine
-import GameController
 import PhotosUI
 import QuickLook
 import QuickLook
@@ -393,7 +392,13 @@ enum ChatColors {
     }
     static var background: Color { pick({ $0.background }, Color(UIColor.systemBackground)) }
     static var secondaryBg: Color { pick({ $0.secondaryBg }, Color(UIColor.secondarySystemBackground)) }
-    static var inputIconBg: Color { pick({ $0.secondaryBg }, Color(UIColor.secondarySystemBackground)) }
+    static var inputIconBg: Color {
+        pick({ $0.secondaryBg }, Color(UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? .secondarySystemBackground
+                : UIColor(red: 0.965, green: 0.965, blue: 0.976, alpha: 1.0)
+        }))
+    }
     static var inputIconBorder: Color {
         pick({ $0.inputIconBorder }, Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.35, alpha: 1) : UIColor(white: 0, alpha: 0) }))
     }

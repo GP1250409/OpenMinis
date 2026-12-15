@@ -4,6 +4,9 @@ import SwiftUI
 /// recorded in `ConfigAuditLog` (rolling cap: 1000 rows). Tap an
 /// applied entry to revert it via the same ConfirmationGate.
 struct ConfigAuditView: View {
+    let isActive: Bool
+
+    init(isActive: Bool = true) { self.isActive = isActive }
     @ObservedObject private var log = ConfigAuditLog.shared
     @State private var entries: [ConfigAuditEntry] = []
     @State private var usage: (count: Int, capacity: Int) = (0, 1000)
@@ -27,7 +30,6 @@ struct ConfigAuditView: View {
                     if !entries.isEmpty {
                         Button("Clear All", role: .destructive) {
                             ConfigAuditLog.shared.clearAll()
-                            Task { await reloadAsync() }
                         }
                         .font(.footnote)
                     }
@@ -50,15 +52,14 @@ struct ConfigAuditView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .task {
+        .task(id: isActive ? log.revision : nil) {
+            guard isActive else { return }
+            let requested = log.revision
             if entries.isEmpty {
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard !Task.isCancelled else { return }
             }
-            await reloadAsync()
-        }
-        .onChange(of: log.revision) { _ in
-            Task { await reloadAsync() }
+            await reloadAsync(requested: requested)
         }
         .alert(item: $revertResult) { msg in
             Alert(title: Text(msg.title), message: Text(msg.body),
@@ -83,15 +84,11 @@ struct ConfigAuditView: View {
     }
 
     @MainActor
-    private func reloadAsync() async {
+    private func reloadAsync(requested: Int) async {
         let snapshot = await ConfigAuditLog.shared.loadSnapshotAsync(limit: 200)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, requested == log.revision else { return }
         entries = snapshot.entries
         usage = snapshot.usage
-    }
-
-    private func reload() {
-        Task { await reloadAsync() }
     }
 
     @ViewBuilder
@@ -178,7 +175,7 @@ struct ConfigAuditView: View {
         return f
     }()
 
-    /// Coarse, static relative time. Computed once per `reload()` —
+    /// Coarse, static relative time. Computed once per snapshot —
     /// no Timer-driven updates. Buckets: just-now / N min ago /
     /// N hr ago / yesterday / absolute date.
     private func coarseRelativeTime(_ date: Date) -> String {
@@ -234,7 +231,6 @@ struct ConfigAuditView: View {
                     revertResult = AlertMessage(title: "Revert Failed",
                                                 body: outcome.reason)
                 }
-                reload()
             }
         }
     }

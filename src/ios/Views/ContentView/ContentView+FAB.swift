@@ -2,9 +2,12 @@
 //  ContentView+FAB.swift
 //  Minis - home screen (session list, navigation, settings entry)
 //
-//  ContentView, floating buttons: the draggable new-chat and search FABs and
-//  the search bar they expand into (Liquid Glass on iOS 26+). Their drag /
-//  focus state and glass namespace are stored in ContentView.swift.
+//  ContentView, search and new chat: in iPhone Duo's vertical bar the two
+//  bottom-bar toolbar items and the search bar search opens at the bottom of
+//  the list; everywhere else (two columns, and one column on a horizontal
+//  bar) the floating buttons in the list's bottom corners, the search bar
+//  expanding beside new chat (Liquid Glass on iOS 26+). Drag / focus state
+//  and the glass namespace are stored in ContentView.swift.
 //
 //  Map of the ContentView files: ContentView/ContentView.swift.
 //
@@ -12,9 +15,26 @@
 import SwiftUI
 
 extension ContentView {
-    // MARK: - FAB Row (New Chat + Search)
+    // MARK: - Search + New Chat (bottom bar)
 
+    // [UI-261025-02] Trial: search and new chat are system toolbar items in
+    // the bottom bar in every posture - iPhone Duo's vertical bar (where the
+    // system stacks them at the bottom of the column, search above new chat,
+    // as Messages does), the inner screen's and every iPhone's horizontal
+    // bars - instead of the floating glass buttons of UI-261024-01, which
+    // still covered list rows. A real bar item is what the system can move
+    // into the vertical bar; a floating view is not. Given up with the
+    // floating buttons: dragging them to the other side (`fabOnLeft`,
+    // chat.fabOnLeft now has no effect), their tinted glass discs, and the
+    // list's bottom inset that made room for them. Kept as one commit so it
+    // can be reverted whole.
 
+    // [UI-261025-04] In two columns (regular width: iPad, iPhone Duo's inner
+    // screen) the toolbar items of the trial above sat as a pill in the list
+    // column's bottom bar, over the last rows, and stayed under the keyboard.
+    // There the floating buttons of UI-261024-01 are back (fabRow, below),
+    // in the list's bottom safe-area inset, which follows the keyboard; the
+    // bottom-bar items stay for one column only (sidebarToolbarContent).
 
     /// Brand fill for the new-chat FAB. On iOS 26 this becomes the glass TINT
     /// rather than an opaque fill, so the button keeps its colour identity while
@@ -103,6 +123,99 @@ extension ContentView {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    /// [UI-261025-02] Search: opens the search bar at the bottom of the list.
+    /// Hidden while that bar is open, and while there is nothing to search.
+    @ViewBuilder
+    var homeSearchToolbarButton: some View {
+        if !showSearchBar && !sidebarTopSearchBarEnabled {
+            // [T-ios-crash-objectdestroy-fab-uaf] Capture the channel only.
+            Button { [fabActions] in
+                fabActions.send(.openSearch)
+            } label: {
+                Label("Search chats...", systemImage: "magnifyingglass")
+            }
+        }
+    }
+
+    /// [UI-261025-02] New chat: a tap opens a new chat (the primary action);
+    /// a long press opens the system menu with what the floating button's
+    /// long press offered - a new chat with each model group. With no model
+    /// groups it is a plain button. The system builds the long press (Menu
+    /// primaryAction), so the item stays a real bar item.
+    @ViewBuilder
+    var homeNewChatToolbarButton: some View {
+        let groups = Array(ProviderConfigStore.shared.config.modelGroups.prefix(10))
+        // Menu / ForEach store their closures: hand them the channel, not
+        // `self` (the stale ContentView copy crash family).
+        let actions = fabActions
+        if groups.isEmpty {
+            Button { [actions] in
+                actions.send(.newChat)
+            } label: {
+                Label("New Chat", systemImage: "square.and.pencil")
+            }
+        } else {
+            Menu {
+                Section(AppLocalized("New Chat with Group")) {
+                    ForEach(groups) { group in
+                        Button { [actions] in
+                            actions.send(.newChatInGroup(group.id))
+                        } label: {
+                            Label(group.name, systemImage: "square.stack.3d.up")
+                        }
+                    }
+                }
+            } label: {
+                Label("New Chat", systemImage: "square.and.pencil")
+            } primaryAction: { [actions] in
+                actions.send(.newChat)
+            }
+        }
+    }
+
+    /// [UI-261025-02] The bottom of the list: the search bar while searching,
+    /// nothing otherwise (no floating buttons to make room for).
+    @ViewBuilder
+    var homeSearchRow: some View {
+        if showSearchBar && !sidebarTopSearchBarEnabled {
+            searchBar
+                .padding(.horizontal)
+                .padding(.bottom)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    /// The inline search bar, at the bottom of the list while searching.
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.secondary)
+            TextField("Search chats...", text: $searchText)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                .focused($searchFocused)
+                .onChange(of: searchText) { _ in scheduleSearch() }
+            searchClearButton
+        }
+        // [T-ios-search-bar-glass-hit-hole] Trailing padding is trimmed to 8
+        // so the X button's 32pt-wide target sits close to the capsule edge;
+        // leading keeps 18 for the magnifier.
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .frame(maxWidth: .infinity)
+        .frame(height: 56)
+        .modifier(SearchBarSurface())
+        // [T-ios-search-bar-glass-hit-hole] `glassEffect(in:)` renders a
+        // capsule but contributes no hit region, and this row sits in a
+        // `safeAreaInset` over the List, so taps on the bar's empty parts fell
+        // through to the cell underneath. The shape restores the hit region
+        // (the enlarged X target in `searchClearButton` is the durable part).
+        .contentShape(.capsule)
+        .modifier(FABGlassMorphID(namespace: fabGlassNamespace))
+        .onAppear { searchBarAppeared() }
     }
 
     /// Adaptive icon glyph for the new-chat FAB (standalone struct so the
@@ -308,6 +421,8 @@ extension ContentView {
         fabRowContent
     }
 
+    /// [UI-261024-01] Space between the two buttons of the group, and
+    /// between the expanded search bar and the new-chat button.
     @ViewBuilder
     private var fabRowContent: some View {
         ZStack {
@@ -372,7 +487,7 @@ extension ContentView {
                     insertion: .scale(scale: 0.85, anchor: fabOnLeft ? .leading : .trailing).combined(with: .opacity),
                     removal: .scale(scale: 0.85, anchor: fabOnLeft ? .leading : .trailing).combined(with: .opacity)
                 ))
-                .onAppear { searchFocused = true }
+                .onAppear { searchBarAppeared() }
             } else {
                 // Search FAB (draggable, inverted side)
                 DraggableFAB(
@@ -400,6 +515,8 @@ extension ContentView {
             }
         }
         .frame(height: 56)
+        .avoidingFold()
+        .capsuleProtectedFrame("homeFAB")
         .padding(.bottom, 20)
     }
 }

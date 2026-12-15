@@ -60,13 +60,15 @@ struct CompletionStampParts: Equatable {
 struct UsageStampRow<Usage: View>: View {
     let stamp: CompletionStampParts?
     let contentVisible: Bool
+    let localizedStamp: String?
     @ViewBuilder let usage: () -> Usage
     @State private var expanded: Bool
 
-    init(stamp: CompletionStampParts?, contentVisible: Bool, expanded: Bool = false,
+    init(stamp: CompletionStampParts?, contentVisible: Bool, expanded: Bool = false, localizedStamp: String? = nil,
          @ViewBuilder usage: @escaping () -> Usage) {
         self.stamp = stamp
         self.contentVisible = contentVisible
+        self.localizedStamp = localizedStamp
         self.usage = usage
         _expanded = State(initialValue: expanded)
     }
@@ -124,6 +126,7 @@ struct UsageStampRow<Usage: View>: View {
 
     private func stampCapsule(_ stamp: CompletionStampParts) -> some View {
         Text(stamp.singleLine)
+            .accessibilityLabel(Text(verbatim: localizedStamp ?? stamp.singleLine))
             .lineLimit(1)
             .font(.system(size: 10, design: .monospaced))
             .fixedSize()

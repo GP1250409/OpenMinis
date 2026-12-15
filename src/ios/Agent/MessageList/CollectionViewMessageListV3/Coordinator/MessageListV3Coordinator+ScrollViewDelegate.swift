@@ -537,7 +537,12 @@ extension CollectionViewMessageListV3.Coordinator {
             // and jittering. [T-ios-trackpad-scroll-jitter]
             let atBottom = isWithinBottom(reacquireAutoScrollThreshold)
             let nearBottom = isNearBottom()
-            if atBottom {
+            if hasComposerKeyboardTransition {
+                keyboardNeedsGestureSettle = true
+                keyboardFollowsBottom = false
+            }
+            if atBottom, !hasComposerKeyboardTransition, !scrollView.isTracking,
+               !scrollView.isDragging, !scrollView.isDecelerating {
                 scrollMode = .autoScrolling
             }
             guard let layout = viewController?.messageListLayout,

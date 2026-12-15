@@ -25,6 +25,11 @@ on:
         options:
           - macos-latest
           - macos-26
+      skip_regressions:
+        description: 'Skip all regression test suites (keeps bundle ID gates, build & packaging)'
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: write
 jobs:
@@ -81,7 +86,9 @@ jobs:
           set -o pipefail
           MODE="${{ inputs.scope }}"
           BASE="${{ inputs.baseline_sha }}"
-          if [ -z "$MODE" ]; then
+          if [ "${{ inputs.skip_regressions }}" = "true" ]; then
+            MODE="skip"
+          elif [ -z "$MODE" ]; then
             MODE="incremental"
           fi
           if [ "$MODE" = "incremental" ] && [ -z "$BASE" ]; then
@@ -132,10 +139,18 @@ jobs:
           (cd src/ios/MinisTests/Standalone && swift SendButtonReturnModeMenuTests.swift) 2>&1 | tee send-return-menu-standalone.log
           python3 scripts/appearance_secondary_regression.py 2>&1 | tee appearance-secondary-regression.log
       - name: Attachment URL encoding & XML attribute codec (real production helpers)
+        if: steps.scope.outputs.run_regressions == 'true'
         run: |
           set -o pipefail
           python3 scripts/attachment_url_regression.py 2>&1 | tee attachment-url-regression.log
+      - name: Composer keyboard ownership and pinned accordion motion
+        if: steps.scope.outputs.run_regressions == 'true'
+        run: |
+          python3 scripts/chat_keyboard_viewport_regression.py
+          python3 scripts/composer_focus_handoff_regression.py
+          python3 scripts/pinned_motion_regression.py
       - name: Status-bar native scroll-to-top lifecycle (real UIKit fixture)
+        if: steps.scope.outputs.run_regressions == 'true'
         run: |
           set -o pipefail
           python3 scripts/statusbar_scroll_regression.py 2>&1 | tee statusbar-scroll-regression.log
@@ -146,6 +161,7 @@ jobs:
       # stubs) and drives them, so it runs on Linux too; on the macOS runner the
       # same assertions go through real Combine + GCD and print the second marker.
       - name: Streaming resume-notification re-entry regression
+        if: steps.scope.outputs.run_regressions == 'true'
         run: |
           set -o pipefail
           python3 scripts/streaming_resume_regression.py 2>&1 | tee streaming-resume-regression.log
@@ -228,8 +244,8 @@ jobs:
           API=https://api.github.com/repos/GP1250409/OpenMinis
           curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            $API/releases/tags/aot-1f3bb5a0 -o rel.json
-          for g in core core-cryptossl imaging node python ssh tools pcre2; do
+            $API/releases/tags/aot-bd14aa62 -o rel.json
+          for g in core imaging node python ssh pcre2; do
             id=$(python3 -c "import json,sys;print([a['id'] for a in json.load(open('rel.json'))['assets'] if a['name']=='aot-$g.tar.xz'][0])")
             curl -fsSL --retry 6 --retry-delay 8 --retry-all-errors \
               -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
@@ -239,12 +255,13 @@ jobs:
           # file names the app catalog expects (AOJITImage.catalog); symbols inside need no change
           mv_() { src=$(ls */aot_$1.S | head -1); cp "$src" "aot_$2.S"; }
           mv_ musl musl_1.2.5-r8;            mv_ busybox busybox_1.37.0-r8;   mv_ zlib zlib_1.3.1-r2
-          mv_ crypto libcrypto_3.3.2-r4;     mv_ ssl libssl_3.3.2-r4;         mv_ python python3_3.12.15-r0
-          mv_ node nodejs_22.23.4-r0;        mv_ sqlite sqlite_3.48.0-r4;     mv_ imaging pillow_11.0.0-r0
+          mv_ crypto libcrypto_3.3.2-r4;     mv_ ssl libssl_3.3.2-r4;         mv_ python python3_3.12.16-r0
+          mv_ node nodejs_22.23.5-r0;        mv_ sqlite sqlite_3.48.0-r4;     mv_ imaging pillow_11.0.0-r0
           mv_ webp libwebp_1.4.0-r0;         mv_ jpeg libjpeg_3.0.4-r0;       mv_ numpy numpy_2.1.3-r0
-          mv_ pcre2 pcre2_10.43-r1;          mv_ ssh ssh_9.9_p2-r0;             mv_ scp scp_9.9_p2-r0
-          for m in json hashlib blake2 struct datetime binascii math zlib socket select; do mv_ py$m py_${m}_3.12.15-r0; done
-          rm -rf core core-cryptossl imaging node python ssh tools pcre2
+          mv_ pcre2 pcre2_10.43-r1;          mv_ ssh ssh_9.9_p2-r1;             mv_ scp scp_9.9_p2-r1
+          for m in json hashlib blake2 struct datetime binascii math zlib socket select; do mv_ py$m py_${m}_3.12.16-r0; done
+          rm -rf core imaging node python ssh pcre2 rel.json
+          python3 ../../scripts/verify_aot_inputs.py
           ls -la aot_*.S | wc -l; du -sh .
       - name: Build native deps
         if: steps.prebuilt_deps.outputs.hit != 'true'
@@ -268,27 +285,68 @@ jobs:
       - name: Build app
         run: |
           set -o pipefail
-          xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          SDK_MAJOR=${SDK_VER%%.*}
+          EXTRA_ARGS=()
+          if [ "${SDK_MAJOR:-0}" -lt 27 ]; then
+            echo "[SDK] iPhoneOS SDK $SDK_VER < 27.0: passing NO_IOS27_SDK guard for iOS 27 Duo APIs"
+            EXTRA_ARGS+=(SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) NO_IOS27_SDK')
+          else
+            echo "[SDK] iPhoneOS SDK $SDK_VER >= 27.0: compiling full iOS 27 Duo APIs"
+          fi
+          if ! xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            CURRENT_PROJECT_VERSION=11501 CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log | tail -n 100
+            CURRENT_PROJECT_VERSION=11601 CODE_SIGN_IDENTITY="" "${EXTRA_ARGS[@]}" build 2>&1 | tee build.log | tail -n 100; then
+            echo "=== Compiler errors from build.log ==="
+            grep -n ': error:' build.log | head -n 80 || true
+            exit 1
+          fi
       - name: Package
+        id: package
         run: |
           APP=$(python3 -c 'from pathlib import Path; print(next(Path("build/Build/Products").glob("*/Minis.app")))')
+          SHORT_SHA=$(git rev-parse --short=8 HEAD)
+          IPA_NAME="Minis-mod-unsigned-${SHORT_SHA}.ipa"
+          ARTIFACT_NAME="Minis-mod-unsigned-${SHORT_SHA}"
           echo "APP=$APP"
+          echo "IPA_NAME=$IPA_NAME"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "ipa_path=out/$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
           mkdir -p out/Payload && cp -R "$APP" out/Payload/
-          (cd out && zip -qry Minis-mod-unsigned.ipa Payload)
+          (cd out && zip -qry "$IPA_NAME" Payload)
           ls -la out
       - name: Bundle identity IPA gate
         run: |
           set -o pipefail
-          python3 scripts/bundle_identity_check.py --ipa out/Minis-mod-unsigned.ipa 2>&1 | tee bundle-identity-ipa.log
-      - uses: actions/upload-artifact@v4
-        with: { name: Minis-mod-unsigned, path: out/Minis-mod-unsigned.ipa }
-      - uses: actions/upload-artifact@v4
+          python3 scripts/bundle_identity_check.py --ipa "${{ steps.package.outputs.ipa_path }}" 2>&1 | tee bundle-identity-ipa.log
+      - name: Upload unsigned IPA
+        id: upload_ipa
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: ${{ steps.package.outputs.ipa_path }}
+          overwrite: true
+      - name: Wait before retrying IPA upload
+        if: steps.upload_ipa.outcome == 'failure'
+        run: sleep 15
+      - name: Retry upload unsigned IPA
+        if: steps.upload_ipa.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: ${{ steps.package.outputs.ipa_path }}
+          overwrite: true
+      - name: Upload validation logs
+        id: upload_logs
         if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: mod-validation-logs
+          overwrite: true
           path: |
             validation-scope.json
             validation-scope.log

@@ -137,24 +137,35 @@ check("the composer branches on the resolved state",
 check("the legacy branch still renders inputBottomRow with its own paddings",
       index(inputBar, "inputBottomRow") > index(inputBar, "} else {")
       && inputBar.contains(".padding(.horizontal, ComposerGeometry.edgeInset)"))
-check("the one-row controls are overlays on the editor row, not a second row",
-      controls.contains(".overlay(alignment: .leading)")
-      && controls.contains(".overlay(alignment: .trailing)")
-      && controls.contains("if !state.isEditingLayout"))
+check("the one-row and two-row controls share one persistent bottom-anchored row (single-identity morph)",
+      controls.contains("ZStack(alignment: .bottom)")
+      && controls.contains("struct ComposerBottomAnchoredShellLayout: Layout")
+      && controls.contains("struct ComposerBottomAnchoredMorphContainer<Surface: View, Content: View, Glow: View>: View, Animatable")
+      && controls.contains("func composerCompactMorphAnimation(expanding: Bool) -> Animation?")
+      && controls.contains(".allowsHitTesting(showMiddle)")
+      && controls.contains(".accessibilityHidden(!showMiddle)")
+      && inputBar.contains("ComposerBottomAnchoredMorphContainer("))
 check("the card's floor height is applied to the content",
       controls.contains(".frame(minHeight: state.minHeight,"))
 check("the editor keeps one identity: only padding and the sibling row change",
       controls.contains("let compact = composerCompactState")
       && controls.contains("compact.isEditingLayout")
       && controls.contains("ComposerCompactLayout.editingFieldInset")
-      && controls.contains("ComposerCompactLayout.compactFieldInset"))
+      && controls.contains("ComposerCompactLayout.compactFieldInset")
+      && controls.contains("ComposerCompactLayout.editingFieldBottomInset"))
 check("compact geometry is iPhone-only (iPad keeps the draggable composer)",
       controls.contains("var composerCompactEnabled: Bool {")
       && controls.contains("UIDevice.current.userInterfaceIdiom == .phone"))
 check("tool row carries + / capsule and the fixed slot",
       controls.contains("var compactToolRow: AnyView")
-      && controls.contains("if state.showsModelCapsule { composerModelCapsule }")
+      && controls.contains("ComposerCompactMorphMiddleSlot(showsInSteadyState: state.showsModelCapsule)")
+      && controls.contains("composerModelCapsule")
       && controls.contains("composerTrailingSlot"))
+check("editing field bottom inset clears the 44pt control row + 5pt inset + 2pt gap (51pt) and bottom-anchored morph uses finite collapse/expand durations",
+      layout.contains("static var editingFieldBottomInset: CGFloat { hitSlotInset + hitSlot + editingFieldToolGap }")
+      && layout.contains("enum ComposerCompactMorphGeometry")
+      && layout.contains("static let collapseDuration: Double = 0.16")
+      && layout.contains("static let expandDuration: Double = 0.24"))
 check("draft gate counts text, attachment chips and owed voice text",
       controls.contains("var hasComposerDraftContent: Bool")
       && controls.contains("!vm.attachments.isEmpty || vm.loadingVideoCount > 0")
@@ -199,7 +210,9 @@ check("the sheet dismisses into the composer restore",
       chat.contains(".sheet(isPresented: $showModelPicker, onDismiss: {")
       && chat.contains("restoreComposerFocusAfterModelPicker()"))
 check("the sheet still hosts SessionModelPicker (no new picker)",
-      chat.contains("SessionModelPicker(sessionId: vm.sessionId)"))
+      chat.contains("SessionModelPicker(sessionId: vm.sessionId,")
+      && chat.contains("existingSessionId: { await vm.existingOrPendingSessionId() }")
+      && chat.contains("onDraftChoice: { vm.chooseModelForDraft($0) }"))
 let nav = source("Views/Chat/AIChatView/AIChatView+NavigationTitle.swift")
 check("the navbar entry is untouched: it still sets the flag itself",
       (nav.components(separatedBy: "showModelPicker = true").count - 1) == 3

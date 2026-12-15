@@ -79,12 +79,16 @@ def main():
         raise SystemExit('SETTINGS_MENU_REQUIRES_MACOS')
 
     renderer = minis_ui[minis_ui.index('struct MUContext {'):]
+    glass_surface = (ROOT / 'src/ios/Views/ContentView/Support/LiquidGlassSurface.swift').read_text()
+    motion_start = glass_surface.index('enum NagramMotion {')
+    motion_end = glass_surface.index('\n}\n', motion_start) + 3
+    nagram_motion_src = glass_surface[motion_start:motion_end]
     start_marker = '// MARK: - AppearanceMenuSettingsSections'
     end_marker = '// MARK: - End AppearanceMenuSettingsSections'
     sections_src = appearance[appearance.index(start_marker):appearance.index(end_marker)]
     fixture = (ROOT / 'scripts/settings-menu-tests/SettingsMenuFixture.swift').read_text()
     (OUT / 'ProductionRenderer.swift').write_text(
-        'import SwiftUI\nimport UIKit\nimport Charts\n' + renderer + '\n' + sections_src + '\n' + fixture
+        'import SwiftUI\nimport UIKit\nimport Charts\n' + nagram_motion_src + '\n' + renderer + '\n' + sections_src + '\n' + fixture
     )
 
     APP.mkdir(exist_ok=True)

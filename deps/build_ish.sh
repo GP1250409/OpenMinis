@@ -248,11 +248,12 @@ build_ish() {
     if [ ! -f "$BUILD_DIR/build.ninja" ]; then
         log_info "Configuring meson build..."
 
-        # [T-ios-aojit] -Djit=true -Djit_emit=false: the AOT-only runtime. It
-        # never maps executable memory (no JIT entitlement needed); it only
-        # installs translations from AOT images linked into the app
-        # (libish_aot.a). With no image, or with AOJIT switched off in the
-        # app (the default), blocks run on the gadget engine as before.
+        # [T-ios-aojit / MOD dynamic-jit] -Djit=true -Djit_emit=true: build the
+        # full ARM64 native JIT emitter alongside AOT images (libish_aot.a).
+        # On iOS, jit_init() tries a dual mapping (map_dual); when executable
+        # memory is permitted (e.g. TrollStore / StikDebug / AltJIT / Xcode),
+        # dynamic JIT + AOT run together; when restricted, map_dual() fails
+        # gracefully and falls back to AOT-only (or gadgets with no image).
         meson setup "$BUILD_DIR" \
             --cross-file "$CROSS_FILE" \
             --buildtype="$MESON_BUILDTYPE" \
@@ -263,7 +264,7 @@ build_ish() {
             -Dengine=asbestos \
             -Dguest_arch=arm64 \
             -Djit=true \
-            -Djit_emit=false
+            -Djit_emit=true
     else
         # Reconfigure both options: an existing build-ios/ from before
         # b_ndebug was introduced would otherwise keep asserts enabled.
@@ -272,7 +273,7 @@ build_ish() {
             --buildtype="$MESON_BUILDTYPE" \
             -Db_ndebug="$MESON_NDEBUG" \
             -Djit=true \
-            -Djit_emit=false
+            -Djit_emit=true
     fi
 
     # Build libraries

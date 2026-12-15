@@ -49,7 +49,7 @@ struct FolderHeaderVisibilityProbe: View {
     var body: some View {
         GeometryReader { geo in
             let maxY = geo.frame(in: .global).maxY
-            let hidden = maxY < thresholdY
+            let hidden = FolderHeaderVisibility.isHidden(headerMaxY: maxY, thresholdY: thresholdY)
             Color.clear
                 .onAppear {
                     lastMaxY = maxY
@@ -62,7 +62,7 @@ struct FolderHeaderVisibilityProbe: View {
                     onVisibilityChange(folderId, newValue)
                 }
                 .onDisappear {
-                    onVisibilityChange(folderId, lastMaxY < thresholdY)
+                    onVisibilityChange(folderId, FolderHeaderVisibility.isHidden(headerMaxY: lastMaxY, thresholdY: thresholdY))
                 }
         }
     }
@@ -84,7 +84,7 @@ struct FolderHeaderVisibilityProbe: View {
 private struct FolderSegmentBorder: Shape {
     enum Kind { case lone, top, middle, bottom }
     let kind: Kind
-    var radius: CGFloat = 16
+    var radius: CGFloat = CompactSidebarRowMetrics.folderCardCornerRadius
 
     func path(in rect: CGRect) -> Path {
         var p = Path()
@@ -106,12 +106,18 @@ private struct FolderSegmentBorder: Shape {
             p.move(to: CGPoint(x: rect.maxX, y: rect.minY))
             p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
         case .bottom:
+            // Inset the bottom edge by half the stroke width (`0.5pt`) so the
+            // full `1pt` centered stroke sits inside `rect.maxY` and is never
+            // sliced in half by `AccordionHostingCell.clipsToBounds = true`
+            // when `memberPreviewInset(compact: true) == 0`, while keeping the
+            // vertical side walls flush at `minX` / `maxX` for a seamless join.
+            let bottomY = rect.maxY - CompactSidebarRowMetrics.folderEdgeWidth * 0.5
             p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - radius))
-            p.addArc(center: CGPoint(x: rect.minX + radius, y: rect.maxY - radius),
+            p.addLine(to: CGPoint(x: rect.minX, y: bottomY - radius))
+            p.addArc(center: CGPoint(x: rect.minX + radius, y: bottomY - radius),
                      radius: radius, startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
-            p.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.maxY))
-            p.addArc(center: CGPoint(x: rect.maxX - radius, y: rect.maxY - radius),
+            p.addLine(to: CGPoint(x: rect.maxX - radius, y: bottomY))
+            p.addArc(center: CGPoint(x: rect.maxX - radius, y: bottomY - radius),
                      radius: radius, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
             p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
         }
@@ -207,23 +213,24 @@ private struct FolderSurface: ViewModifier {
     })
 
     private var shape: UnevenRoundedRectangle {
+        let r = CompactSidebarRowMetrics.folderCardCornerRadius
         switch kind {
         case .lone:
             return UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: 16,
-                bottomTrailingRadius: 16, topTrailingRadius: 16, style: .continuous)
+                topLeadingRadius: r, bottomLeadingRadius: r,
+                bottomTrailingRadius: r, topTrailingRadius: r, style: .continuous)
         case .top:
             return UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0, topTrailingRadius: 16, style: .continuous)
+                topLeadingRadius: r, bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0, topTrailingRadius: r, style: .continuous)
         case .middle:
             return UnevenRoundedRectangle(
                 topLeadingRadius: 0, bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0, topTrailingRadius: 0, style: .continuous)
         case .bottom:
             return UnevenRoundedRectangle(
-                topLeadingRadius: 0, bottomLeadingRadius: 16,
-                bottomTrailingRadius: 16, topTrailingRadius: 0, style: .continuous)
+                topLeadingRadius: 0, bottomLeadingRadius: r,
+                bottomTrailingRadius: r, topTrailingRadius: 0, style: .continuous)
         }
     }
 
@@ -272,6 +279,48 @@ private struct FolderSurface: ViewModifier {
     }
 }
 
+/// [PAR-261022-01] The group card's fill, for what is ringed in it (the
+/// collapsed tile's corner badges).
+var folderCardFill: Color {
+    if #available(iOS 26.0, *) { return FolderSurface.sampledGlassColor }
+    return Color(UIColor.secondarySystemBackground)
+}
+
+/// [FIX-261026-04] The card's fill as a ring behind a badge on it.
+struct FolderCardRing: View {
+    @Environment(\.appTheme) private var appTheme
+    var body: some View {
+        Circle().fill(appTheme.isDefault ? folderCardFill : appTheme.secondaryBg)
+    }
+}
+
+/// [FIX-261026-04] The split view's list column in dark mode: an opaque
+/// near-black background of its own, one step above the chat's black. The
+/// group cards keep the single-column fill (UI-261027-02).
+///
+/// Left alone, the column shows the system sidebar's material, which in dark
+/// mode renders a light, bluish grey (about 60/61/64 on the iPhone Duo) -
+/// three to four times brighter than the chat beside it and brighter than the
+/// group cards, whose fill was sampled over a black page. Light mode keeps
+/// the system's own background: nothing changes there.
+struct SplitColumnSurface: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// #0E0E10: distinguishable from the chat's black without reading grey.
+    static let darkBackground = Color(red: 14/255.0, green: 14/255.0, blue: 16/255.0)
+
+    func body(content: Content) -> some View {
+        let dark = colorScheme == .dark
+        content
+            .scrollContentBackground(dark ? .hidden : .automatic)
+            .background {
+                if dark {
+                    Self.darkBackground.ignoresSafeArea()
+                }
+            }
+    }
+}
+
 struct FolderCardBackground: ViewModifier {
     let isDropTarget: Bool
     let isExpanded: Bool
@@ -282,13 +331,14 @@ struct FolderCardBackground: ViewModifier {
     @Environment(\.appTheme) private var appTheme
 
     private var dropShape: UnevenRoundedRectangle {
-        isExpanded
+        let r = CompactSidebarRowMetrics.folderCardCornerRadius
+        return isExpanded
             ? UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0, topTrailingRadius: 16, style: .continuous)
+                topLeadingRadius: r, bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0, topTrailingRadius: r, style: .continuous)
             : UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: 16,
-                bottomTrailingRadius: 16, topTrailingRadius: 16, style: .continuous)
+                topLeadingRadius: r, bottomLeadingRadius: r,
+                bottomTrailingRadius: r, topTrailingRadius: r, style: .continuous)
     }
 
     func body(content: Content) -> some View {
@@ -313,25 +363,40 @@ struct FolderCardBackground: ViewModifier {
 }
 
 /// Normal compact iPhone home only. Keep the established 16pt icon grid
-/// (12pt outer + 4pt inner) while giving both sides of the card equal gutters.
+/// (12pt outer + 4pt inner) while giving both sides of the card equal gutters
+/// and concentric outer corners (`16pt` in 44pt mode / `15pt` in 40pt mode).
 enum CompactSidebarRowMetrics {
-    static let icon: CGFloat = 44
+    static var icon: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }
     static let textGap: CGFloat = 4
     static let normalRowVerticalInset: CGFloat = 4
     static let folderSideInset: CGFloat = 12
     static let folderContentInset: CGFloat = 4
     static let folderOuterGap: CGFloat = 4
+    static var folderCardCornerRadius: CGFloat { LiquidGlassChromeSizeSettings.isCompact40ptNow ? 15 : 16 }
     static let sessionRowSpacing: CGFloat = 2 * folderOuterGap
+    /// Vertical inset for session rows inside an expanded folder card:
+    /// `normalRowVerticalInset + sessionRowSpacing / 2` (`8pt`), so adjacent
+    /// folder-member avatars sit `16pt` apart (`8 + 0 + 8`), matching loose
+    /// rows (`4 + 8 + 4`) while keeping `rowSpacing = 0` for seamless card walls.
+    static let folderMemberVerticalInset: CGFloat = normalRowVerticalInset + sessionRowSpacing / 2
     static let folderEdgeWidth: CGFloat = 1
-    static let folderCardHeight = icon + 2 * folderContentInset
-    static let folderHeaderHeight = folderCardHeight + folderOuterGap
+    static var folderCardHeight: CGFloat { icon + 2 * folderContentInset }
+    static var folderHeaderHeight: CGFloat { folderCardHeight + folderOuterGap }
 
     static func sessionHeight(title: CGFloat, subtitle: CGFloat) -> CGFloat {
         ceil(max(icon, title + textGap + subtitle) + 2 * normalRowVerticalInset)
     }
 
+    static func folderMemberHeight(title: CGFloat, subtitle: CGFloat) -> CGFloat {
+        ceil(max(icon, title + textGap + subtitle) + 2 * folderMemberVerticalInset)
+    }
+
     static func sideInset(compact: Bool) -> CGFloat { compact ? folderSideInset : 6 }
     static func memberPreviewInset(compact: Bool) -> CGFloat { compact ? 0 : 4 }
+    /// Vertical trim for long-press context-menu preview cards on folder member rows
+    /// (`8pt - 4pt = 4pt`), so lifted member cards share the exact height (`icon + 8pt`)
+    /// and `4pt` icon padding as collapsed folder cards and ungrouped compact rows.
+    static let memberContextPreviewVerticalInset: CGFloat = folderMemberVerticalInset - folderContentInset
 }
 
 /// Middle/bottom rows of an expanded group: the SAME FolderSurface as the
@@ -359,17 +424,18 @@ struct FolderCardFill: View {
     static let edgeInset: CGFloat = CompactSidebarRowMetrics.folderEdgeWidth / 2
     @Environment(\.appTheme) private var appTheme
     var body: some View {
+        let radius = CompactSidebarRowMetrics.folderCardCornerRadius - Self.edgeInset
         Group {
             if !appTheme.isDefault {
-                RoundedRectangle(cornerRadius: 16 - Self.edgeInset, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(appTheme.secondaryBg)
             } else if #available(iOS 26.0, *) {
                 // Solid, like a collapsed card: the platter snapshot has a
                 // clear backdrop, where a material would lift washed out.
-                RoundedRectangle(cornerRadius: 16 - Self.edgeInset, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(FolderSurface.sampledGlassColor)
             } else {
-                RoundedRectangle(cornerRadius: 16 - Self.edgeInset, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(Color(UIColor.secondarySystemBackground))
             }
         }
@@ -393,8 +459,26 @@ struct FolderWeldStrip: Shape {
         let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width,
                           height: max(0, rect.height - bottomGap))
             .insetBy(dx: FolderCardFill.edgeInset, dy: FolderCardFill.edgeInset)
-        p.addPath(RoundedRectangle(cornerRadius: 16 - FolderCardFill.edgeInset, style: .continuous).path(in: body))
+        p.addPath(RoundedRectangle(cornerRadius: CompactSidebarRowMetrics.folderCardCornerRadius - FolderCardFill.edgeInset, style: .continuous).path(in: body))
         return p
+    }
+}
+
+/// [FIX-261103-10] The drop highlight of a member row, in the shape of its
+/// FolderMemberRowBackground segment, so the whole card lights up while a
+/// drag is over the folder (FolderCardBackground does the header).
+struct FolderMemberRowDropTint: View {
+    let isLast: Bool
+    var compactSidebar = false
+
+    var body: some View {
+        let r = CompactSidebarRowMetrics.folderCardCornerRadius
+        UnevenRoundedRectangle(
+            topLeadingRadius: 0, bottomLeadingRadius: isLast ? r : 0,
+            bottomTrailingRadius: isLast ? r : 0, topTrailingRadius: 0, style: .continuous)
+            .fill(Color.accentColor.opacity(0.15))
+            .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: compactSidebar))
+            .padding(.bottom, isLast ? 4 : 0)
     }
 }
 
@@ -633,28 +717,12 @@ final class PinnedSectionState: ObservableObject {
 /// hence a store outside `ContentView`'s @State.
 @MainActor
 final class RecentSectionState: ObservableObject {
-    static let shared = RecentSectionState()
-    nonisolated static let defaultsKey = "recentSectionCollapsed"
-    static let didChange = Notification.Name("RecentSectionStateDidChange")
-
-    @Published private(set) var isCollapsed: Bool
-
-    /// Actor-free read for the accordion's geometry path (same reason as the
-    /// pinned bucket's).
+    nonisolated static let defaultsKey = "unreadSectionCollapsed"
+    nonisolated static let didChange = Notification.Name("RecentSectionStateDidChange")
     nonisolated static var isCollapsedNow: Bool {
         UserDefaults.standard.bool(forKey: defaultsKey)
     }
 
-    private init() {
-        isCollapsed = Self.isCollapsedNow
-    }
-
-    func toggle() {
-        let next = !isCollapsed
-        isCollapsed = next
-        UserDefaults.standard.set(next, forKey: Self.defaultsKey)
-        NotificationCenter.default.post(name: Self.didChange, object: self)
-    }
 }
 
 // [T-sidebar-title-glyph-removal] The leading-glyph geometry block used to live
@@ -692,16 +760,19 @@ struct PinnedSectionHeaderRow: View {
             if folds {
                 // Same chevron language as the folder cards: down while the
                 // chats are on screen, pointing right once they are folded.
+                // Scope the animation strictly to the chevron glyph so the
+                // header title never participates in layout/position/opacity
+                // transitions during expand or collapse.
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(appTheme.textTertiary)
                     .rotationEffect(.degrees(state.isCollapsed ? -90 : 0))
+                    .animation(.spring(response: 0.36, dampingFraction: 0.96), value: state.isCollapsed)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { if folds { state.toggle() } }
-        .animation(.spring(response: 0.36, dampingFraction: 0.96), value: state.isCollapsed)
         .textCase(nil)
         .accessibilityAddTraits(folds ? .isButton : [])
     }
@@ -781,7 +852,7 @@ struct RecentSectionHeaderRow: View {
     /// "全部已读". Optional so a caller with nothing to clear (and the UIKit
     /// fixture) renders the header without the button.
     var markAllRead: (() -> Void)? = nil
-    @ObservedObject private var state = RecentSectionState.shared
+    @ObservedObject private var state = UnreadSectionModel.shared
     @Environment(\.appTheme) private var appTheme
 
     var body: some View {
@@ -809,7 +880,7 @@ struct RecentSectionHeaderRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture { if folds { state.toggle() } }
+            .onTapGesture { if folds { state.toggleCollapsed() } }
 
             if let markAllRead, unreadCount > 0 {
                 Button(action: markAllRead) {
@@ -830,7 +901,6 @@ struct RecentSectionHeaderRow: View {
                 .accessibilityLabel(Text("Mark All as Read"))
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: state.isCollapsed)
         .textCase(nil)
         .accessibilityAddTraits(folds ? .isButton : [])
     }
@@ -839,7 +909,7 @@ struct RecentSectionHeaderRow: View {
 /// [T-sidebar-recent-section] Rows of the Recent bucket for the plain-List
 /// paths — same contract as `PinnedBucketRows`, different flag.
 struct RecentBucketRows<Rows: View>: View {
-    @ObservedObject private var state = RecentSectionState.shared
+    @ObservedObject private var state = UnreadSectionModel.shared
     let active: Bool
     @ViewBuilder var rows: () -> Rows
 

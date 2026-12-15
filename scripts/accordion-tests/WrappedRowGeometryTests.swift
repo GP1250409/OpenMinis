@@ -9,6 +9,8 @@ struct MenuKey: Equatable {
     let pinned: Bool
     let title: String?
     let filed: Bool
+    var unread: Bool = false
+    var autoFiled: Bool = false
 }
 final class SessionMenuActionChannel {
     enum Action { case open(String) }

@@ -4,7 +4,7 @@
 # rootfs exactly.
 #
 #   libcrypto 3.3.2-r4, libssl 3.3.2-r4   tls_train.sh  on rootfs A + python3 py3-requests
-#   pcre2 10.43-r0                        workloads/pcre_train.sh on rootfs A + git ripgrep
+#   pcre2 10.43-r1                        workloads/pcre_train.sh on rootfs A + git ripgrep
 #
 # Usage: deps/aot/tools/record_local.sh [libcrypto libssl pcre2]   (default: all three)
 #   WORK=<dir>        scratch (default $TMPDIR/minis-aot-rec), ~1.5 GB
@@ -37,7 +37,7 @@ spec() {
     case "$1" in
         libcrypto) echo "aot_libcrypto_3.3.2-r4.S|libcrypto.so|15000|/tmp/aojit/net/tls_train.sh|agent-cold-ok tls-train-ok" ;;
         libssl)    echo "aot_libssl_3.3.2-r4.S|libssl.so|5800|/tmp/aojit/net/tls_train.sh|agent-cold-ok tls-train-ok" ;;
-        pcre2)     echo "aot_pcre2_10.43-r0.S|libpcre2-8.so|4100|/tmp/aojit/minis/pcre_train.sh|pcre-train-ok" ;;
+        pcre2)     echo "aot_pcre2_10.43-r1.S|libpcre2-8.so|4100|/tmp/aojit/minis/pcre_train.sh|pcre-train-ok" ;;
         *) return 1 ;;
     esac
 }

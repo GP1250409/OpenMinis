@@ -75,7 +75,7 @@ extension ContentView {
                 switchToSession(Self.makeNewSessionId(groupId: groupId))
             case .openSearch:
                 if !searchDidDrag {
-                    withAnimation(.easeInOut(duration: 0.2)) { showSearchBar = true }
+                    withAnimation(NagramMotion.smoothFold) { showSearchBar = true }
                 }
             }
         }
@@ -127,10 +127,19 @@ extension ContentView {
                 isSelecting = true
                 selectedIds = [sid]
                 scrollToId = sid
+            case .markRead(let sid):
+                SessionBadgeStore.shared.markRead(sid)
+            case .markUnread(let sid):
+                SessionBadgeStore.shared.markUnread(sid)
             case .moveToFolder(let sid):
                 let filed = sessions.first(where: { $0.id == sid })?.isFiled ?? false
                 folderPickerRequest = FolderPickerRequest(
                     sessionIds: [sid], fromMultiSelect: false, anyFiled: filed)
+            case .removeFromFolder(let sid):
+                Task { @MainActor in
+                    await ChatStore.shared.setFolder(nil, forSessions: [sid])
+                    refreshSessionList()
+                }
             case .delete(let sid):
                 print("[DELETE] Context menu tapped for session: \(sid)")
                 Task { @MainActor in

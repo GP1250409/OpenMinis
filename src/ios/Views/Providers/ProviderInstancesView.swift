@@ -96,7 +96,14 @@ struct ProviderInstancesView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    ForEach(shadowVoiceRows) { shadow in
+                    // [FEAT-261108-16] Not the shadow's own `id`: it is its
+                    // instance's id, which the row above in the provider-type
+                    // section already uses. Two rows of one List with the same
+                    // identity: the Mac's List drew one row's content in both
+                    // places (two identical "3 speech-to-text" rows, or two
+                    // "API Key · 30 models" rows), losing either the provider
+                    // row or its voice row.
+                    ForEach(shadowVoiceRows, id: \.voiceRowID) { shadow in
                         NavigationLink {
                             ShadowVoiceProviderDetailView(instanceId: shadow.instanceId)
                         } label: {
@@ -224,6 +231,7 @@ struct ProviderInstancesView: View {
             NavigationStack {
                 AddProviderView()
             }
+            .macSheetFrame()
         }
         .fileImporter(isPresented: $showImportFile, allowedContentTypes: [.json]) { result in
             switch result {
@@ -304,7 +312,7 @@ struct ProviderInstancesView: View {
             }
         }
         .animation(.spring(response: 0.3), value: forceSyncToast)
-        .task(id: "\(store.authRevision)-\(store.instances.count)-\(store.modelEntries.count)-\(credentialCache.invalidationGeneration)") {
+        .task(id: "\(store.authRevision)-\(store.configRevision)-\(credentialCache.invalidationGeneration)") {
             ProviderRowCredentialCache.shared.prewarmAsync(
                 instances: store.instances,
                 revision: store.authRevision
@@ -364,196 +372,6 @@ struct ProviderInstancesView: View {
 }
 
 // MARK: - Instance Row
-
-/// [T-ios-provider-row-keychain-in-body] Per-row credential display state, resolved
-/// ONCE per (instance, authRevision) instead of on every SwiftUI body evaluation.
-///
-/// `isConfigured` and `credentialSummary` were each reading Keychain directly from
-/// `body`. Every `SecItemCopyMatching` is a synchronous XPC round-trip to
-/// `securityd`, so one body pass over N provider rows cost 2N blocking IPCs on the
-/// MAIN THREAD — a real user log shows 110 `caller=isConfigured` +
-/// 110 `caller=credentialSummary` reads in a single session (655 Keychain reads
-/// overall). A crash report from that same session caught the main thread parked
-/// inside `SecItemCopyMatching` under `InstanceRow.body`.
-///
-/// This is the same hazard `ProviderCredentialCache`
-/// ([T-new-session-hang-credential-cache]) already exists for; the row simply
-/// bypassed it. A separate cache is used rather than `hasAnyCredential` because
-/// the row needs strictly more than a Bool — it renders the MASKED KEY, and its
-/// OAuth notion of "authenticated" is per-provider-manager, not the router's
-/// any-credential test. Reusing `hasAnyCredential` here would silently change
-/// what the row displays.
-///
-/// Keying on `authRevision` (bumped by `notifyAuthChanged` on every credential
-/// write/delete) makes invalidation exact: the UI still updates immediately after
-/// the user adds or removes a key. The TTL is only a backstop for credential
-/// changes that happen outside the app (Keychain iCloud sync).
-final class ProviderRowCredentialCache: ObservableObject, @unchecked Sendable {
-    static let shared = ProviderRowCredentialCache()
-
-    struct Display: Equatable, Sendable {
-        let isConfigured: Bool
-        let summary: String
-        /// [T-oauth-keep-credentials] OAuth credential kept but its refresh was
-        /// rejected — row renders red until the user signs in again.
-        var needsReauth = false
-    }
-
-    struct ProbeDescriptor: Sendable {
-        let id: String
-        let credentialType: ProviderCredential
-        let providerType: ProviderType
-        let allowsEmptyAPIKey: Bool
-    }
-
-    /// Bumped on `@MainActor` when async Keychain probes populate the cache so
-    /// visible `InstanceRow`s refresh without ever blocking `body` on IPC.
-    @MainActor @Published private(set) var cacheRevision: UInt = 0
-    /// Bumped only by `invalidateAll()` (foreground / Keychain iCloud view-change)
-    /// so an already-open `ProviderInstancesView` re-triggers async prewarm
-    /// without looping when `cacheRevision` increments after probe completion.
-    @MainActor @Published private(set) var invalidationGeneration: UInt = 0
-
-    /// Generous backstop TTL (5 min); primary invalidation is exact via
-    /// `authRevision` + `invalidateAll()` on foreground / Keychain view-change.
-    private static let ttl: TimeInterval = 300
-
-    private let lock = NSLock()
-    private var entries: [String: (value: Display, revision: UInt, at: Date)] = [:]
-    private var inFlightIds: Set<String> = []
-
-    private init() {}
-
-    /// Drop everything. Called from the SAME places that clear
-    /// `ProviderCredentialCache`, because those events (Keychain iCloud
-    /// `view-change`, app foreground) change credentials WITHOUT bumping
-    /// `authRevision` — so the revision key alone would not notice them.
-    func invalidateAll() {
-        lock.lock()
-        entries.removeAll()
-        inFlightIds.removeAll()
-        lock.unlock()
-        Task { @MainActor [weak self] in
-            self?.invalidationGeneration &+= 1
-            self?.cacheRevision &+= 1
-        }
-    }
-
-    /// Non-blocking O(1) lookup for SwiftUI `body` — never blocks the main
-    /// thread on `SecItemCopyMatching`.
-    func cachedValue(for instanceId: String, revision: UInt) -> Display? {
-        let now = Date()
-        lock.lock()
-        defer { lock.unlock() }
-        if let e = entries[instanceId], e.revision == revision,
-           now.timeIntervalSince(e.at) < Self.ttl {
-            return e.value
-        }
-        return nil
-    }
-
-    /// Prewarms any missing or stale provider rows off the main thread so
-    /// pushing `ProviderInstancesView` pays zero main-thread Keychain XPC.
-    @MainActor
-    func prewarmAsync(instances: [ProviderInstance], revision: UInt) {
-        let now = Date()
-        var pending: [ProbeDescriptor] = []
-        lock.lock()
-        for inst in instances {
-            if let e = entries[inst.id], e.revision == revision,
-               now.timeIntervalSince(e.at) < Self.ttl {
-                continue
-            }
-            if inFlightIds.contains(inst.id) { continue }
-            inFlightIds.insert(inst.id)
-            pending.append(ProbeDescriptor(
-                id: inst.id,
-                credentialType: inst.credentialType,
-                providerType: inst.providerType,
-                allowsEmptyAPIKey: inst.allowsEmptyAPIKey
-            ))
-        }
-        lock.unlock()
-        guard !pending.isEmpty else { return }
-
-        Task.detached(priority: .userInitiated) { [weak self] in
-            guard let self else { return }
-            var results: [(String, Display)] = []
-            results.reserveCapacity(pending.count)
-            for desc in pending {
-                let display = await Self.probeDescriptor(desc)
-                results.append((desc.id, display))
-            }
-            let stampedAt = Date()
-            self.lock.lock()
-            for (id, display) in results {
-                self.entries[id] = (display, revision, stampedAt)
-                self.inFlightIds.remove(id)
-            }
-            self.lock.unlock()
-            await MainActor.run {
-                self.cacheRevision &+= 1
-            }
-        }
-    }
-
-    private static func probeDescriptor(_ desc: ProbeDescriptor) async -> Display {
-        switch desc.credentialType {
-        case .apiKey:
-            let key = ProviderKeychainHelper.loadAPIKey(instanceId: desc.id)
-            if key == nil, desc.allowsEmptyAPIKey {
-                let summary = await MainActor.run { AppLocalized("No key required") }
-                return Display(isConfigured: true, summary: summary, needsReauth: false)
-            }
-            let summary: String
-            if let key {
-                summary = maskKey(key)
-            } else {
-                summary = await MainActor.run { AppLocalized("No API key") }
-            }
-            return Display(isConfigured: key != nil, summary: summary, needsReauth: false)
-        case .oauth:
-            let hasManualToken = ProviderKeychainHelper.loadOAuthString(instanceId: desc.id, account: "manual-oauth-token") != nil
-            let authed: Bool
-            if hasManualToken {
-                authed = true
-            } else {
-                authed = await MainActor.run {
-                    Self.probeOAuthAuthenticated(instanceId: desc.id, providerType: desc.providerType)
-                }
-            }
-            let needsReauth = authed && ProviderKeychainHelper.oauthNeedsReauth(instanceId: desc.id)
-            let configured = authed && !needsReauth
-            let summary = await MainActor.run {
-                needsReauth ? AppLocalized("Sign-in expired")
-                    : authed ? AppLocalized("Authenticated")
-                    : AppLocalized("Not authenticated")
-            }
-            return Display(isConfigured: configured, summary: summary, needsReauth: needsReauth)
-        }
-    }
-
-    @MainActor
-    private static func probeOAuthAuthenticated(instanceId: String, providerType: ProviderType) -> Bool {
-        switch providerType {
-        case .anthropic: return ClaudeOAuthManager.shared.isAuthenticated(instanceId: instanceId)
-        case .gemini: return GeminiOAuthManager.shared.isAuthenticated(instanceId: instanceId)
-        case .openAI: return CodexOAuthManager.shared.isAuthenticated(instanceId: instanceId)
-        case .antigravity: return AntigravityOAuthManager.shared.isAuthenticated(instanceId: instanceId)
-        case .openRouter: return OpenRouterOAuthManager.shared.isAuthenticated(instanceId: instanceId)
-        case .openAIResponses: return false // API key only
-        case .xAI: return XAIOAuthManager.shared.isAuthenticated(instanceId: instanceId)
-        case .kimiCode: return KimiOAuthManager.shared.isAuthenticated(instanceId: instanceId)
-        case .githubCopilot: return CopilotOAuthManager.shared.isAuthenticated(instanceId: instanceId)
-        case .unsupported: return false // synced from newer build
-        }
-    }
-
-    private static func maskKey(_ key: String) -> String {
-        guard key.count > 8 else { return "****" }
-        return String(key.prefix(6)) + "..." + String(key.suffix(4))
-    }
-}
 
 private struct InstanceRow: View {
     let instance: ProviderInstance
@@ -653,4 +471,10 @@ private struct ShadowVoiceRow: View {
         if tts > 0 { parts.append(AppLocalized("\(tts) text-to-speech", comment: "TTS model count")) }
         return parts.joined(separator: " · ")
     }
+}
+
+private extension ProviderConfigStore.ShadowVoiceProvider {
+    /// The Voice Services row's identity in the providers List, distinct from
+    /// the instance row's (`instanceId`) in the provider-type section.
+    var voiceRowID: String { "voice:" + instanceId }
 }

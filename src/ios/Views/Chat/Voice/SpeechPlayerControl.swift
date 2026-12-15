@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -39,6 +40,13 @@ struct SpeechPlayerControl: View {
     /// True for ~3 s after a synthesis failure → speaker icon flashes red.
     @State private var showFailureFlash = false
     @State private var showModelSelector = false
+    /// [T-readaloud-volume-toggle] The volume row is open (above the
+    /// controls). Closed by default and whenever the capsule folds: the
+    /// speaker button opens and closes it.
+    @State private var volumeOpen = false
+    /// The controls capsule's measured width, so the volume row above it is
+    /// exactly as wide.
+    @State private var controlsWidth: CGFloat = 0
     @State private var modelLabel = ""
     /// Persistent drag offset applied to the whole control. Plain @State (NOT
     /// @GestureState) so it survives the frequent parent re-renders during TTS
@@ -46,11 +54,6 @@ struct SpeechPlayerControl: View {
     @State private var dragOffset: CGSize = .zero
     /// Offset captured at drag start, so onChanged adds translation to a stable base.
     @State private var dragStart: CGSize = .zero
-    /// The control's BASE (un-offset) global frame, measured once when NOT dragging.
-    /// Used only at drag-END to clamp back on-screen — never read mid-drag, so the
-    /// drag itself is pure 1:1 tracking with no clamp jitter.
-    @State private var baseFrame: CGRect = .zero
-
     /// Auto-collapse after this idle period in expand mode.
     private static let idleCollapseSeconds: TimeInterval = 10
     /// Horizontal/vertical inset for the drag bounds — matched to the message
@@ -64,9 +67,13 @@ struct SpeechPlayerControl: View {
     /// something is actively playing/synthesizing. When the keyboard is up the
     /// capsule LIFTS above it (via placement.totalLift) — it stays visible, it does
     /// NOT hide. Idle + off → hidden.
-    private var isActive: Bool {
+    private var isActive: Bool { Self.isActive(state: state, player: voicePlayer) }
+
+    /// [UI-261025-05] Shared with SpeechControlPresence (the home list's
+    /// vertical-bar item), so the item and the capsule come and go together.
+    static func isActive(state: VoiceOutputState, player: VoiceOutputPlayer) -> Bool {
         state.isEnabled || state.isReadingAloud || state.speechPaused
-            || voicePlayer.isPlaying || voicePlayer.isSynthesizing || voicePlayer.hasPendingAudio
+            || player.isPlaying || player.isSynthesizing || player.hasPendingAudio
     }
 
     /// Default gap from the screen's bottom safe-area edge for the resting capsule.
@@ -85,9 +92,13 @@ struct SpeechPlayerControl: View {
     /// always tappable.
     @State private var spaceInsufficient = false
 
+    /// [UI-261025-03] Shown unless a chat page's vertical-bar item owns the
+    /// read-aloud controls (SpeechCapsulePlacement.barOwnsControls).
+    private var showsControl: Bool { isActive && !placement.barOwnsControls }
+
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            if isActive && expanded {
+            if showsControl && expanded {
                 Color.black.opacity(0.001)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
@@ -96,26 +107,37 @@ struct SpeechPlayerControl: View {
                         setExpanded(false)
                     }
             }
-            if isActive {
+            if showsControl {
                 control
-                    .padding(.trailing, 16)
+                    .padding(.trailing, Self.edgeMargin)
                     .padding(.bottom, Self.restingBottomGap)
-                    .background(
-                        GeometryReader { cg in
-                            Color.clear
-                                .onChange(of: cg.size) { s in capsuleSize = s; scheduleRecompute() }
-                                .onAppear { capsuleSize = cg.size; scheduleRecompute() }
-                        }
-                    )
                     .offset(y: -avoidLift)
-                    .animation(.easeInOut(duration: 0.2), value: avoidLift)
+                    .animation(isDragging ? nil : .easeInOut(duration: 0.2), value: avoidLift)
                     // [GH#399] Never hidden: when cramped, recompute() pins it
                     // at the top limit as the compact button instead.
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .ignoresSafeArea(.keyboard)
-        .animation(.easeInOut(duration: 0.2), value: isActive)
+        .animation(.easeInOut(duration: 0.2), value: showsControl)
+        .onChange(of: showsControl) { active in
+            if !active {
+                isDragging = false
+                descentTask?.cancel()
+                descentTask = nil
+                recomputeTask?.cancel()
+                reclampTask?.cancel()
+            }
+        }
+        .onChange(of: panActive) { active in
+            guard !active else { return }
+            // A system cancellation can reset GestureState without onEnded.
+            DispatchQueue.main.async {
+                guard !panActive, isDragging else { return }
+                isDragging = false
+                scheduleReclamp()
+            }
+        }
         .onReceive(placement.$protectedRects) { _ in scheduleRecompute() }
         // [GH#399] Turning read-replies on re-checks the position: a saved
         // offset that is no longer usable is dropped and the capsule comes back
@@ -135,19 +157,18 @@ struct SpeechPlayerControl: View {
         )
     }
 
-    @State private var capsuleSize: CGSize = CGSize(width: 44, height: 44)
+    @State private var capsuleSize: CGSize = .zero
     @State private var recomputeTask: Task<Void, Never>?
 
-    /// Resting (un-lifted) capsule frame in WINDOW coordinates, computed from
-    /// UIScreen + UIKit safe-area insets — completely stable (no SwiftUI
-    /// GeometryReader whose frame drifts during keyboard animation).
+    // Use the unpadded control size and the SAME untransformed anchor for
+    // placement and drag bounds. A display-only lift must never move the anchor.
+    private var anchorFrame: CGRect {
+        SpeechCapsuleGeometry.anchor(window: Self.windowBounds(), size: capsuleSize,
+            safeBottom: Self.safeAreaBottomInset(), gap: Self.restingBottomGap, margin: Self.edgeMargin)
+    }
+
     private var restingFrame: CGRect {
-        let screen = Self.windowBounds()
-        let bottom = Self.safeAreaBottomInset()
-        let w = capsuleSize.width, h = capsuleSize.height
-        let maxY = screen.maxY - bottom - Self.restingBottomGap + dragOffset.height
-        let maxX = screen.maxX - 16 + dragOffset.width
-        return CGRect(x: maxX - w, y: maxY - h, width: w, height: h)
+        anchorFrame.offsetBy(dx: dragOffset.width, dy: dragOffset.height)
     }
 
     private func scheduleRecompute() {
@@ -165,6 +186,7 @@ struct SpeechPlayerControl: View {
     private static let descentSettleMillis = 1200
 
     private func recompute(allowDescent: Bool = false) {
+        guard !isDragging, showsControl else { return }
         let rf = restingFrame
         guard rf.width > 0 else { return }
         let requiredLift = placement.requiredLift(forCapsule: rf)
@@ -243,30 +265,15 @@ struct SpeechPlayerControl: View {
                     .transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
             }
         }
-        // Measure the base frame BEFORE the offset, and ONLY while not dragging, so
-        // it never changes mid-drag (no measure↔render feedback → no flicker).
+        // [FEAT-261108-03 G4] The minimized floating bubble keeps off it. Inside
+        // both offsets (drag, avoid lift), so the frame is where it is drawn.
+        .floatingBubbleObstacle("speechCapsule")
+        // Track size, never the global origin animated by avoidance.
         .background(
             GeometryReader { geo in
-                Color.clear.onChange(of: geo.frame(in: .global)) { f in
-                    // Snapshot the real frame AND the offset that produced it, only
-                    // while idle. The pair (baseFrame, baseFrameOffset) is a
-                    // consistent reference; bounds are derived from it without ever
-                    // re-subtracting the live offset (which double-counted before).
-                    if !isDragging { baseFrame = f; baseFrameOffset = dragOffset }
-                    // Restore the saved offset HERE (not in .onAppear): a
-                    // background→foreground cycle rebuilds this View, resetting the
-                    // @State dragOffset to .zero AND clearing any one-shot restore
-                    // guard — the capsule jumped back to the default corner. Driving
-                    // restore off the base-frame measurement guarantees baseFrame is
-                    // valid (so clampedOffset actually clamps) and re-runs whenever
-                    // the frame re-measures. Gated on `hasUserDragged` so a live drag
-                    // this session is never overwritten; idempotent otherwise.
-                    if !isDragging { restoreSavedPositionIfNeeded() }
-                }
-                .onAppear {
-                    baseFrame = geo.frame(in: .global); baseFrameOffset = dragOffset
-                    restoreSavedPositionIfNeeded()
-                }
+                Color.clear
+                    .onAppear { measureCapsule(geo.size) }
+                    .onChange(of: geo.size) { size in measureCapsule(size) }
             }
         )
         // Pure @State offset, no implicit animation — drag tracks the finger 1:1.
@@ -293,59 +300,77 @@ struct SpeechPlayerControl: View {
         }
     }
 
+    @GestureState private var panActive = false
     @State private var isDragging = false
-    /// True once the user has actively dragged THIS View instance's capsule.
-    /// Guards the base-frame-driven restore so a live drag is never overwritten
-    /// by a re-restore from UserDefaults. Reset (with the rest of @State) when
-    /// the View is rebuilt after a background→foreground cycle — which is
-    /// exactly right: after a rebuild there's no in-progress drag to protect, so
-    /// restore should run again and re-apply the saved offset.
-    @State private var hasUserDragged = false
-    /// The offset that was in effect when `baseFrame` was last measured. Together
-    /// they pin the control's real on-screen position regardless of later drags.
-    @State private var baseFrameOffset: CGSize = .zero
+    @State private var restoredAnchor = false
+
+    private func measureCapsule(_ size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        capsuleSize = size
+        guard !isDragging else { return }
+        if !restoredAnchor, offsetBounds() != nil {
+            restoredAnchor = true
+            restoreSavedPositionIfNeeded()
+        }
+        if isActive { recompute() }
+        scheduleReclamp()
+    }
 
     private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .global)
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($panActive) { _, active, _ in active = true }
             .onChanged { value in
-                if !isDragging { isDragging = true; dragStart = dragOffset }
-                hasUserDragged = true
+                if !isDragging {
+                    isDragging = true
+                    restoredAnchor = true
+                    recomputeTask?.cancel()
+                    descentTask?.cancel()
+                    descentTask = nil
+                    reclampTask?.cancel()
+                    // Take over the visible position once. The finger owns it
+                    // until release; no second lift or saved-position replay.
+                    dragStart = SpeechCapsuleGeometry.takeOver(dragOffset, lift: avoidLift)
+                    avoidLift = 0
+                }
                 let raw = CGSize(width: dragStart.width + value.translation.width,
                                  height: dragStart.height + value.translation.height)
                 dragOffset = clampedOffset(raw)
             }
             .onEnded { _ in
                 isDragging = false
+                dragOffset = clampedOffset(dragOffset)
                 bumpIdle()
+                // [T-tts-capsule-home-fab] Snap to the nearer side edge, like the
+                // FABs: a capsule left mid-row covered list text (row times).
+                if let b = offsetBounds() {
+                    let snapped = SpeechCapsuleGeometry.snapToSideEdge(dragOffset, into: b)
+                    if snapped != dragOffset {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dragOffset = snapped }
+                    }
+                }
                 // Persist the drag offset RELATIVE to the resting corner (not an
                 // absolute window coordinate) — valid in any window size, so the
                 // capsule re-anchors correctly after rotation / Stage Manager
                 // resizes. Only on release.
+                // The protected rect under the finger and the one at the
+                // snapped edge may be different. Test the final position.
+                recompute()
                 VoiceOutputPreferences.capsuleAnchorOffset = dragOffset
                 VoiceOutputPreferences.capsuleAnchorWindowHeight = Self.windowBounds().height
                 VoiceLog.log("[capsule] saved anchor offset=(\(Int(dragOffset.width)),\(Int(dragOffset.height)))")
             }
     }
 
-    /// Clamp a proposed offset so the control stays within bounds. Uses the FIXED
-    /// reference pair (baseFrame, baseFrameOffset) — the control's real resting
-    /// top-left = baseFrame.origin − baseFrameOffset — so it never drifts no matter
-    /// how often this is called or how large the offset grows.
     private func clampedOffset(_ proposed: CGSize) -> CGSize {
         guard let b = offsetBounds() else { return proposed }
         return SpeechCapsuleGeometry.clamp(proposed, into: b)
     }
 
-    /// Legal drag offsets for the current window. Real resting top-left =
-    /// baseFrame.origin − baseFrameOffset (the offset that MADE that frame).
-    /// [GH#399] The top limit is the same one the cramped rule uses, so a
-    /// capsule at rest can never sit where it would count as cramped.
     private func offsetBounds() -> SpeechCapsuleGeometry.Bounds? {
-        guard baseFrame.width > 0 else { return nil }
+        let rest = anchorFrame
+        guard rest.width > 0, rest.height > 0 else { return nil }
         return SpeechCapsuleGeometry.offsetBounds(
-            restLeft: baseFrame.minX - baseFrameOffset.width,
-            restTop: baseFrame.minY - baseFrameOffset.height,
-            size: baseFrame.size,
+            restLeft: rest.minX, restTop: rest.minY, size: rest.size,
             window: Self.windowBounds(),
             topLimit: SpeechCapsuleGeometry.topLimit(safeTopInset: Self.safeAreaTopInset()),
             bottomReserve: bottomReserve,
@@ -370,28 +395,25 @@ struct SpeechPlayerControl: View {
     private static func windowBounds() -> CGRect {
         UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-            .first?.bounds ?? UIScreen.main.bounds
+            .first?.bounds ?? SceneMetrics.bounds
     }
 
-    /// Restore the saved dragged offset. IDEMPOTENT and safe to call on every
-    /// base-frame measurement: it no-ops when the user has dragged this session
-    /// or when the live offset already equals the saved value. The offset is
-    /// RELATIVE to the bottom-trailing resting corner, so it is valid in any
-    /// window size; the clamp pulls it inside the current bounds. Runs the clamp
-    /// synchronously here because it's called from the geometry callback where
-    /// `baseFrame` is already valid — no timing dependence on a deferred task.
+    /// Read once per mounted player; resize only clamps the live position.
     private func restoreSavedPositionIfNeeded() {
-        guard !hasUserDragged, let saved = VoiceOutputPreferences.capsuleAnchorOffset else { return }
-        // [GH#399] Only with a measured base frame: the saved value is judged
-        // against real bounds (it used to be applied raw first, which is how an
-        // offset in the hidden band reached the screen).
-        guard let bounds = offsetBounds() else { return }
+        guard !isDragging, let saved = VoiceOutputPreferences.capsuleAnchorOffset,
+              let bounds = offsetBounds() else { return }
         let target: CGSize
         switch SpeechCapsuleGeometry.restoreDecision(
             saved: saved, savedWindowHeight: VoiceOutputPreferences.capsuleAnchorWindowHeight,
             window: Self.windowBounds(), bounds: bounds) {
         case .apply(let clamped):
             target = clamped
+            // Legacy positive Y values sometimes included the temporary lift.
+            // Repair only this axis, never rewrite a rotated window's anchor.
+            if let h = VoiceOutputPreferences.capsuleAnchorWindowHeight,
+               abs(h - Self.windowBounds().height) <= 1, saved.height > bounds.maxY + 1 {
+                VoiceOutputPreferences.capsuleAnchorOffset = CGSize(width: saved.width, height: clamped.height)
+            }
         case .discard(let reason):
             VoiceLog.log("[capsule] saved offset (\(Int(saved.width)),\(Int(saved.height))) DISCARDED (\(reason)) → resting corner")
             resetPositionToDefault()
@@ -453,7 +475,11 @@ struct SpeechPlayerControl: View {
     private func setExpanded(_ v: Bool) {
         guard expandedState != v else { return }
         VoiceLog.log("[capsule] expanded → \(v)")
-        withAnimation(.easeInOut(duration: 0.16)) { expandedState = v }
+        withAnimation(.easeInOut(duration: 0.16)) {
+            expandedState = v
+            // The volume row belongs to one visit of the expanded capsule.
+            if !v { volumeOpen = false }
+        }
     }
 
     // MARK: - Compact
@@ -463,17 +489,26 @@ struct SpeechPlayerControl: View {
     /// diameter of the circular frame the spinner traces (the compact circle / the
     /// expanded button), so the arc hugs the icon's bounding circle in both states.
     @ViewBuilder
-    private func speakerGlyph(size: CGFloat, ring: CGFloat) -> some View {
-        // Muted → dimmed slashed speaker; otherwise active accent speaker.
+    private func speakerGlyph(size: CGFloat, ring: CGFloat, showsPauseState: Bool = false) -> some View {
+        // Muted → dimmed slashed speaker; paused while reading → play icon; active → pause/speaker.
+        let isPaused = state.isReadingAloud && state.speechPaused
         let tint: Color = showFailureFlash ? ChatColors.danger
             : (state.isMuted ? ChatColors.secondaryText : ChatColors.tint)
-        Image(systemName: state.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+        let iconName: String = {
+            if state.isMuted { return "speaker.slash.fill" }
+            if showsPauseState && state.isReadingAloud {
+                return isPaused ? "play.fill" : "pause.fill"
+            }
+            if isPaused { return "play.fill" }
+            return "speaker.wave.2.fill"
+        }()
+        Image(systemName: iconName)
             .font(.system(size: size, weight: .medium))
             .foregroundStyle(tint)
             .opacity(state.isMuted ? 0.55 : 1.0)
             .overlay {
                 // Rotating 75° blue arc around the icon while synthesizing.
-                if voicePlayer.isSynthesizing && !state.isMuted && !showFailureFlash {
+                if voicePlayer.isSynthesizing && !state.isMuted && !isPaused && !showFailureFlash {
                     RotatingArc(diameter: ring)
                 }
             }
@@ -485,13 +520,21 @@ struct SpeechPlayerControl: View {
             speakerGlyph(size: 15, ring: 40)
                 .frame(width: 40, height: 40)
                 .modifier(SpeechFloatingGlassSurface(shape: Circle(), style: .floatingButton))
+        }
+        // [T-tts-capsule-home-fab] The speed badge is an OVERLAY: it never
+        // takes part in the button's layout, so its appearing / disappearing
+        // (or a wider label) cannot change the measured size the anchor,
+        // clamp and obstacle avoidance are computed from.
+        .overlay(alignment: .bottomTrailing) {
             if state.speechSpeed > 1.0 {
                 Text(Self.speedLabel(state.speechSpeed))
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(ChatColors.onTint)
                     .padding(.horizontal, 4).padding(.vertical, 1)
                     .background(Capsule().fill(ChatColors.tint))
+                    .fixedSize()
                     .offset(x: 6, y: 4)
+                    .allowsHitTesting(false)
             }
         }
         .contentShape(Circle())
@@ -505,64 +548,90 @@ struct SpeechPlayerControl: View {
 
     // MARK: - Expanded
 
-    /// [T-readaloud-volume] Expanded = the read-aloud volume row on top of the
-    /// controls capsule. A separate fixed-width row (not a member of the
+    /// [T-readaloud-volume] Expanded = the controls capsule, and - only while
+    /// the speaker button has it open ([T-readaloud-volume-toggle]) - the
+    /// read-aloud volume row above it. A separate row (not a member of the
     /// capsule's HStack), so it never widens the capsule or squeezes its
     /// controls, and the whole stack stays trailing-anchored for the in-place
     /// expand morph. The control's measured size (drag bounds, keyboard
     /// avoidance, cramped → compact) includes it automatically.
     private var expandedCapsule: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            volumeRow
+            if volumeOpen {
+                volumeRow
+                    .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
+            }
             controlsCapsule
         }
     }
 
-    /// Width of the volume row: room for icon + slider + "100%" while fitting
-    /// a 320 pt screen with the 16 pt edge margins.
+    /// Width of the volume row until the controls capsule has been measured
+    /// (one frame): room for icon + slider + "200%" while fitting a 320 pt
+    /// screen with the 16 pt edge margins.
     static let volumeRowWidth: CGFloat = 200
 
     private var volumeRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: state.readAloudVolume <= 0 ? "speaker.fill" : "speaker.wave.1.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(ChatColors.secondaryText)
-                .frame(width: 16)
-                .accessibilityHidden(true)
+            // Mute lives here now that the speaker button below opens this row.
+            Button {
+                state.isMuted.toggle(); bumpIdle()
+            } label: {
+                Image(systemName: state.isMuted || state.readAloudVolume <= 0 ? "speaker.slash.fill" : "speaker.wave.1.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(ChatColors.secondaryText)
+                    .frame(width: 20, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(state.isMuted ? "Unmute" : "Mute"))
             Slider(value: Binding(
                 get: { Double(state.readAloudVolume) },
                 set: { state.readAloudVolume = Float($0); bumpIdle() }
-            ), in: 0...1, step: 0.05)
+            ), in: 0...Double(ReadAloudVolume.maxValue), step: 0.05)
             .controlSize(.small)
             .accessibilityLabel(Text("Read-aloud volume"))
             .accessibilityValue(Text(verbatim: "\(ReadAloudVolume.percent(state.readAloudVolume))%"))
             Text(verbatim: "\(ReadAloudVolume.percent(state.readAloudVolume))%")
                 .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(ChatColors.secondaryText)
                 .lineLimit(1)
                 // Large Dynamic Type shrinks the digits instead of truncating
                 // them inside the fixed-width row.
                 .minimumScaleFactor(0.6)
-                .frame(width: 34, alignment: .trailing)
+                // [T-readaloud-boost] Above 100% the speech is amplified.
+                .foregroundStyle(state.readAloudVolume > 1 ? ChatColors.tint : ChatColors.secondaryText)
+                .frame(width: 36, alignment: .trailing)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .frame(width: Self.volumeRowWidth)
+        // As wide as the controls capsule under it.
+        .frame(width: controlsWidth > 0 ? controlsWidth : Self.volumeRowWidth)
         .modifier(SpeechFloatingGlassSurface(shape: Capsule(), style: .pill))
         .accessibilityElement(children: .contain)
     }
 
     private var controlsCapsule: some View {
-        HStack(spacing: 10) {
-            // Pause / resume — on = blue speaker, off = dimmed muted-speaker.
-            // Speaker = MUTE toggle (temporary silence; capsule stays visible).
+        HStack(spacing: 6) {
+            // [MOD speech-pause-hit-target] Tap toggles pause/resume while reading
+            // aloud (falls back to mute when idle) with a full 36×40pt hit target.
             Button {
-                state.isMuted.toggle(); bumpIdle()
+                if state.isReadingAloud {
+                    state.togglePause()
+                } else {
+                    state.isMuted.toggle()
+                }
+                bumpIdle()
             } label: {
-                speakerGlyph(size: 15, ring: 28).frame(width: 28, height: 28)
+                speakerGlyph(size: 15, ring: 28, showsPauseState: true)
+                    .frame(width: 36, height: 40)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(
+                state.isReadingAloud
+                    ? (state.speechPaused ? "Resume" : "Pause")
+                    : (state.isMuted ? "Unmute" : "Mute")
+            ))
 
             // Model chip (tap to switch the TTS model).
             Button {
@@ -580,7 +649,8 @@ struct SpeechPlayerControl: View {
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(ChatColors.tertiaryText)
                 }
-                .frame(maxWidth: 130)
+                .frame(maxWidth: 130, minHeight: 40)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -597,6 +667,8 @@ struct SpeechPlayerControl: View {
                     .frame(width: 34)
                     .padding(.vertical, 4)
                     .background(Capsule().fill(ChatColors.secondaryText.opacity(0.15)))
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -616,6 +688,13 @@ struct SpeechPlayerControl: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 1)
         .modifier(SpeechFloatingGlassSurface(shape: Capsule(), style: .pill))
+        // Measured for the volume row above, which is made exactly as wide
+        // (the model's name changes this width).
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { controlsWidth = proxy.size.width }
+                .onChange(of: proxy.size.width) { controlsWidth = $0 }
+        })
         // Let child buttons win taps. A real drag still repositions the pill.
         .simultaneousGesture(dragGesture)
     }
@@ -682,6 +761,17 @@ private struct RotatingArc: View {
 /// top limit (`topLimit`), a capsule at rest can never be in the band, a bad
 /// saved offset is discarded, and "cramped" pins the capsule instead of hiding it.
 enum SpeechCapsuleGeometry {
+    static func anchor(window: CGRect, size: CGSize, safeBottom: CGFloat,
+                       gap: CGFloat, margin: CGFloat) -> CGRect {
+        CGRect(x: window.maxX - margin - size.width,
+               y: window.maxY - safeBottom - gap - size.height,
+               width: size.width, height: size.height)
+    }
+
+    static func takeOver(_ offset: CGSize, lift: CGFloat) -> CGSize {
+        CGSize(width: offset.width, height: offset.height - lift)
+    }
+
     /// Clear gap the capsule's top keeps below the nav band.
     static let minStableHeadroom: CGFloat = 8
     /// Once cramped, extra room needed before counting as uncramped again.
@@ -718,6 +808,15 @@ enum SpeechCapsuleGeometry {
         let x = b.minX <= b.maxX ? min(max(o.width, b.minX), b.maxX) : 0
         let y = b.minY <= b.maxY ? min(max(o.height, b.minY), b.maxY) : 0
         return CGSize(width: x, height: y)
+    }
+
+    /// [T-tts-capsule-home-fab] After a drag: clamp, then move horizontally to
+    /// whichever side edge (left / right margin) is nearer. Height is kept.
+    static func snapToSideEdge(_ o: CGSize, into b: Bounds) -> CGSize {
+        let c = clamp(o, into: b)
+        guard b.minX <= b.maxX else { return c }
+        let x = (c.width - b.minX) < (b.maxX - c.width) ? b.minX : b.maxX
+        return CGSize(width: x, height: c.height)
     }
 
     enum RestoreDecision: Equatable {
@@ -784,5 +883,32 @@ private struct SpeechFloatingGlassSurface<S: InsettableShape>: ViewModifier {
                 .background(shape.fill(.ultraThinMaterial))
                 .overlay(shape.stroke(ChatColors.toolBorder, lineWidth: 0.5))
         }
+    }
+}
+
+/// [UI-261025-05] Whether the read-aloud controls exist at all (the floating
+/// capsule's `isActive`), published only when that flips - so a view that
+/// shows or hides an item for it (the home list's toolbar) is not rebuilt by
+/// every playback state change the way observing VoiceOutputState would.
+@MainActor
+final class SpeechControlPresence: ObservableObject {
+    static let shared = SpeechControlPresence()
+
+    @Published private(set) var isActive = false
+
+    private var cancellables: Set<AnyCancellable> = []
+
+    private init() {
+        let state = VoiceOutputState.shared
+        let player = VoiceOutputPlayer.shared
+        isActive = SpeechPlayerControl.isActive(state: state, player: player)
+        // objectWillChange fires before the write; read on the next turn.
+        state.objectWillChange.merge(with: player.objectWillChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                let active = SpeechPlayerControl.isActive(state: state, player: player)
+                if self?.isActive != active { self?.isActive = active }
+            }
+            .store(in: &cancellables)
     }
 }

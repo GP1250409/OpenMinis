@@ -80,8 +80,8 @@ def run_source_checks() -> tuple[str, str, str, str]:
     checks += 1
 
     gray_menus = re.findall(r'\.pickerStyle\(\.menu\)\s*\.tint\(Color\(uiColor: \.secondaryLabel\)\)', appearance)
-    assert len(gray_menus) == 6, f'Expected 6 menu pickers with secondaryLabel tint, got {len(gray_menus)}'
-    assert appearance.count(secondary_tint) == 6, 'secondaryLabel tint must stay local to the 6 pickers'
+    assert len(gray_menus) == 7, f'Expected 7 menu pickers with secondaryLabel tint, got {len(gray_menus)}'
+    assert appearance.count(secondary_tint) == 7, 'secondaryLabel tint must stay local to the 7 pickers'
     assert '.fill(Color.accentColor)' in appearance
     checks += 1
 
@@ -96,7 +96,7 @@ def run_source_checks() -> tuple[str, str, str, str]:
     checks += 1
 
     assert appearance.count('AppIconOption(id:') == 5
-    assert appearance.count('LanguageOption(id:') == 19
+    assert appearance.count('LanguageOption(id:') == 25
     checks += 1
 
     lang_view = appearance[appearance.index('struct LanguageSettingsView: View {'):]
@@ -157,7 +157,6 @@ def main():
         raise SystemExit('APPEARANCE_SECONDARY_REQUIRES_MACOS')
 
     renderer = minis_ui[minis_ui.index('struct MUContext {'):]
-    bundle_ext = slice_block(minis_app, 'extension Bundle {', '\n}\n')
     settings_dest = slice_block(settings_sheet, 'enum SettingsDestination: Hashable {', '\n}\n')
     fixture = (ROOT / 'scripts/appearance-secondary-tests/AppearanceSecondaryFixture.swift').read_text()
     fixture_lines = [l for l in fixture.splitlines() if not l.startswith('import ')]
@@ -172,6 +171,45 @@ enum AlwaysOnController {
 enum StopConfirmPolicy {
     static let settingsKey = "chat.confirmBeforeStopping"
     static let defaultValue = false
+}
+
+enum ToolFoldPlanner {
+    static let settingsKey = "chat.foldConsecutiveTools"
+    static let defaultValue = true
+}
+
+enum FloatingWindowSettings {
+    static let enabledKey = "chat.floatingWindowsEnabled"
+}
+
+enum AIChatViewModel {
+    static let autoCompactKey = "autoCompactOnThreshold"
+}
+
+enum AutoGroupingSetting {
+    static let key = "autoGroupingEnabled"
+    static let defaultValue = false
+}
+
+enum ProtectedDataGate {
+    static var isAvailable: Bool { true }
+    static func whenAvailable(_ label: String, _ body: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { body() } }
+    }
+}
+
+enum UnreadPartition {
+    enum Mode { case unread, recent }
+    static let mode: Mode = .recent
+    static let enableAbove = 4
+}
+
+@MainActor
+final class UnreadSectionModel: ObservableObject {
+    static let shared = UnreadSectionModel()
+    static let sizeChoices = [3, 5, 10]
+    @Published var isEnabled: Bool = true
+    @Published var maxVisible: Int = 5
 }
 
 extension Notification.Name {
@@ -192,11 +230,16 @@ final class ViewModelCache {
 }
 '''
 
+    glass_surface = (IOS / 'Views/ContentView/Support/LiquidGlassSurface.swift').read_text()
+    motion_start = glass_surface.index('enum NagramMotion {')
+    motion_end = glass_surface.index('\n}\n', motion_start) + 3
+    nagram_motion_src = glass_surface[motion_start:motion_end]
+
     harness_path = OUT / 'ProductionHarness.swift'
     harness_path.write_text(
         'import Charts\nimport Combine\nimport Foundation\nimport ObjectiveC.runtime\nimport SwiftUI\nimport UIKit\n\n'
+        + nagram_motion_src + '\n'
         + renderer + '\n'
-        + bundle_ext + '\n'
         + settings_dest + '\n'
         + bridges + '\n'
         + fixture_body + '\n'
@@ -223,6 +266,8 @@ final class ViewModelCache {
         UI.parent / 'Support/ChatWallpaper.swift',
         IOS / 'Shared/FontSettings.swift',
         IOS / 'Shared/AppLocalization.swift',
+        IOS / 'Shared/BundleLanguageOverride.swift',
+        IOS / 'Shared/Platform/SettingsList.swift',
         IOS / 'Views/Settings/AppearanceSettingsView.swift',
         harness_path,
     ]

@@ -116,7 +116,8 @@ check("the sheet opens ProviderInstanceDetailView for exactly that instance",
       picker.contains(".sheet(item: $editingProvider) { target in")
       && picker.contains("ProviderInstanceDetailView(instanceId: target.id)"))
 check("…inside its own NavigationStack with a Done button",
-      picker.contains("Button(\"Done\") { editingProvider = nil }"))
+      picker.contains("Button(\"Done\") { editingProvider = nil }")
+      || (picker.contains("Button { editingProvider = nil } label:") && picker.contains("Text(\"Done\")")))
 
 print("\n▶️  4. accessibility")
 check("the icon button has a spoken label naming the provider",

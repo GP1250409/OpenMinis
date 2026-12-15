@@ -61,30 +61,6 @@ import UIKit
 import Combine
 import UniformTypeIdentifiers
 
-extension Notification.Name {
-    /// Posted by toggleUsage to tell the Coordinator to re-snapshot so the
-    /// footer cell is inserted or removed on demand.
-    static let messageListNeedsResnapshot = Notification.Name("messageListNeedsResnapshot")
-
-    /// [T-ios-user-attach-mount-invalidate #182-followup] Posted by the send
-    /// queue's drain when it mounts processed attachments onto an
-    /// already-inserted user message (`chatMsg.attachments = attMetas`).
-    /// `object` is the message's UUID.
-    ///
-    /// The mount is a +70pt-per-row in-place content change on a cell whose
-    /// item identity does not move, so nothing on the normal invalidation path
-    /// (reconfigure / prepareForReuse) runs. Device forensics (2026-08-08)
-    /// showed the failure chain when the cell's
-    /// FIRST real self-size lands inside the pre-mount window: the tile-less
-    /// height (~68pt) enters `heightCache`, every later correct re-seed is
-    /// rejected by `setPrecalcHeight`'s occupied-slot guard, and the
-    /// width-matched cell cache + streaming-window short-circuit serve the
-    /// stale height for the rest of the turn — the bubble truncates to one
-    /// line with the tile seemingly detached above it. The Coordinator's
-    /// handler breaks the chain with a TARGETED invalidation of that one cell.
-    static let minisUserAttachmentsMounted = Notification.Name("minisUserAttachmentsMounted")
-}
-
 // MARK: - CollectionViewMessageListV3
 
 /// V3 message list: builds on V2's cell-per-block model but simplifies
@@ -120,6 +96,20 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     var maxContentWidth: CGFloat
     var floatingBarHeight: CGFloat
     var inputBarHeight: CGFloat
+    /// [FIX-261025-06] How far the composer stack (tool bar + input bar) is
+    /// drawn below its laid-out place - iPhone Duo's vertical bar, keyboard
+    /// down (AIChatView.verticalBarComposerOffset), 0 otherwise. It is an
+    /// `.offset`, so `inputBarHeight` / `floatingBarHeight` do not see it;
+    /// the bottom inset takes it out so the last row stays the usual
+    /// distance above the moved-down tool bar. Kept apart from
+    /// `inputBarHeight` on purpose: the shrink absorption compares that with
+    /// the composer's live height, which the offset does not change either.
+    var composerDrop: CGFloat = 0
+    /// [FEAT-261025-03] The tool preview thumbnail resting on the trailing
+    /// side, in this list's space (nil: leading side, preview off or no tool
+    /// bar). A last text line that ends short of it runs down beside it: the
+    /// bottom inset gives back its rise (`previewTuck.applied`).
+    var previewDock: ToolPreviewDock? = nil
     /// [T-scheduled-banner] Height of a banner pinned under the navigation bar
     /// that the list must start below. Only non-zero on iOS 26, where the chat
     /// content extends behind the bar (liquid glass) and so behind the banner;
@@ -139,6 +129,16 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
     /// so `SheetOverlayView` never resurfaces the hidden system `UINavigationBar`
     /// over `ChatLegacyGlassNavBar` after sheet dismissal.
     var usesCustomLegacyGlassBar: Bool = false
+    /// [PERF-261103-01] Called (on a later main-queue turn) with the session
+    /// id once that session's messages are on screen - the first apply that
+    /// put rows in the list. The chat page keeps its loading dots until then:
+    /// `vm.messages` arriving is not the same as the list showing them (a
+    /// first fill waits for the push to end, and a long fill takes a while).
+    var onFirstFill: ((String?) -> Void)? = nil
+    /// [FIX-261104-14] Called (from inside the apply: schedule only) with the
+    /// session id when that session's first fill starts, i.e. once nothing
+    /// holds it back any more.
+    var onFirstFillDue: ((String) -> Void)? = nil
 
     func makeUIViewController(context: Context) -> MessageListViewController {
         let vc = MessageListViewController()
@@ -176,6 +176,14 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
         // (device ring trace: coordinator vm read false at every sync while
         // the buttons stayed hidden at diff≈2700pt from the bottom).
         coord.rebindViewModelIfNeeded(vm)
+        // [PERF-261103-01] The first fill can land before this closure is set
+        // (attach applies), so hand over a fill that already happened.
+        coord.onFirstFill = onFirstFill
+        if coord.firstFillUndelivered, let onFirstFill, let filled = coord.firstFillSessionId {
+            coord.firstFillUndelivered = false
+            DispatchQueue.main.async { onFirstFill(filled) }
+        }
+        coord.onFirstFillDue = onFirstFillDue
         coord.onRetryMessage = onRetryMessage
         coord.onOpenSoulSettings = onOpenSoulSettings
         coord.onRetryLast = onRetryLast
@@ -225,6 +233,7 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             coord.composerLiveHeight = composerLiveHeight
             composerLiveHeight?.onChange = { [weak coord] in coord?.composerLiveHeightDidChange() }
         }
+        coord.setPreviewDock(previewDock, on: vc)
         let previousCommittedHeight = coord.composerShrink.committed
         coord.composerShrink.noteCommitted(inputBarHeight)
         if let height = coord.keyboardComposerHeight,
@@ -232,59 +241,38 @@ struct CollectionViewMessageListV3: UIViewControllerRepresentable {
             coord.keyboardComposerHeight = nil
         }
         coord.floatingBarHeightForKeyboard = floatingBarHeight
-        let bottomPad: CGFloat = (coord.keyboardComposerHeight ?? inputBarHeight) + floatingBarHeight + 8 - coord.composerShrink.absorbed
+        let bottomPad: CGFloat = max(0, (coord.keyboardComposerHeight ?? inputBarHeight) + floatingBarHeight + 8 - composerDrop - coord.composerShrink.absorbed - coord.previewTuck.applied)
         let baseChanged = abs(coord.baseBottomInset - bottomPad) > 0.5
+        // [FIX-261027-32] Read before it is overwritten: the glide below takes
+        // the composer's timing when this change came from its drop.
+        let glideDuration = Coordinator.composerDropGlideDuration(
+            previousDrop: coord.appliedComposerDrop, newDrop: composerDrop)
+        coord.appliedComposerDrop = composerDrop
         if baseChanged {
             let cv = vc.collectionView!
             let previousBase = coord.baseBottomInset
             let wasSmaller = previousBase < bottomPad
             let offsetBeforeBaseChange = cv.contentOffset.y
-            // Capture follow-intent BEFORE mutating the inset: enlarging the
-            // inset enlarges maxOffset, so a user pinned at the bottom would
-            // measure as >20pt away from it and fail the isNearBottom() guard.
-            let wasNearBottomBefore = coord.isNearBottom()
             coord.baseBottomInset = bottomPad
-            // Apply the base immediately so contentInset.bottom reflects the
-            // new base before applySubViewportCompensation runs (which may
-            // further inflate it). Compensation will overwrite if needed.
-            if !coord.hasKeyboardBottomPin {
+            // During keyboard motion the live pass owns the physical inset,
+            // even when the gesture (not that pass) owns contentOffset.
+            if !coord.hasComposerKeyboardTransition {
                 cv.contentInset.bottom = coord.effectiveBottomInsetBase(cv, rawBase: bottomPad)
+                coord.lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
             }
-            coord.lastAppliedBottomSafeArea = cv.safeAreaInsets.bottom
-            // [T-inputbar-shrink-content-bump] Re-pin on BOTH directions, not just
-            // growth.
-            //
-            // The old condition was `wasSmaller && …`, so only an ENLARGING inset
-            // re-pinned. A shrink was left to UIKit — and UIKit's response to
-            // `maxContentOffset` dropping below the current `contentOffset` is to
-            // clamp it, which reads on screen as the whole conversation jerking
-            // UPWARD by exactly the shrink amount, then settling back when the next
-            // scroll/settle re-pins it.
-            //
-            // Field trace (first message + tool card): inputBarHeight went
-            // 115.36 → 193.36 → 115.36 as the tool-execution card expanded and
-            // collapsed. baseBottomInset therefore moved 123.36 → 201.36 → 123.36,
-            // i.e. maxContentOffset fell by 78pt on the way back down. Pinned at the
-            // bottom, the offset was 78pt past the new maximum and got clamped —
-            // the reported "content bumps up a bit, then returns".
-            //
-            // Growth still needs the re-pin for the documented reason (a larger
-            // inset enlarges maxOffset, so a pinned user would otherwise be left
-            // 78pt short of the bottom). Shrink needs it to hide the clamp. The
-            // follow-intent gate is unchanged, so a user who has scrolled away is
-            // still never yanked to the bottom by a composer resize.
-            if !coord.hasKeyboardBottomPin && (coord.scrollMode == .autoScrolling || wasNearBottomBefore) {
+            // Preserve an existing bottom pin on both growth and shrink, but
+            // never infer new follow intent from transient near-bottom geometry.
+            if coord.canRepinAfterComposerResize(cv) {
                 if !wasSmaller {
                     AppLogger(category: "ScrollDiag").info("[ScrollDiag][baseInsetShrink] \(String(format: "%.2f", previousBase))→\(String(format: "%.2f", bottomPad)) inputBar=\(String(format: "%.2f", inputBarHeight)) offset=\(String(format: "%.1f", cv.contentOffset.y)) — re-pinning to hide the UIKit clamp")
                 }
-                coord.scrollMode = .autoScrolling
                 coord.scrollToBottomNow(animated: false)
                 // [T-send-composer-shrink-absorb] A shrink no appended row
                 // absorbed (composer collapsed with nothing new below it):
                 // the content still has to come down to the composer, but as a
                 // glide, not as a one-frame drop 380 ms after the fact.
                 if !wasSmaller {
-                    coord.glideContentDown(fromOffsetY: offsetBeforeBaseChange)
+                    coord.glideContentDown(fromOffsetY: offsetBeforeBaseChange, duration: glideDuration)
                 }
             }
         }

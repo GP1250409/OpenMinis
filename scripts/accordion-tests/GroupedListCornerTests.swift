@@ -373,7 +373,7 @@ extension AccordionTestApp {
             check(!btn.isHidden && btn.alpha > 0.99,
                   "persistent < glass back capsule is visible at depth >= 2")
             check(abs(btn.bounds.width - 44.0) < 0.5 && abs(btn.bounds.height - 44.0) < 0.5,
-                  "persistent back capsule matches Nagram 44x44pt nav chrome diameter")
+                  "persistent back capsule defaults to Nagram 44x44pt nav chrome diameter")
         }
 
         // Push depth 3 -> verify the EXACT SAME persistent `<` button instance stays
@@ -426,9 +426,9 @@ extension AccordionTestApp {
               "UISearchBar expands height to >= 60pt (Nagram NavigationBarSearchContentNode.nominalHeight)")
         if let bgImg = testSearchBar.searchFieldBackgroundImage(for: .normal) {
             check(abs(bgImg.size.height - 44.0) < 0.5,
-                  "UISearchBar applies Nagram 44pt-tall stretchable capsule searchFieldBackgroundImage")
+                  "UISearchBar applies Nagram 44pt-tall stretchable capsule searchFieldBackgroundImage by default")
         } else {
-            check(false, "UISearchBar applies Nagram 44pt-tall stretchable capsule searchFieldBackgroundImage")
+            check(false, "UISearchBar applies Nagram 44pt-tall stretchable capsule searchFieldBackgroundImage by default")
         }
         check(testSearchBar.positionAdjustment(for: .search).horizontal >= 5.5,
               "UISearchBar shifts magnifying glass right inside 22pt capsule radius")
@@ -437,7 +437,7 @@ extension AccordionTestApp {
             check(abs(tfHeight - 44.0) < 0.75
                   && abs(testSearchBar.searchTextField.layer.cornerRadius - 22.0) < 0.75
                   && testSearchBar.searchTextField.layer.cornerCurve == .circular,
-                  "UISearchTextField renders at Nagram 44pt height with 22pt full circular capsule corner radius when Liquid Glass is ON")
+                  "UISearchTextField renders at Nagram 44pt height with 22pt full circular capsule corner radius by default when Liquid Glass is ON")
         }
         if let backBtn = nav.navigationBar.subviews.compactMap({ $0 as? NagramSettingsBackCapsuleButton }).first {
             let backFrameInNav = backBtn.convert(backBtn.bounds, to: nav.navigationBar)
@@ -485,13 +485,31 @@ extension AccordionTestApp {
               && abs((foundCancelOverlay?.bounds.width ?? 0) - 44.0) < 0.75
               && abs((foundCancelOverlay?.bounds.height ?? 0) - 44.0) < 0.75
               && ((foundCancelBtn?.titleLabel?.isHidden ?? true) || (foundCancelBtn?.titleLabel?.alpha ?? 0) < 0.05),
-              "active UISearchBar replaces Cancel text with 44x44pt circular Liquid Glass xmark overlay and hides blue title")
+              "active UISearchBar replaces Cancel text with 44x44pt circular Liquid Glass xmark overlay by default and hides blue title")
         testSearchBar.setShowsCancelButton(false, animated: false)
         testSearchBar.setNeedsLayout()
         testSearchBar.layoutIfNeeded()
         pump(0.1)
         nav.navigationBar.setNeedsLayout()
         nav.navigationBar.layoutIfNeeded()
+
+        // Toggle Capsule & Icon Size to Compact (40pt) live and verify back capsule + search bar shrink to 40pt, then restore default 44pt.
+        UserDefaults.standard.set(true, forKey: LiquidGlassChromeSizeSettings.defaultsKey)
+        NotificationCenter.default.post(name: LiquidGlassChromeSizeSettings.didChangeNotification, object: nil)
+        pump(0.2)
+        nav.navigationBar.layoutIfNeeded()
+        testSearchBar.layoutIfNeeded()
+        if let btn = nav.navigationBar.subviews.compactMap({ $0 as? NagramSettingsBackCapsuleButton }).first {
+            check(abs(btn.bounds.width - 40.0) < 0.5 && abs(btn.bounds.height - 40.0) < 0.5,
+                  "toggling Compact (40pt) resizes persistent back capsule to 40x40pt live")
+        }
+        if let compactImg = testSearchBar.searchFieldBackgroundImage(for: .normal) {
+            check(abs(compactImg.size.height - 40.0) < 0.5,
+                  "toggling Compact (40pt) updates UISearchBar capsule image to 40pt live")
+        }
+        UserDefaults.standard.removeObject(forKey: LiquidGlassChromeSizeSettings.defaultsKey)
+        NotificationCenter.default.post(name: LiquidGlassChromeSizeSettings.didChangeNotification, object: nil)
+        pump(0.2)
 
         // Verify NagramGlassActionSheetInterceptor recognizes standard .actionSheet,
         // plain confirmation .alert, and textField-bearing .alert UIAlertControllers.
@@ -575,6 +593,6 @@ extension AccordionTestApp {
         check(host.presentedViewController == nil && didFireDismissCallback,
               "NagramHorizontalSlideAnimator dismisses Settings cover left-to-right cleanly and invokes onDidDismiss")
         coverDelegate.detach()
-        print("SETTINGS_BACK_CAPSULE_UIKIT_PASS diameter=44"); fflush(stdout)
+        print("SETTINGS_BACK_CAPSULE_UIKIT_PASS diameter=44 compact_toggle=40"); fflush(stdout)
     }
 }

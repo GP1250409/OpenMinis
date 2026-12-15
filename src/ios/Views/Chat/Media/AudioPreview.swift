@@ -95,12 +95,30 @@ struct MinisAudioPreviewView: View {
                 Image(systemName: "xmark")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(ChatColors.primaryText)
-                    .frame(width: 44, height: 44)
+                    .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                     .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
             .buttonStyle(.plain)
 
             Spacer()
+
+            // [FEAT-261108-03] The track goes on in a floating audio bar.
+            if FloatingWindowStore.shared.canFloatInActiveChat {
+                Button {
+                    if FloatingWindowStore.shared.openInActiveChat(FloatingAudioContent(fileURL: fileURL), after: 0.3) {
+                        dismiss()
+                    }
+                } label: {
+                    Image(systemName: "pip.enter")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(ChatColors.primaryText)
+                        .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
+                        .contentShape(Circle())
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(AppLocalized("Floating Window"))
+            }
 
             Button {
                 showSavePicker = true
@@ -109,7 +127,7 @@ struct MinisAudioPreviewView: View {
                     .offset(y: -1)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(ChatColors.primaryText)
-                    .frame(width: 44, height: 44)
+                    .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                     .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
             .buttonStyle(.plain)
@@ -121,7 +139,7 @@ struct MinisAudioPreviewView: View {
                     .offset(y: -1)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(ChatColors.primaryText)
-                    .frame(width: 44, height: 44)
+                    .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                     .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
             .buttonStyle(.plain)
