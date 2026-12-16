@@ -83,7 +83,12 @@ extension ContentView {
                 },
                 onMarkAllRead: { markAllSessionsRead() })
         }
-        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
+        .modifier(HomeWallpaperTintEnvironmentModifier())
+        .modifier(LiquidGlassSheetChrome(
+            installsTopFeather: true,
+            usesPageBackgroundFeather: true,
+            usesHomeWallpaperFeather: true
+        ))
     }
 
     func finishRecentPinnedListDismissal() {

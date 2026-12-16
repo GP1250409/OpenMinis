@@ -43,8 +43,8 @@ enum RecentPinnedCapsuleMetrics {
     static var trailingInset: CGFloat { isCompact ? 5.0 : 6.0 }
     static var stripeToAvatarGap: CGFloat { isCompact ? 6.0 : 7.0 }
     static var avatarToTextGap: CGFloat { isCompact ? 6.0 : 7.0 }
-    static var trailingButtonWidth: CGFloat { isCompact ? 34.0 : 36.0 }
-    static var trailingIconSize: CGFloat { isCompact ? 17.0 : 19.0 }
+    static var trailingButtonWidth: CGFloat { isCompact ? 36.0 : 38.0 }
+    static var trailingIconSize: CGFloat { isCompact ? 21.5 : 24.0 }
     static var headerFontSize: CGFloat { isCompact ? 11.5 : 12.5 }
     static var previewFontSize: CGFloat { isCompact ? 10.5 : 11.5 }
     static var headerLineHeight: CGFloat { isCompact ? 13.5 : 15.0 }
@@ -258,10 +258,10 @@ final class NagramNavigationStripeUIView: UIView {
             itemScreenOffset = height - verticalInset - (segmentHeight + bottomItemsHeight)
         }
 
-        let duration: CFTimeInterval = animated ? 0.2 : 0.0
+        let duration: CFTimeInterval = animated ? 0.26 : 0.0
         CATransaction.begin()
         CATransaction.setAnimationDuration(duration)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0))
         CATransaction.setDisableActions(!animated)
 
         var validIndices = Set<Int>()
@@ -307,8 +307,8 @@ final class NagramNavigationStripeUIView: UIView {
             let baseY = stripeContainer.bounds.origin.y
             shake.values = [baseY, baseY - 8.0, baseY]
             shake.keyTimes = [0.0, 0.5, 1.0]
-            shake.duration = 0.18
-            shake.timingFunction = CAMediaTimingFunction(name: .linear)
+            shake.duration = 0.22
+            shake.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             stripeContainer.add(shake, forKey: "cycleShake")
         }
     }
@@ -985,13 +985,13 @@ struct RecentPinnedFloatingCapsule: View {
                     .transition(
                         reduceMotion
                             ? .opacity
-                            : .scale(scale: 0.001).combined(with: .opacity)
+                            : .scale(scale: 0.90).combined(with: .opacity)
                     )
             }
         }
         .frame(idealWidth: fixedWidth, maxWidth: fixedWidth)
         .frame(height: LiquidGlassNavBarMetrics.navSlotDiameter)
-        .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.86), value: shouldShow)
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88), value: shouldShow)
         .onChange(of: data.recentItems.count) { newCount in
             if newCount == 0 {
                 recentIndex = 0
@@ -1037,8 +1037,8 @@ struct RecentPinnedFloatingCapsule: View {
             }
             .id(resolvedTab)
             .transition(reduceMotion ? .opacity : .asymmetric(
-                insertion: .offset(x: slideDirection > 0 ? 36 : -36).combined(with: .opacity),
-                removal: .offset(x: slideDirection > 0 ? -36 : 36).combined(with: .opacity)
+                insertion: .offset(x: slideDirection > 0 ? 24 : -24).combined(with: .opacity),
+                removal: .offset(x: slideDirection > 0 ? -24 : 24).combined(with: .opacity)
             ))
             .padding(.leading, RecentPinnedCapsuleMetrics.stripeToAvatarGap)
             .padding(.trailing, 2)
@@ -1079,7 +1079,7 @@ struct RecentPinnedFloatingCapsule: View {
                     if pressing {
                         isBodyPressed = true
                     } else {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(.easeOut(duration: 0.24)) {
                             isBodyPressed = false
                         }
                     }
@@ -1088,7 +1088,7 @@ struct RecentPinnedFloatingCapsule: View {
                     if pressing {
                         isTrailingPressed = true
                     } else {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(.easeOut(duration: 0.24)) {
                             isTrailingPressed = false
                         }
                     }
@@ -1097,14 +1097,14 @@ struct RecentPinnedFloatingCapsule: View {
                     if reduceMotion {
                         pressScale = 1.0
                     } else {
-                        withAnimation(isRebound ? .easeOut(duration: duration) : .linear(duration: duration)) {
+                        withAnimation(isRebound ? .spring(response: 0.32, dampingFraction: 0.84) : .easeInOut(duration: duration)) {
                             pressScale = targetScale
                         }
                     }
                 },
                 onDragOffsetChanged: { offset in
                     if offset == 0 {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) {
                             horizontalDrag = 0
                         }
                     } else {
@@ -1157,7 +1157,7 @@ struct RecentPinnedFloatingCapsule: View {
                     .offset(x: 1.5, y: -1.5)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: item.id)
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90), value: item.id)
     }
 
     @ViewBuilder
@@ -1233,7 +1233,7 @@ struct RecentPinnedFloatingCapsule: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: RecentPinnedCapsuleMetrics.previewLineHeight)
         .clipped()
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: "\(resolvedTab.rawValue)-\(safeIndex)-\(transitionRevision)")
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90), value: "\(resolvedTab.rawValue)-\(safeIndex)-\(transitionRevision)")
     }
 
     private func toggleTab(direction: Int) {
@@ -1242,34 +1242,36 @@ struct RecentPinnedFloatingCapsule: View {
         isCategoryTransition = true
         slideDirection = direction >= 0 ? 1 : -1
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.90)) {
             activeTab = target
             transitionRevision &+= 1
         }
     }
 
     private func handleBodyTap(item: RecentPinnedCapsuleItem) {
-        // Exact Nagram tap feedback flash (0.4 -> 1.0 over 0.2s)
+        // Single item: tap enters session directly without dimming the capsule
+        // right before the push transition captures its resting snapshot.
+        guard currentItems.count > 1 else {
+            isBodyPressed = false
+            onOpenSession(item.id)
+            return
+        }
+
+        // Exact Nagram tap feedback flash (0.4 -> 1.0 over soft easeOut)
         if !reduceMotion {
             isBodyPressed = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(.easeOut(duration: 0.24)) {
                     isBodyPressed = false
                 }
             }
         }
 
-        // Single item: tap enters session directly.
-        // Multiple items: tap cycles to next item with Nagram 0.2s +/-10pt slide.
-        guard currentItems.count > 1 else {
-            onOpenSession(item.id)
-            return
-        }
-
+        // Multiple items: tap cycles to next item with smooth damped vertical glide.
         isCategoryTransition = false
         slideDirection = 1
         let next = (safeIndex + 1) % currentItems.count
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90)) {
             if resolvedTab == .recent {
                 recentIndex = next
             } else {
@@ -1288,9 +1290,15 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = Capsule(style: .continuous)
+        let usesHomeWallpaper = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
         if !reduceTransparency {
             if #available(iOS 26.0, *) {
-                content.glassEffect(.regular, in: shape)
+                if usesHomeWallpaper,
+                   let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
+                    content.glassEffect(.regular.tint(Color(tint).opacity(0.55)), in: shape)
+                } else {
+                    content.glassEffect(.regular, in: shape)
+                }
             } else if liquidGlassEnabled {
                 content.background {
                     // Match leading/trailing Home top navigation bar capsules
@@ -1312,10 +1320,13 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
     }
 
     private func fallbackSurface(content: Content, shape: Capsule) -> some View {
-        content
-            .background(
-                shape.fill(appTheme.isDefault ? Color(UIColor.secondarySystemBackground) : appTheme.groupedCardBg)
-            )
+        let wallpaperFill = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
+            ? NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark)
+            : nil
+        let fill = wallpaperFill.map { Color($0.withAlphaComponent(1)) }
+            ?? (appTheme.isDefault ? Color(UIColor.secondarySystemBackground) : appTheme.groupedCardBg)
+        return content
+            .background(shape.fill(fill))
             .overlay(
                 shape.strokeBorder(appTheme.separator.opacity(0.6), lineWidth: 0.5)
             )
@@ -1373,7 +1384,7 @@ struct RecentPinnedFullListView: View {
         Group {
             if activeItems.isEmpty {
                 VStack(spacing: 10) {
-                    RecentPinnedCategoryGlyph(tab: selectedTab, size: 32)
+                    RecentPinnedCategoryGlyph(tab: selectedTab, size: 36)
                         .foregroundStyle(appTheme.textTertiary)
                     Text(selectedTab == .recent ? AppLocalized("Recent") : AppLocalized("Pinned"))
                         .font(.headline)
@@ -1441,6 +1452,7 @@ struct RecentPinnedFullListView: View {
                         size: .pageHeader
                     )
                     .frame(width: 224)
+                    .modifier(HomeWallpaperTintEnvironmentModifier())
                 } else {
                     Picker("", selection: $selectedTab) {
                         Text(verbatim: pinnedTitle)
@@ -1460,6 +1472,7 @@ struct RecentPinnedFullListView: View {
                     } label: {
                         Image(systemName: "checkmark.circle")
                             .modifier(LiquidGlassNavBarIconChrome())
+                            .modifier(HomeWallpaperTintEnvironmentModifier())
                     }
                     .accessibilityLabel(AppLocalized("Mark All as Read"))
                 }
@@ -1472,6 +1485,7 @@ struct RecentPinnedFullListView: View {
                     } label: {
                         Image(systemName: "xmark")
                             .modifier(LiquidGlassNavBarIconChrome())
+                            .modifier(HomeWallpaperTintEnvironmentModifier())
                     }
                     .accessibilityLabel(AppLocalized("Close"))
                 }

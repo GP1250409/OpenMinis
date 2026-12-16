@@ -111,4 +111,19 @@ check('LiquidGlassSegmentedControl(' in capsule and 'size: .pageHeader' in capsu
 check('hasActiveHomeWallpaper' in chrome and 'Color.white.opacity(0.14)' in chrome and 'idleStrokeColor' in chrome, 'dark-mode home search bar legible over wallpaper')
 check('CAMediaTimingFunction(name: .easeInEaseOut)' in capsule and 'CAMediaTimingFunction(name: .easeInOut)' not in capsule, 'valid CoreAnimation timing function name')
 check('reduceMotion' in capsule and 'reduceTransparency' in capsule, 'accessibility fallback')
+surface = read('ContentView/Support/LiquidGlassSurface.swift')
+notice = read('Chat/AssistantBlockView.swift').split('        case .info:', 1)[1].split('    @ViewBuilder', 1)[0]
+check('trailingIconSize: CGFloat { isCompact ? 21.5 : 24.0 }' in capsule,
+      'enlarge both trailing glyphs while preserving compact and standard geometry')
+check('usesHomeWallpaperFeather: true' in data and 'usesHomeWallpaperFeather: usesHomeWallpaperFeather' in surface
+      and 'v.usesChatWallpaperProvider = { NagramOpticsThemeBridge.hasActiveHomeWallpaper() }' in settings_chrome,
+      'opt-in full-list top feather samples Home wallpaper')
+check('if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {\n                                FolderWeldStrip(' in headers,
+      'the translucent wallpaper weld excludes the separate preview body')
+check('guard !cachedHomeHasPrincipalCapsule else { return }' in settings_chrome and 'cachedHomePrincipalCapsuleSnapshot' not in settings_chrome,
+      'a live Home capsule stays on the native handoff path, never a cached title view')
+check('LiquidGlassChatCardSurface(' in notice and 'ChatSearchDisplayText.infoLines(block.content)' in notice,
+      'model-switch notice uses themed card chrome without changing searchable reason/result text')
+check('("checkmark.circle.fill", Color(red:' in session_row and 'sessionCategoryIcon(for: "productivity")' in read('ContentView/Sheets/SessionEditSheet.swift'),
+      'productivity shares the same readable icon across rows and picker')
 print(f'RECENT_PINNED_CAPSULE_SOURCE_PASS checks={checks}')

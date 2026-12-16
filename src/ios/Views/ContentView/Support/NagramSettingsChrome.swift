@@ -194,6 +194,7 @@ struct NagramSettingsChrome: ViewModifier {
     var installsTopFeather: Bool = true
     var enablesTrailingHost: Bool = true
     var usesPageBackgroundFeather: Bool = false
+    var usesHomeWallpaperFeather: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -217,7 +218,8 @@ struct NagramSettingsChrome: ViewModifier {
                     enabled: usesLegacyGlassNavFeather,
                     installsTopFeather: installsTopFeather,
                     enablesTrailingHost: enablesTrailingHost,
-                    usesPageBackgroundFeather: usesPageBackgroundFeather
+                    usesPageBackgroundFeather: usesPageBackgroundFeather,
+                    usesHomeWallpaperFeather: usesHomeWallpaperFeather
                 )
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -804,6 +806,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
     let installsTopFeather: Bool
     let enablesTrailingHost: Bool
     let usesPageBackgroundFeather: Bool
+    let usesHomeWallpaperFeather: Bool
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
@@ -811,6 +814,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         view.installsTopFeather = installsTopFeather
         view.enablesTrailingHost = enablesTrailingHost
         view.usesPageBackgroundFeather = usesPageBackgroundFeather
+        view.usesHomeWallpaperFeather = usesHomeWallpaperFeather
         return view
     }
 
@@ -819,6 +823,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         uiView.installsTopFeather = installsTopFeather
         uiView.enablesTrailingHost = enablesTrailingHost
         uiView.usesPageBackgroundFeather = usesPageBackgroundFeather
+        uiView.usesHomeWallpaperFeather = usesHomeWallpaperFeather
         uiView.syncAttachment()
     }
 
@@ -831,6 +836,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         var installsTopFeather: Bool = true
         var enablesTrailingHost: Bool = true
         var usesPageBackgroundFeather: Bool = false
+        var usesHomeWallpaperFeather: Bool = false
         private weak var attachedNav: UINavigationController?
         private var attachment: NagramSettingsNavBackdropAttachment?
         private var pendingRetryToken: Int = 0
@@ -875,7 +881,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                     enabled: styleEnabled,
                     installsTopFeather: installsTopFeather,
                     enablesTrailingHost: enablesTrailingHost,
-                    usesPageBackgroundFeather: usesPageBackgroundFeather
+                    usesPageBackgroundFeather: usesPageBackgroundFeather,
+                    usesHomeWallpaperFeather: usesHomeWallpaperFeather
                 )
             } else {
                 attachment?.apply(enabled: styleEnabled)
@@ -900,7 +907,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                                     enabled: self.styleEnabled,
                                     installsTopFeather: self.installsTopFeather,
                                     enablesTrailingHost: self.enablesTrailingHost,
-                                    usesPageBackgroundFeather: self.usesPageBackgroundFeather
+                                    usesPageBackgroundFeather: self.usesPageBackgroundFeather,
+                                    usesHomeWallpaperFeather: self.usesHomeWallpaperFeather
                                 )
                             } else {
                                 self.attachment?.apply(enabled: self.styleEnabled)
@@ -1845,6 +1853,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private let installsTopFeather: Bool
     private let enablesTrailingHost: Bool
     private let usesPageBackgroundFeather: Bool
+    private let usesHomeWallpaperFeather: Bool
     private var enabled: Bool = false
     private var edgeEffectView: NagramEdgeEffectUIView?
     private var persistentBackButton: NagramSettingsBackCapsuleButton?
@@ -1874,6 +1883,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private nonisolated(unsafe) var observations: [NSKeyValueObservation] = []
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
     private nonisolated(unsafe) var chromeSizeObserver: NSObjectProtocol?
     private nonisolated(unsafe) var contentSizeObserver: NSObjectProtocol?
 
@@ -1882,13 +1892,15 @@ private final class NagramSettingsNavBackdropAttachment {
         enabled: Bool,
         installsTopFeather: Bool = true,
         enablesTrailingHost: Bool = true,
-        usesPageBackgroundFeather: Bool = false
+        usesPageBackgroundFeather: Bool = false,
+        usesHomeWallpaperFeather: Bool = false
     ) {
         self.nav = nav
         self.enabled = enabled
         self.installsTopFeather = installsTopFeather
         self.enablesTrailingHost = enablesTrailingHost
         self.usesPageBackgroundFeather = usesPageBackgroundFeather
+        self.usesHomeWallpaperFeather = usesHomeWallpaperFeather
         NagramSettingsNavRegistry.register(self, for: nav)
         installObservers(on: nav)
         apply(enabled: enabled)
@@ -1898,6 +1910,7 @@ private final class NagramSettingsNavBackdropAttachment {
         observations.forEach { $0.invalidate() }
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
         if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        if let wallpaperObserver { NotificationCenter.default.removeObserver(wallpaperObserver) }
         if let chromeSizeObserver { NotificationCenter.default.removeObserver(chromeSizeObserver) }
         if let contentSizeObserver { NotificationCenter.default.removeObserver(contentSizeObserver) }
     }
@@ -1943,6 +1956,16 @@ private final class NagramSettingsNavBackdropAttachment {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.syncThemeColors()
+            }
+        }
+        wallpaperObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.wallpaperDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.syncThemeColors()
+                self?.edgeEffectView?.refresh()
             }
         }
         chromeSizeObserver = NotificationCenter.default.addObserver(
@@ -3308,6 +3331,9 @@ private final class NagramSettingsNavBackdropAttachment {
         v.featherHeight = 80
         v.blurEnabled = true
         v.usesChatWallpaper = false
+        if usesHomeWallpaperFeather {
+            v.usesChatWallpaperProvider = { NagramOpticsThemeBridge.hasActiveHomeWallpaper() }
+        }
         let usePageBg = usesPageBackgroundFeather
         v.solidColorProvider = {
             usePageBg
@@ -6021,6 +6047,8 @@ final class NagramMainNavPlatterCoordinator {
     private var cachedHomeSlots: [HomeSlotSnapshot] = []
     private var cachedHomeRowFrame: CGRect = .zero
     private var cachedHomeHasPrincipalCapsule: Bool = false
+    private var fixedChromePushAnimatedToken: Int = -1
+    private var heldHomePrincipalCapsuleForPush: WeakAlphaBox?
     private var activePlatterView: NagramSettingsPlatterTransitionView?
     private weak var activeChatVC: UIViewController?
     private weak var heldChatProbe: NagramChatLegacyBarProbe.ProbeView?
@@ -6180,6 +6208,7 @@ final class NagramMainNavPlatterCoordinator {
         // before the registry forgets this coordinator.
         cancelHomeSettingsTap()
         openHomeSettings = nil
+        restoreHomePrincipalCapsuleFromPush()
         stopFixedChromeHomeTitleReveal()
         finishHandover()
         if let nav {
@@ -6770,6 +6799,7 @@ final class NagramMainNavPlatterCoordinator {
         }
         // A leftover release morph/touch belongs to the previous flight.
         cancelHomeSettingsTap()
+        restoreHomePrincipalCapsuleFromPush()
         stopFixedChromeReleaseMorph()
         // …and so does a leftover plain Home title.
         stopFixedChromeHomeTitleReveal()
@@ -6938,6 +6968,105 @@ final class NagramMainNavPlatterCoordinator {
     private func takeFixedChromeOwnership(_ host: NagramChatFixedChromeHost, in nav: UINavigationController) {
         fixedChromeHost = host
         refreshFixedChromeSuppression(in: nav)
+        animateFixedChromePushArrivalIfNeeded(host, in: nav)
+    }
+
+    /// Gives Home -> Chat push transitions (including tapping/holding the Home
+    /// Recent/Pinned capsule) a soft 120Hz presentation-layer bloom on the newly
+    /// mounted chat top row while gently fading out Home's centered capsule so
+    /// the two centered pills never hard-cut or collide mid-flight.
+    private func animateFixedChromePushArrivalIfNeeded(_ host: NagramChatFixedChromeHost, in nav: UINavigationController) {
+        guard isFixedChromeTransition,
+              !fixedChromeIsPopping,
+              cachedHomeHasPrincipalCapsule,
+              fixedChromePushAnimatedToken != fixedChromeToken else { return }
+        fixedChromePushAnimatedToken = fixedChromeToken
+        fadeOutHomePrincipalCapsuleForPush(in: nav.navigationBar)
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+
+        let layer = host.layer
+        layer.removeAnimation(forKey: "nagramFixedPushOpacity")
+        layer.removeAnimation(forKey: "nagramFixedPushTransform")
+
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0.0
+        opacity.toValue = 1.0
+        opacity.duration = 0.28
+        opacity.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+        opacity.fillMode = .backwards
+        layer.add(opacity, forKey: "nagramFixedPushOpacity")
+
+        var fromTransform = CATransform3DIdentity
+        fromTransform = CATransform3DTranslate(fromTransform, 0, 2.5, 0)
+        fromTransform = CATransform3DScale(fromTransform, 0.96, 0.96, 1.0)
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(caTransform3D: fromTransform)
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        spring.mass = 1.0
+        spring.stiffness = 260.0
+        spring.damping = 32.0
+        spring.duration = spring.settlingDuration
+        spring.fillMode = .backwards
+        spring.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        layer.add(spring, forKey: "nagramFixedPushTransform")
+    }
+
+    private func fadeOutHomePrincipalCapsuleForPush(in bar: UINavigationBar) {
+        restoreHomePrincipalCapsuleFromPush()
+        guard let capsuleView = findHomePrincipalCapsuleHost(in: bar) else { return }
+        heldHomePrincipalCapsuleForPush = WeakAlphaBox(capsuleView, originalAlpha: capsuleView.alpha)
+        if UIAccessibility.isReduceMotionEnabled {
+            capsuleView.alpha = 0.0
+            return
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = capsuleView.layer.presentation()?.opacity ?? Float(capsuleView.alpha)
+        fade.toValue = 0.0
+        fade.duration = 0.20
+        fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+        capsuleView.layer.add(fade, forKey: "nagramHomeCapsulePushFade")
+        capsuleView.alpha = 0.0
+    }
+
+    private func restoreHomePrincipalCapsuleFromPush() {
+        guard let box = heldHomePrincipalCapsuleForPush else { return }
+        heldHomePrincipalCapsuleForPush = nil
+        guard let view = box.view else { return }
+        view.layer.removeAnimation(forKey: "nagramHomeCapsulePushFade")
+        view.alpha = box.originalAlpha
+    }
+
+    private func findHomePrincipalCapsuleHost(in bar: UINavigationBar) -> UIView? {
+        let maxHostWidth = bar.bounds.width > 1.0 ? bar.bounds.width * 0.88 : CGFloat.greatestFiniteMagnitude
+        var queue: [UIView] = bar.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if let glass = current as? NagramGlassUIView, isHomeNavPrincipalCapsule(glass, in: bar) {
+                // Walk up to the `.principal` item container (`_UIHostingView` /
+                // `_UITAMICAdaptorView`) beneath `_UINavigationBarContentView`
+                // so snapshotting and push fade cover the full capsule (glass,
+                // stripe, avatar, text, icon) without touching edge buttons.
+                var host: UIView = glass
+                var cursor = glass.superview
+                var depth = 0
+                while let parent = cursor, parent !== bar, depth < 8 {
+                    let className = NSStringFromClass(type(of: parent))
+                    if className.contains("NavigationBarContentView") || className.contains("ButtonBarStackView") {
+                        break
+                    }
+                    if parent.bounds.width <= maxHostWidth {
+                        host = parent
+                    }
+                    cursor = parent.superview
+                    depth += 1
+                }
+                return host
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+        return nil
     }
 
     /// UIKit completion is the ownership boundary for both commit and cancel.
@@ -6966,6 +7095,7 @@ final class NagramMainNavPlatterCoordinator {
         stopFixedChromeHomeTitleReveal()
         stopFixedChromeReleaseMorph()
         restoreFixedChromePopBar(in: nav, showingHome: leavesChat)
+        restoreHomePrincipalCapsuleFromPush()
         if leavesChat {
             restoreHomeBarButtons()
         } else {
@@ -7233,6 +7363,10 @@ final class NagramMainNavPlatterCoordinator {
               isFixedChromeTransition,
               fixedChromeIsPopping,
               fixedChromeHomeTitleLink == nil else { return }
+        // A plain-title overlay cannot represent the live Home capsule.
+        // Leave the entire native Home bar to UIKit rather than holding its
+        // alpha at zero behind a renderer that only draws the edge buttons.
+        guard !cachedHomeHasPrincipalCapsule else { return }
         // Reduce Motion: the pages cross-fade, so "revealed Home" has no sliding
         // pane to clip against. Keeping the native hand-over is the safe read.
         guard !UIAccessibility.isReduceMotionEnabled else { return }
@@ -7245,10 +7379,7 @@ final class NagramMainNavPlatterCoordinator {
               let chatView = chatVC.viewIfLoaded else { return }
 
         guard let snapshot = resolvedHomePlainTitleSnapshot(in: nav, navView: navView) else { return }
-        let revealSnapshot = cachedHomeHasPrincipalCapsule
-            ? NagramHomePlainTitleSnapshot(text: "", rectInNav: snapshot.rectInNav)
-            : snapshot
-        let reveal = NagramHomePlainTitleRevealView(snapshot: revealSnapshot)
+        let reveal = NagramHomePlainTitleRevealView(snapshot: snapshot)
         reveal.frame = navView.bounds
         reveal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         if nav.navigationBar.superview === navView {
@@ -7805,7 +7936,10 @@ final class NagramMainNavPlatterCoordinator {
         if !result.isEmpty {
             cachedHomeSlots = result
         }
-        cachedHomeHasPrincipalCapsule = sawPrincipalCapsule
+        let homeBarVisibleAtRest = barVisibleInNav
+            && bar.alpha > 0.5
+            && nav.topViewController === nav.viewControllers.first
+        if homeBarVisibleAtRest { cachedHomeHasPrincipalCapsule = sawPrincipalCapsule }
         // The plain title is captured in the same at-rest pass as the capsule
         // slots (it returns early unless Home itself is on top).
         captureHomePlainTitle(in: nav)

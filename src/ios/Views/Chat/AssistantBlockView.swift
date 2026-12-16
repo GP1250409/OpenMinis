@@ -118,17 +118,18 @@ struct AssistantBlockView: View {
                 ForEach(Array(displayReasons.enumerated()), id: \.offset) { i, line in
                     SearchHighlightText(line, blockId: block.id, field: .line(i), messageId: message.id)
                         .font(.system(size: 10))
-                        .foregroundStyle(ChatColors.primaryText.opacity(0.45))
+                        .foregroundStyle(ChatColors.primaryText.opacity(0.65))
                         .lineLimit(2)
                 }
                 if let switchedLine {
-                    HStack(spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(ChatColors.warning.opacity(0.8))
+                            .foregroundStyle(ChatColors.warning)
+                            .accessibilityHidden(true)
                         SearchHighlightText(switchedLine, blockId: block.id, field: .title, messageId: message.id)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(ChatColors.primaryText.opacity(0.75))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(ChatColors.primaryText)
                             .lineLimit(2)
                     }
                 }
@@ -136,9 +137,11 @@ struct AssistantBlockView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(ChatColors.warning.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.warning.opacity(0.14), lineWidth: 0.5))
+            .modifier(LiquidGlassChatCardSurface(
+                shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                fallbackFill: ChatColors.primaryText.opacity(0.055),
+                fallbackBorder: ChatColors.primaryText.opacity(0.12)
+            ))
             .contextMenu {
                 Button {
                     UIPasteboard.general.string = block.content

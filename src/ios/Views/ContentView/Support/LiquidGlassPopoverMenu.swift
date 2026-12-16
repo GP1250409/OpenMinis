@@ -686,16 +686,17 @@ private final class NagramContextMenuOverlayView: UIView {
         setAnchorPoint(CGPoint(x: ax, y: ay), for: menuShadowHost)
 
         menuShadowHost.alpha = 0
-        menuShadowHost.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        menuShadowHost.transform = reduceMotion ? .identity : CGAffineTransform(scaleX: 0.90, y: 0.90)
 
-        let animator = UIViewPropertyAnimator(duration: 0.28, dampingRatio: 0.82) {
+        let animator = UIViewPropertyAnimator(duration: reduceMotion ? 0.16 : 0.29, dampingRatio: 0.94) {
             self.dimScrimView.alpha = 1.0
             self.blurScrimView?.effect = UIBlurEffect(style: .systemUltraThinMaterial)
             self.menuShadowHost.alpha = 1.0
             self.menuShadowHost.transform = .identity
             if let pc = self.previewContainer {
                 pc.frame = self.settledPreviewFrame
-                pc.transform = CGAffineTransform(scaleX: 1.015, y: 1.015)
+                pc.transform = reduceMotion ? .identity : CGAffineTransform(scaleX: 1.015, y: 1.015)
             }
         }
         animator.addCompletion { [weak self] _ in
@@ -713,11 +714,12 @@ private final class NagramContextMenuOverlayView: UIView {
         stopLiveTracking()
         let restoreAnchor = self.liveAnchorView
 
-        let animator = UIViewPropertyAnimator(duration: 0.13, curve: .easeOut) {
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let animator = UIViewPropertyAnimator(duration: reduceMotion ? 0.12 : 0.19, curve: .easeInOut) {
             self.dimScrimView.alpha = 0.0
             self.blurScrimView?.effect = nil
             self.menuShadowHost.alpha = 0.0
-            self.menuShadowHost.transform = CGAffineTransform(scaleX: 0.84, y: 0.84)
+            self.menuShadowHost.transform = reduceMotion ? .identity : CGAffineTransform(scaleX: 0.94, y: 0.94)
             if let pc = self.previewContainer, let orig = self.initialAnchorRect {
                 pc.transform = .identity
                 pc.frame = orig

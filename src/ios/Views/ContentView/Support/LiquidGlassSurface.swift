@@ -1294,8 +1294,11 @@ struct LiquidGlassSheetListBackground: ViewModifier {
 struct LiquidGlassSheetChrome: ViewModifier {
     var installsTopFeather: Bool = false
     var usesPageBackgroundFeather: Bool = false
+    var usesHomeWallpaperFeather: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
     @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1319,7 +1322,8 @@ struct LiquidGlassSheetChrome: ViewModifier {
                     .modifier(NagramSettingsChrome(
                         installsTopFeather: installsTopFeather,
                         enablesTrailingHost: false,
-                        usesPageBackgroundFeather: usesPageBackgroundFeather
+                        usesPageBackgroundFeather: usesPageBackgroundFeather,
+                        usesHomeWallpaperFeather: usesHomeWallpaperFeather
                     ))
                     .presentationBackground { sheetGlassBackdrop }
                     .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
@@ -1332,7 +1336,8 @@ struct LiquidGlassSheetChrome: ViewModifier {
                     .modifier(NagramSettingsChrome(
                         installsTopFeather: installsTopFeather,
                         enablesTrailingHost: false,
-                        usesPageBackgroundFeather: usesPageBackgroundFeather
+                        usesPageBackgroundFeather: usesPageBackgroundFeather,
+                        usesHomeWallpaperFeather: usesHomeWallpaperFeather
                     ))
                     .presentationBackground { sheetGlassBackdrop }
                     .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
@@ -1342,7 +1347,8 @@ struct LiquidGlassSheetChrome: ViewModifier {
                     .modifier(NagramSettingsChrome(
                         installsTopFeather: installsTopFeather,
                         enablesTrailingHost: false,
-                        usesPageBackgroundFeather: usesPageBackgroundFeather
+                        usesPageBackgroundFeather: usesPageBackgroundFeather,
+                        usesHomeWallpaperFeather: usesHomeWallpaperFeather
                     ))
                     .background(LegacySheetGlassBackdropHelper(installsBlurView: true, reduceTransparency: reduceTransparency))
             }
@@ -1354,9 +1360,13 @@ struct LiquidGlassSheetChrome: ViewModifier {
     @ViewBuilder
     private var sheetGlassBackdrop: some View {
         let _ = chatThemeId
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
         let theme = themeStore.current
         ZStack {
-            if reduceTransparency {
+            if usesHomeWallpaperFeather && NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
+                Color.clear
+            } else if reduceTransparency {
                 Color(NagramOpticsThemeBridge.groupedPageBackground())
             } else {
                 Rectangle().fill(.ultraThinMaterial)
@@ -1617,7 +1627,7 @@ struct LiquidGlassProminentPillButtonStyle: ButtonStyle {
             .nagramTouchEffect(sizeIncrease: 14, enabled: usesNagramLift)
             .scaleEffect(!usesNagramLift && configuration.isPressed ? 0.97 : 1.0)
             .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1.0) : 0.45)
-            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
+            .animation(.spring(response: 0.30, dampingFraction: 0.84), value: configuration.isPressed)
     }
 }
 
@@ -1649,7 +1659,7 @@ struct LiquidGlassSecondaryPillButtonStyle: ButtonStyle {
             .contentShape(Capsule())
             .scaleEffect(!usesNagramLift && configuration.isPressed ? 0.97 : 1.0)
             .opacity(isEnabled ? (configuration.isPressed ? 0.86 : 1.0) : 0.45)
-            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
+            .animation(.spring(response: 0.30, dampingFraction: 0.84), value: configuration.isPressed)
     }
 }
 
@@ -1725,6 +1735,9 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
     var size: Size = .pageHeader
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTheme) private var appTheme
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
     @StateObject private var thumbDriver = LiquidGlassSegmentedThumbDriver()
     @State private var optimisticIndex: Int? = nil
 
@@ -1740,32 +1753,58 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
     }
 
     var body: some View {
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
         let outerRadius = size.trackHeight * 0.5
         let innerRadius = max(8, outerRadius - size.trackPadding)
         let trackShape = RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
+        let isDark = colorScheme == .dark
+        let wallpaperTint: UIColor? = chatWallpaperTintEnabled
+            ? NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+            : nil
         // Use translucent glass surfaces in dark & custom themes so both the
         // outer capsule trough and the elevated sliding thumb keep clear
         // separation over `groupedPageBg` AND inside `groupedCardBg` cards
         // (mapping thumb to `groupedCardBg` made it disappear on non-default
         // dark cards such as Night Tinted, while `fieldBg` matched light
         // `groupedPageBg` almost identically).
-        let trackFill: Color = colorScheme == .dark
-            ? Color.white.opacity(0.10)
-            : (appTheme.isDefault
-                ? Color(uiColor: .secondarySystemFill).opacity(0.80)
-                : Color.black.opacity(0.08))
-        let trackStroke: Color = colorScheme == .dark
-            ? Color.white.opacity(0.15)
-            : Color.black.opacity(appTheme.isDefault ? 0.08 : 0.09)
-        let thumbFillUIColor: UIColor = colorScheme == .dark
-            ? UIColor(white: 1.0, alpha: 0.24)
-            : (appTheme.isDefault
-                ? UIColor.secondarySystemGroupedBackground
-                : UIColor(white: 1.0, alpha: 0.94))
-        let thumbStrokeUIColor: UIColor = colorScheme == .dark
-            ? UIColor(white: 1.0, alpha: 0.22)
-            : UIColor(white: 0.0, alpha: appTheme.isDefault ? 0.07 : 0.08)
-        let thumbShadowUIColor: UIColor = colorScheme == .dark
+        let trackFill: Color = {
+            if let wp = wallpaperTint {
+                return Color(wp).opacity(isDark ? 0.34 : 0.42)
+            }
+            return isDark
+                ? Color.white.opacity(0.10)
+                : (appTheme.isDefault
+                    ? Color(uiColor: .secondarySystemFill).opacity(0.80)
+                    : Color.black.opacity(0.08))
+        }()
+        let trackStroke: Color = {
+            if wallpaperTint != nil {
+                return isDark ? Color.white.opacity(0.18) : Color.white.opacity(0.42)
+            }
+            return isDark
+                ? Color.white.opacity(0.15)
+                : Color.black.opacity(appTheme.isDefault ? 0.08 : 0.09)
+        }()
+        let thumbFillUIColor: UIColor = {
+            if let wp = wallpaperTint {
+                return wp.withAlphaComponent(isDark ? 0.72 : 0.88)
+            }
+            return isDark
+                ? UIColor(white: 1.0, alpha: 0.24)
+                : (appTheme.isDefault
+                    ? UIColor.secondarySystemGroupedBackground
+                    : UIColor(white: 1.0, alpha: 0.94))
+        }()
+        let thumbStrokeUIColor: UIColor = {
+            if wallpaperTint != nil {
+                return isDark ? UIColor(white: 1.0, alpha: 0.24) : UIColor(white: 1.0, alpha: 0.55)
+            }
+            return isDark
+                ? UIColor(white: 1.0, alpha: 0.22)
+                : UIColor(white: 0.0, alpha: appTheme.isDefault ? 0.07 : 0.08)
+        }()
+        let thumbShadowUIColor: UIColor = isDark
             ? UIColor(white: 0.0, alpha: 0.34)
             : UIColor(white: 0.0, alpha: appTheme.isDefault ? 0.10 : 0.12)
 
@@ -1986,8 +2025,8 @@ private final class LiquidGlassSegmentedThumbUIView: UIView {
             anim.fromValue = NSValue(cgPoint: fromPos)
             anim.toValue = NSValue(cgPoint: targetPos)
             anim.mass = 1.0
-            anim.stiffness = 400.0
-            anim.damping = 30.0
+            anim.stiffness = 320.0
+            anim.damping = 32.0
             anim.initialVelocity = 0.0
             anim.duration = anim.settlingDuration
             anim.fillMode = .backwards

@@ -36,7 +36,7 @@ func sessionCategoryIcon(for category: String?) -> (systemName: String, color: C
     case "travel":       return ("map.fill", .orange)
     case "education":    return ("book.closed.fill", .blue)
     case "design":       return ("paintpalette.fill", .pink)
-    case "productivity": return ("calendar.badge.checkmark", .yellow)
+    case "productivity": return ("checkmark.circle.fill", Color(red: 0.58, green: 0.34, blue: 0.03))
     case "support":      return ("gearshape.fill", .brown)
     case "other":        return ("square.grid.2x2.fill", .gray)
     default:             return ("bubble.left.fill", .gray)
