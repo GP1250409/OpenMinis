@@ -457,7 +457,18 @@ final class NagramSettingsTrailingHostView: UIView {
             let current = queue[idx]
             idx += 1
             if let glass = current as? NagramGlassUIView {
-                if !glass.isHidden, glass.alpha > 0.01, glass.bounds.width > 10.0, glass.bounds.height > 10.0 {
+                var effectivelyVisible = !glass.isHidden && glass.alpha > 0.01 && glass.layer.opacity > 0.01
+                if effectivelyVisible {
+                    var ancestor = glass.superview
+                    while let v = ancestor, v !== self {
+                        if v.isHidden || v.alpha <= 0.01 || v.layer.opacity <= 0.01 {
+                            effectivelyVisible = false
+                            break
+                        }
+                        ancestor = v.superview
+                    }
+                }
+                if effectivelyVisible, glass.bounds.width > 10.0, glass.bounds.height > 10.0 {
                     let frameInHost = glass.convert(glass.bounds, to: self)
                     // Host is laid out directly in `navView`'s coordinate frame
                     // (even if temporarily hosted in `vc.view` pre-push, `self.frame`

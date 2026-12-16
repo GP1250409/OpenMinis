@@ -1,14 +1,150 @@
 import SwiftUI
+import Darwin.Mach
 #if canImport(UIKit)
 import UIKit
 #else
 import AppKit
 #endif
 
+private let logManagementLogger = AppLogger(category: "LogManagement")
+
+private final class LogShareCancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    var isCancelled: Bool {
+        lock.lock()
+        let v = cancelled
+        lock.unlock()
+        return v
+    }
+}
+
+private final class LogShareWorkerCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() -> Int {
+        lock.lock()
+        count += 1
+        let v = count
+        lock.unlock()
+        return v
+    }
+
+    func decrement() -> Int {
+        lock.lock()
+        count = max(0, count - 1)
+        let v = count
+        lock.unlock()
+        return v
+    }
+}
+
+/// Serializes log-share redaction across `LogManagementView` and
+/// `LogDetailView` so at most one streaming redaction job runs at a time,
+/// leaving or switching cancels immediately, and every lifecycle transition
+/// records low-overhead metadata (no log content).
+@MainActor
+private final class LogShareCoordinator {
+    static let shared = LogShareCoordinator()
+
+    private let redactionQueue = DispatchQueue(
+        label: "com.minismod.log-share-redaction",
+        qos: .userInitiated
+    )
+    private let workerCounter = LogShareWorkerCounter()
+
+    private var nextTaskId: UInt64 = 0
+    private var activeTaskId: UInt64?
+    private var activeFlag: LogShareCancelFlag?
+
+    nonisolated static func currentFootprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size
+        )
+        let kr = withUnsafeMutablePointer(to: &info) { ptr in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return kr == KERN_SUCCESS ? Int(info.phys_footprint / (1024 * 1024)) : -1
+    }
+
+    nonisolated static func fileSizeBytes(of url: URL) -> Int64 {
+        let vals = try? url.resourceValues(forKeys: [.fileSizeKey])
+        return Int64(vals?.fileSize ?? 0)
+    }
+
+    func start(
+        urls: [URL],
+        source: String,
+        onComplete: @escaping @MainActor (UInt64, [URL], Bool) -> Void
+    ) -> UInt64 {
+        if let prevId = activeTaskId {
+            cancel(taskId: prevId, reason: "superseded_by_\(source)")
+        }
+        nextTaskId &+= 1
+        let taskId = nextTaskId
+        let flag = LogShareCancelFlag()
+        let counter = workerCounter
+        activeTaskId = taskId
+        activeFlag = flag
+
+        redactionQueue.async { [weak self] in
+            let startedAt = CFAbsoluteTimeGetCurrent()
+            let totalBytes: Int64 = urls.reduce(0) { $0 + Self.fileSizeBytes(of: $1) }
+            let startFP = Self.currentFootprintMB()
+            let activeAtStart = counter.increment()
+            logManagementLogger.info(
+                "[LogShare] start id=\(taskId) source=\(source) files=\(urls.count) totalBytes=\(totalBytes) active=\(activeAtStart) fp=\(startFP)MB"
+            )
+            let copies: [URL]
+            if flag.isCancelled {
+                copies = []
+            } else {
+                copies = LogRedaction.sanitizedCopies(of: urls, isCancelled: { flag.isCancelled })
+            }
+            let wasCancelled = flag.isCancelled
+            let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - startedAt) * 1000)
+            let endFP = Self.currentFootprintMB()
+            let activeAtEnd = counter.decrement()
+            logManagementLogger.info(
+                "[LogShare] \(wasCancelled ? "cancel" : "done") id=\(taskId) source=\(source) outputs=\(copies.count) elapsedMs=\(elapsedMs) active=\(activeAtEnd) fp=\(endFP)MB"
+            )
+            Task { @MainActor [weak self] in
+                if let self, self.activeTaskId == taskId {
+                    self.activeTaskId = nil
+                    self.activeFlag = nil
+                }
+                onComplete(taskId, copies, wasCancelled)
+            }
+        }
+        return taskId
+    }
+
+    func cancel(taskId: UInt64, reason: String) {
+        guard activeTaskId == taskId, let flag = activeFlag else { return }
+        flag.cancel()
+        activeTaskId = nil
+        activeFlag = nil
+        logManagementLogger.info(
+            "[LogShare] cancel_requested id=\(taskId) reason=\(reason) fp=\(Self.currentFootprintMB())MB"
+        )
+    }
+}
+
 // MARK: - View Model
 
 class LogManagementViewModel: ObservableObject {
-    struct LogFile: Identifiable, Sendable {
+    struct LogFile: Identifiable, Equatable, Sendable {
         let id: String
         let name: String
         let url: URL
@@ -59,10 +195,10 @@ class LogManagementViewModel: ObservableObject {
             return (mapped, running, crash, total)
         }.value
         guard !Task.isCancelled, request == loadGeneration else { return }
-        logFiles = result.0
-        runningFiles = result.1
-        crashFiles = result.2
-        totalSize = result.3
+        if logFiles != result.0 { logFiles = result.0 }
+        if runningFiles != result.1 { runningFiles = result.1 }
+        if crashFiles != result.2 { crashFiles = result.2 }
+        if totalSize != result.3 { totalSize = result.3 }
     }
 
     func load() {
@@ -78,6 +214,7 @@ struct LogManagementView: View {
     /// [FIX-261106-07] Sanitised copies for the share sheet (LogRedaction).
     @State private var shareURLs: [URL] = []
     @State private var preparingShare = false
+    @State private var activeShareTaskId: UInt64?
 
     /// Selected top-level tab. Bound to a deep-link query string so
     /// `minis://settings/logs?tab=config-audit` lands users straight on
@@ -104,9 +241,18 @@ struct LogManagementView: View {
             get: { tab },
             set: { next in
                 guard tab != next else { return }
+                let previous = tab
                 tab = next
                 tabSwitchToken &+= 1
                 let token = tabSwitchToken
+                if next != "logs", let shareId = activeShareTaskId {
+                    LogShareCoordinator.shared.cancel(taskId: shareId, reason: "tab_switch")
+                    activeShareTaskId = nil
+                    preparingShare = false
+                }
+                logManagementLogger.info(
+                    "[LogUI] tab_switch from=\(previous) to=\(next) mountedAudit=\(hasMountedAuditTab) fp=\(LogShareCoordinator.currentFootprintMB())MB"
+                )
                 if next == "config-audit", !hasMountedAuditTab {
                     // Defer initial ConfigAuditView mount until after the 120Hz
                     // GPU segmented thumb glide settles so the first switch
@@ -142,6 +288,7 @@ struct LogManagementView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 6)
+                .zIndex(1)
             } else {
                 Picker("Tab", selection: tabBinding) {
                     Text("Logs").tag("logs")
@@ -151,6 +298,7 @@ struct LogManagementView: View {
                 .labelsHidden()
                 .padding(.horizontal)
                 .padding(.vertical, 8)
+                .zIndex(1)
             }
 
             // Keep both isolated list children alive once visited so switching
@@ -168,24 +316,30 @@ struct LogManagementView: View {
                         .accessibilityHidden(displayedTab != "config-audit")
                 }
             }
+            .clipped()
         }
         .background(appTheme.groupedPageBg)
         .navigationTitle("Logs")
         .navigationBarTitleDisplayMode(.inline)
         .nagramSettingsTrailingBar {
-            if !vm.logFiles.isEmpty && displayedTab == "logs" {
+            if !vm.logFiles.isEmpty {
+                let shareVisible = (displayedTab == "logs")
                 Button {
                     // [FIX-261106-07] Share the same redaction Export
                     // Diagnostics applies, not the raw files.
+                    guard shareVisible, !preparingShare else { return }
                     preparingShare = true
                     let urls = vm.logFiles.map(\.url)
-                    Task.detached(priority: .userInitiated) {
-                        let copies = LogRedaction.sanitizedCopies(of: urls)
-                        await MainActor.run {
-                            preparingShare = false
-                            shareURLs = copies
-                            showShareSheet = !copies.isEmpty
-                        }
+                    activeShareTaskId = LogShareCoordinator.shared.start(
+                        urls: urls,
+                        source: "list_share"
+                    ) { completedId, copies, wasCancelled in
+                        guard activeShareTaskId == completedId else { return }
+                        activeShareTaskId = nil
+                        preparingShare = false
+                        guard !wasCancelled else { return }
+                        shareURLs = copies
+                        showShareSheet = !copies.isEmpty
                     }
                 } label: {
                     if preparingShare {
@@ -196,7 +350,10 @@ struct LogManagementView: View {
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
-                .disabled(preparingShare)
+                .disabled(preparingShare || !shareVisible)
+                .opacity(shareVisible ? 1 : 0)
+                .allowsHitTesting(shareVisible)
+                .accessibilityHidden(!shareVisible)
                 .accessibilityLabel(Text("Share Logs (redacted)"))
             }
         }
@@ -212,6 +369,16 @@ struct LogManagementView: View {
             displayedTab = resolved
             if resolved == "config-audit" {
                 hasMountedAuditTab = true
+            }
+            Task.detached(priority: .utility) {
+                LogRedaction.cleanupStaleShareDirectories()
+            }
+        }
+        .onDisappear {
+            if let shareId = activeShareTaskId {
+                LogShareCoordinator.shared.cancel(taskId: shareId, reason: "list_disappear")
+                activeShareTaskId = nil
+                preparingShare = false
             }
         }
         .task(id: displayedTab) {
@@ -368,8 +535,11 @@ struct LogDetailView: View {
     let name: String
     @State private var content: String = ""
     @State private var isLoading = true
-    /// [FIX-261106-07] The redacted copy ShareLink sends (LogRedaction).
-    @State private var shareCopy: URL?
+    /// [FIX-261106-07] Redacted copy prepared strictly on demand when Share is tapped.
+    @State private var showShareSheet = false
+    @State private var shareURLs: [URL] = []
+    @State private var preparingShare = false
+    @State private var activeShareTaskId: UInt64?
 
     var body: some View {
         Group {
@@ -384,26 +554,57 @@ struct LogDetailView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .nagramSettingsTrailingBar {
-            if let shareCopy {
-                ShareLink(item: shareCopy) {
+            Button {
+                guard !preparingShare else { return }
+                preparingShare = true
+                let fileURL = url
+                activeShareTaskId = LogShareCoordinator.shared.start(
+                    urls: [fileURL],
+                    source: "detail_share"
+                ) { completedId, copies, wasCancelled in
+                    guard activeShareTaskId == completedId else { return }
+                    activeShareTaskId = nil
+                    preparingShare = false
+                    guard !wasCancelled else { return }
+                    shareURLs = copies
+                    showShareSheet = !copies.isEmpty
+                }
+            } label: {
+                if preparingShare {
+                    ProgressView()
+                } else {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 15, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
                 }
-            } else {
-                ProgressView()
             }
+            .disabled(preparingShare)
+            .accessibilityLabel(Text("Share Log (redacted)"))
+        }
+        .sheet(isPresented: $showShareSheet) {
+            LogShareSheet(urls: shareURLs)
         }
         .task {
             let fileURL = url
-            let loaded = await Task.detached(priority: .userInitiated) {
-                LoggingManager.shared.readLog(at: fileURL)
+            let fileName = name
+            let loaded = await Task.detached(priority: .userInitiated) { () -> String in
+                let sizeBytes = LogShareCoordinator.fileSizeBytes(of: fileURL)
+                let fp = LogShareCoordinator.currentFootprintMB()
+                logManagementLogger.info(
+                    "[LogUI] detail_open file=\(fileName) sizeBytes=\(sizeBytes) fp=\(fp)MB"
+                )
+                return LoggingManager.shared.readLog(at: fileURL)
             }.value
+            guard !Task.isCancelled else { return }
             content = loaded
             isLoading = false
-            shareCopy = await Task.detached(priority: .utility) {
-                LogRedaction.sanitizedCopies(of: [fileURL]).first
-            }.value
+        }
+        .onDisappear {
+            if let shareId = activeShareTaskId {
+                LogShareCoordinator.shared.cancel(taskId: shareId, reason: "detail_disappear")
+                activeShareTaskId = nil
+                preparingShare = false
+            }
         }
     }
 }

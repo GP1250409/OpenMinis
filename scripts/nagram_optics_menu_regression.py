@@ -1060,6 +1060,24 @@ def check_wiring_contracts():
          and 'NagramToolGroupMotion.animate(' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+ToolFolding.swift')
          and '"nagramToolFoldTransform"' in read('Agent/MessageList/MessageListInfrastructure.swift'),
          'Section header buttons use LiquidGlassSectionHeaderPill/IconChrome, folder bottom borders and dark long-press preview borders avoid clipping/light-trait bugs, and chat tool-group & view folds run 120Hz critically-damped NagramMotion springs'),
+        # 54. Bounded streaming log redaction, single-flight cancellable share coordinator, on-demand LogDetailView sharing, and pure-UIKit UIControl segmented touch handling
+        ('static func sanitizeLogFile(' in read('Shared/LogRedaction.swift')
+         and 'Data(contentsOf: url)' not in read('Shared/LogRedaction.swift')
+         and 'static func cleanupStaleShareDirectories(' in read('Shared/LogRedaction.swift')
+         and 'private final class LogShareCoordinator' in log_mgmt
+         and 'source: "list_share"' in log_mgmt
+         and 'source: "detail_share"' in log_mgmt
+         and 'LogRedaction.sanitizedCopies(of: [fileURL])' not in log_mgmt
+         and 'reason: "tab_switch"' in log_mgmt
+         and 'reason: "detail_disappear"' in log_mgmt
+         and '[LogUI] tab_switch' in log_mgmt
+         and '[LogUI] detail_open' in log_mgmt
+         and '[LogShare] start' in log_mgmt
+         and 'private final class LiquidGlassSegmentedTouchControl: UIControl' in surface
+         and 'guard !thumbDriver.hasPendingCommit else { return }' in surface
+         and 'let shareVisible = (displayedTab == "logs")' in log_mgmt
+         and 'if loadedRevision == requested { return }' in read('Views/Settings/ConfigAuditView.swift'),
+         'LogRedaction streams files with bounded RAM, LogManagementView/LogDetailView serialize on-demand shares without trailing-bar teardown churn, ConfigAuditView skips unchanged-revision reloads, and LiquidGlassSegmentedControl handles taps via pure-UIKit UIControl immune to iOS 16 SwiftUI Button wedging'),
     ]
 
     for ok, msg in checks:
@@ -1551,7 +1569,7 @@ def run_fixed_chrome_ownership_tests():
     declarations = '\n\n'.join(map(extract_enum, (
         'NagramChatFixedChromeDecision', 'NagramHomePlainTitleRevealGeometry',
     )))
-    harness = 'import Foundation\n\n' + declarations + r'''
+    harness = 'import Foundation\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n\n' + declarations + r'''
 var passed = 0
 @MainActor func check(_ condition: Bool, _ message: String) {
     precondition(condition, message)

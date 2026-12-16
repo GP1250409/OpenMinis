@@ -36,13 +36,17 @@ jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 120
+    outputs:
+      started: ${{ steps.bark_start.outputs.started }}
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive, fetch-depth: 0 }
       - name: Notify build start via Bark
+        id: bark_start
         env:
           BARK_URL: ${{ secrets.BARK_URL }}
         run: |
+          echo "started=true" >> "$GITHUB_OUTPUT"
           python3 - <<'PY'
           import json, os, subprocess, urllib.request
           url = os.environ.get("BARK_URL", "").strip().rstrip("/")
@@ -117,6 +121,26 @@ jobs:
           xcodebuild -version
           xcodebuild -downloadComponent MetalToolchain || true
           xcrun -sdk iphoneos metal --version || true
+      - name: Log redaction, streaming stress & Settings optics regression
+        if: steps.scope.outputs.run_regressions == 'true'
+        run: |
+          set -o pipefail
+          run_gate() {
+            local name="$1"
+            local logfile="$2"
+            shift 2
+            if ! "$@" 2>&1 | tee "$logfile"; then
+              local tail_msg
+              tail_msg=$(tail -n 25 "$logfile" | tr '\n' ' ' | sed 's/%/%25/g' | cut -c1-1200)
+              echo "::error title=${name} failed::${tail_msg}"
+              exit 1
+            fi
+          }
+          run_gate "LogRedactionTests" log-redaction-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift LogRedactionTests.swift'
+          run_gate "CrashDiagnosticsExportTests" crash-diag-export-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift CrashDiagnosticsExportTests.swift'
+          run_gate "ModelsLogsChannelTests" models-logs-channel-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift ModelsLogsChannelTests.swift'
+          run_gate "nagram_optics_menu_regression" nagram-optics-regression.log python3 scripts/nagram_optics_menu_regression.py
+          run_gate "mod_stability_regression" mod-stability-regression.log python3 scripts/mod_stability_regression.py
       - name: Install native dep build tools
         if: steps.prebuilt_deps.outputs.hit != 'true'
         run: |
@@ -402,6 +426,11 @@ jobs:
             build/settings-menu/ProductionRenderer.swift
             appearance-secondary-standalone.log
             send-return-menu-standalone.log
+            log-redaction-standalone.log
+            crash-diag-export-standalone.log
+            models-logs-channel-standalone.log
+            nagram-optics-regression.log
+            mod-stability-regression.log
             appearance-secondary-regression.log
             build/appearance-secondary/*.png
             build/appearance-secondary/*.log
@@ -475,4 +504,60 @@ jobs:
                   print(f"Bark notified: HTTP {resp.status}")
           except Exception as exc:
               print(f"Bark notification failed (non-fatal): {type(exc).__name__}")
+          PY
+
+  notify-unacquired-or-cancelled:
+    needs: [build]
+    if: always() && (needs.build.result == 'cancelled' || (needs.build.result == 'failure' && needs.build.outputs.started != 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Notify runner failure or cancellation via Bark
+        env:
+          BARK_URL: ${{ secrets.BARK_URL }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          BUILD_STARTED: ${{ needs.build.outputs.started }}
+          TARGET_RUNNER: ${{ inputs.runner || 'macos-latest' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          url = os.environ.get("BARK_URL", "").strip().rstrip("/")
+          if not url:
+              print("BARK_URL secret not configured; skipping Bark fallback notification.")
+              raise SystemExit(0)
+          branch = os.environ.get("GITHUB_REF_NAME", "unknown")
+          sha = os.environ.get("GITHUB_SHA", "")[:8]
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          run_url = f"https://github.com/{repo}/actions/runs/{run_id}"
+          result = os.environ.get("BUILD_RESULT", "").lower()
+          started = os.environ.get("BUILD_STARTED", "").lower() == "true"
+          runner = os.environ.get("TARGET_RUNNER", "macos-latest")
+          if not started:
+              title = "Minis-mod IPA 构建未启动（Runner 分配失败）"
+              reason = f"macOS runner ({runner}) 排队超时/未分配，构建已结束（{result or 'unknown'}）"
+          else:
+              title = "Minis-mod IPA 构建已取消"
+              reason = f"构建在运行中被取消（runner={runner}）"
+          body = f"原因: {reason}\n分支: {branch}\n提交: {sha}"
+          payload = json.dumps({
+              "title": title,
+              "body": body,
+              "url": run_url,
+              "group": "Minis-mod CI",
+          }).encode("utf-8")
+          req = urllib.request.Request(
+              url,
+              data=payload,
+              headers={
+                  "Content-Type": "application/json; charset=utf-8",
+                  "User-Agent": "curl/8.7.1",
+              },
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  print(f"Bark fallback notified: HTTP {resp.status}")
+          except Exception as exc:
+              print(f"Bark fallback notification failed (non-fatal): {type(exc).__name__}")
           PY

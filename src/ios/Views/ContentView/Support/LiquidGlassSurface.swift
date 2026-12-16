@@ -1776,15 +1776,27 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
 
             HStack(spacing: size.trackPadding) {
                 ForEach(Array(segments.enumerated()), id: \.element.id) { index, seg in
-                    segmentButton(seg, index: index, innerRadius: innerRadius)
+                    segmentLabel(seg, index: index, innerRadius: innerRadius)
                 }
             }
+            .allowsHitTesting(false)
+
+            // Pure UIKit UIControl hit-target: immune to iOS 16 SwiftUI Button
+            // gesture-graph wedging during rapid toggling and automatically
+            // vetoed (`view is UIControl`) by swipe-back pan recognizers.
+            LiquidGlassSegmentedTouchOverlay(
+                segmentCount: segments.count,
+                onSelectIndex: { index in
+                    selectSegment(at: index)
+                }
+            )
         }
         .padding(size.trackPadding)
         .frame(height: size.trackHeight)
         .background(trackFill, in: trackShape)
         .overlay(trackShape.strokeBorder(trackStroke, lineWidth: 0.5))
         .onChange(of: selection) { _ in
+            guard !thumbDriver.hasPendingCommit else { return }
             let nextIdx = selectedIndex
             if optimisticIndex != nextIdx {
                 optimisticIndex = nextIdx
@@ -1795,35 +1807,107 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
         }
     }
 
-    private func segmentButton(_ segment: Segment, index: Int, innerRadius: CGFloat) -> some View {
+    private func selectSegment(at index: Int) {
+        guard index >= 0, index < segments.count else { return }
+        let targetOption = segments[index].option
+        guard activeIndex != index || selection != targetOption else { return }
+        // Launch the GPU render-server CASpringAnimation synchronously BEFORE
+        // writing the external SwiftUI binding on the next runloop turn, so
+        // frame 0 of the thumb glide is never delayed by parent List diffs.
+        optimisticIndex = index
+        thumbDriver.animateAndDeferCommit(index: index) {
+            if selection != targetOption {
+                selection = targetOption
+            }
+        }
+    }
+
+    private func segmentLabel(_ segment: Segment, index: Int, innerRadius: CGFloat) -> some View {
         let isSelected = (activeIndex == index)
         let thumbShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
 
-        return Button {
-            guard activeIndex != index else { return }
-            // Launch the GPU render-server CASpringAnimation synchronously BEFORE
-            // writing the external SwiftUI binding on the next runloop turn, so
-            // frame 0 of the thumb glide is never delayed by parent List diffs.
-            optimisticIndex = index
-            let targetOption = segment.option
-            thumbDriver.animateAndDeferCommit(index: index) {
-                if selection != targetOption {
-                    selection = targetOption
-                }
+        return Text(segment.title)
+            .font(.system(size: size.fontSize, weight: isSelected ? .semibold : .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.82)
+            .foregroundStyle(isSelected ? appTheme.textPrimary : appTheme.textSecondary)
+            .transaction { $0.animation = nil }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(thumbShape)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
+            .accessibilityAction {
+                selectSegment(at: index)
             }
-        } label: {
-            Text(segment.title)
-                .font(.system(size: size.fontSize, weight: isSelected ? .semibold : .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .foregroundStyle(isSelected ? appTheme.textPrimary : appTheme.textSecondary)
-                .transaction { $0.animation = nil }
-                .padding(.horizontal, 6)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(thumbShape)
+    }
+}
+
+@MainActor
+private final class LiquidGlassSegmentedTouchControl: UIControl {
+    var segmentCount: Int = 1
+    var onSelectIndex: ((Int) -> Void)?
+    private var trackedIndex: Int?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = true
+        isMultipleTouchEnabled = false
+        isAccessibilityElement = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func segmentIndex(at point: CGPoint) -> Int? {
+        guard segmentCount > 0, bounds.width > 1.0 else { return nil }
+        let fraction = max(0.0, min(0.999999, point.x / bounds.width))
+        let visual = Int(fraction * CGFloat(segmentCount))
+        let isRTL = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let logical = isRTL ? (segmentCount - 1 - visual) : visual
+        return max(0, min(segmentCount - 1, logical))
+    }
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        let idx = segmentIndex(at: touch.location(in: self))
+        trackedIndex = idx
+        return idx != nil
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        true
+    }
+
+    override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+        defer { trackedIndex = nil }
+        guard let touch else { return }
+        let pt = touch.location(in: self)
+        guard bounds.insetBy(dx: -12.0, dy: -20.0).contains(pt) else { return }
+        if let idx = segmentIndex(at: pt) ?? trackedIndex {
+            onSelectIndex?(idx)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    override func cancelTracking(with event: UIEvent?) {
+        trackedIndex = nil
+    }
+}
+
+private struct LiquidGlassSegmentedTouchOverlay: UIViewRepresentable {
+    let segmentCount: Int
+    let onSelectIndex: (Int) -> Void
+
+    func makeUIView(context: Context) -> LiquidGlassSegmentedTouchControl {
+        let control = LiquidGlassSegmentedTouchControl()
+        control.segmentCount = max(1, segmentCount)
+        control.onSelectIndex = onSelectIndex
+        return control
+    }
+
+    func updateUIView(_ uiView: LiquidGlassSegmentedTouchControl, context: Context) {
+        uiView.segmentCount = max(1, segmentCount)
+        uiView.onSelectIndex = onSelectIndex
     }
 }
 
@@ -1832,6 +1916,8 @@ private final class LiquidGlassSegmentedThumbDriver: ObservableObject {
     weak var hostView: LiquidGlassSegmentedThumbUIView?
     private var commitGeneration: UInt = 0
     private var pendingCommit: (() -> Void)?
+
+    var hasPendingCommit: Bool { pendingCommit != nil }
 
     func animateTo(index: Int) {
         hostView?.select(index: index, animated: true)
