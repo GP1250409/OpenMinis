@@ -45,9 +45,16 @@ extension ContentView {
                                        recentUnreadCount: partition.section?.totalUnread ?? 0)
     }
 
+    /// Whether the Home navigation bar's `.principal` slot hosts the
+    /// Recent/Pinned capsule in place of the `"Minis"` title.
+    var showsNavBarRecentPinnedCapsule: Bool {
+        usesRecentPinnedCapsule && didInitialLoad && !recentPinnedCapsuleData.isEmpty
+    }
+
     var recentPinnedCapsuleInset: CGFloat {
-        // Read the size preference here as well as in the capsule: toggling
-        // 44/40pt must update collection insets and content in the same pass.
+        // The capsule now lives directly inside the Home navigation bar's
+        // `.principal` slot (matching leading/trailing 44/40pt nav capsules)
+        // and occupies zero vertical inset below the bar.
         let _ = compact40ptChromeEnabled
         return usesRecentPinnedCapsule && !recentPinnedCapsuleData.isEmpty
             ? RecentPinnedCapsuleMetrics.slotHeight : 0

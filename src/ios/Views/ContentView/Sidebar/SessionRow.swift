@@ -91,9 +91,33 @@ struct FolderComposedIcon: View {
 
     /// Tile fill: grey at 16% (light) / 22% (dark), like the Windows tile.
     var darkerBackground = false
+    /// When mounted on a Home wallpaper-tinted card, harmonize the squircle fill
+    /// with the active wallpaper surface instead of painting an opaque non-default
+    /// theme `controlFill`.
+    var usesHomeWallpaperSurface = false
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
     @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
+
+    private var activeHomeWallpaperTileFill: Color? {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        _ = homeWallpaperEnabled
+        guard usesHomeWallpaperSurface, NagramOpticsThemeBridge.hasActiveHomeWallpaper() else { return nil }
+        let isDark = (colorScheme == .dark)
+        if let wpCard = NagramOpticsThemeBridge.activeWallpaperCardColor(isDark) {
+            if isDark {
+                return Color(NagramGlassUIView.blend(wpCard, with: .white, fraction: 0.34)).opacity(0.26)
+            } else {
+                return Color(NagramGlassUIView.blend(wpCard, with: .black, fraction: 0.38))
+                    .opacity(darkerBackground ? 0.26 : 0.22)
+            }
+        }
+        return isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
+    }
 
     static func cells(_ n: Int) -> [(x: CGFloat, y: CGFloat, side: CGFloat)] {
         let pad: CGFloat = 4, gap: CGFloat = 2
@@ -116,12 +140,16 @@ struct FolderComposedIcon: View {
         let scale = resolvedDiameter / 44
         let shape = RoundedRectangle(cornerRadius: 12 * scale, style: .continuous)
         ZStack(alignment: .topLeading) {
-            shape.fill(appTheme.controlFill)
-                .overlay {
-                    if darkerBackground {
-                        shape.fill(.black.opacity(0.06))
+            if let wpTileFill = activeHomeWallpaperTileFill {
+                shape.fill(wpTileFill)
+            } else {
+                shape.fill(appTheme.controlFill)
+                    .overlay {
+                        if darkerBackground {
+                            shape.fill(.black.opacity(0.06))
+                        }
                     }
-                }
+            }
             if glyphs.isEmpty {
                 GroupGlyphShape()
                     .fill(Color(UIColor.systemGray), style: FillStyle(eoFill: true))

@@ -710,7 +710,7 @@ extension ContentView {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    FolderComposedIcon(glyphs: folderMiniBarGlyphs(folder.id), diameter: 30)
+                    FolderComposedIcon(glyphs: folderMiniBarGlyphs(folder.id), diameter: 30, usesHomeWallpaperSurface: true)
                     // Folder names are user data — verbatim.
                     Text(folder.name)
                         .font(.system(size: 14, weight: .semibold))

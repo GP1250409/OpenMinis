@@ -119,6 +119,22 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-16 · 置顶胶囊移入首页顶栏 + 壁纸文件夹底色融合 + Nagram 非对称对角高光玻璃描边（父 `b68a7566`）
+
+- **改动**：
+  1. **置顶/最近胶囊移入首页顶部导航栏 `.principal`**：
+     - `ContentView+SidebarToolbar.swift`：当开启最近/置顶胶囊且列表已完成初次加载、胶囊数据非空时，使用 `NavBarCenteredTitle` 将 `RecentPinnedFloatingCapsule` 挂载到原 `"Minis"` 标题居中槽位，并移除 `ContentView+SessionList.swift` 中导航栏下方的旧 `.overlay(alignment: .top)` 覆盖层；`RecentPinnedCapsuleMetrics.slotHeight` 置为 `0.0`，不额外占用列表顶部高度。
+     - **行高与 40pt 尺寸同步**：`barHeight` 绑定 `LiquidGlassNavBarMetrics.toolbarCapsuleDiameter`（标准 `44pt` / 紧凑 `40pt`），与左右圆形导航胶囊完全等高并垂直居中于 `44pt` 槽位；采用固定宽度（标准 `228pt` / 紧凑 `216pt`，窄屏或显示闹钟按钮时随 `NavBarCenteredTitle` 自动让位不遮挡左右按钮），内部头像（`28/24pt`）、圆角（`8/7pt`）、字号、行高、右侧列表图标（`19/17pt`）与横滑回弹（`±10pt`）全套同步缩放；玻璃背景改与左右导航胶囊保持一致（`usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper()`、`showsShadow: colorScheme != .light`）。
+     - **导航栏转场协调器保护**：在 `NagramMainNavPlatterCoordinator`（`NagramSettingsChrome.swift`）新增 `isHomeNavPrincipalCapsule` 与 `cachedHomeHasPrincipalCapsule`，使 `captureHomeSlots` 与 `isHomeBarCapsuleChrome` 排除居中胶囊（`home.nav.recentPinnedCapsule`），不将其误采集为左右圆形槽位、不单独剥离其玻璃底壳，且在从聊天返回首页的交互式拖拽过程中不闪现虚假的 `"Minis"` 文字。
+  2. **首页壁纸模式下 2×2 文件夹组合图标与角标圆环背景融合**：
+     - `SessionRow.swift`：`FolderComposedIcon` 新增 `usesHomeWallpaperSurface` 与壁纸 `@AppStorage` 响应，在开启首页壁纸的卡片上以当前 `activeWallpaperCardColor` 与黑/白柔和混合的半透明同色系圆角方块底替代非默认主题不透明的 `appTheme.controlFill`（消除壁纸卡片上的突兀灰白方块）；`ContentView+SectionHeaders.swift`、`NativeAccordionList.swift`、`ContentView+SidebarGrouping.swift` 传入 `usesHomeWallpaperSurface: true`。
+     - `SidebarSurfaces.swift`：`FolderCardRing` 在首页壁纸开启时同步改用 `activeWallpaperCardColor`，避免非默认主题 `secondaryBg` 在角标外圈形成灰白光环。
+  3. **共享玻璃描边升级为 Nagram 非对称对角高光圆弧**：
+     - `NagramOptics.swift`：对照上游 `NextAlone/Nagram-iOS` `GlassBackgroundComponent.swift` `generateLegacyGlassImage`（L1657–1682），在 `NagramGlassUIView` 中新增带量化缓存的 `generateAsymmetricRimImage` 与 `updateAsymmetricRimContents`：裁剪到直径 `2 * radius` 的外轮廓圆，内缩路径左上与右下角采用完整 `arcRadius`（全宽镜面高光弧），右上与左下角采用 `smallerRadius = max(0, arcRadius - lineWidth * 1.33)`（向外推出并被外圆自然裁薄至约 45% 宽度形成对角高光渐变），并通过 `innerRimLayer.contents` + 1px 九宫格 `contentsCenter` 同步拉伸，完整覆盖圆形导航按钮、居中置顶胶囊、聊天/设置栏胶囊与弹层卡片，且兼容 120Hz `animateShape` 渲染服务端动画与「降低透明度」`0.8pt` 纯色描边降级。
+     - `scripts/nagram_glass_rim_regression.py`：新增非对称几何对比度、9-slice `contentsCenter`、`reduceTransparency` 降级与 `animateShape` 同步回归断言。
+- **涉及文件**：`src/ios/Views/ContentView/Support/NagramOptics.swift`、`scripts/nagram_glass_rim_regression.py`、`src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift`、`src/ios/Views/ContentView/ContentView+RecentPinnedCapsule.swift`、`src/ios/Views/ContentView/ContentView+SidebarToolbar.swift`、`src/ios/Views/ContentView/ContentView+SessionList.swift`、`src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`、`src/ios/Views/ContentView/Sidebar/SessionRow.swift`、`src/ios/Views/ContentView/ContentView+SectionHeaders.swift`、`src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`、`src/ios/Views/ContentView/ContentView+SidebarGrouping.swift`、`src/ios/Views/ContentView/Sidebar/SidebarSurfaces.swift`、`scripts/recent_pinned_capsule_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **验证**：见本地静态回归与语法检查结果（Linux 环境未执行 Swift/Xcode 编译，通过 GitHub Actions CI `skip_regressions=true` 快速编译出包及真机实测验证）。
+
 ### 2026-12-16 · 首页最近/置顶胶囊长按手感与触感 1:1 对齐 Nagram 源码（父 `0f9ce42e`）
 
 - **改动**：严格对照上游 `NextAlone/Nagram-iOS`（`ContextGesture.swift`、`ContextControllerSourceNode.swift`、`ContextControllerImpl.swift`、`ChatPinnedMessageTitlePanelNode.swift`、`HapticFeedback.swift`）升级 `RecentCapsuleGestureOverlay`：

@@ -284,7 +284,9 @@ extension ContentView {
                 // guessing which row it refers to.
                 FolderComposedIcon(glyphs: group.glyphs,
                                    isLoading: group.isCollapsed && group.anyActive,
-                                   loadingTint: group.activeTint, darkerBackground: nativeAccordion)
+                                   loadingTint: group.activeTint,
+                                   darkerBackground: nativeAccordion,
+                                   usesHomeWallpaperSurface: true)
                     .overlay(alignment: .bottomTrailing) {
                         // [PAR-261022-01] Both badges sit on the tile's corner,
                         // ringed in the card's colour, clear of the member

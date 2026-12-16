@@ -324,23 +324,42 @@ extension ContentView {
                 // capped so a long name never slides under a button.
                 // [FEAT-261020-03] Tailscale / proxy pills under the name;
                 // the view renders nothing when neither is in use.
-                NavBarCenteredTitle {
-                    VStack(spacing: 1) {
-                        if canOpenSync {
-                            Button {
-                                activeToolSheet = .syncMigrationDetail
-                            } label: {
-                                HStack(spacing: 6) {
-                                    titleSyncIndicator(for: migrationSubtitle)
-                                    titleLabel
+                // When the Recent/Pinned capsule is enabled and non-empty, it
+                // takes the centered `.principal` slot at the exact 44/40pt
+                // height of the leading/trailing circular nav capsules.
+                let capsuleData = usesRecentPinnedCapsule ? recentPinnedCapsuleData : RecentPinnedCapsuleData()
+                if usesRecentPinnedCapsule && didInitialLoad && !capsuleData.isEmpty {
+                    NavBarCenteredTitle {
+                        RecentPinnedFloatingCapsule(
+                            data: capsuleData,
+                            isVisible: didInitialLoad,
+                            onOpenSession: { id in
+                                openSession(id)
+                                Self.closeListDrawer(drawer: $splitListIsDrawer,
+                                    stored: $storedColumnVisibility, reason: "capsule chat chosen")
+                            },
+                            onOpenFullList: { recentPinnedListRoute = RecentPinnedListRoute(initialTab: $0) }
+                        )
+                    }
+                } else {
+                    NavBarCenteredTitle {
+                        VStack(spacing: 1) {
+                            if canOpenSync {
+                                Button {
+                                    activeToolSheet = .syncMigrationDetail
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        titleSyncIndicator(for: migrationSubtitle)
+                                        titleLabel
+                                    }
+                                    .contentShape(Rectangle())
                                 }
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                            } else {
+                                titleLabel
                             }
-                            .buttonStyle(.plain)
-                        } else {
-                            titleLabel
+                            NetworkStatusBadges()
                         }
-                        NetworkStatusBadges()
                     }
                 }
             }

@@ -18,10 +18,16 @@ def check(condition, name):
 capsule = read('ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
 data = read('ContentView/ContentView+RecentPinnedCapsule.swift')
 content = read('ContentView/ContentView.swift')
+toolbar = read('ContentView/ContentView+SidebarToolbar.swift')
 listing = read('ContentView/ContentView+SessionList.swift')
 native = read('ContentView/ContentView+NativeAccordion.swift')
 controller = read('ContentView/Sidebar/NativeAccordionList.swift')
 chrome = read('ContentView/Sidebar/SidebarNavigationChrome.swift')
+session_row = read('ContentView/Sidebar/SessionRow.swift')
+headers = read('ContentView/ContentView+SectionHeaders.swift')
+grouping = read('ContentView/ContentView+SidebarGrouping.swift')
+surfaces = read('ContentView/Sidebar/SidebarSurfaces.swift')
+settings_chrome = read('ContentView/Support/NagramSettingsChrome.swift')
 settings = read('Settings/AppearanceSettingsView.swift')
 
 key = '"nagramRecentPinnedCapsuleEnabled"'
@@ -52,7 +58,16 @@ check('topAccessoryInset: recentPinnedCapsuleInset' in native, 'native slot wire
 check('topAccessoryInset: recentPinnedCapsuleInset' in listing, 'feather slot wired')
 check(listing.count('Color.clear.frame(height: recentPinnedCapsuleInset)') == 2, 'both fallback slots')
 check('usesRecentPinnedCapsule && !recentPinnedCapsuleData.isEmpty' in data, 'all empty releases height')
-check('SidebarTopSearchPageAnchor(' in listing[listing.index('// Sibling of the search overlay'):], 'stable root capsule anchor')
+check('static var barHeight: CGFloat { LiquidGlassNavBarMetrics.toolbarCapsuleDiameter }' in capsule,
+      'capsule height tracks leading/trailing nav bar capsule diameter (44/40pt)')
+check('static var fixedWidth: CGFloat { isCompact ? 216.0 : 228.0 }' in capsule,
+      'capsule has fixed width synchronized with 44/40pt chrome setting')
+check('static var slotHeight: CGFloat { 0.0 }' in capsule,
+      'nav-bar hosted capsule occupies zero vertical slot below nav bar')
+check('NavBarCenteredTitle {\n                        RecentPinnedFloatingCapsule(' in toolbar,
+      'capsule hosted inside Home nav bar centered principal slot')
+check('RecentPinnedFloatingCapsule(' not in listing,
+      'old below-nav-bar capsule overlay removed from session list')
 check('resolvedNavBarInset() + topAccessoryInset' in controller, 'nav plus accessory rest inset')
 check('resolvedRestTopInset() + (topSearchBarEnabled' in controller, 'separate pull-search slot')
 check('-resolvedRestTopInset()' in controller, 'default rest respects accessory')
@@ -86,7 +101,12 @@ check('lockStore.isVisuallyLocked(item.id)' in capsule, 'locked title not leaked
 check('onDismiss: { finishRecentPinnedListDismissal() }' in content, 'navigation after sheet dismissal')
 check(data.index('pendingCapsuleSessionId = id') < data.index('recentPinnedListRoute = nil'), 'queue before dismiss')
 check('guard sessionForRow(id) != nil else { return }' in data, 'deleted session guarded')
-check('NagramGlassSwiftUIBackdrop(' in capsule and 'usesWallpaperTint: false' in capsule and 'usesWallpaperTint: true' not in capsule, 'neutral Nagram panel glass without wallpaper tint')
+check('NagramGlassSwiftUIBackdrop(' in capsule and 'usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper()' in capsule and 'showsShadow: colorScheme != .light' in capsule, 'nav-bar capsule glass matches flanking Home nav bar circles')
+check('.accessibilityIdentifier("home.nav.recentPinnedCapsule")' in capsule, 'nav-bar capsule publishes stable accessibility identifier')
+check('private func isHomeNavPrincipalCapsule(_ view: UIView, in bar: UINavigationBar) -> Bool' in settings_chrome and '"home.nav.recentPinnedCapsule"' in settings_chrome and 'cachedHomeHasPrincipalCapsule = sawPrincipalCapsule' in settings_chrome, 'nav platter coordinator isolates centered capsule from edge slot capture and chrome hiding')
+check('var usesHomeWallpaperSurface = false' in session_row and 'activeHomeWallpaperTileFill' in session_row and 'NagramOpticsThemeBridge.activeWallpaperCardColor(isDark)' in session_row, 'FolderComposedIcon harmonizes squircle tile fill with Home wallpaper card surface')
+check('usesHomeWallpaperSurface: true' in headers and 'usesHomeWallpaperSurface: true' in controller and 'usesHomeWallpaperSurface: true' in grouping, 'Home folder cards and mini-bars opt into wallpaper tile harmonization')
+check('struct FolderCardRing: View' in surfaces and 'NagramOpticsThemeBridge.hasActiveHomeWallpaper()' in surfaces and 'activeWallpaperCardColor(isDark)' in surfaces, 'FolderCardRing matches Home wallpaper card fill')
 check('LiquidGlassSegmentedControl(' in capsule and 'size: .pageHeader' in capsule and 'usesGlassPillSwitcher' in capsule, 'full list header uses Logs-style capsule segmented control')
 check('hasActiveHomeWallpaper' in chrome and 'Color.white.opacity(0.14)' in chrome and 'idleStrokeColor' in chrome, 'dark-mode home search bar legible over wallpaper')
 check('CAMediaTimingFunction(name: .easeInEaseOut)' in capsule and 'CAMediaTimingFunction(name: .easeInOut)' not in capsule, 'valid CoreAnimation timing function name')

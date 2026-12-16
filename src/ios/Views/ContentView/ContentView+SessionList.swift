@@ -84,29 +84,6 @@ extension ContentView {
                 }
             }
         }
-        .overlay(alignment: .top) {
-            // Sibling of the search overlay on the identity-stable root. Native
-            // collection safe-area suppression must not move this under the bar.
-            if usesRecentPinnedCapsule {
-                SidebarTopSearchPageAnchor(
-                    model: sidebarTopSearchBridge.barModel,
-                    enabled: useNavigationLinks && usesIdleNativeSidebar
-                ) {
-                    RecentPinnedFloatingCapsule(
-                        data: recentPinnedCapsuleData,
-                        searchBarModel: sidebarTopSearchBridge.barModel,
-                        topSearchBarEnabled: sidebarTopSearchBarEnabled,
-                        isVisible: didInitialLoad,
-                        onOpenSession: { id in
-                            openSession(id)
-                            Self.closeListDrawer(drawer: $splitListIsDrawer,
-                                stored: $storedColumnVisibility, reason: "capsule chat chosen")
-                        },
-                        onOpenFullList: { recentPinnedListRoute = RecentPinnedListRoute(initialTab: $0) }
-                    )
-                }
-            }
-        }
         // Hardware ⌘F → focus search, available while the session list is on
         // screen (iPad/Mac keyboards). A zero-opacity button carries the
         // shortcut without affecting layout; it lives in the list's view tree so

@@ -27,18 +27,31 @@ enum RecentPinnedCapsuleSettings {
 }
 
 enum RecentPinnedCapsuleMetrics {
-    /// Matches the visible grouped-session card / row height (`52pt` in 44pt
-    /// chrome mode, `48pt` in 40pt compact chrome mode — within 2pt of Nagram's
-    /// `50pt` panelHeight while keeping exact vertical rhythm with Home rows).
-    static var barHeight: CGFloat { CompactSidebarRowMetrics.folderCardHeight }
+    static var isCompact: Bool { LiquidGlassChromeSizeSettings.isCompact40ptNow }
+    /// Exact match to leading/trailing Home navigation bar circular capsules
+    /// (`44pt` standard default, `40pt` when compact 40pt chrome is enabled).
+    static var barHeight: CGFloat { LiquidGlassNavBarMetrics.toolbarCapsuleDiameter }
     /// Exact Nagram `HeaderPanelContainerComponent` single-panel full capsule rule.
     static var cornerRadius: CGFloat { barHeight * 0.5 }
-    /// Exact Nagram `HeaderPanelContainerComponent.sideInset = 16.0` (matches Home top search pill).
-    static let horizontalInset: CGFloat = 16.0
-    /// Exact Nagram `ChatControllerNode` gap below navigation bar (`sidePanelTopInset += 8.0`).
-    static let topGap: CGFloat = 8.0
-    static let bottomGap: CGFloat = 6.0
-    static var slotHeight: CGFloat { topGap + barHeight + bottomGap }
+    /// Fixed horizontal width inside the Home navigation bar `.principal` slot,
+    /// synchronized with the 44pt / 40pt chrome size setting.
+    static var fixedWidth: CGFloat { isCompact ? 216.0 : 228.0 }
+    static var avatarSize: CGFloat { isCompact ? 24.0 : 28.0 }
+    static var avatarCornerRadius: CGFloat { isCompact ? 7.0 : 8.0 }
+    static var avatarIconFontSize: CGFloat { isCompact ? 11.5 : 13.0 }
+    static var leadingInset: CGFloat { isCompact ? 11.0 : 12.0 }
+    static var trailingInset: CGFloat { isCompact ? 5.0 : 6.0 }
+    static var stripeToAvatarGap: CGFloat { isCompact ? 6.0 : 7.0 }
+    static var avatarToTextGap: CGFloat { isCompact ? 6.0 : 7.0 }
+    static var trailingButtonWidth: CGFloat { isCompact ? 34.0 : 36.0 }
+    static var trailingIconSize: CGFloat { isCompact ? 17.0 : 19.0 }
+    static var headerFontSize: CGFloat { isCompact ? 11.5 : 12.5 }
+    static var previewFontSize: CGFloat { isCompact ? 10.5 : 11.5 }
+    static var headerLineHeight: CGFloat { isCompact ? 13.5 : 15.0 }
+    static var previewLineHeight: CGFloat { isCompact ? 13.0 : 14.0 }
+    /// Retained as `0` because the capsule now lives inside the top navigation
+    /// bar `.principal` slot and occupies zero height below the bar.
+    static var slotHeight: CGFloat { 0.0 }
 }
 
 // MARK: - Tab, Route & Item Models
@@ -221,8 +234,8 @@ final class NagramNavigationStripeUIView: UIView {
 
         let segmentWidth: CGFloat = 2.0
         let segmentSpacing: CGFloat = 2.0
-        let defaultVerticalInset: CGFloat = 7.0
-        let minSegmentHeight: CGFloat = 8.0
+        let defaultVerticalInset: CGFloat = height <= 44.0 ? 8.5 : 7.0
+        let minSegmentHeight: CGFloat = height <= 44.0 ? 6.5 : 8.0
 
         let availableHeight = max(minSegmentHeight, height - defaultVerticalInset * 2.0)
         let proposedHeight = (availableHeight - segmentSpacing * CGFloat(count - 1)) / CGFloat(count)
@@ -779,7 +792,7 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
 
         private func evaluateMidDragSwitch(dx: CGFloat, vx: CGFloat) {
             guard hasBothTabs else {
-                onDragOffsetChanged?(max(-12, min(12, dx * 0.15)))
+                onDragOffsetChanged?(max(-6, min(6, dx * 0.12)))
                 return
             }
             if hasSwitchedThisDrag {
@@ -787,13 +800,15 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
             }
             // Trigger immediately mid-drag once horizontal intent crosses threshold
             // (24pt travel or a crisp flick >= 340pt/s with >= 10pt travel).
+            // Keep rubber-band travel subtle so the centered nav bar capsule stays
+            // clear of leading/trailing circular nav buttons.
             if abs(dx) >= 24 || (abs(vx) >= 340 && abs(dx) >= 10) {
                 hasSwitchedThisDrag = true
                 selectionGenerator.selectionChanged()
                 onDragOffsetChanged?(0)
                 onSwipeSwitch?(dx < 0 ? 1 : -1)
             } else {
-                onDragOffsetChanged?(max(-24, min(24, dx * 0.45)))
+                onDragOffsetChanged?(max(-10, min(10, dx * 0.35)))
             }
         }
 
@@ -860,10 +875,15 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
 
 // MARK: - Nagram Floating Capsule View (Recent & Pinned)
 
-/// Nagram-style floating Liquid Glass capsule for Home's Recent & Pinned sessions.
-/// - Height matches `CompactSidebarRowMetrics.folderCardHeight` (`52pt` / `48pt`)
+/// Nagram-style Liquid Glass capsule for Home's Recent & Pinned sessions,
+/// hosted directly in the Home navigation bar's centered `.principal` slot
+/// (replacing `"Minis"` while active).
+/// - Height matches the leading/trailing circular Home nav capsules
+///   (`LiquidGlassNavBarMetrics.toolbarCapsuleDiameter`: `44pt` standard / `40pt` compact)
+/// - Width uses a fixed size (`228pt` in 44pt mode / `216pt` in 40pt mode),
+///   gracefully clamping if narrow (e.g. alarms button visible or narrow iPad sidebar)
 /// - Left: 2pt multi-segment vertical indicator (`AnimatedNavigationStripeNode` port)
-///   + rounded-square session category avatar (`barHeight - 16`, concentric)
+///   + rounded-square session category avatar (`28pt` / `24pt`)
 /// - Middle: two-line content (Line 1 active tab title + `#N`, Line 2 `0.2s +/-10pt`
 ///   vertical sliding preview)
 /// - Right: borderless Nagram-style line-art list icon (`PinnedList` / Scheme-A `RecentList`),
@@ -872,11 +892,10 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
 ///   immediately mid-drag once threshold is crossed, without triggering Home <-> Settings.
 /// - Tap body: cycles next item (`0.2s +/-10pt` vertical slide + left stripe slide);
 ///   opens session directly when only 1 item exists
-/// - Long-press body: haptic + immediately opens the currently displayed session
+/// - Long-press body: Nagram ContextGesture two-phase squeeze (`0.12s` + `0.20s`) +
+///   medium impact haptic + immediately opens the currently displayed session while holding
 struct RecentPinnedFloatingCapsule: View {
     let data: RecentPinnedCapsuleData
-    @ObservedObject var searchBarModel: SidebarTopSearchBarModel
-    let topSearchBarEnabled: Bool
     let isVisible: Bool
     let onOpenSession: (String) -> Void
     let onOpenFullList: (RecentPinnedCapsuleTab) -> Void
@@ -950,21 +969,19 @@ struct RecentPinnedFloatingCapsule: View {
             : appTheme.textPrimaryUIColor
     }
 
-    private var searchDownwardOffset: CGFloat {
-        guard topSearchBarEnabled else { return 0 }
-        return SidebarTopSearchMetrics.slotHeight * searchBarModel.expansionProgress
-    }
-
     var body: some View {
         let _ = compact40ptEnabled
         let _ = wallpaperId
         let _ = homeWallpaperEnabled
         let barHeight = RecentPinnedCapsuleMetrics.barHeight
+        let fixedWidth = RecentPinnedCapsuleMetrics.fixedWidth
         let shouldShow = isVisible && !data.isEmpty
 
-        Group {
+        ZStack {
             if let item = currentItem, shouldShow {
                 capsuleBody(item: item, barHeight: barHeight)
+                    .frame(idealWidth: fixedWidth, maxWidth: fixedWidth)
+                    .frame(height: barHeight)
                     .transition(
                         reduceMotion
                             ? .opacity
@@ -972,9 +989,8 @@ struct RecentPinnedFloatingCapsule: View {
                     )
             }
         }
-        .padding(.horizontal, RecentPinnedCapsuleMetrics.horizontalInset)
-        .padding(.top, RecentPinnedCapsuleMetrics.topGap + searchDownwardOffset)
-        .frame(maxWidth: .infinity, alignment: .top)
+        .frame(idealWidth: fixedWidth, maxWidth: fixedWidth)
+        .frame(height: LiquidGlassNavBarMetrics.navSlotDiameter)
         .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.86), value: shouldShow)
         .onChange(of: data.recentItems.count) { newCount in
             if newCount == 0 {
@@ -993,8 +1009,10 @@ struct RecentPinnedFloatingCapsule: View {
     }
 
     private func capsuleBody(item: RecentPinnedCapsuleItem, barHeight: CGFloat) -> some View {
-        let controlSize = max(30, barHeight - 16)
-        let trailingZoneWidth: CGFloat = 48
+        let isCompact = RecentPinnedCapsuleMetrics.isCompact
+        let avatarSize = RecentPinnedCapsuleMetrics.avatarSize
+        let trailingZoneWidth = RecentPinnedCapsuleMetrics.trailingButtonWidth
+        let trailingInset = RecentPinnedCapsuleMetrics.trailingInset
         return HStack(spacing: 0) {
             // Left: Nagram 2pt segmented vertical indicator
             NagramNavigationStripeView(
@@ -1004,14 +1022,14 @@ struct RecentPinnedFloatingCapsule: View {
                 isDark: colorScheme == .dark
             )
             .frame(width: 2, height: barHeight)
-            .padding(.leading, 18)
+            .padding(.leading, RecentPinnedCapsuleMetrics.leadingInset)
             .opacity(isBodyPressed ? 0.4 : 1.0)
 
             // Left-middle: squircle category avatar + two-line sliding content
-            HStack(spacing: 9) {
-                sessionAvatarTile(item: item, size: controlSize)
+            HStack(spacing: RecentPinnedCapsuleMetrics.avatarToTextGap) {
+                sessionAvatarTile(item: item, size: avatarSize)
 
-                VStack(alignment: .leading, spacing: 1.5) {
+                VStack(alignment: .leading, spacing: isCompact ? 0 : 0.5) {
                     headerTitleLine(item: item)
                     previewSlidingLine(item: item)
                 }
@@ -1019,11 +1037,11 @@ struct RecentPinnedFloatingCapsule: View {
             }
             .id(resolvedTab)
             .transition(reduceMotion ? .opacity : .asymmetric(
-                insertion: .offset(x: slideDirection > 0 ? 48 : -48).combined(with: .opacity),
-                removal: .offset(x: slideDirection > 0 ? -48 : 48).combined(with: .opacity)
+                insertion: .offset(x: slideDirection > 0 ? 36 : -36).combined(with: .opacity),
+                removal: .offset(x: slideDirection > 0 ? -36 : 36).combined(with: .opacity)
             ))
-            .padding(.leading, 9)
-            .padding(.trailing, 4)
+            .padding(.leading, RecentPinnedCapsuleMetrics.stripeToAvatarGap)
+            .padding(.trailing, 2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(isBodyPressed ? 0.4 : 1.0)
             .contentShape(Rectangle())
@@ -1032,8 +1050,8 @@ struct RecentPinnedFloatingCapsule: View {
             }
 
             // Borderless Nagram-style line-art icon floating directly on the glass capsule.
-            currentCategoryButton(diameter: controlSize, barHeight: barHeight, width: trailingZoneWidth)
-                .padding(.trailing, 4)
+            currentCategoryButton(barHeight: barHeight, width: trailingZoneWidth)
+                .padding(.trailing, trailingInset)
         }
         .frame(maxWidth: .infinity)
         .frame(height: barHeight)
@@ -1047,7 +1065,7 @@ struct RecentPinnedFloatingCapsule: View {
         .overlay {
             RecentCapsuleGestureOverlay(
                 hasBothTabs: data.hasBothTabs,
-                trailingButtonWidth: trailingZoneWidth + 4,
+                trailingButtonWidth: trailingZoneWidth + trailingInset,
                 onBodyTap: {
                     handleBodyTap(item: item)
                 },
@@ -1102,11 +1120,13 @@ struct RecentPinnedFloatingCapsule: View {
         }
         .scaleEffect(reduceMotion ? 1.0 : pressScale)
         .offset(x: reduceMotion ? 0 : horizontalDrag)
+        .accessibilityIdentifier("home.nav.recentPinnedCapsule")
     }
 
     private func sessionAvatarTile(item: RecentPinnedCapsuleItem, size: CGFloat) -> some View {
         let icon = sessionCategoryIcon(for: item.category)
-        let cornerRadius: CGFloat = size >= 35 ? 9 : 8
+        let isCompact = RecentPinnedCapsuleMetrics.isCompact
+        let cornerRadius = RecentPinnedCapsuleMetrics.avatarCornerRadius
         let tileShape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let dim = item.isDimmed && !item.isRunning && !item.isUnread
 
@@ -1116,10 +1136,10 @@ struct RecentPinnedFloatingCapsule: View {
             tileShape
                 .strokeBorder(
                     item.isRunning ? activeAccentColor.opacity(0.85) : icon.color.opacity(colorScheme == .dark ? 0.32 : 0.22),
-                    lineWidth: item.isRunning ? 1.5 : 0.6
+                    lineWidth: item.isRunning ? 1.4 : 0.6
                 )
             Image(systemName: icon.systemName)
-                .font(.system(size: size >= 35 ? 16 : 14.5, weight: .semibold))
+                .font(.system(size: RecentPinnedCapsuleMetrics.avatarIconFontSize, weight: .semibold))
                 .foregroundStyle(icon.color.opacity(dim ? RecentSectionPlanner.dimOpacity : 1.0))
         }
         .frame(width: size, height: size)
@@ -1127,14 +1147,14 @@ struct RecentPinnedFloatingCapsule: View {
             if item.isUnread {
                 Circle()
                     .fill(appTheme.isDefault ? Color.red : appTheme.danger)
-                    .frame(width: 8, height: 8)
+                    .frame(width: isCompact ? 6 : 6.5, height: isCompact ? 6 : 6.5)
                     .overlay(
                         Circle().stroke(
                             colorScheme == .dark ? Color.black.opacity(0.6) : Color.white.opacity(0.9),
-                            lineWidth: 1.2
+                            lineWidth: 1.0
                         )
                     )
-                    .offset(x: 2, y: -2)
+                    .offset(x: 1.5, y: -1.5)
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: item.id)
@@ -1142,37 +1162,38 @@ struct RecentPinnedFloatingCapsule: View {
 
     @ViewBuilder
     private func headerTitleLine(item: RecentPinnedCapsuleItem) -> some View {
+        let isCompact = RecentPinnedCapsuleMetrics.isCompact
         let title = resolvedTab == .recent ? AppLocalized("Recent") : AppLocalized("Pinned")
         let showIndex = currentItems.count > 1 && safeIndex > 0
         let unreadBadgeCount = resolvedTab == .recent ? data.recentUnreadCount : 0
-        HStack(spacing: 5) {
+        HStack(spacing: isCompact ? 3.5 : 4) {
             Text(verbatim: showIndex ? "\(title) #\(safeIndex + 1)" : title)
-                .font(.system(size: 14.5, weight: .semibold))
+                .font(.system(size: RecentPinnedCapsuleMetrics.headerFontSize, weight: .semibold))
                 .foregroundStyle(appTheme.textPrimary)
                 .lineLimit(1)
 
             if unreadBadgeCount > 0 {
                 Text(verbatim: unreadBadgeCount > 99 ? "99+" : "\(unreadBadgeCount)")
-                    .font(.system(size: 10, weight: .bold).monospacedDigit())
+                    .font(.system(size: isCompact ? 8.5 : 9, weight: .bold).monospacedDigit())
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 4.5)
-                    .frame(minWidth: 15, minHeight: 15)
+                    .padding(.horizontal, isCompact ? 3.5 : 4)
+                    .frame(minWidth: isCompact ? 12 : 13, minHeight: isCompact ? 12 : 13)
                     .background(Capsule().fill(appTheme.isDefault ? Color.red : appTheme.danger))
             }
 
             if item.isRunning {
                 Circle()
                     .fill(activeAccentColor)
-                    .frame(width: 6, height: 6)
+                    .frame(width: isCompact ? 4.5 : 5.5, height: isCompact ? 4.5 : 5.5)
             }
 
             Spacer(minLength: 0)
         }
-        .frame(height: 18)
+        .frame(height: RecentPinnedCapsuleMetrics.headerLineHeight)
     }
 
-    private func currentCategoryButton(diameter: CGFloat, barHeight: CGFloat, width: CGFloat) -> some View {
-        let iconSize: CGFloat = diameter >= 35 ? 24 : 22
+    private func currentCategoryButton(barHeight: CGFloat, width: CGFloat) -> some View {
+        let iconSize = RecentPinnedCapsuleMetrics.trailingIconSize
         return Button {
             onOpenFullList(resolvedTab)
         } label: {
@@ -1191,10 +1212,10 @@ struct RecentPinnedFloatingCapsule: View {
         let slideOffset: CGFloat = slideDirection >= 0 ? 10 : -10
         let dim = item.isDimmed && !item.isRunning && !item.isUnread
         return ZStack(alignment: .leading) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 // Do not leak a locked chat's title through the mirror capsule.
                 Text(verbatim: lockStore.isVisuallyLocked(item.id) ? AppLocalized("New Chat") : item.previewLine)
-                    .font(.system(size: 13.5, weight: .regular))
+                    .font(.system(size: RecentPinnedCapsuleMetrics.previewFontSize, weight: .regular))
                     .foregroundStyle(appTheme.textPrimary.opacity(dim ? RecentSectionPlanner.dimOpacity : 0.88))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1210,7 +1231,7 @@ struct RecentPinnedFloatingCapsule: View {
             )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 18)
+        .frame(height: RecentPinnedCapsuleMetrics.previewLineHeight)
         .clipped()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: "\(resolvedTab.rawValue)-\(safeIndex)-\(transitionRevision)")
     }
@@ -1272,13 +1293,13 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
                 content.glassEffect(.regular, in: shape)
             } else if liquidGlassEnabled {
                 content.background {
-                    // Match Nagram `HeaderPanelContainerComponent` `.panel` glass
-                    // and Home top nav capsules: neutral transparent glass without
-                    // wallpaper color tinting.
+                    // Match leading/trailing Home top navigation bar capsules
+                    // (`SidebarSettingsCapsuleButton` / `SidebarToolsMenuButton`):
+                    // identical glass tint, rim, and light-mode shadow policy.
                     NagramGlassSwiftUIBackdrop(
                         cornerMode: .capsule,
                         showsShadow: colorScheme != .light,
-                        usesWallpaperTint: false
+                        usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper()
                     )
                     .allowsHitTesting(false)
                 }

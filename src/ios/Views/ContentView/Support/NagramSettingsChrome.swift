@@ -6020,6 +6020,7 @@ final class NagramMainNavPlatterCoordinator {
     weak var nav: UINavigationController?
     private var cachedHomeSlots: [HomeSlotSnapshot] = []
     private var cachedHomeRowFrame: CGRect = .zero
+    private var cachedHomeHasPrincipalCapsule: Bool = false
     private var activePlatterView: NagramSettingsPlatterTransitionView?
     private weak var activeChatVC: UIViewController?
     private weak var heldChatProbe: NagramChatLegacyBarProbe.ProbeView?
@@ -7244,7 +7245,10 @@ final class NagramMainNavPlatterCoordinator {
               let chatView = chatVC.viewIfLoaded else { return }
 
         guard let snapshot = resolvedHomePlainTitleSnapshot(in: nav, navView: navView) else { return }
-        let reveal = NagramHomePlainTitleRevealView(snapshot: snapshot)
+        let revealSnapshot = cachedHomeHasPrincipalCapsule
+            ? NagramHomePlainTitleSnapshot(text: "", rectInNav: snapshot.rectInNav)
+            : snapshot
+        let reveal = NagramHomePlainTitleRevealView(snapshot: revealSnapshot)
         reveal.frame = navView.bounds
         reveal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         if nav.navigationBar.superview === navView {
@@ -7619,7 +7623,26 @@ final class NagramMainNavPlatterCoordinator {
         )
     }
 
+    /// True when `view` belongs to the centered Home `.principal` Recent/Pinned
+    /// floating capsule rather than a leading/trailing circular bar button.
+    private func isHomeNavPrincipalCapsule(_ view: UIView, in bar: UINavigationBar) -> Bool {
+        if resolveAccessibilityIdentifier(for: view, stopAt: bar) == "home.nav.recentPinnedCapsule" {
+            return true
+        }
+        guard view is NagramGlassUIView else { return false }
+        let frameInBar = view.convert(view.bounds, to: bar)
+        guard frameInBar.height > 1.0, frameInBar.width > frameInBar.height * 1.45 else {
+            return false
+        }
+        let barWidth = bar.bounds.width
+        if barWidth <= 1.0 { return true }
+        return frameInBar.midX >= barWidth * 0.28 && frameInBar.midX <= barWidth * 0.72
+    }
+
     private func isHomeBarCapsuleChrome(_ view: UIView, in bar: UINavigationBar) -> Bool {
+        if isHomeNavPrincipalCapsule(view, in: bar) {
+            return false
+        }
         if view is NagramGlassUIView {
             return true
         }
@@ -7705,6 +7728,7 @@ final class NagramMainNavPlatterCoordinator {
 
         var leadingCandidates: [(glass: NagramGlassUIView, frame: CGRect, id: String)] = []
         var trailingCandidates: [(glass: NagramGlassUIView, frame: CGRect, id: String)] = []
+        var sawPrincipalCapsule = false
         let isRTL = nav.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
 
         var queue: [UIView] = bar.subviews
@@ -7716,6 +7740,10 @@ final class NagramMainNavPlatterCoordinator {
                !glass.isHidden,
                glass.bounds.width > 12.0,
                glass.bounds.height > 12.0 {
+                if isHomeNavPrincipalCapsule(glass, in: bar) {
+                    sawPrincipalCapsule = true
+                    continue
+                }
                 let frameInBar = glass.convert(glass.bounds, to: bar)
                 let frameInNav: CGRect
                 if barVisibleInNav {
@@ -7777,6 +7805,7 @@ final class NagramMainNavPlatterCoordinator {
         if !result.isEmpty {
             cachedHomeSlots = result
         }
+        cachedHomeHasPrincipalCapsule = sawPrincipalCapsule
         // The plain title is captured in the same at-rest pass as the capsule
         // slots (it returns early unless Home itself is on top).
         captureHomePlainTitle(in: nav)

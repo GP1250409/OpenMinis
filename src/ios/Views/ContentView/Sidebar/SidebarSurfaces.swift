@@ -322,8 +322,24 @@ var folderCardFill: Color {
 /// [FIX-261026-04] The card's fill as a ring behind a badge on it.
 struct FolderCardRing: View {
     @Environment(\.appTheme) private var appTheme
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
+
     var body: some View {
-        Circle().fill(appTheme.isDefault ? folderCardFill : appTheme.secondaryBg)
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        let _ = homeWallpaperEnabled
+        if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
+            let isDark = (colorScheme == .dark)
+            let fill: Color = NagramOpticsThemeBridge.activeWallpaperCardColor(isDark)
+                .map { Color($0).opacity(isDark ? 0.78 : 0.76) }
+                ?? (isDark ? Color(UIColor(white: 0.13, alpha: 0.74)) : Color(UIColor(white: 1.0, alpha: 0.72)))
+            Circle().fill(fill)
+        } else {
+            Circle().fill(appTheme.isDefault ? folderCardFill : appTheme.secondaryBg)
+        }
     }
 }
 

@@ -1260,7 +1260,7 @@ private struct AccordionMiniBarView: View {
         HStack(spacing: 8) {
             Button(action: onReveal) {
                 HStack(spacing: 8) {
-                    FolderComposedIcon(glyphs: glyphs, diameter: 30)
+                    FolderComposedIcon(glyphs: glyphs, diameter: 30, usesHomeWallpaperSurface: true)
                     Text(title)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(appTheme.textPrimary)

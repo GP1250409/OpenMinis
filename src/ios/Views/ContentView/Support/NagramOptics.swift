@@ -545,6 +545,8 @@ final class NagramGlassUIView: UIView {
     private let fillLayer = CALayer()
     private let innerRimLayer = CALayer()
     private let outerHairlineLayer = CALayer()
+    private var resolvedRimColor: UIColor = UIColor(white: 1.0, alpha: 0.3)
+    private var lastAppliedRimCacheKey: AsymmetricRimCacheKey?
     private var radialTouchHighlightLayer: CAGradientLayer?
     private(set) var livePressScale: CGFloat = 1.0
     private(set) var livePressGlow: CGFloat = 0.0
@@ -661,6 +663,7 @@ final class NagramGlassUIView: UIView {
         fillLayer.delegate = NagramNullActionLayerDelegate.shared
         innerRimLayer.delegate = NagramNullActionLayerDelegate.shared
         innerRimLayer.backgroundColor = UIColor.clear.cgColor
+        innerRimLayer.contentsGravity = .resize
         outerHairlineLayer.delegate = NagramNullActionLayerDelegate.shared
         outerHairlineLayer.backgroundColor = UIColor.clear.cgColor
         // Keep the inert layer in existing shape-animation synchronization;
@@ -785,14 +788,15 @@ final class NagramGlassUIView: UIView {
         fallbackBlurView?.frame = b
         fillLayer.frame = b
 
-        // Native CALayer border follows the exact `.continuous` squircle curve
-        // of `clipContainer` (unlike `UIBezierPath(roundedRect:cornerRadius:)`,
-        // which draws circular arcs that visibly cut across large 38pt corners).
-        let rimWidth = legacyRimWidth
+        // Nagram asymmetric diagonal-highlight rim rendered via cached 9-slice
+        // `CALayer.contents` (top-left & bottom-right bright `arcRadius`,
+        // top-right & bottom-left clipped `smallerRadius`), keeping
+        // `innerRimLayer` synchronized with `clipContainer` corner curves and
+        // 120Hz render-server bounds/position keyframes.
         innerRimLayer.frame = b
         innerRimLayer.cornerCurve = curve
         innerRimLayer.cornerRadius = radius
-        innerRimLayer.borderWidth = rimWidth
+        updateAsymmetricRimContents(forRadius: radius)
 
         outerHairlineLayer.frame = b
         outerHairlineLayer.cornerCurve = curve
@@ -837,12 +841,11 @@ final class NagramGlassUIView: UIView {
         fillLayer.bounds = lastRect
         fillLayer.position = lastCenter
 
-        let rimWidth = legacyRimWidth
         innerRimLayer.bounds = lastRect
         innerRimLayer.position = lastCenter
         innerRimLayer.cornerCurve = curve
         innerRimLayer.cornerRadius = lastRadius
-        innerRimLayer.borderWidth = rimWidth
+        updateAsymmetricRimContents(forRadius: lastRadius)
 
         outerHairlineLayer.bounds = lastRect
         outerHairlineLayer.position = lastCenter
@@ -916,6 +919,9 @@ final class NagramGlassUIView: UIView {
         if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
             applyColors()
             applyShadow()
+        } else if previousTraitCollection?.displayScale != traitCollection.displayScale,
+                  bounds.width > 0.5 && bounds.height > 0.5 {
+            updateAsymmetricRimContents(forRadius: resolvedRadius(for: bounds))
         }
     }
 
@@ -959,6 +965,9 @@ final class NagramGlassUIView: UIView {
 
         if reduce {
             fillLayer.backgroundColor = NagramOpticsThemeBridge.fallbackInputBackground().resolvedColor(with: traitCollection).cgColor
+            lastAppliedRimCacheKey = nil
+            innerRimLayer.contents = nil
+            innerRimLayer.borderWidth = 0.8
             innerRimLayer.borderColor = NagramOpticsThemeBridge.borderColor().resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
             outerHairlineLayer.borderColor = UIColor.clear.cgColor
             return
@@ -1031,9 +1040,16 @@ final class NagramGlassUIView: UIView {
         // fill, not the theme/wallpaper independently. Do not brighten clear glass.
         let effectiveFill = UIColor(cgColor: fillLayer.backgroundColor ?? UIColor.clear.cgColor)
         let rim = Self.legacyRimStyle(fillColor: effectiveFill, isDark: isDark)
-        innerRimLayer.borderWidth = legacyRimWidth
-        innerRimLayer.borderColor = Self.legacyRimSourceColor(rim, over: effectiveFill).cgColor
+        resolvedRimColor = Self.legacyRimSourceColor(rim, over: effectiveFill)
         outerHairlineLayer.borderColor = UIColor.clear.cgColor
+        if bounds.width > 0.5 && bounds.height > 0.5 {
+            updateAsymmetricRimContents(forRadius: resolvedRadius(for: bounds))
+        } else {
+            lastAppliedRimCacheKey = nil
+            innerRimLayer.borderWidth = 0.0
+            innerRimLayer.borderColor = nil
+            innerRimLayer.contents = nil
+        }
     }
 
     // NextAlone/Nagram-iOS GlassBackgroundComponent.swift:
@@ -1071,15 +1087,14 @@ final class NagramGlassUIView: UIView {
 
     /// Upstream renders fill + white stroke into one transparent foreground
     /// image: overlay blends against the *fill*, never the live blurred scene.
-    /// Preserve the native CALayer border so existing continuous corner curves
-    /// and render-server bounds/radius keyframes stay synchronized. For white
-    /// overlay, B(Cb, 1) = min(1, 2*Cb). Its normal-source equivalent over a
-    /// translucent fill is (1-Ab) + Ab*B, with the original stroke alpha.
+    /// For white overlay, B(Cb, 1) = min(1, 2*Cb). Its normal-source equivalent
+    /// over a translucent fill is (1-Ab) + Ab*B, with the original stroke alpha.
     /// This reproduces that foreground's color/alpha without a compositingFilter
     /// (which would incorrectly blend against the backdrop as well).
-    /// Geometry boundary: native inset continuous borders are retained, not the
-    /// upstream resizable circle's asymmetric radius - lineWidth*1.33 arcs or
-    /// the custom-rounded variant's circular paths. No new path animations.
+    /// Paired with `generateAsymmetricRimImage` on `innerRimLayer.contents`
+    /// (9-slice `contentsCenter`), this matches upstream's asymmetric clipped
+    /// diagonal-highlight arcs while staying synchronized with 120Hz
+    /// render-server bounds/position/cornerRadius keyframes.
     private static func legacyRimSourceColor(_ rim: LegacyRimStyle, over fill: UIColor) -> UIColor {
         guard rim.blendMode == .overlay else {
             return UIColor(white: 1.0, alpha: rim.alpha)
@@ -1092,6 +1107,184 @@ final class NagramGlassUIView: UIView {
             (1.0 - a) + a * min(1.0, 2.0 * channel)
         }
         return UIColor(red: source(r), green: source(g), blue: source(b), alpha: rim.alpha)
+    }
+
+    private struct AsymmetricRimCacheKey: Hashable {
+        let halfPtRadius: Int
+        let hundredthLineWidth: Int
+        let rgba: UInt32
+        let scale: Int
+    }
+
+    private static var asymmetricRimCache: [AsymmetricRimCacheKey: UIImage] = [:]
+
+    private var resolvedDisplayScale: CGFloat {
+        if traitCollection.displayScale > 0.0 {
+            return traitCollection.displayScale
+        }
+        if let windowScale = window?.windowScene?.screen.scale, windowScale > 0.0 {
+            return windowScale
+        }
+        return 3.0
+    }
+
+    private func updateAsymmetricRimContents(forRadius radius: CGFloat) {
+        if UIAccessibility.isReduceTransparencyEnabled {
+            lastAppliedRimCacheKey = nil
+            innerRimLayer.contents = nil
+            innerRimLayer.borderWidth = 0.8
+            return
+        }
+
+        innerRimLayer.borderWidth = 0.0
+        innerRimLayer.borderColor = nil
+
+        guard radius >= 2.0 else {
+            lastAppliedRimCacheKey = nil
+            innerRimLayer.contents = nil
+            return
+        }
+
+        let quantizedRadius = max(2.0, floor(radius * 2.0) * 0.5)
+        let lineWidth = legacyRimWidth
+        let scale = resolvedDisplayScale
+        let key = AsymmetricRimCacheKey(
+            halfPtRadius: Int((quantizedRadius * 2.0).rounded()),
+            hundredthLineWidth: Int((lineWidth * 100.0).rounded()),
+            rgba: Self.quantizedRGBA(resolvedRimColor),
+            scale: Int(scale.rounded())
+        )
+        if lastAppliedRimCacheKey == key, innerRimLayer.contents != nil {
+            return
+        }
+
+        let image = Self.asymmetricRimImage(
+            for: key,
+            radius: quantizedRadius,
+            lineWidth: lineWidth,
+            color: resolvedRimColor,
+            scale: scale
+        )
+        lastAppliedRimCacheKey = key
+
+        let side = quantizedRadius * 2.0
+        let pixelStep = 1.0 / max(1.0, side * scale)
+        innerRimLayer.contents = image.cgImage
+        innerRimLayer.contentsScale = image.scale
+        innerRimLayer.contentsCenter = CGRect(
+            x: 0.5 - pixelStep * 0.5,
+            y: 0.5 - pixelStep * 0.5,
+            width: pixelStep,
+            height: pixelStep
+        )
+    }
+
+    private static func quantizedRGBA(_ color: UIColor) -> UInt32 {
+        var r: CGFloat = 1.0, g: CGFloat = 1.0, b: CGFloat = 1.0, a: CGFloat = 0.0
+        if !color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            var w: CGFloat = 1.0
+            if color.getWhite(&w, alpha: &a) {
+                r = w
+                g = w
+                b = w
+            }
+        }
+        let ri = UInt32(max(0, min(255, Int((r * 255.0).rounded()))))
+        let gi = UInt32(max(0, min(255, Int((g * 255.0).rounded()))))
+        let bi = UInt32(max(0, min(255, Int((b * 255.0).rounded()))))
+        let ai = UInt32(max(0, min(255, Int((a * 255.0).rounded()))))
+        return (ri << 24) | (gi << 16) | (bi << 8) | ai
+    }
+
+    private static func asymmetricRimImage(
+        for key: AsymmetricRimCacheKey,
+        radius: CGFloat,
+        lineWidth: CGFloat,
+        color: UIColor,
+        scale: CGFloat
+    ) -> UIImage {
+        if let cached = asymmetricRimCache[key] {
+            return cached
+        }
+        let rendered = generateAsymmetricRimImage(
+            radius: radius,
+            lineWidth: lineWidth,
+            color: color,
+            scale: scale
+        )
+        if asymmetricRimCache.count >= 64 {
+            asymmetricRimCache.removeAll(keepingCapacity: true)
+        }
+        asymmetricRimCache[key] = rendered
+        return rendered
+    }
+
+    /// 1:1 port of NextAlone/Nagram-iOS `GlassBackgroundComponent.swift`
+    /// `generateLegacyGlassImage` (L1657–1682): clips to the outer circular
+    /// silhouette of diameter `2 * radius`, then strokes an inset path whose
+    /// top-left and bottom-right corners use `arcRadius` (full bright specular
+    /// arc) while top-right and bottom-left use `smallerRadius = max(0,
+    /// arcRadius - lineWidth * 1.33)` (pushed past the outer clip so opposite
+    /// corners taper cleanly). Rendered stroke-only for 9-slice
+    /// `CALayer.contentsCenter` stretching on `innerRimLayer`.
+    private static func generateAsymmetricRimImage(
+        radius: CGFloat,
+        lineWidth: CGFloat,
+        color: UIColor,
+        scale: CGFloat
+    ) -> UIImage {
+        let side = max(4.0, radius * 2.0)
+        let size = CGSize(width: side, height: side)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = max(1.0, scale)
+        format.opaque = false
+
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let context = ctx.cgContext
+            let outerRect = CGRect(origin: .zero, size: size)
+
+            context.addEllipse(in: outerRect)
+            context.clip()
+
+            let insetRect = outerRect.insetBy(dx: lineWidth * 0.5, dy: lineWidth * 0.5)
+            guard insetRect.width > 0.5, insetRect.height > 0.5 else { return }
+
+            let arcRadius = insetRect.height * 0.5
+            let smallerRadius = max(0.0, arcRadius - lineWidth * 1.33)
+
+            context.setLineWidth(lineWidth)
+            context.setStrokeColor(color.cgColor)
+            context.move(to: CGPoint(x: insetRect.minX, y: insetRect.minY + arcRadius))
+            // Top-left corner (regular radius)
+            context.addArc(
+                tangent1End: CGPoint(x: insetRect.minX, y: insetRect.minY),
+                tangent2End: CGPoint(x: insetRect.minX + arcRadius, y: insetRect.minY),
+                radius: arcRadius
+            )
+            context.addLine(to: CGPoint(x: insetRect.maxX - smallerRadius, y: insetRect.minY))
+            // Top-right corner (smaller radius)
+            context.addArc(
+                tangent1End: CGPoint(x: insetRect.maxX, y: insetRect.minY),
+                tangent2End: CGPoint(x: insetRect.maxX, y: insetRect.minY + smallerRadius),
+                radius: smallerRadius
+            )
+            context.addLine(to: CGPoint(x: insetRect.maxX, y: insetRect.maxY - arcRadius))
+            // Bottom-right corner (regular radius)
+            context.addArc(
+                tangent1End: CGPoint(x: insetRect.maxX, y: insetRect.maxY),
+                tangent2End: CGPoint(x: insetRect.maxX - arcRadius, y: insetRect.maxY),
+                radius: arcRadius
+            )
+            context.addLine(to: CGPoint(x: insetRect.minX + smallerRadius, y: insetRect.maxY))
+            // Bottom-left corner (smaller radius)
+            context.addArc(
+                tangent1End: CGPoint(x: insetRect.minX, y: insetRect.maxY),
+                tangent2End: CGPoint(x: insetRect.minX, y: insetRect.maxY - smallerRadius),
+                radius: smallerRadius
+            )
+            context.closePath()
+            context.strokePath()
+        }
     }
 
     private var navBarSuppressesShadowInLightMode: Bool = false
