@@ -444,6 +444,34 @@ enum LogRedaction {
         let tailKeep = min(utf8End / 4, max(32, home.utf8.count + 16))
         let target = max(1, utf8End - tailKeep)
         var cut = utf8SafePrefixLength(bytes, limit: target)
+        // Avoid splitting an active `http(s)://...` URL before its `?query`
+        // delimiter arrives in the next segment.
+        let urlBack = bytes.withUnsafeBytes { raw -> Int in
+            let buf = raw.bindMemory(to: UInt8.self)
+            var p = cut - 1
+            while p >= 3 {
+                let b = buf[p]
+                if b == 63 || b == 32 || b == 9 || b == 34 || b == 39 || b == 60 || b == 62 {
+                    break
+                }
+                if b == 47 && buf[p - 1] == 47 && buf[p - 2] == 58 { // "://"
+                    var schemeStart = p - 2
+                    while schemeStart > 0 {
+                        let ch = buf[schemeStart - 1]
+                        let isAlpha = (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122)
+                        if !isAlpha { break }
+                        schemeStart -= 1
+                    }
+                    if schemeStart > 0 {
+                        return schemeStart
+                    }
+                    break
+                }
+                p -= 1
+            }
+            return cut
+        }
+        cut = urlBack
         // Avoid cutting right inside a short `sk-` prefix (up to 6 bytes before
         // `sk-[...]{4,}` can match).
         if cut > 6 {

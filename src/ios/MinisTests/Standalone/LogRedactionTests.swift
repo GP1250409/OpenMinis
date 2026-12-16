@@ -91,7 +91,12 @@ let parityInput = """
 let paritySrc = sdir.appendingPathComponent("parity.log")
 let parityDst = sdir.appendingPathComponent("parity.out.log")
 try! Data(parityInput.utf8).write(to: paritySrc)
-let parityOK = try! LogRedaction.sanitizeLogFile(from: paritySrc, to: parityDst, chunkSize: 17, maxLineBytes: 48)
+let parityOK = try! LogRedaction.sanitizeLogFile(
+    from: paritySrc,
+    to: parityDst,
+    chunkSize: 17,
+    maxLineBytes: max(64, NSHomeDirectory().utf8.count + 32)
+)
 let parityStreamed = (try? String(contentsOf: parityDst, encoding: .utf8)) ?? ""
 let parityExpected = LogRedaction.sanitizeLogForExport(parityInput)
 out("STREAM_PARITY", (parityOK && parityStreamed == parityExpected && !parityStreamed.contains("\u{FFFD}")) ? "1" : "0")
