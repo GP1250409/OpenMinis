@@ -493,22 +493,31 @@ private struct RecentPinnedCategoryGlyph: View {
     }
 }
 
-// MARK: - Capsule Gesture Bridge (Home-Swipe Exclusion + Instant Mid-Drag Flip)
+// MARK: - Capsule Gesture Bridge (Nagram ContextGesture Feel + Haptics + Instant Mid-Drag Flip)
 
-/// Pure UIKit gesture overlay for `RecentPinnedFloatingCapsule`:
+/// Pure UIKit gesture overlay for `RecentPinnedFloatingCapsule`, ported from
+/// `NextAlone/Nagram-iOS` (`ContextGesture.swift`, `ContextControllerSourceNode.swift`,
+/// `ChatPinnedMessageTitlePanelNode.swift`, `HapticFeedback.swift`):
 /// - Conforms to `ChatSwipeBackExcluded` so horizontal drags starting on the
 ///   capsule immediately veto Home <-> Settings `ChatSwipeBackPanRecognizer` on
 ///   `touchesBegan` before a single pixel moves.
-/// - Fires circular Recent <-> Pinned switches **immediately mid-drag** once
-///   horizontal travel crosses the threshold (no wait for finger lift), locked
-///   to one switch per gesture.
-/// - Handles body tap, body 0.35s long-press, trailing icon tap, and Nagram
-///   0.4 press-highlight dimming without gesture competition.
+/// - Two-phase Nagram long-press (`beginDelay = 0.12s` + `0.20s` squeeze ramp =
+///   `0.32s` total, `activationProgressScaleInset = 15.0pt`, `0.20s easeOut`
+///   rebound): activates **immediately at 0.32s while the finger is still down**
+///   (never waiting for finger lift) with pre-warmed `.medium` impact haptic
+///   (`ContextControllerImpl.swift` `hapticFeedback.impact()`).
+/// - Quick tap (`< 0.32s` inside bounds) and horizontal mid-drag detent flip
+///   fire pre-warmed `UISelectionFeedbackGenerator.selectionChanged()`
+///   (Nagram `hapticFeedback.tap()`).
+/// - Body / trailing icon touch-down immediately dims to `0.4` alpha and fades
+///   back over `0.20s` on release (`ChatPinnedMessageTitlePanelNode.swift`).
 @MainActor
 private final class RecentCapsuleGestureUIView: UIView, ChatSwipeBackExcluded {
     var trailingButtonWidth: CGFloat = 48
-    var onBodyPressChanged: ((Bool) -> Void)?
-    var onTrailingPressChanged: ((Bool) -> Void)?
+    var onTouchesBegan: ((UITouch) -> Void)?
+    var onTouchesMoved: ((UITouch) -> Void)?
+    var onTouchesEnded: ((UITouch?) -> Void)?
+    var onTouchesCancelled: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -534,24 +543,26 @@ private final class RecentCapsuleGestureUIView: UIView, ChatSwipeBackExcluded {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesBegan(touches, with: event)
-        guard let touch = touches.first else { return }
-        if isTrailingZone(touch.location(in: self)) {
-            onTrailingPressChanged?(true)
-        } else {
-            onBodyPressChanged?(true)
+        if let touch = touches.first {
+            onTouchesBegan?(touch)
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesMoved(touches, with: event)
+        if let touch = touches.first {
+            onTouchesMoved?(touch)
         }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesEnded(touches, with: event)
-        onBodyPressChanged?(false)
-        onTrailingPressChanged?(false)
+        onTouchesEnded?(touches.first)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesCancelled(touches, with: event)
-        onBodyPressChanged?(false)
-        onTrailingPressChanged?(false)
+        onTouchesCancelled?()
     }
 }
 
@@ -563,25 +574,49 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
     let onTrailingTap: () -> Void
     let onBodyPressChanged: (Bool) -> Void
     let onTrailingPressChanged: (Bool) -> Void
+    /// `(targetScale, isRebound, duration)` — linear squeeze (`isRebound == false`,
+    /// 0.20s) during Nagram activation ramp, `easeOut` rebound (`isRebound == true`,
+    /// 0.20s) on release/cancel/activation.
+    let onPressScaleChanged: (CGFloat, Bool, Double) -> Void
     let onDragOffsetChanged: (CGFloat) -> Void
     let onSwipeSwitch: (Int) -> Void
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        // Exact Nagram ContextGesture / ContextControllerSourceNode parameters:
+        private static let beginDelay: TimeInterval = 0.12
+        private static let activationRampDuration: TimeInterval = 0.20
+        private static let releaseScaleDuration: Double = 0.20
+        private static let activationScaleInset: CGFloat = 15.0
+        private static let allowableMovement: CGFloat = 10.0
+
         var hasBothTabs: Bool = false
         var onBodyTap: (() -> Void)?
         var onBodyLongPress: (() -> Void)?
         var onTrailingTap: (() -> Void)?
         var onBodyPressChanged: ((Bool) -> Void)?
         var onTrailingPressChanged: ((Bool) -> Void)?
+        var onPressScaleChanged: ((CGFloat, Bool, Double) -> Void)?
         var onDragOffsetChanged: ((CGFloat) -> Void)?
         var onSwipeSwitch: ((Int) -> Void)?
 
         weak var hostView: RecentCapsuleGestureUIView?
         private weak var panRecognizer: UIPanGestureRecognizer?
         private weak var tapRecognizer: UITapGestureRecognizer?
-        private weak var longPressRecognizer: UILongPressGestureRecognizer?
+
+        // Reusable haptic generators (mirrors Nagram HapticFeedbackImpl):
+        // - `.medium` impact on long-press activation (ContextControllerImpl L525)
+        // - `UISelectionFeedbackGenerator` on tap / tab-flip detent (HapticFeedback.tap)
+        private let impactGenerator = UIImpactFeedbackGenerator(style: .medium)
+        private let selectionGenerator = UISelectionFeedbackGenerator()
+
         private var hasSwitchedThisDrag: Bool = false
+        private var touchDownWindowPoint: CGPoint?
+        private var touchStartedInTrailing: Bool = false
+        private var didExceedMovementSlop: Bool = false
+        private var didActivateLongPress: Bool = false
+        private var isSqueezing: Bool = false
+        private var longPressTask: Task<Void, Never>?
 
         func attach(to view: RecentCapsuleGestureUIView) {
             hostView = view
@@ -598,21 +633,108 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
             tap.require(toFail: pan)
             view.addGestureRecognizer(tap)
             tapRecognizer = tap
-
-            let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-            longPress.delegate = self
-            longPress.minimumPressDuration = 0.35
-            longPress.allowableMovement = 10
-            view.addGestureRecognizer(longPress)
-            longPressRecognizer = longPress
         }
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard let hostView else { return true }
-            if gestureRecognizer === longPressRecognizer {
-                return !hostView.isTrailingZone(touch.location(in: hostView))
+        func handleTouchesBegan(_ touch: UITouch) {
+            guard let hostView else { return }
+            cancelPendingLongPress(resetScale: false)
+
+            let localPoint = touch.location(in: hostView)
+            let windowPoint = touch.location(in: nil)
+            touchDownWindowPoint = windowPoint
+            didExceedMovementSlop = false
+            didActivateLongPress = false
+            touchStartedInTrailing = hostView.isTrailingZone(localPoint)
+
+            // Pre-warm Taptic Engine for zero-latency response.
+            selectionGenerator.prepare()
+
+            if touchStartedInTrailing {
+                onTrailingPressChanged?(true)
+                return
             }
-            return true
+
+            onBodyPressChanged?(true)
+
+            // Respect iOS left screen-edge gesture margin (ContextGesture.swift L118).
+            guard windowPoint.x >= 8.0 else { return }
+
+            impactGenerator.prepare()
+
+            let beginDelayNs = UInt64(Self.beginDelay * 1_000_000_000)
+            let rampDurationNs = UInt64(Self.activationRampDuration * 1_000_000_000)
+            longPressTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: beginDelayNs)
+                guard !Task.isCancelled, let self, let hostView = self.hostView,
+                      !self.didExceedMovementSlop, !self.didActivateLongPress else {
+                    return
+                }
+                self.isSqueezing = true
+                let width = max(1.0, hostView.bounds.width)
+                let minScale = max(0.7, (width - Self.activationScaleInset) / width)
+                self.onPressScaleChanged?(minScale, false, Self.activationRampDuration)
+
+                try? await Task.sleep(nanoseconds: rampDurationNs)
+                guard !Task.isCancelled, !self.didExceedMovementSlop, !self.didActivateLongPress else {
+                    return
+                }
+                self.longPressTask = nil
+                self.isSqueezing = false
+                self.didActivateLongPress = true
+                self.impactGenerator.impactOccurred()
+                self.onBodyPressChanged?(false)
+                self.onPressScaleChanged?(1.0, true, Self.releaseScaleDuration)
+                // Cancel tap & pan immediately so lifting/moving after activation
+                // cannot trigger a secondary tap or swipe (ContextGesture.swift L149).
+                self.cancelRecognizer(self.panRecognizer)
+                self.cancelRecognizer(self.tapRecognizer)
+                self.onBodyLongPress?()
+            }
+        }
+
+        func handleTouchesMoved(_ touch: UITouch) {
+            guard !didActivateLongPress, let start = touchDownWindowPoint else { return }
+            // Measure in window space so the capsule's own scale squeeze never
+            // triggers false movement cancellation.
+            let current = touch.location(in: nil)
+            let dist = hypot(current.x - start.x, current.y - start.y)
+            if dist > Self.allowableMovement {
+                didExceedMovementSlop = true
+                cancelPendingLongPress(resetScale: true)
+                onBodyPressChanged?(false)
+                onTrailingPressChanged?(false)
+            }
+        }
+
+        func handleTouchesEnded(_ touch: UITouch?) {
+            cancelPendingLongPress(resetScale: true)
+            onBodyPressChanged?(false)
+            onTrailingPressChanged?(false)
+            touchDownWindowPoint = nil
+        }
+
+        func handleTouchesCancelled() {
+            cancelPendingLongPress(resetScale: true)
+            onBodyPressChanged?(false)
+            onTrailingPressChanged?(false)
+            touchDownWindowPoint = nil
+        }
+
+        func cancelPendingLongPress(resetScale: Bool) {
+            longPressTask?.cancel()
+            longPressTask = nil
+            if isSqueezing {
+                isSqueezing = false
+                if resetScale {
+                    onPressScaleChanged?(1.0, true, Self.releaseScaleDuration)
+                }
+            }
+        }
+
+        private func cancelRecognizer(_ recognizer: UIGestureRecognizer?) {
+            guard let recognizer, recognizer.isEnabled else { return }
+            recognizer.isEnabled = false
+            recognizer.isEnabled = true
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -621,8 +743,10 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
                   let hostView else {
                 return true
             }
-            let v = pan.velocity(in: hostView)
-            let t = pan.translation(in: hostView)
+            if didActivateLongPress { return false }
+            let coordView = hostView.superview ?? hostView
+            let v = pan.velocity(in: coordView)
+            let t = pan.translation(in: coordView)
             let dx = abs(v.x) + abs(v.y) > 1 ? abs(v.x) : abs(t.x)
             let dy = abs(v.x) + abs(v.y) > 1 ? abs(v.y) : abs(t.y)
             return dx > dy * 1.25
@@ -630,14 +754,18 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
 
         @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
             guard let hostView else { return }
-            let dx = pan.translation(in: hostView).x
-            let vx = pan.velocity(in: hostView).x
+            let coordView = hostView.superview ?? hostView
+            let dx = pan.translation(in: coordView).x
+            let vx = pan.velocity(in: coordView).x
 
             switch pan.state {
             case .began:
                 hasSwitchedThisDrag = false
+                didExceedMovementSlop = true
+                cancelPendingLongPress(resetScale: true)
                 onBodyPressChanged?(false)
                 onTrailingPressChanged?(false)
+                selectionGenerator.prepare()
                 evaluateMidDragSwitch(dx: dx, vx: vx)
             case .changed:
                 evaluateMidDragSwitch(dx: dx, vx: vx)
@@ -661,6 +789,7 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
             // (24pt travel or a crisp flick >= 340pt/s with >= 10pt travel).
             if abs(dx) >= 24 || (abs(vx) >= 340 && abs(dx) >= 10) {
                 hasSwitchedThisDrag = true
+                selectionGenerator.selectionChanged()
                 onDragOffsetChanged?(0)
                 onSwipeSwitch?(dx < 0 ? 1 : -1)
             } else {
@@ -669,23 +798,16 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
         }
 
         @objc private func handleTap(_ tap: UITapGestureRecognizer) {
-            guard let hostView else { return }
+            guard let hostView, !didActivateLongPress, !didExceedMovementSlop else { return }
             let point = tap.location(in: hostView)
+            cancelPendingLongPress(resetScale: true)
             onBodyPressChanged?(false)
             onTrailingPressChanged?(false)
+            selectionGenerator.selectionChanged()
             if hostView.isTrailingZone(point) {
                 onTrailingTap?()
             } else {
                 onBodyTap?()
-            }
-        }
-
-        @objc private func handleLongPress(_ lp: UILongPressGestureRecognizer) {
-            if lp.state == .began {
-                onBodyPressChanged?(false)
-                onBodyLongPress?()
-            } else if lp.state == .ended || lp.state == .cancelled || lp.state == .failed {
-                onBodyPressChanged?(false)
             }
         }
     }
@@ -705,10 +827,24 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
         sync(view: uiView, coordinator: context.coordinator)
     }
 
+    static func dismantleUIView(_ uiView: RecentCapsuleGestureUIView, coordinator: Coordinator) {
+        coordinator.cancelPendingLongPress(resetScale: false)
+    }
+
     private func sync(view: RecentCapsuleGestureUIView, coordinator: Coordinator) {
         view.trailingButtonWidth = trailingButtonWidth
-        view.onBodyPressChanged = onBodyPressChanged
-        view.onTrailingPressChanged = onTrailingPressChanged
+        view.onTouchesBegan = { [weak coordinator] touch in
+            coordinator?.handleTouchesBegan(touch)
+        }
+        view.onTouchesMoved = { [weak coordinator] touch in
+            coordinator?.handleTouchesMoved(touch)
+        }
+        view.onTouchesEnded = { [weak coordinator] touch in
+            coordinator?.handleTouchesEnded(touch)
+        }
+        view.onTouchesCancelled = { [weak coordinator] in
+            coordinator?.handleTouchesCancelled()
+        }
 
         coordinator.hasBothTabs = hasBothTabs
         coordinator.onBodyTap = onBodyTap
@@ -716,6 +852,7 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
         coordinator.onTrailingTap = onTrailingTap
         coordinator.onBodyPressChanged = onBodyPressChanged
         coordinator.onTrailingPressChanged = onTrailingPressChanged
+        coordinator.onPressScaleChanged = onPressScaleChanged
         coordinator.onDragOffsetChanged = onDragOffsetChanged
         coordinator.onSwipeSwitch = onSwipeSwitch
     }
@@ -754,6 +891,7 @@ struct RecentPinnedFloatingCapsule: View {
     @State private var isTrailingPressed: Bool = false
     @State private var isCategoryTransition: Bool = false
     @State private var horizontalDrag: CGFloat = 0
+    @State private var pressScale: CGFloat = 1.0
 
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
@@ -889,13 +1027,9 @@ struct RecentPinnedFloatingCapsule: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(isBodyPressed ? 0.4 : 1.0)
             .contentShape(Rectangle())
-            .onTapGesture {
+            .accessibilityAction {
                 handleBodyTap(item: item)
             }
-            .onLongPressGesture(minimumDuration: 0.35, perform: {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                onOpenSession(item.id)
-            })
 
             // Borderless Nagram-style line-art icon floating directly on the glass capsule.
             currentCategoryButton(diameter: controlSize, barHeight: barHeight, width: trailingZoneWidth)
@@ -909,7 +1043,6 @@ struct RecentPinnedFloatingCapsule: View {
             appTheme: appTheme,
             colorScheme: colorScheme
         ))
-        .offset(x: reduceMotion ? 0 : horizontalDrag)
         .contentShape(Capsule(style: .continuous))
         .overlay {
             RecentCapsuleGestureOverlay(
@@ -919,7 +1052,6 @@ struct RecentPinnedFloatingCapsule: View {
                     handleBodyTap(item: item)
                 },
                 onBodyLongPress: {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onOpenSession(item.id)
                 },
                 onTrailingTap: {
@@ -943,6 +1075,15 @@ struct RecentPinnedFloatingCapsule: View {
                         }
                     }
                 },
+                onPressScaleChanged: { targetScale, isRebound, duration in
+                    if reduceMotion {
+                        pressScale = 1.0
+                    } else {
+                        withAnimation(isRebound ? .easeOut(duration: duration) : .linear(duration: duration)) {
+                            pressScale = targetScale
+                        }
+                    }
+                },
                 onDragOffsetChanged: { offset in
                     if offset == 0 {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
@@ -959,6 +1100,8 @@ struct RecentPinnedFloatingCapsule: View {
             .clipShape(Capsule(style: .continuous))
             .accessibilityHidden(true)
         }
+        .scaleEffect(reduceMotion ? 1.0 : pressScale)
+        .offset(x: reduceMotion ? 0 : horizontalDrag)
     }
 
     private func sessionAvatarTile(item: RecentPinnedCapsuleItem, size: CGFloat) -> some View {

@@ -119,6 +119,15 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-16 · 首页最近/置顶胶囊长按手感与触感 1:1 对齐 Nagram 源码（父 `0f9ce42e`）
+
+- **改动**：严格对照上游 `NextAlone/Nagram-iOS`（`ContextGesture.swift`、`ContextControllerSourceNode.swift`、`ContextControllerImpl.swift`、`ChatPinnedMessageTitlePanelNode.swift`、`HapticFeedback.swift`）升级 `RecentCapsuleGestureOverlay`：
+  1. **两段式按压缩放 + 按住即刻触发（无需松手）**：按下即刻预热 Taptic Engine 并触发 `0.4` 高亮压暗；按住满 `beginDelay = 0.12s` 后在 `0.20s` 内平滑压缩整枚胶囊至 `max(0.7, (width - 15.0) / width)`（约 `0.958x`）；满 `0.32s` 瞬间在**手指未松开**时直接触发激活、回弹至 `1.0`（`0.20s easeOut`）、取消 tap/pan 防二次触发并立即进入对应会话。
+  2. **Nagram 同款触感反馈**：长按激活改用预热后的 `UIImpactFeedbackGenerator(style: .medium)`（对齐 `ContextControllerImpl.swift` L525 `hapticFeedback.impact()` 默认 `.medium`）；轻点切换/列表按钮与横滑过阈值切换接入预热后的 `UISelectionFeedbackGenerator().selectionChanged()`（对齐 `HapticFeedback.tap()`）。
+  3. **消除双层手势冲突与位移误判**：移除 `RecentCapsuleGestureOverlay` 下方冗余的 SwiftUI `.onTapGesture`/`.onLongPressGesture`（保留无障碍动作），按压位移容差 `10pt` 在窗口坐标系测量以避免胶囊自身缩放引起误取消，并在 `dismantleUIView` 清理待执行计时器。
+- **涉及文件**：`src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift`、`scripts/recent_pinned_capsule_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **验证**：`recent_pinned_capsule_regression.py`、`nagram_glass_rim_regression.py`、`sidebar_recent_regression.py --source-only`、`bundle_identity_check.py`、Swift 括号/#if 平衡与 `git diff --check` 通过；待 GitHub Actions CI `Build app` 编译出包及真机实测验证。
+
 ### 2026-12-16 · 首页最近/置顶胶囊实机精修 7 项 + 夜间壁纸搜索栏对比度修复（父 `c8047e3f`）
 
 - **改动**：
