@@ -92,8 +92,11 @@ let about = source("Views/Settings/AboutView.swift")
 check("retry pill uses the running ladder", footer.contains("bridge.autoRetryMax > 0 ? bridge.autoRetryMax") && !footer.contains("/\\(AIChatViewModel.retryDelays.count))\")"))
 check("ladder length set with each attempt", fallback.contains("self.autoRetryMax = retryDelays.count") && fallback.contains("self.autoRetryMax = 1"))
 check("daily refresh no longer skips custom models", !store.contains("SKIP — user has custom models"))
-check("list share sends redacted copies", logs.contains("LogShareSheet(urls: shareURLs)") && logs.contains("LogRedaction.sanitizedCopies(of: urls)"))
-check("single-file share sends a redacted copy", logs.contains("ShareLink(item: shareCopy)") && !logs.contains("ShareLink(item: url)"))
+check("list share sends redacted copies", logs.contains("LogShareSheet(urls: shareURLs)") && logs.contains("LogRedaction.sanitizedCopies(of: urls"))
+check("single-file share is on-demand and sends redacted copies",
+      logs.contains("source: \"detail_share\"")
+      && !logs.contains("ShareLink(item: url)")
+      && !logs.contains("LogRedaction.sanitizedCopies(of: [fileURL])"))
 check("About shows the channel", about.contains("DistributionChannel.current.label"))
 
 if failures == 0 { print("🎉 all checks passed") } else { print("❌ \(failures) FAILED"); exit(1) }

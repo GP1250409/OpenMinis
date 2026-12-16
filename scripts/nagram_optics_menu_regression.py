@@ -1089,6 +1089,20 @@ def check_wiring_contracts():
          and 'LiquidGlassSheetChrome(installsTopFeather: true)' in read('Views/Chat/ScheduledTaskDetailView.swift')
          and 'LiquidGlassNavBarIconChrome()' in read('Views/Chat/ScheduledTaskDetailView.swift'),
          'Dark-canvas media previews enforce dark glass + white chrome icons, Appearance exposes Apply Wallpaper to Home with full Home glass/feather wiring, and Scheduled Task card & detail sheet adopt Liquid Glass'),
+        # 56. Bounded streaming log redaction, single-flight cancellable share coordinator, on-demand LogDetailView sharing, and preserved 120Hz dual-List switcher
+        ('static func sanitizeLogFile(' in read('Shared/LogRedaction.swift')
+         and 'Data(contentsOf: url)' not in read('Shared/LogRedaction.swift')
+         and 'static func cleanupStaleShareDirectories(' in read('Shared/LogRedaction.swift')
+         and 'private final class LogShareCoordinator' in log_mgmt
+         and 'source: "list_share"' in log_mgmt
+         and 'source: "detail_share"' in log_mgmt
+         and 'LogRedaction.sanitizedCopies(of: [fileURL])' not in log_mgmt
+         and 'reason: "tab_switch"' in log_mgmt
+         and 'reason: "detail_disappear"' in log_mgmt
+         and '[LogUI] tab_switch' in log_mgmt
+         and '[LogUI] detail_open' in log_mgmt
+         and '[LogShare] start' in log_mgmt,
+         'LogRedaction streams files with bounded RAM and cleans cancelled temp dirs; LogManagementView & LogDetailView serialize/cancel shares on demand without eager pre-redaction and keep 120Hz dual-List glass switcher intact'),
     ]
 
     for ok, msg in checks:

@@ -138,6 +138,15 @@ jobs:
           (cd src/ios/MinisTests/Standalone && swift AppearanceSecondarySettingsTests.swift) 2>&1 | tee appearance-secondary-standalone.log
           (cd src/ios/MinisTests/Standalone && swift SendButtonReturnModeMenuTests.swift) 2>&1 | tee send-return-menu-standalone.log
           python3 scripts/appearance_secondary_regression.py 2>&1 | tee appearance-secondary-regression.log
+      - name: Log redaction, streaming stress & Settings optics regression
+        if: steps.scope.outputs.run_regressions == 'true'
+        run: |
+          set -o pipefail
+          (cd src/ios/MinisTests/Standalone && swift LogRedactionTests.swift) 2>&1 | tee log-redaction-standalone.log
+          (cd src/ios/MinisTests/Standalone && swift CrashDiagnosticsExportTests.swift) 2>&1 | tee crash-diag-export-standalone.log
+          (cd src/ios/MinisTests/Standalone && swift ModelsLogsChannelTests.swift) 2>&1 | tee models-logs-channel-standalone.log
+          python3 scripts/nagram_optics_menu_regression.py 2>&1 | tee nagram-optics-regression.log
+          python3 scripts/mod_stability_regression.py 2>&1 | tee mod-stability-regression.log
       - name: Attachment URL encoding & XML attribute codec (real production helpers)
         if: steps.scope.outputs.run_regressions == 'true'
         run: |

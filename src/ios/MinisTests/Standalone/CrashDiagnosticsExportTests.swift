@@ -80,6 +80,13 @@ let cleaned = LogRedaction.sanitizeLogForExport(oldLog)
 out("LOG", cleaned)
 
 try? FileManager.default.removeItem(at: work)
+try! FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+let oldLogFile = work.appendingPathComponent("old.log")
+let oldLogStreamed = work.appendingPathComponent("old-streamed.log")
+try! Data(oldLog.utf8).write(to: oldLogFile)
+let streamedOK = try! LogRedaction.sanitizeLogFile(from: oldLogFile, to: oldLogStreamed, chunkSize: 19, maxLineBytes: 64)
+let streamedText = (try? String(contentsOf: oldLogStreamed, encoding: .utf8)) ?? ""
+out("LOG_STREAM_PARITY", (streamedOK && streamedText == cleaned) ? "1" : "0")
 let bundle = work.appendingPathComponent("bundle")
 let written = try CrashDiagnosticsExport.writeBundle([
     .init(kind: .breadcrumbs, path: "breadcrumbs/run-1.txt") { "0 1 req.start claude\n1 2 life active key=\(token)" },
@@ -144,6 +151,7 @@ check("…the entry keeps its first line with the size", log.contains("[URLProto
 check("…and says what was dropped (3 + 3 lines)", log.components(separatedBy: "<request body omitted: 3 lines>").count == 3)
 check("other multi-line entries are kept", log.contains("p0 inputBar[y446…840] overlap=true"))
 check("entries after a body are kept", log.contains("REORDER") && log.contains("stream START"))
+check("streaming sanitizeLogFile matches sanitizeLogForExport across tiny chunks", r["LOG_STREAM_PARITY"] == "1")
 
 print("▶️  3. writeBundle")
 check("files written, empty / nil sources skipped, README last",
