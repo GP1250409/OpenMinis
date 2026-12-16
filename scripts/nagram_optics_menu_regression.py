@@ -1594,7 +1594,7 @@ def run_fixed_chrome_ownership_tests():
     declarations = '\n\n'.join(map(extract_enum, (
         'NagramChatFixedChromeDecision', 'NagramHomePlainTitleRevealGeometry',
     )))
-    harness = 'import Foundation\n\n' + declarations + r'''
+    harness = 'import Foundation\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n\n' + declarations + r'''
 var passed = 0
 @MainActor func check(_ condition: Bool, _ message: String) {
     precondition(condition, message)

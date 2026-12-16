@@ -121,6 +121,26 @@ jobs:
           xcodebuild -version
           xcodebuild -downloadComponent MetalToolchain || true
           xcrun -sdk iphoneos metal --version || true
+      - name: Log redaction, streaming stress & Settings optics regression
+        if: steps.scope.outputs.run_regressions == 'true'
+        run: |
+          set -o pipefail
+          run_gate() {
+            local name="$1"
+            local logfile="$2"
+            shift 2
+            if ! "$@" 2>&1 | tee "$logfile"; then
+              local tail_msg
+              tail_msg=$(tail -n 25 "$logfile" | tr '\n' ' ' | sed 's/%/%25/g' | cut -c1-1200)
+              echo "::error title=${name} failed::${tail_msg}"
+              exit 1
+            fi
+          }
+          run_gate "LogRedactionTests" log-redaction-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift LogRedactionTests.swift'
+          run_gate "CrashDiagnosticsExportTests" crash-diag-export-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift CrashDiagnosticsExportTests.swift'
+          run_gate "ModelsLogsChannelTests" models-logs-channel-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift ModelsLogsChannelTests.swift'
+          run_gate "nagram_optics_menu_regression" nagram-optics-regression.log python3 scripts/nagram_optics_menu_regression.py
+          run_gate "mod_stability_regression" mod-stability-regression.log python3 scripts/mod_stability_regression.py
       - name: Install native dep build tools
         if: steps.prebuilt_deps.outputs.hit != 'true'
         run: |
@@ -142,26 +162,6 @@ jobs:
           (cd src/ios/MinisTests/Standalone && swift AppearanceSecondarySettingsTests.swift) 2>&1 | tee appearance-secondary-standalone.log
           (cd src/ios/MinisTests/Standalone && swift SendButtonReturnModeMenuTests.swift) 2>&1 | tee send-return-menu-standalone.log
           python3 scripts/appearance_secondary_regression.py 2>&1 | tee appearance-secondary-regression.log
-      - name: Log redaction, streaming stress & Settings optics regression
-        if: steps.scope.outputs.run_regressions == 'true'
-        run: |
-          set -o pipefail
-          run_gate() {
-            local name="$1"
-            local logfile="$2"
-            shift 2
-            if ! "$@" 2>&1 | tee "$logfile"; then
-              local tail_msg
-              tail_msg=$(tail -n 25 "$logfile" | tr '\n' ' ' | sed 's/%/%25/g' | cut -c1-1200)
-              echo "::error title=${name} failed::${tail_msg}"
-              exit 1
-            fi
-          }
-          run_gate "LogRedactionTests" log-redaction-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift LogRedactionTests.swift'
-          run_gate "CrashDiagnosticsExportTests" crash-diag-export-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift CrashDiagnosticsExportTests.swift'
-          run_gate "ModelsLogsChannelTests" models-logs-channel-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift ModelsLogsChannelTests.swift'
-          run_gate "nagram_optics_menu_regression" nagram-optics-regression.log python3 scripts/nagram_optics_menu_regression.py
-          run_gate "mod_stability_regression" mod-stability-regression.log python3 scripts/mod_stability_regression.py
       - name: Attachment URL encoding & XML attribute codec (real production helpers)
         if: steps.scope.outputs.run_regressions == 'true'
         run: |
