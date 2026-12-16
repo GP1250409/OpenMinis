@@ -146,11 +146,22 @@ jobs:
         if: steps.scope.outputs.run_regressions == 'true'
         run: |
           set -o pipefail
-          (cd src/ios/MinisTests/Standalone && swift LogRedactionTests.swift) 2>&1 | tee log-redaction-standalone.log
-          (cd src/ios/MinisTests/Standalone && swift CrashDiagnosticsExportTests.swift) 2>&1 | tee crash-diag-export-standalone.log
-          (cd src/ios/MinisTests/Standalone && swift ModelsLogsChannelTests.swift) 2>&1 | tee models-logs-channel-standalone.log
-          python3 scripts/nagram_optics_menu_regression.py 2>&1 | tee nagram-optics-regression.log
-          python3 scripts/mod_stability_regression.py 2>&1 | tee mod-stability-regression.log
+          run_gate() {
+            local name="$1"
+            local logfile="$2"
+            shift 2
+            if ! "$@" 2>&1 | tee "$logfile"; then
+              local tail_msg
+              tail_msg=$(tail -n 25 "$logfile" | tr '\n' ' ' | sed 's/%/%25/g' | cut -c1-1200)
+              echo "::error title=${name} failed::${tail_msg}"
+              exit 1
+            fi
+          }
+          run_gate "LogRedactionTests" log-redaction-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift LogRedactionTests.swift'
+          run_gate "CrashDiagnosticsExportTests" crash-diag-export-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift CrashDiagnosticsExportTests.swift'
+          run_gate "ModelsLogsChannelTests" models-logs-channel-standalone.log bash -c 'cd src/ios/MinisTests/Standalone && swift ModelsLogsChannelTests.swift'
+          run_gate "nagram_optics_menu_regression" nagram-optics-regression.log python3 scripts/nagram_optics_menu_regression.py
+          run_gate "mod_stability_regression" mod-stability-regression.log python3 scripts/mod_stability_regression.py
       - name: Attachment URL encoding & XML attribute codec (real production helpers)
         if: steps.scope.outputs.run_regressions == 'true'
         run: |

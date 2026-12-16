@@ -26,6 +26,27 @@ private final class LogShareCancelFlag: @unchecked Sendable {
     }
 }
 
+private final class LogShareWorkerCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() -> Int {
+        lock.lock()
+        count += 1
+        let v = count
+        lock.unlock()
+        return v
+    }
+
+    func decrement() -> Int {
+        lock.lock()
+        count = max(0, count - 1)
+        let v = count
+        lock.unlock()
+        return v
+    }
+}
+
 /// Serializes log-share redaction across `LogManagementView` and
 /// `LogDetailView` so at most one streaming redaction job runs at a time,
 /// leaving or switching cancels immediately, and every lifecycle transition
@@ -38,8 +59,7 @@ private final class LogShareCoordinator {
         label: "com.minismod.log-share-redaction",
         qos: .userInitiated
     )
-    private let stateLock = NSLock()
-    private var activeWorkerCount = 0
+    private let workerCounter = LogShareWorkerCounter()
 
     private var nextTaskId: UInt64 = 0
     private var activeTaskId: UInt64?
@@ -63,22 +83,6 @@ private final class LogShareCoordinator {
         return Int64(vals?.fileSize ?? 0)
     }
 
-    private nonisolated func incrementActiveWorkers() -> Int {
-        stateLock.lock()
-        activeWorkerCount += 1
-        let count = activeWorkerCount
-        stateLock.unlock()
-        return count
-    }
-
-    private nonisolated func decrementActiveWorkers() -> Int {
-        stateLock.lock()
-        activeWorkerCount = max(0, activeWorkerCount - 1)
-        let count = activeWorkerCount
-        stateLock.unlock()
-        return count
-    }
-
     func start(
         urls: [URL],
         source: String,
@@ -90,15 +94,15 @@ private final class LogShareCoordinator {
         nextTaskId &+= 1
         let taskId = nextTaskId
         let flag = LogShareCancelFlag()
+        let counter = workerCounter
         activeTaskId = taskId
         activeFlag = flag
 
         redactionQueue.async { [weak self] in
-            guard let self else { return }
             let startedAt = CFAbsoluteTimeGetCurrent()
             let totalBytes: Int64 = urls.reduce(0) { $0 + Self.fileSizeBytes(of: $1) }
             let startFP = Self.currentFootprintMB()
-            let activeAtStart = self.incrementActiveWorkers()
+            let activeAtStart = counter.increment()
             logManagementLogger.info(
                 "[LogShare] start id=\(taskId) source=\(source) files=\(urls.count) totalBytes=\(totalBytes) active=\(activeAtStart) fp=\(startFP)MB"
             )
@@ -111,7 +115,7 @@ private final class LogShareCoordinator {
             let wasCancelled = flag.isCancelled
             let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - startedAt) * 1000)
             let endFP = Self.currentFootprintMB()
-            let activeAtEnd = self.decrementActiveWorkers()
+            let activeAtEnd = counter.decrement()
             logManagementLogger.info(
                 "[LogShare] \(wasCancelled ? "cancel" : "done") id=\(taskId) source=\(source) outputs=\(copies.count) elapsedMs=\(elapsedMs) active=\(activeAtEnd) fp=\(endFP)MB"
             )

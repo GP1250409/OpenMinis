@@ -555,11 +555,24 @@ enum LogRedaction {
         var dropping = false
         var droppedCount = 0
         var inLine = false
+        var currentLineIsEntry = false
+        var entryHeaderProbeTail = ""
         var discardingCurrentLine = false
         var carryover: StreamCarryover = .none
         var pending = Data()
         pending.reserveCapacity(min(effectiveMaxLine + effectiveChunk, 512 * 1024))
         var wroteAnyBytes = false
+
+        func updateEntryDropping(with segment: String) {
+            guard currentLineIsEntry && !dropping else { return }
+            let probe = entryHeaderProbeTail + segment
+            if isRequestBodyStartHeader(probe) {
+                dropping = true
+                entryHeaderProbeTail = ""
+            } else {
+                entryHeaderProbeTail = String(probe.suffix(32))
+            }
+        }
 
         func flushDroppedSummary(appendNewline: Bool) throws {
             guard droppedCount > 0 else { return }
@@ -607,6 +620,7 @@ enum LogRedaction {
                 }
                 if !slice.isEmpty {
                     let str = String(decoding: slice, as: UTF8.self)
+                    updateEntryDropping(with: str)
                     let clean = applyExportSanitization(str, home: home, trackEndCarryover: false).0
                     try appendUTF8(clean)
                 }
@@ -620,17 +634,21 @@ enum LogRedaction {
                 let isEntry = isLogEntryStartBytes(pending)
                 if isEntry {
                     try flushDroppedSummary(appendNewline: true)
-                    let headLen = utf8SafePrefixLength(pending, limit: effectiveMaxLine)
-                    let headStr = String(decoding: pending.prefix(headLen), as: UTF8.self)
-                    dropping = isRequestBodyStartHeader(headStr)
+                    currentLineIsEntry = true
+                    dropping = false
+                    entryHeaderProbeTail = ""
                     inLine = true
                 } else if dropping {
                     droppedCount += 1
                     discardingCurrentLine = true
                     inLine = true
+                    currentLineIsEntry = false
+                    entryHeaderProbeTail = ""
                     pending.removeAll(keepingCapacity: true)
                     return
                 } else {
+                    currentLineIsEntry = false
+                    entryHeaderProbeTail = ""
                     inLine = true
                 }
             }
@@ -654,6 +672,7 @@ enum LogRedaction {
             let splitIdx = safeLongLineSplitIndex(pending, utf8End: utf8End, home: home)
             let emitData = pending.prefix(splitIdx)
             let segmentStr = String(decoding: emitData, as: UTF8.self)
+            updateEntryDropping(with: segmentStr)
             let (clean, nextCarryover) = applyExportSanitization(
                 segmentStr,
                 home: home,
@@ -708,6 +727,8 @@ enum LogRedaction {
                             pending.removeAll(keepingCapacity: true)
                         }
                         inLine = false
+                        currentLineIsEntry = false
+                        entryHeaderProbeTail = ""
                         discardingCurrentLine = false
                         carryover = .none
                         pos = nl + 1

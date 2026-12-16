@@ -140,6 +140,8 @@ do {
     let h = try FileHandle(forWritingTo: bigCancelSrc)
     for _ in 0..<20 { try h.write(contentsOf: cancelBlock) }
     try h.close()
+} catch {
+    fatalError("cancel test setup failed: \(error)")
 }
 var cancelChecks = 0
 let cancelledCopies = LogRedaction.sanitizedCopies(of: [bigCancelSrc], in: cancelParent) {
@@ -176,6 +178,8 @@ do {
         written += chunkData.count
     }
     try h.close()
+} catch {
+    fatalError("stress test setup failed: \(error)")
 }
 let fpBefore = currentFootprintMB()
 let stressCopies = LogRedaction.sanitizedCopies(of: [stressSrc], in: sdir)
