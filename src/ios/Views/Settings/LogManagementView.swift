@@ -288,6 +288,7 @@ struct LogManagementView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 6)
+                .zIndex(1)
             } else {
                 Picker("Tab", selection: tabBinding) {
                     Text("Logs").tag("logs")
@@ -297,6 +298,7 @@ struct LogManagementView: View {
                 .labelsHidden()
                 .padding(.horizontal)
                 .padding(.vertical, 8)
+                .zIndex(1)
             }
 
             // Keep both isolated list children alive once visited so switching
@@ -314,16 +316,18 @@ struct LogManagementView: View {
                         .accessibilityHidden(displayedTab != "config-audit")
                 }
             }
+            .clipped()
         }
         .background(appTheme.groupedPageBg)
         .navigationTitle("Logs")
         .navigationBarTitleDisplayMode(.inline)
         .nagramSettingsTrailingBar {
-            if !vm.logFiles.isEmpty && displayedTab == "logs" {
+            if !vm.logFiles.isEmpty {
+                let shareVisible = (displayedTab == "logs")
                 Button {
                     // [FIX-261106-07] Share the same redaction Export
                     // Diagnostics applies, not the raw files.
-                    guard !preparingShare else { return }
+                    guard shareVisible, !preparingShare else { return }
                     preparingShare = true
                     let urls = vm.logFiles.map(\.url)
                     activeShareTaskId = LogShareCoordinator.shared.start(
@@ -346,7 +350,10 @@ struct LogManagementView: View {
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
                 }
-                .disabled(preparingShare)
+                .disabled(preparingShare || !shareVisible)
+                .opacity(shareVisible ? 1 : 0)
+                .allowsHitTesting(shareVisible)
+                .accessibilityHidden(!shareVisible)
                 .accessibilityLabel(Text("Share Logs (redacted)"))
             }
         }

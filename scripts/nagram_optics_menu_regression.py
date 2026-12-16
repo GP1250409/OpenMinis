@@ -1089,7 +1089,7 @@ def check_wiring_contracts():
          and 'LiquidGlassSheetChrome(installsTopFeather: true)' in read('Views/Chat/ScheduledTaskDetailView.swift')
          and 'LiquidGlassNavBarIconChrome()' in read('Views/Chat/ScheduledTaskDetailView.swift'),
          'Dark-canvas media previews enforce dark glass + white chrome icons, Appearance exposes Apply Wallpaper to Home with full Home glass/feather wiring, and Scheduled Task card & detail sheet adopt Liquid Glass'),
-        # 56. Bounded streaming log redaction, single-flight cancellable share coordinator, on-demand LogDetailView sharing, and preserved 120Hz dual-List switcher
+        # 56. Bounded streaming log redaction, single-flight cancellable share coordinator, on-demand LogDetailView sharing, and pure-UIKit UIControl segmented touch handling
         ('static func sanitizeLogFile(' in read('Shared/LogRedaction.swift')
          and 'Data(contentsOf: url)' not in read('Shared/LogRedaction.swift')
          and 'static func cleanupStaleShareDirectories(' in read('Shared/LogRedaction.swift')
@@ -1101,8 +1101,12 @@ def check_wiring_contracts():
          and 'reason: "detail_disappear"' in log_mgmt
          and '[LogUI] tab_switch' in log_mgmt
          and '[LogUI] detail_open' in log_mgmt
-         and '[LogShare] start' in log_mgmt,
-         'LogRedaction streams files with bounded RAM and cleans cancelled temp dirs; LogManagementView & LogDetailView serialize/cancel shares on demand without eager pre-redaction and keep 120Hz dual-List glass switcher intact'),
+         and '[LogShare] start' in log_mgmt
+         and 'private final class LiquidGlassSegmentedTouchControl: UIControl' in surface
+         and 'guard !thumbDriver.hasPendingCommit else { return }' in surface
+         and 'let shareVisible = (displayedTab == "logs")' in log_mgmt
+         and 'if loadedRevision == requested { return }' in read('Views/Settings/ConfigAuditView.swift'),
+         'LogRedaction streams files with bounded RAM, LogManagementView/LogDetailView serialize on-demand shares without trailing-bar teardown churn, ConfigAuditView skips unchanged-revision reloads, and LiquidGlassSegmentedControl handles taps via pure-UIKit UIControl immune to iOS 16 SwiftUI Button wedging'),
     ]
 
     for ok, msg in checks:

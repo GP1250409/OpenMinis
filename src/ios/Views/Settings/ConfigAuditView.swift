@@ -10,6 +10,7 @@ struct ConfigAuditView: View {
     @ObservedObject private var log = ConfigAuditLog.shared
     @State private var entries: [ConfigAuditEntry] = []
     @State private var usage: (count: Int, capacity: Int) = (0, 1000)
+    @State private var loadedRevision: Int? = nil
     @State private var revertingId: String?
     @State private var revertResult: AlertMessage?
     /// Entry the user just tapped Revert on; non-nil drives the
@@ -55,6 +56,7 @@ struct ConfigAuditView: View {
         .task(id: isActive ? log.revision : nil) {
             guard isActive else { return }
             let requested = log.revision
+            if loadedRevision == requested { return }
             if entries.isEmpty {
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard !Task.isCancelled else { return }
@@ -87,6 +89,7 @@ struct ConfigAuditView: View {
     private func reloadAsync(requested: Int) async {
         let snapshot = await ConfigAuditLog.shared.loadSnapshotAsync(limit: 200)
         guard !Task.isCancelled, requested == log.revision else { return }
+        loadedRevision = requested
         entries = snapshot.entries
         usage = snapshot.usage
     }
