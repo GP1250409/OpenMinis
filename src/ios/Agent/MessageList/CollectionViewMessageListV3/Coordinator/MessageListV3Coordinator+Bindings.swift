@@ -24,6 +24,17 @@ extension CollectionViewMessageListV3.Coordinator {
 
         // MARK: - Bindings
 
+        private func traceJump(_ id: String?, direction: String) {
+            guard let id else { return }
+            let cv = viewController?.collectionView
+            let vmTag = vm.map { ObjectIdentifier($0).hashValue } ?? 0
+            let prefix = "[JumpTrace] id=\(id) dir=\(direction) vm=\(vmTag) list=\(ObjectIdentifier(self).hashValue)"
+            AppLogger(category: "ScrollDiag").info("\(prefix) stage=received window=\(cv?.window != nil) \(Self.nbDump(cv))")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak cv] in
+                AppLogger(category: "ScrollDiag").info("\(prefix) stage=settled window=\(cv?.window != nil) \(Self.nbDump(cv))")
+            }
+        }
+
         /// [T-ios-scrollbtn-vm-split] Re-point the coordinator at a NEW view
         /// model instance when SwiftUI hands the (reused) representable a
         /// different AIChatViewModel for the same mounted chat view. All
@@ -210,9 +221,11 @@ extension CollectionViewMessageListV3.Coordinator {
 
             // 2b. Force scroll
             vm.forceScrollToBottom
+                .map { JumpTrace.id }
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] in
+                .sink { [weak self] traceID in
                     guard let self else { return }
+                    self.traceJump(traceID, direction: "down")
                     let cv = self.viewController?.collectionView
                     let layout = self.viewController?.messageListLayout
                     let cachedCount = layout?.debugCachedHeightCount ?? 0
@@ -236,8 +249,10 @@ extension CollectionViewMessageListV3.Coordinator {
             // do NOT re-enable auto-scroll (leave scrollMode as-is so streaming
             // doesn't yank the user back down after they jump up).
             vm.forceScrollToTop
+                .map { JumpTrace.id }
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] in
+                .sink { [weak self] traceID in
+                    self?.traceJump(traceID, direction: "up")
                     self?.scrollToPreviousUserTurn(animated: true)
                 }
                 .store(in: &subscriptions)

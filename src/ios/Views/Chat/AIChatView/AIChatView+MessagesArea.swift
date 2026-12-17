@@ -141,7 +141,7 @@ extension AIChatView {
                     // way up to the first turn, it hides — nothing further up.
                     if !vm.isAtFirstTurn {
                         Button {
-                            vm.forceScrollToTop.send()
+                            JumpTrace.send("up", vm: vm) { vm.forceScrollToTop.send() }
                         } label: {
                             // arrow.up.to.line: "jump to a top anchor" reads truer
                             // for the turn-walk / scroll-to-top action than a plain
@@ -149,6 +149,7 @@ extension AIChatView {
                             // chevron.down. Available since iOS 16 (both our legacy
                             // and iOS 26 floors).
                             scrollFloatingButtonLabel("arrow.up.to.line")
+                                .background(JumpTouchProbe(direction: "up").allowsHitTesting(false))
                         }
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                     }
@@ -156,9 +157,10 @@ extension AIChatView {
                     // near the bottom (within the 20pt nearBottom threshold), so
                     // it appears as soon as you leave the bottom.
                     Button {
-                        vm.forceScrollToBottom.send()
+                        JumpTrace.send("down", vm: vm) { vm.forceScrollToBottom.send() }
                     } label: {
                         scrollFloatingButtonLabel("chevron.down")
+                            .background(JumpTouchProbe(direction: "down").allowsHitTesting(false))
                     }
                     .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 }
@@ -328,6 +330,71 @@ extension AIChatView {
             }
         }
     }
+}
+
+// Tag only synchronous sends from the two floating buttons. Combine captures
+// the tag before receive(on:) so queued deliveries retain their own ID.
+enum JumpTrace {
+    private static let key = "minis.jump.trace"
+    static var id: String? { Thread.current.threadDictionary[key] as? String }
+    @MainActor static var touches: [String: (String, TimeInterval)] = [:]
+    @MainActor static func send(_ direction: String, vm: AIChatViewModel, action: () -> Void) {
+        let recent = touches.removeValue(forKey: direction)
+        let tag = recent.flatMap { CACurrentMediaTime() - $0.1 < 1 ? $0.0 : nil } ?? "unmatched-" + UUID().uuidString
+        let dict = Thread.current.threadDictionary
+        let previous = dict[key]
+        dict[key] = tag
+        defer { dict[key] = previous }
+        AppLogger(category: "ScrollDiag").info("[JumpTrace] id=\(tag) dir=\(direction) stage=action vm=\(ObjectIdentifier(vm).hashValue)")
+        action()
+    }
+}
+
+private struct JumpTouchProbe: UIViewRepresentable {
+    let direction: String
+    final class Marker: UIView, UIGestureRecognizerDelegate {
+        var direction = ""
+        private lazy var observer: UITapGestureRecognizer = {
+            let g = UITapGestureRecognizer(target: nil, action: nil)
+            g.cancelsTouchesInView = false
+            g.delaysTouchesBegan = false
+            g.delaysTouchesEnded = false
+            g.delegate = self
+            return g
+        }()
+        func detach() { observer.view?.removeGestureRecognizer(observer) }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            detach()
+            guard let window else { return }
+            window.addGestureRecognizer(observer)
+            AppLogger(category: "ScrollDiag").info("[JumpTrace] dir=\(direction) stage=mounted")
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            // Always decline recognition; never consume or delay a touch.
+            guard let window, bounds.width > 0, bounds.height > 0 else { return false }
+            let rect = convert(bounds, to: window)
+            guard rect.insetBy(dx: -3, dy: -3).contains(touch.location(in: window)) else { return false }
+            let tag = String(UUID().uuidString.prefix(12))
+            JumpTrace.touches[direction] = (tag, CACurrentMediaTime())
+            var chain: [String] = []
+            var view = touch.view
+            while let v = view, chain.count < 5 {
+                chain.append(String(describing: type(of: v)))
+                view = v.superview
+            }
+            AppLogger(category: "ScrollDiag").info("[JumpTrace] id=\(tag) dir=\(direction) stage=touch hit=\(chain.joined(separator: ">")) rect=\(rect)")
+            return false
+        }
+    }
+    func makeUIView(context: Context) -> Marker {
+        let v = Marker()
+        v.direction = direction
+        v.isUserInteractionEnabled = false
+        return v
+    }
+    func updateUIView(_ v: Marker, context: Context) { v.direction = direction }
+    static func dismantleUIView(_ v: Marker, coordinator: ()) { v.detach() }
 }
 
 // BEGIN SessionLoadingDots
