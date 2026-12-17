@@ -214,6 +214,9 @@ extension CollectionViewMessageListV3.Coordinator {
             let minOff = -cv.adjustedContentInset.top
             let oldMaxOff = cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom
 
+            let currentItems = ds.snapshot().itemIdentifiers
+            let motionSnapshot = NagramCardFoldMotion.captureVisibleRowPositions(in: cv, items: currentItems)
+
             let anchorToken = layout.beginTopAnchor(index: idx)
             let wasSuppressed = layout.suppressContentOffsetAdjustment
             layout.suppressContentOffsetAdjustment = true
@@ -278,6 +281,11 @@ extension CollectionViewMessageListV3.Coordinator {
             }
 
             layout.suppressContentOffsetAdjustment = wasSuppressed
+            NagramCardFoldMotion.animateRowShift(
+                in: cv,
+                items: currentItems,
+                snapshot: motionSnapshot
+            )
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak layout] in
                 layout?.endTopAnchor(token: anchorToken)
             }
@@ -296,6 +304,8 @@ extension CollectionViewMessageListV3.Coordinator {
             let wholeItem = MessageListItem.wholeMessage(messageId)
             guard let idx = snap.indexOfItem(wholeItem) else { return false }
 
+            let currentItems = snap.itemIdentifiers
+            let motionSnapshot = NagramCardFoldMotion.captureVisibleRowPositions(in: cv, items: currentItems)
             let anchorToken = layout.beginTopAnchor(index: idx)
             let wasSuppressed = layout.suppressContentOffsetAdjustment
             layout.suppressContentOffsetAdjustment = true
@@ -308,6 +318,11 @@ extension CollectionViewMessageListV3.Coordinator {
             cv.setNeedsLayout()
             cv.layoutIfNeeded()
             layout.suppressContentOffsetAdjustment = wasSuppressed
+            NagramCardFoldMotion.animateRowShift(
+                in: cv,
+                items: currentItems,
+                snapshot: motionSnapshot
+            )
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak layout] in
                 layout?.endTopAnchor(token: anchorToken)
             }
@@ -358,6 +373,7 @@ extension CollectionViewMessageListV3.Coordinator {
             let targetIndices = toggledIndices.isEmpty ? visibleFooterIndices : toggledIndices
             guard let primaryIdx = targetIndices.last else { return }
 
+            let motionSnapshot = NagramCardFoldMotion.captureVisibleRowPositions(in: cv, items: items)
             let anchorToken = layout.beginTopAnchor(index: primaryIdx)
             let wasSuppressed = layout.suppressContentOffsetAdjustment
             layout.suppressContentOffsetAdjustment = true
@@ -379,6 +395,17 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
             }
             layout.suppressContentOffsetAdjustment = wasSuppressed
+            let revealedFooters: [MessageListItem] = toggledIndices.compactMap { idx in
+                guard case .assistantFooter(let mid) = items[idx],
+                      cellBridges[mid]?.showUsage == true else { return nil }
+                return items[idx]
+            }
+            NagramCardFoldMotion.animateRowShift(
+                in: cv,
+                items: items,
+                snapshot: motionSnapshot,
+                insertedItems: revealedFooters
+            )
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak layout] in
                 layout?.endTopAnchor(token: anchorToken)
             }

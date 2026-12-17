@@ -1129,6 +1129,29 @@ def check_wiring_contracts():
          and 'NagramOpticsThemeBridge.homePlainTitleProvider()' in settings_chrome
          and 'SoulStore' not in settings_chrome,
          'Chat -> Home pop keeps Chat capsules pinned during drag, reveals & morphs Home principal capsule in place on commit, and resolves live Soul app name via NagramOpticsThemeBridge without flashing Minis'),
+        # 59. Unified 120Hz Nagram critically-damped spring for usage/timestamp row shifts and remaining fold/panel transitions
+        ('struct RowShiftSnapshot' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'static func captureVisibleRowPositions(' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'static func animateRowShift(' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'NagramCardFoldMotion.captureVisibleRowPositions(' in v3_snapshot
+         and 'NagramCardFoldMotion.animateRowShift(' in v3_snapshot
+         and 'NagramCardFoldMotion.captureVisibleRowPositions(' in footer_height_v3
+         and 'NagramCardFoldMotion.animateRowShift(' in footer_height_v3
+         and 'withAnimation(NagramMotion.smoothFold) { expanded.toggle() }' in read('Agent/MessageList/CollectionViewMessageListV3/Cells/UsageStampRow.swift')
+         and '.animation(NagramMotion.smoothFold, value: expanded)' in inline_voice
+         and '.animation(.easeInOut(duration: 0.28), value: expanded)' not in inline_voice
+         and '.animation(NagramMotion.smoothFold, value: collapsed)' in read('Views/Chat/AIChatView/Composer/ComposerRoom.swift')
+         and 'withAnimation(NagramMotion.smoothFold) { voiceInputActive = false }' in read('Views/Chat/AIChatView/AIChatView+ComposerControls.swift')
+         and 'withAnimation(NagramMotion.smoothFold) { voiceInputActive = true }' in read('Views/Chat/AIChatView/AIChatView+ComposerControls.swift')
+         and 'withAnimation(NagramMotion.smoothFold) { shift = new }' in read('Views/ContentView/Support/FoldAvoidance.swift')
+         and 'withAnimation(NagramMotion.smoothFold) {\n                    _ = offscreenFolderHeaderIds.remove(folder.id)' in read('Views/ContentView/ContentView+SidebarGrouping.swift')
+         and 'DisclosureGroup(isExpanded: expansionBinding)' in usage_stats
+         and '.animation(NagramMotion.smoothFold, value: isExpanded)' in usage_stats
+         and 'withAnimation(NagramMotion.smoothFold) { showCustomViewportEditor = false }' in read('Agent/BrowserUse/BrowserManagementView.swift')
+         and '$encryptBackup.animation(NagramMotion.smoothFold)' in backup_settings
+         and '$clearSecret.animation(NagramMotion.smoothFold)' in read('Views/Settings/BackupDestinationDetailView.swift')
+         and 'withAnimation(NagramMotion.smoothFold) {\n                userTimestampContentVisible = false' in chat_msg_views,
+         'Usage/timestamp row shifts use presentation-layer 120Hz NagramCardFoldMotion.animateRowShift and remaining fold/panel transitions share NagramMotion.smoothFold'),
     ]
 
     for ok, msg in checks:

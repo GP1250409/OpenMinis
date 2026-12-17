@@ -663,7 +663,7 @@ struct InlineVoiceInputView: View {
                 }
             }
         ))
-        .animation(.easeInOut(duration: 0.28), value: expanded)
+        .animation(NagramMotion.smoothFold, value: expanded)
         // [FIX-261025-25] Pulled down past the transcript's top: collapse.
         .onChange(of: transcriptScroll.pullDownCount) { _ in
             guard expanded, !viewModel.isEditingTranscript else { return }

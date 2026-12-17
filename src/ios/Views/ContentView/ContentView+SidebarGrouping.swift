@@ -730,7 +730,7 @@ extension ContentView {
                 // there is no probe alive to do it, and the display guard
                 // alone would leave a stale entry pinning the NEXT
                 // expansion's bar on.
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(NagramMotion.smoothFold) {
                     _ = offscreenFolderHeaderIds.remove(folder.id)
                 }
                 toggleFolderCollapsed(folder.id)

@@ -199,7 +199,7 @@ struct BrowserManagementView: View {
             pool.setGlobalViewport(width: 0, height: 0)
             viewportWidthText = ""
             viewportHeightText = ""
-            withAnimation { showCustomViewportEditor = false }
+            withAnimation(NagramMotion.smoothFold) { showCustomViewportEditor = false }
         } label: {
             HStack {
                 Label("Default (auto by UA)", systemImage: "arrow.counterclockwise")
@@ -215,7 +215,7 @@ struct BrowserManagementView: View {
 
     private var customViewportRow: some View {
         Button {
-            withAnimation { showCustomViewportEditor = true }
+            withAnimation(NagramMotion.smoothFold) { showCustomViewportEditor = true }
             commitCustomViewport()
         } label: {
             HStack {

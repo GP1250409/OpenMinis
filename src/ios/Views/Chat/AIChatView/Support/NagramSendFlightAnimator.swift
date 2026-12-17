@@ -455,10 +455,91 @@ enum NagramCardFoldMotion {
         var isEmpty: Bool { targetScreenFrame == nil && screenMinY.isEmpty }
     }
 
+    struct RowShiftSnapshot {
+        let screenMinY: [MessageListItem: CGFloat]
+        var isEmpty: Bool { screenMinY.isEmpty }
+    }
+
     static func clearTransientOverlays(in collectionView: UICollectionView) {
         if let state = objc_getAssociatedObject(collectionView, &activeStateKey) as? ActiveState {
             state.tearDown()
             objc_setAssociatedObject(collectionView, &activeStateKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+
+    /// Captures each visible cell's current on-screen `minY` (including any
+    /// in-flight `nagramCardFoldTranslateY` presentation offset so rapid
+    /// double-taps retarget seamlessly without snapping).
+    static func captureVisibleRowPositions(
+        in collectionView: UICollectionView,
+        items: [MessageListItem]
+    ) -> RowShiftSnapshot {
+        clearTransientOverlays(in: collectionView)
+        NagramToolGroupMotion.clearTransientOverlays(in: collectionView)
+        guard !UIAccessibility.isReduceMotionEnabled, collectionView.window != nil else {
+            return RowShiftSnapshot(screenMinY: [:])
+        }
+        let offsetY = collectionView.contentOffset.y
+        var screenMinY: [MessageListItem: CGFloat] = [:]
+        for cell in collectionView.visibleCells {
+            guard let ip = collectionView.indexPath(for: cell),
+                  items.indices.contains(ip.item) else { continue }
+            let presShiftY: CGFloat = {
+                guard cell.layer.animation(forKey: "nagramCardFoldTranslateY") != nil,
+                      let pres = cell.layer.presentation() else { return 0 }
+                return pres.transform.m42
+            }()
+            screenMinY[items[ip.item]] = (cell.frame.minY + presShiftY) - offsetY
+        }
+        return RowShiftSnapshot(screenMinY: screenMinY)
+    }
+
+    /// Pure presentation-layer 120Hz critically-damped spring glide for rows
+    /// shifted by an atomic in-place or structural height change (e.g. toggling
+    /// assistant usage footers or user bubble timestamps). Leaves layout height
+    /// caches, anchors, and `contentOffset` math completely untouched.
+    static func animateRowShift(
+        in collectionView: UICollectionView,
+        items: [MessageListItem],
+        snapshot: RowShiftSnapshot,
+        insertedItems: [MessageListItem] = []
+    ) {
+        guard !UIAccessibility.isReduceMotionEnabled,
+              !snapshot.isEmpty,
+              collectionView.window != nil else { return }
+
+        let newOffsetY = collectionView.contentOffset.y
+        let maxShift = max(collectionView.bounds.height * 2.5, 800.0)
+        let insertedSet = Set(insertedItems)
+
+        var deltaByIndex: [Int: CGFloat] = [:]
+        for cell in collectionView.visibleCells {
+            guard let ip = collectionView.indexPath(for: cell),
+                  items.indices.contains(ip.item) else { continue }
+            let item = items[ip.item]
+            guard !insertedSet.contains(item),
+                  let oldScreenY = snapshot.screenMinY[item] else { continue }
+            let newScreenY = cell.frame.minY - newOffsetY
+            let deltaY = oldScreenY - newScreenY
+            guard abs(deltaY) > 0.75, abs(deltaY) < maxShift else { continue }
+            deltaByIndex[ip.item] = deltaY
+            applyVerticalGlide(to: cell, fromDeltaY: deltaY)
+        }
+
+        for item in insertedItems {
+            guard let idx = items.firstIndex(of: item),
+                  let cell = collectionView.cellForItem(at: IndexPath(item: idx, section: 0)) else { continue }
+            let aboveDelta = deltaByIndex[idx - 1] ?? 0.0
+            let belowDelta = deltaByIndex[idx + 1] ?? 0.0
+            let startShiftY: CGFloat
+            if belowDelta < -0.75 {
+                startShiftY = max(belowDelta * 0.35, -8.0)
+            } else if aboveDelta > 0.75 {
+                startShiftY = min(aboveDelta * 0.25, 6.0)
+            } else {
+                startShiftY = -6.0
+            }
+            applyVerticalGlide(to: cell, fromDeltaY: startShiftY)
         }
     }
 

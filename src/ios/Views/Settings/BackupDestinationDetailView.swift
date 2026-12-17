@@ -825,7 +825,7 @@ struct RcloneConnectionEditor: View {
                             SecureField("New password", text: $secret)
                                 .textContentType(.password)
                                 .disabled(clearSecret)
-                            Toggle("No password (anonymous)", isOn: $clearSecret.animation())
+                            Toggle("No password (anonymous)", isOn: $clearSecret.animation(NagramMotion.smoothFold))
                         } header: {
                             Text("Password")
                         } footer: {

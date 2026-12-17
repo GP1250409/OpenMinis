@@ -42,7 +42,7 @@ struct FoldAvoidance: ViewModifier {
                     Color.clear
                         .onAppear { shift = Self.shift(in: proxy, maxShift: maxShift) }
                         .onChange(of: Self.shift(in: proxy, maxShift: maxShift)) { new in
-                            withAnimation(.easeInOut(duration: 0.25)) { shift = new }
+                            withAnimation(NagramMotion.smoothFold) { shift = new }
                         }
                 }
             }

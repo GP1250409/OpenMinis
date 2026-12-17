@@ -1439,7 +1439,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 return
             }
-            let oldSet = Set(previousSnapshotIds)
+            let oldItems = previousSnapshotIds
+            let oldSet = Set(oldItems)
             let inserted = newItems.filter { !oldSet.contains($0) }
             previousSnapshotIds = newItems
 
@@ -1483,6 +1484,10 @@ extension CollectionViewMessageListV3.Coordinator {
             // back, so the reader's position survives both directions.
             snapshotApplyGeneration &+= 1
             let anchorBefore = (preserveVisibleAnchor && !clampAfterSessionLoad) ? captureVisibleAnchor() : nil
+            let usageMotionSnapshot: NagramCardFoldMotion.RowShiftSnapshot? =
+                (caller == "usageToggle" && !clampAfterSessionLoad)
+                ? viewController.map { NagramCardFoldMotion.captureVisibleRowPositions(in: $0.collectionView, items: oldItems) }
+                : nil
             // [MOD usage-ghost-diag] Numbers only, usage-toggle applies only:
             // contentOffset / contentSize and how many cell VIEWS UIKit holds
             // against how many it reports visible, before the apply, right after
@@ -1720,6 +1725,18 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
                 }
                 syncScrollFlags()
+                if let usageMotionSnapshot {
+                    let insertedFooters = inserted.filter {
+                        if case .assistantFooter = $0 { return true }
+                        return false
+                    }
+                    NagramCardFoldMotion.animateRowShift(
+                        in: cv,
+                        items: newItems,
+                        snapshot: usageMotionSnapshot,
+                        insertedItems: insertedFooters
+                    )
+                }
                 NagramSendFlightAnimator.shared.animateInsertedSendRowsIfNeeded(
                     in: cv,
                     inserted: inserted,
