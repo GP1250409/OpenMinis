@@ -175,8 +175,8 @@ if 'ACCORDION_UIKIT_PASS ' not in r.stdout:
   (out/'diagnostic.log').write_text('log show timed out')
 assert 'ACCORDION_UIKIT_PASS ' in r.stdout,'Native accordion regression failed'
 # [T-sidebar-recent-section] Both labelled date buckets (最近 / 置顶) sit on one
-# 28pt bottom-weighted label pitch with 4pt topContentPadding, a folded bucket
+# 30pt bottom-weighted label pitch with 4pt topContentPadding, a folded bucket
 # reserves no member height, and every expanded boundary is flush: the spacing
 # contract the official sidebar breaks by leaving a row-sized hole under a folded 最近.
-assert 'RECENT_BUCKET_SPACING_PASS folded_pitch=28 reserved_rows=0 top_pad=4' in r.stdout,'recent bucket spacing contract'
-assert 'RECENT_BUCKET_SPACING_PASS expanded_pitch=28 row=68 footer=0 top_pad=4' in r.stdout,'recent bucket expanded spacing contract'
+assert 'RECENT_BUCKET_SPACING_PASS folded_pitch=30 reserved_rows=0 top_pad=4' in r.stdout,'recent bucket spacing contract'
+assert 'RECENT_BUCKET_SPACING_PASS expanded_pitch=30 row=68 footer=0 top_pad=4' in r.stdout,'recent bucket expanded spacing contract'

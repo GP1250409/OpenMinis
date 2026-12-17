@@ -57,6 +57,7 @@ struct SessionStackRow: View {
     /// The chat is unread (the menu offers Mark as Read, else Mark as Unread).
     var isUnread = false
     let menuActions: SessionMenuActionChannel
+    var folderSpacingAfter: CGFloat = 0
 
     var body: some View {
         let _ = HomeListPerf.rowBuilt()
@@ -104,6 +105,7 @@ struct SessionStackRow: View {
             actions: menuActions,
             inFolder: inFolder,
             compactSidebar: compactSidebar))
+            .padding(.bottom, folderSpacingAfter)
             // MOD: the welded group segment sits OUTSIDE the context-menu
             // source. While the menu is up — and during its dismissal — the
             // system hides the source view and animates a platter snapshot.

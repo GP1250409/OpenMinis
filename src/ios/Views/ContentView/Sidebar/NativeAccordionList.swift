@@ -1143,11 +1143,14 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         } else {
             let index = path.item - s.geometry.prefixCount
             guard s.members.indices.contains(index) else { return }
-            role = .member(index); height = s.geometry.rowHeight
+            role = .member(index); height = s.geometry.memberSlotHeight(row: index)
             reuseIdentity = "member:\(s.group.id):\(s.members[index])"
         }
         var overflow: CGFloat = 0
-        if case .folder = role, group.isCollapsed || group.ids.isEmpty { overflow = s.geometry.footerHeight }
+        if case .folder = role, group.isCollapsed || group.ids.isEmpty {
+            // Preserve the symmetric context-menu preview; the extra footer is blank.
+            overflow = min(s.geometry.footerHeight, s.geometry.cardTopInset)
+        }
         let slidesDuringReveal: Bool = {
             if case .member = role { return !s.geometry.clipsMembersFromTop }
             return false

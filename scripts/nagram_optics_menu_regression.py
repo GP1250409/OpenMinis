@@ -942,7 +942,7 @@ def check_wiring_contracts():
          and 'static let topPadding: CGFloat = 14.0' in sidebar_chrome
          and 'static let bottomPadding: CGFloat = 0.0' in sidebar_chrome
          and 'static let activeTopPadding: CGFloat = 5.0' in sidebar_chrome
-         and 'static let sectionLabelHeight: CGFloat = 28' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+         and 'static let sectionLabelHeight: CGFloat = 30' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
          and 'static let sectionLabelBottomPadding: CGFloat = 1' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
          and 'static let listTopPadding: CGFloat = 4' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
          and 'var topContentPadding: CGFloat = 0' in accordion_layout

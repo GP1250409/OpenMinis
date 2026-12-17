@@ -99,17 +99,18 @@ def source_checks():
     assert 'UnreadFlashBackground(sessionId: session.id)' in read(SIDEBAR / 'SessionRow.swift')
     checks += 3
 
-    # --- spacing contract: Plan A 28pt bottom-weighted label slot + 4pt top padding, no date-bucket footer ---
+    # --- spacing contract: Plan A 30pt bottom-weighted label slot + 4pt top padding, no date-bucket footer ---
     for literal in ('labelHeight: hasLabel ? CompactSidebarRowMetrics.sectionLabelHeight : 0',
                     'headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0',
-                    'footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0',
+                    'footerHeight: folder ? CompactSidebarRowMetrics.folderFooterGap : 0',
+                    'rowSpacing: folder ? CompactSidebarRowMetrics.folderMemberSpacing : CompactSidebarRowMetrics.sessionRowSpacing',
                     'topContentPadding: recentPinnedCapsuleInset > 0 ? 0 : CompactSidebarRowMetrics.listTopPadding',
                     '.padding(.bottom, CompactSidebarRowMetrics.sectionLabelBottomPadding)',
                     'alignment: .bottomLeading',
                     '(group.showsUnreadHeader || index > 0 || group.label == "Pinned" || group.label == "Recent")'):
         assert literal in native, f'accordion geometry drifted: {literal!r}'
         checks += 1
-    for literal in ('static let sectionLabelHeight: CGFloat = 28',
+    for literal in ('static let sectionLabelHeight: CGFloat = 30',
                     'static let sectionLabelBottomPadding: CGFloat = 1',
                     'static let listTopPadding: CGFloat = 4'):
         assert literal in surfaces, f'CompactSidebarRowMetrics drifted: {literal!r}'

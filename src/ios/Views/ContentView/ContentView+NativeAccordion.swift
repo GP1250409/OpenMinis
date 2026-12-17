@@ -32,8 +32,8 @@ extension ContentView {
                     count: members.count, rowHeight: folder ? folderRowHeight : rowHeight,
                     labelHeight: hasLabel ? CompactSidebarRowMetrics.sectionLabelHeight : 0,
                     headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0,
-                    footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0,
-                    rowSpacing: folder ? 0 : CompactSidebarRowMetrics.sessionRowSpacing,
+                    footerHeight: folder ? CompactSidebarRowMetrics.folderFooterGap : 0,
+                    rowSpacing: folder ? CompactSidebarRowMetrics.folderMemberSpacing : CompactSidebarRowMetrics.sessionRowSpacing,
                     cardSideInset: CompactSidebarRowMetrics.folderSideInset,
                     cardTopInset: CompactSidebarRowMetrics.folderOuterGap,
                     lastMemberBottomInset: CompactSidebarRowMetrics.memberPreviewInset(compact: true)))
@@ -117,10 +117,18 @@ extension ContentView {
                 // [T-sidebar-recent-section] A read-but-recent Recent row is
                 // drawn dim; every other bucket's group has an EMPTY dimmedIds
                 // set, so this is opacity 1 there.
-                stackRow(id, group: group, compactSidebar: true)
+                accordionSessionRow(id, group: group, row: row)
                     .opacity(group.isDimmed(id) ? RecentSectionPlanner.dimOpacity : 1)
             )
         }
+    }
+
+    private func accordionSessionRow(_ id: String, group: SidebarGroup, row: Int) -> SessionStackRow {
+        var session = stackRow(id, group: group, compactSidebar: true)
+        if group.folderId != nil && row < group.ids.count - 1 {
+            session.folderSpacingAfter = CompactSidebarRowMetrics.folderMemberSpacing
+        }
+        return session
     }
 }
 

@@ -27,8 +27,13 @@ struct AccordionSectionGeometry: Equatable {
         folderID != nil || id == "b:Pinned" || id == "u:unread" || id == "b:Recent"
     }
 
+    func memberSlotHeight(row: Int) -> CGFloat {
+        // Folder cells paint the inter-row strip; loose cells leave it empty.
+        rowHeight + (folderID != nil && row < count - 1 ? rowSpacing : 0)
+    }
+
     func visibleMemberHeight(row: Int, reveal: CGFloat) -> CGFloat {
-        min(rowHeight, max(0, fullHeight * reveal - CGFloat(row) * rowStride))
+        min(memberSlotHeight(row: row), max(0, fullHeight * reveal - CGFloat(row) * rowStride))
     }
 
     func liveCardRect(width: CGFloat, headerY: CGFloat, reveal: CGFloat) -> CGRect {

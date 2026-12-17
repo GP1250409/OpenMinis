@@ -17,9 +17,8 @@ enum SidebarTopSearchMetrics {
     /// Matches `.searchable` top capsule gap (`NagramGroupedListStyler.searchBarTopCapsuleGap = 14pt`)
     /// so Home's top search bar breathes evenly below `⚙️` / `>_` capsules.
     static let topPadding: CGFloat = 14.0
-    /// Plan A spacing (`CompactSidebarRowMetrics.listTopPadding = 4pt` + bottom-weighted
-    /// `28pt` label top glyph inset `~10pt` = `~14pt`) already provides the full `14pt`
-    /// visual gap below the search pill and stays invariant across pull-down `0...1`.
+    /// The 4pt list top padding and bottom-aligned 30pt section label provide
+    /// about 16pt of visual clearance below the pill, without a second inset.
     static let bottomPadding: CGFloat = 0.0
     /// Top inset when search is active and the Home navigation bar collapses, leaving
     /// `slotHeight - activeTopPadding - barHeight = 9pt` above the SwiftUI search List

@@ -429,26 +429,24 @@ enum CompactSidebarRowMetrics {
     static let folderSideInset: CGFloat = 12
     static let folderContentInset: CGFloat = 4
     static let folderOuterGap: CGFloat = 4
+    /// Keep the header and its preview unchanged; add 2pt after each card.
+    static let folderFooterGap: CGFloat = folderOuterGap + 2
     static var folderCardCornerRadius: CGFloat { LiquidGlassChromeSizeSettings.isCompact40ptNow ? 15 : 16 }
-    static let sessionRowSpacing: CGFloat = 2 * folderOuterGap
-    /// Vertical inset for session rows inside an expanded folder card:
-    /// `normalRowVerticalInset + sessionRowSpacing / 2` (`8pt`), so adjacent
-    /// folder-member avatars sit `16pt` apart (`8 + 0 + 8`), matching loose
-    /// rows (`4 + 8 + 4`) while keeping `rowSpacing = 0` for seamless card walls.
-    static let folderMemberVerticalInset: CGFloat = normalRowVerticalInset + sessionRowSpacing / 2
+    /// Loose session avatars have 20pt between their edges: 4 + 12 + 4.
+    static let sessionRowSpacing: CGFloat = 12
+    /// Keep the member row height unchanged; the card fills the separate slot.
+    /// Folder member avatar clearance: 8 + 4 + 8 = 20pt.
+    static let folderMemberVerticalInset: CGFloat = 8
+    static let folderMemberSpacing: CGFloat = 4
     static let folderEdgeWidth: CGFloat = 1
     static var folderCardHeight: CGFloat { icon + 2 * folderContentInset }
     static var folderHeaderHeight: CGFloat { folderCardHeight + folderOuterGap }
-    /// Plan A two-tier vertical rhythm for Home section headers ("最近" / "置顶" / "分组"):
-    /// a `28pt` slot with `.bottomLeading` alignment + `1pt` bottom padding places
-    /// `.subheadline.weight(.semibold)` glyph ink `~4pt` above the slot bottom and
-    /// `~10pt` below the slot top:
-    /// - Intra-section (label → first card / row, card ↔ card): `4 + 4 = 8pt`
-    /// - Inter-section (collapsed label ↔ label, last row / card → next label): `4 + 10 = 14pt`
-    static let sectionLabelHeight: CGFloat = 28
+    /// Home section headers (Groups, Today, Recent, etc.) get 2pt more above
+    /// their text. Bottom alignment and padding preserve the gap to the first row.
+    static let sectionLabelHeight: CGFloat = 30
     static let sectionLabelBottomPadding: CGFloat = 1
     /// Leading top clearance above section 0 when no floating top capsule sits above
-    /// the list, lifting the first section's glyph top to `4 + ~10 = ~14pt` below
+    /// the list, placing the first section's glyph top `4 + ~12 = ~16pt` below
     /// both the navigation bar capsules (search hidden) and the pulled-down search pill.
     static let listTopPadding: CGFloat = 4
 

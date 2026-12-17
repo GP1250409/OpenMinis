@@ -372,7 +372,7 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
     }
 
     /// [T-sidebar-recent-section] "最近" and "置顶" are the SAME kind of section:
-    /// one 28pt bottom-weighted label slot (`CompactSidebarRowMetrics.sectionLabelHeight`),
+    /// one 30pt bottom-weighted label slot (`CompactSidebarRowMetrics.sectionLabelHeight`),
     /// then real rows only, plus `topContentPadding = 4pt` above section 0 when no
     /// floating capsule sits above the list. Folded, a bucket contributes nothing
     /// but its label; expanded, it adds exactly its rows — no minimum height, no
@@ -387,7 +387,7 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
         collection.contentInset = .zero
         let labelSlot: CGFloat = CompactSidebarRowMetrics.sectionLabelHeight
         let topPad: CGFloat = CompactSidebarRowMetrics.listTopPadding
-        check(labelSlot == 28, "Plan A sectionLabelHeight is 28pt")
+        check(labelSlot == 30, "Plan A sectionLabelHeight is 30pt")
         check(topPad == 4, "Plan A listTopPadding is 4pt")
         layout.topContentPadding = topPad
         layout.sections = [
@@ -408,13 +408,8 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
         // type-check this expression in reasonable time"), which is what killed
         // the first CI run of this fixture.
         let rowSlot: CGFloat = 68
-        // A group card's WHOLE contribution to naturalHeight: its own 28pt
-        // "Groups" label, the 68pt header, one 68pt row per member and the 4pt
-        // footer. The previous version defined `groupChrome` as header+footer
-        // only, so `groupExpanded` was short of what prepare() actually
-        // adds for this section (production builds folder sections with
-        // labelHeight 28 / headerHeight 68 / footerHeight 4 — see
-        // ContentView+NativeAccordion.swift).
+        // This fixture counts the group's own label, header, member rows and
+        // footer; FolderAppearanceTests covers the production card metrics.
         let groupChrome: CGFloat = labelSlot + 68 + 4   // own label + header + footer
         let groupExpanded: CGFloat = groupChrome + 2 * rowSlot
 
@@ -427,17 +422,17 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
             check(actual == expected, name)
         }
 
-        // Both date buckets folded: 4pt top padding + equal 28pt pitches, no reserved member rows.
+        // Both date buckets folded: 4pt top padding + equal 30pt pitches, no reserved member rows.
         layout.reveal = [0, 0, 1]
         layout.prepare()
         check(layout.starts[0] == topPad, "section 0 starts at 4pt topContentPadding")
-        check(layout.starts[1] - layout.starts[0] == labelSlot, "folded 最近→置顶 pitch is one 28pt label slot")
-        check(layout.starts[2] - layout.starts[1] == labelSlot, "folded 置顶→分组 pitch is one 28pt label slot")
+        check(layout.starts[1] - layout.starts[0] == labelSlot, "folded 最近→置顶 pitch is one 30pt label slot")
+        check(layout.starts[2] - layout.starts[1] == labelSlot, "folded 置顶→分组 pitch is one 30pt label slot")
         // Only the two folded date buckets still add a label; the group's own
         // label is already inside groupExpanded.
         let foldedHeight: CGFloat = topPad + 2 * labelSlot + groupExpanded
         checkHeight(layout.naturalHeight, foldedHeight, "a folded bucket reserves no member height")
-        print("RECENT_BUCKET_SPACING_PASS folded_pitch=28 reserved_rows=0 top_pad=4"); fflush(stdout)
+        print("RECENT_BUCKET_SPACING_PASS folded_pitch=30 reserved_rows=0 top_pad=4"); fflush(stdout)
 
         // 最近 expanded: label→row pitch is the label's own height, and the last
         // row sits flush on the 置顶 title.
@@ -446,7 +441,7 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
         let recentLabel = layout.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))!
         let recentFirst = layout.layoutAttributesForItem(at: IndexPath(item: 1, section: 0))!
         let recentLast = layout.layoutAttributesForItem(at: IndexPath(item: 5, section: 0))!
-        check(recentLabel.frame.height == labelSlot, "最近 keeps the shared 28pt label slot")
+        check(recentLabel.frame.height == labelSlot, "最近 keeps the shared 30pt label slot")
         check(recentFirst.frame.minY == recentLabel.frame.maxY, "最近 title→first row has no extra gap")
         check(recentLast.frame.maxY == layout.starts[1], "last 最近 row meets 置顶 title with no gap")
         let recentExpandedHeight: CGFloat = topPad + labelSlot + 5 * rowSlot + labelSlot + groupExpanded
@@ -471,6 +466,6 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
         let recentOpenPitch: CGFloat = labelSlot + 5 * rowSlot
         check(layout.starts[1] - layout.starts[0] == recentOpenPitch,
               "expanded 最近→置顶 pitch is its label plus its rows")
-        print("RECENT_BUCKET_SPACING_PASS expanded_pitch=28 row=68 footer=0 top_pad=4"); fflush(stdout)
+        print("RECENT_BUCKET_SPACING_PASS expanded_pitch=30 row=68 footer=0 top_pad=4"); fflush(stdout)
     }
 }
