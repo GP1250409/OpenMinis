@@ -201,7 +201,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 toolFoldDeferred = planned.deferred
                 return
             }
-            if vm.streamingUIUpdatesSuspended {
+            if vm.streamingUIUpdatesSuspended || UIApplication.shared.applicationState == .background {
                 hasPendingSnapshot = true
                 return
             }

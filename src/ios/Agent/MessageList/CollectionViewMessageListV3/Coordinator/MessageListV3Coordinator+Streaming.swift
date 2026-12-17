@@ -23,6 +23,16 @@ extension CollectionViewMessageListV3.Coordinator {
 
         // MARK: - Streaming Subscription
 
+        /// True when UI snapshot / layout mutations must be deferred — either
+        /// because streaming UI updates are explicitly suspended (backgrounding,
+        /// scroll settle, tool sheet, session transition) or because the app is
+        /// currently in the background (covers cached VMs that started running
+        /// after background entry, e.g. scheduled tasks / sub-agent callbacks).
+        var isStreamingUIDeferred: Bool {
+            vm?.streamingUIUpdatesSuspended == true
+                || UIApplication.shared.applicationState == .background
+        }
+
         func subscribeToLastMessage(_ message: ChatMessage?) {
             guard let message, message.id != lastMessageId else { return }
             lastMessageId = message.id
@@ -52,7 +62,9 @@ extension CollectionViewMessageListV3.Coordinator {
                         self.lastMessageBlockCountSub = nil
                         self.blockFoldSubs.values.forEach { $0.cancel() }
                         self.blockFoldSubs.removeAll()
-                        self.flushStreamingLayout()
+                        if !self.isStreamingUIDeferred {
+                            self.flushStreamingLayout()
+                        }
                         // [T-ios-tooluibatch-stuck-pending-snapshot] Terminal
                         // rescue for a snapshot deferred during a streaming-UI
                         // suspend window. While `streamingUIUpdatesSuspended` was
@@ -88,6 +100,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         }
                         return
                     }
+                    guard !self.isStreamingUIDeferred else { return }
                     self.flushStreamingLayout()
                 }
 
@@ -106,6 +119,11 @@ extension CollectionViewMessageListV3.Coordinator {
                         // [PendingSnap] Deferring snapshot rebuild while suspended;
                         // blocks added now (count) won't get cells until a flush.
                         AppLogger(category: "PendingSnap").info("[PendingSnap] DEFER blockCount=\(count) — suspended, set hasPendingSnapshot=true (was \(self.hasPendingSnapshot))")
+                        self.hasPendingSnapshot = true
+                        return
+                    }
+                    if UIApplication.shared.applicationState == .background {
+                        AppLogger(category: "PendingSnap").info("[PendingSnap] DEFER blockCount=\(count) — backgrounded, set hasPendingSnapshot=true (was \(self.hasPendingSnapshot))")
                         self.hasPendingSnapshot = true
                         return
                     }
@@ -194,6 +212,10 @@ extension CollectionViewMessageListV3.Coordinator {
         // a backstop flush. [T-message-list-empty-on-foreground]
         func flushPendingSnapshotIfNeeded(caller: String = "?") {
             guard hasPendingSnapshot else { return }
+            guard !isStreamingUIDeferred else {
+                AppLogger(category: "PendingSnap").info("[PendingSnap] DEFER FLUSH caller=\(caller) — suspended=\(vm?.streamingUIUpdatesSuspended == true) bg=\(UIApplication.shared.applicationState == .background), keeping hasPendingSnapshot=true")
+                return
+            }
             hasPendingSnapshot = false
             let blocks = vm?.messages.last(where: { $0.role == .assistant })?.blocks.count ?? -1
             // [T-ios-scroll-suspend-leak] Include blockCount + isProcessing so a
@@ -205,6 +227,7 @@ extension CollectionViewMessageListV3.Coordinator {
         }
 
         private func flushStreamingLayout() {
+            guard !isStreamingUIDeferred else { return }
             // Check if a deferred snapshot can now be applied (sheet dismissed).
             flushPendingSnapshotIfNeeded(caller: "flushStreamingLayout")
 
@@ -234,6 +257,7 @@ extension CollectionViewMessageListV3.Coordinator {
 
         /// Actually perform the streaming layout flush + scroll.
         private func doFlushStreamingLayout() {
+            guard !isStreamingUIDeferred else { return }
             lastStreamingLayoutTime = Date()
             guard let layout = viewController?.messageListLayout else { return }
             // Always invalidate layout — even during scrolling. The layout's
@@ -255,6 +279,7 @@ extension CollectionViewMessageListV3.Coordinator {
             pendingScrollWork?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
+                guard !self.isStreamingUIDeferred else { return }
                 // [T-scroll-bottom-native-animation] A jump animation owns the
                 // offset: a pin here is a direct `contentOffset` write, and
                 // UIKit aborts the animated scroll on it. 80 ms after a manual

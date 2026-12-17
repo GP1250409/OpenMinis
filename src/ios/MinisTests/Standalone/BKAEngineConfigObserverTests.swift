@@ -25,29 +25,25 @@ func slice(_ from: String, _ to: String) -> String {
     return String(src[a.lowerBound..<b.upperBound])
 }
 
-print("▶️  keep-alive engine configuration observer")
+print("▶️  keep-alive silent audio uses AVAudioPlayer (no AVAudioEngine / config-change UAF / libEmbeddedSystemAUs SIGBUS)")
 check("source located", !src.isEmpty)
 check("no Combine publisher for AVAudioEngineConfigurationChange",
       !src.contains("publisher(for: .AVAudioEngineConfigurationChange)"))
 check("no note.object read for the engine", !src.contains("note.object as? AVAudioEngine"))
+check("no AVAudioEngine instantiated in BackgroundKeepAliveManager",
+      !src.contains("AVAudioEngine()") && !src.contains("AVAudioPlayerNode()"))
+check("uses AVAudioPlayer with prebuilt silentWavData and infinite loop",
+      src.contains("AVAudioPlayer(data: Self.silentWavData")
+      && src.contains("player.numberOfLoops = -1"))
+check("waits for AudioSessionCoordinator pending applies before starting playback",
+      src.contains("AudioSessionCoordinator.shared.begin(.backgroundKeepAlive)")
+      && src.contains("AudioSessionCoordinator.shared.waitForPendingApplies("))
 
-let observe = slice("private func observeConfigurationChanges(of engine: AVAudioEngine) {", "private func engineConfigurationChanged")
-check("observer filters by the engine, delivered on the posting thread",
-      observe.contains("object: engine, queue: nil"))
-check("observer block ignores the notification", observe.contains("{ [weak self] _ in"))
-check("observer carries a generation, not the engine",
-      observe.contains("engineConfigurationChanged(generation: generation)"))
-
-let release = slice("private func releaseSilentEngine() {", "audioEngine = nil")
-check("release removes the observer before stopping the engine",
-      (release.range(of: "removeObserver(observer)")?.lowerBound).map { r in
-          (release.range(of: "audioEngine?.stop()")?.lowerBound).map { r < $0 } ?? false
-      } ?? false)
-check("release invalidates the generation", release.contains("engineGeneration &+= 1"))
-check("the engine is dropped only in releaseSilentEngine",
-      src.components(separatedBy: "audioEngine = nil").count - 1 == 1)
-check("a started engine is observed right after it is stored",
-      src.contains("audioEngine = engine\n            silentPlayerNode = player\n            observeConfigurationChanges(of: engine)"))
+let release = slice("private func releaseSilentEngine() {", "silentAudioPlayer = nil")
+check("release stops and drops the player",
+      release.contains("silentAudioPlayer?.stop()") && release.contains("silentAudioPlayer = nil"))
+check("the silent player is dropped only in releaseSilentEngine",
+      src.components(separatedBy: "silentAudioPlayer = nil").count - 1 == 1)
 
 // Repo-wide: the same trap anywhere else. A notification whose `object` is an
 // AVFoundation object that can be freed (an engine, a player item, a capture

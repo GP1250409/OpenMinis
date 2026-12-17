@@ -129,15 +129,15 @@ if cc != 0 { print(ccOut) } else {
 print("[5] source guards")
 check("the 5 s background timer checks the audio before anything else",
       manager.contains("self?.reviveSilentAudioIfDead(source: \"watchdog\")\n                self?.updateLiveActivityIfNeeded(source: \"bgAudioTimer\")"))
-check("the engine's own stop signal is observed",
-      manager.contains("NotificationCenter.default.publisher(for: .AVAudioEngineConfigurationChange)")
-      && manager.contains("engine === self.audioEngine") && manager.contains("self?.reviveSilentAudioIfDead(source: \"engineConfigChange\")"))
+check("silent audio avoids AVAudioEngine (uses AVAudioPlayer + 5s watchdog + route/interruption observers)",
+      !manager.contains("AVAudioEngine()")
+      && manager.contains("AVAudioPlayer(data: Self.silentWavData"))
 check("route change / secondary-audio hint still go through the same check",
       manager.contains("        reviveSilentAudioIfDead(source: source)\n    }"))
 let revive = between(manager, "func reviveSilentAudioIfDead(source: String) -> Bool {", "    /// Force-reset silent audio state") ?? ""
-check("revive is decided by SilentAudioWatchdog on the engine's real state",
+check("revive is decided by SilentAudioWatchdog on the player's real state",
       revive.contains("SilentAudioWatchdog.decide(wantsKeepAlive: wantsKeepAlive, markedActive: silentAudioActive,")
-      && revive.contains("engineRunning: audioEngine?.isRunning ?? false)")
+      && revive.contains("engineRunning: silentAudioPlayer?.isPlaying ?? false)")
       && revive.contains("startSilentAudio(reason: \"\\(source)Reclaim\")"))
 check("the expiry handler re-arms on the audio really playing, not on the setting",
       bgTask.contains("let expiryAction = BGTaskExpiryPolicy.decide(")

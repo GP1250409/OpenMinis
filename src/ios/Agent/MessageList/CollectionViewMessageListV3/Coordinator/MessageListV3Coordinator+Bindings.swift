@@ -91,7 +91,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     // flipped false in the same cycle), nothing ever re-applied —
                     // the list stayed on its stale/empty snapshot while the VM
                     // (and toolbar) had the full messages.
-                    if self.vm?.isLoadingSession == true {
+                    if self.vm?.isLoadingSession == true || self.isStreamingUIDeferred {
                         self.hasPendingSnapshot = true
                         return
                     }
@@ -426,6 +426,10 @@ extension CollectionViewMessageListV3.Coordinator {
                     // then reconfigure visible cells so opacity updates. Do NOT clear height
                     // cache — compacted messages retain their measured heights to prevent
                     // scroll jitter when scrolling back into the compacted zone.
+                    if self.isStreamingUIDeferred {
+                        self.hasPendingSnapshot = true
+                        return
+                    }
                     if let msgs = self.vm?.messages { self.applySnapshot(messages: msgs, caller: "bind6-compact") }
                     self.reconfigureVisibleCells()
                 }
@@ -611,6 +615,14 @@ extension CollectionViewMessageListV3.Coordinator {
             NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
+                    // Flush any snapshot deferred solely by background state
+                    // (e.g. a cached VM woken by a scheduled task or sub-agent
+                    // callback while the app was in background). Hop one turn
+                    // off the notification to stay outside the transition tick.
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !self.isStreamingUIDeferred else { return }
+                        self.flushPendingSnapshotIfNeeded(caller: "didBecomeActive")
+                    }
                     // Off the notification ([T-ios-scenephase-active-sigkill]) and
                     // after the post-resume layout and re-measure have landed.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -626,6 +638,10 @@ extension CollectionViewMessageListV3.Coordinator {
                 .sink { [weak self] (messageId, blockId) in
                     guard let self,
                           let ds = self.dataSource else { return }
+                    if self.isStreamingUIDeferred {
+                        self.hasPendingSnapshot = true
+                        return
+                    }
                     // [T-fold-at-request-end] Deliberately no fold trigger here:
                     // a reply starting to stream no longer folds the tool runs
                     // above it; the end of its request does (see 4d).

@@ -548,8 +548,13 @@ if vmSrc.isEmpty || cv3.isEmpty || comp.isEmpty {
               !hook.contains("isProcessing == false") && !hook.contains("!vm.isProcessing") && !hook.contains("isProcessing != true") && !hook.contains("guard !"))
     } else { check("resume hook located", false) }
     check("retrySnapshotReloadSignal rebuilds the snapshot", cv3.contains("self.applySnapshot(messages: msgs, caller: \"retrySnapshotReload\")"))
-    check("flushPendingSnapshotIfNeeded is the single apply funnel for deferred snapshots",
-          cv3.contains("func flushPendingSnapshotIfNeeded(caller: String = \"?\") {\n            guard hasPendingSnapshot else { return }\n            hasPendingSnapshot = false"))
+    check("flushPendingSnapshotIfNeeded is the single apply funnel for deferred snapshots and respects suspend/background",
+          cv3.contains("func flushPendingSnapshotIfNeeded(caller: String = \"?\") {\n            guard hasPendingSnapshot else { return }\n            guard !isStreamingUIDeferred else {")
+          && cv3.contains("hasPendingSnapshot = false"))
+    check("flushStreamingLayout and subscribeToLastMessage respect suspend/background",
+          cv3.contains("private func flushStreamingLayout() {\n            guard !isStreamingUIDeferred else { return }")
+          && cv3.contains("private func doFlushStreamingLayout() {\n            guard !isStreamingUIDeferred else { return }")
+          && cv3.contains("guard !self.isStreamingUIDeferred else { return }\n                    self.flushStreamingLayout()"))
     for caller in ["sheetDismiss", "settle", "stream-end", "suspend-resume", "updateUIVC-backstop", "flushStreamingLayout"] {
         check("flush caller \"\(caller)\" still exists", cv3.contains("flushPendingSnapshotIfNeeded(caller: \"\(caller)\")"))
     }
