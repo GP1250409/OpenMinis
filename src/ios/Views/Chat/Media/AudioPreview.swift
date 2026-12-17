@@ -276,8 +276,14 @@ struct MinisAudioPreviewView: View {
     private var bottomBar: some View {
         HStack {
             // Playback speed menu
-            Menu {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0] as [Float], id: \.self) { r in
+            let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+            DirectGlassToolbarMenu(horizontalAnchor: .auto, preferAboveAnchor: true) {
+                [LiquidGlassMenuSection(items: rates.map { r in
+                    LiquidGlassMenuItem(title: rateDisplayLabel(r), isSelected: player.rate == r,
+                                        action: { player.setRate(r) })
+                })]
+            } content: {
+                ForEach(rates, id: \.self) { r in
                     Button {
                         player.setRate(r)
                     } label: {

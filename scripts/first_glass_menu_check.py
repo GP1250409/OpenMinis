@@ -11,4 +11,14 @@ for p,keys in [('Settings/MountedFoldersSettingsView',['model.isAtCapacity','Net
     for k in keys: assert k in block,k
 s=read('ContentView/Support/LiquidGlassPopoverMenu').split('struct DirectGlassToolbarMenu',1)[1].split('// MARK:',1)[0]
 for key in ['#available(iOS 26','@AppStorage','LiquidGlassAnchorMenuButton','Menu(content: content, label: label)']: assert key in s,key
-print('FIRST_GLASS_MENU_SOURCE_OK routes=4')
+for p,n,actions in [
+    ('MCP/MCPFormSheet',2,['copyJSON()', 'shareJSON()', 'insertEnvReference(', 'disabledEnvKeys.contains']),
+    ('Settings/MemoryManagementView',1,['forceSyncMemory()','if #available(iOS 17']),
+    ('Chat/Voice/InlineVoiceInputView',1,['VoiceLanguages.options','viewModel.language = opt.code']),
+    ('Chat/Media/AudioPreview',1,['player.setRate(r)','player.rate == r']),
+    ('Chat/WebPreviewSheet',1,[]), ('Chat/MinisMediaViews',2,[]), ('Rootfs/FileBrowserView',3,[])]:
+    text=read(p)
+    assert text.count('DirectGlassToolbarMenu') >= n,p
+    for action in actions: assert text.count(action)>=2,(p,action)
+assert 'horizontalAnchor: horizontalAnchor' in s and 'preferAboveAnchor: preferAboveAnchor' in s
+print('FIRST_GLASS_MENU_SOURCE_OK')

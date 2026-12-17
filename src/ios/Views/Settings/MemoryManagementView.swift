@@ -65,7 +65,13 @@ struct MemoryManagementView: View {
             // buildLimitedAvailability, which the Xcode 27.1 SDK marks iOS
             // 17.5+, so it no longer compiles for the 16.0 target.
             if showsForceSync {
-                Menu {
+                DirectGlassToolbarMenu {
+                    [LiquidGlassMenuSection(items: [LiquidGlassMenuItem(
+                        title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud",
+                        action: {
+                            if #available(iOS 17.0, *) { Task { await forceSyncMemory() } }
+                        })])]
+                } content: {
                     Button {
                         if #available(iOS 17.0, *) {
                             Task { await forceSyncMemory() }

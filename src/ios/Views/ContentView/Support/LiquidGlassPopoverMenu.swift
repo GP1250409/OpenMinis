@@ -1771,6 +1771,8 @@ struct LiquidGlassAnchorMenuButton<Label: View>: View {
 /// Build the glass menu at tap time, without depending on UIKit materializing
 /// SwiftUI Menu's deferred children on its first presentation.
 struct DirectGlassToolbarMenu<Items: View, Label: View>: View {
+    var horizontalAnchor: NagramContextMenuPlacement.HorizontalAnchor = .trailing
+    var preferAboveAnchor = false
     let buildSections: () -> [LiquidGlassMenuSection]
     @ViewBuilder let content: () -> Items
     @ViewBuilder let label: () -> Label
@@ -1780,7 +1782,7 @@ struct DirectGlassToolbarMenu<Items: View, Label: View>: View {
         if #available(iOS 26.0, *) {
             Menu(content: content, label: label)
         } else if enabled {
-            LiquidGlassAnchorMenuButton(horizontalAnchor: .trailing, buildSections: buildSections, label: label)
+            LiquidGlassAnchorMenuButton(preferAboveAnchor: preferAboveAnchor, horizontalAnchor: horizontalAnchor, buildSections: buildSections, label: label)
         } else {
             Menu(content: content, label: label)
         }

@@ -74,7 +74,7 @@ check("the bar lays out from slots", bar.contains("let slots = Self.slots(count:
       && bar.contains("case .component(let index):\n                            componentCapsule(index)")
       && bar.contains("case .folded(let indices):\n                            foldedCapsule(indices)"))
 check("chevrons only between slots", bar.contains("if slot != slots.last {"))
-check("··· is a Menu of the folded folders, each jumping with onTap", folded.contains("Menu {")
+check("··· is a Menu of the folded folders, each jumping with onTap", folded.contains("DirectGlassToolbarMenu(horizontalAnchor: .auto)") && folded.contains("action: { onTap(index) }")
       && folded.contains("ForEach(indices, id: \\.self) { index in\n                Button { onTap(index) } label: {")
       && folded.contains("Label(components[index], systemImage: \"folder\")"))
 check("··· looks like its neighbours: ellipsis on a tertiary-fill capsule, 44pt hit",

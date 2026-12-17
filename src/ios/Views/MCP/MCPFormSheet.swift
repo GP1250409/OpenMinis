@@ -110,8 +110,23 @@ struct MCPFormSheet: View {
     }
 
     /// Copy / Share the server's JSON config.
-    private var exportMenu: some View {
-        Menu {
+    @ViewBuilder private var exportMenu: some View {
+        #if os(iOS)
+        DirectGlassToolbarMenu {
+            [LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(title: AppLocalized("Copy JSON"), systemImage: "doc.on.doc",
+                                    action: { DispatchQueue.main.async { copyJSON() } }),
+                LiquidGlassMenuItem(title: AppLocalized("Share JSON"), systemImage: "square.and.arrow.up",
+                                    action: { DispatchQueue.main.async { shareJSON() } })
+            ])]
+        } content: { exportActions } label: { exportIcon }
+        .disabled(!canSave)
+        #else
+        Menu { exportActions } label: { exportIcon }.disabled(!canSave)
+        #endif
+    }
+
+    @ViewBuilder private var exportActions: some View {
             Button {
                 // Defer the side effect to the next runloop tick: on
                 // iPad the toolbar Menu's own dismissal otherwise races
@@ -126,16 +141,16 @@ struct MCPFormSheet: View {
             } label: {
                 Label(AppLocalized("Share JSON"), systemImage: "square.and.arrow.up")
             }
-        } label: {
-            #if os(iOS)
-            Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .medium))
-                .modifier(LiquidGlassNavBarIconChrome())
-            #else
-            Image(systemName: "ellipsis.circle")
-            #endif
-        }
-        .disabled(!canSave)   // need a name + a transport to export anything
+    }
+
+    private var exportIcon: some View {
+        #if os(iOS)
+        Image(systemName: "ellipsis")
+            .font(.system(size: 15, weight: .medium))
+            .modifier(LiquidGlassNavBarIconChrome())
+        #else
+        Image(systemName: "ellipsis.circle")
+        #endif
     }
 
     var body: some View {
@@ -813,8 +828,31 @@ struct MCPFormSheet: View {
     /// `separator` joins onto existing non-empty content — a space for header /
     /// env values (so refs/literals don't fuse into one token), empty for the URL
     /// (a base + token segment is contiguous).
-    private func envReferenceMenu(into value: Binding<String>, separator: String = " ") -> some View {
-        Menu {
+    @ViewBuilder private func envReferenceMenu(into value: Binding<String>, separator: String = " ") -> some View {
+        let icon = Image(systemName: "curlybraces").foregroundStyle(.secondary)
+        #if os(iOS)
+        DirectGlassToolbarMenu(horizontalAnchor: .auto) {
+            if appEnvKeys.isEmpty {
+                return [LiquidGlassMenuSection(items: [LiquidGlassMenuItem(
+                    title: AppLocalized("No App environment variables — add them in Settings → Environment Variables"), isDisabled: true)])]
+            }
+            return [LiquidGlassMenuSection(items: appEnvKeys.map { key in
+                let marked = disabledEnvKeys.contains(key)
+                return LiquidGlassMenuItem(title: marked ? AppLocalized("$$\(key) (disabled)") : "$$\(key)",
+                    systemImage: marked ? "nosign" : nil,
+                    action: { insertEnvReference(key, into: value, separator: separator) })
+            })]
+        } content: { referenceActions(value, separator) } label: { icon }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(Text("Insert App environment variable reference"))
+        #else
+        Menu { referenceActions(value, separator) } label: { icon }
+            .accessibilityLabel(Text("Insert App environment variable reference"))
+        #endif
+    }
+
+    @ViewBuilder private func referenceActions(_ value: Binding<String>, _ separator: String) -> some View {
+        Group {
             if appEnvKeys.isEmpty {
                 Text("No App environment variables — add them in Settings → Environment Variables")
             } else {
@@ -835,11 +873,7 @@ struct MCPFormSheet: View {
                     }
                 }
             }
-        } label: {
-            Image(systemName: "curlybraces")
-                .foregroundStyle(.secondary)
         }
-        .accessibilityLabel(Text("Insert App environment variable reference"))
     }
 
     /// Append the `$$KEY` reference to the field, never overwriting existing

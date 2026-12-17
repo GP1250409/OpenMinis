@@ -1004,7 +1004,16 @@ struct MinisTextPreviewView: View {
                         FloatingDocumentButton(fileURL: fileURL, form: .text, sessionId: nil) { dismiss() }
                     }
                     PreviewCopyAllButton(text: isLoading ? "" : text)
-                    Menu {
+                    DirectGlassToolbarMenu {
+                        [LiquidGlassMenuSection(items: [
+                            LiquidGlassMenuItem(title: AppLocalized("Print"), systemImage: "printer",
+                                                isDisabled: text.isEmpty, action: {
+                                PrintHelper.printText(text, jobName: fileURL.lastPathComponent)
+                            }),
+                            LiquidGlassMenuItem(title: AppLocalized("Share"), systemImage: "square.and.arrow.up",
+                                                action: { showShareSheet = true })
+                        ])]
+                    } content: {
                         Button {
                             PrintHelper.printText(text, jobName: fileURL.lastPathComponent)
                         } label: {
@@ -1287,7 +1296,21 @@ struct MinisMarkdownPreviewView: View {
                         FloatingDocumentButton(fileURL: fileURL, form: .markdown, sessionId: sessionId) { dismiss() }
                     }
                     PreviewCopyAllButton(text: isLoading ? "" : markdownContent)
-                    Menu {
+                    DirectGlassToolbarMenu {
+                        [LiquidGlassMenuSection(items: [
+                            LiquidGlassMenuItem(title: AppLocalized("Print"), systemImage: "printer",
+                                                isDisabled: markdownContent.isEmpty, action: {
+                                PrintHelper.printText(markdownContent, jobName: currentURL.lastPathComponent)
+                            }),
+                            LiquidGlassMenuItem(title: AppLocalized("Share"), systemImage: "square.and.arrow.up",
+                                                action: { showShareSheet = true }),
+                            LiquidGlassMenuItem(title: AppLocalized("Read Aloud"), systemImage: "speaker.wave.2",
+                                                isDisabled: markdownContent.isEmpty, action: {
+                                VoiceOutputPlayer.shared.stopAll()
+                                VoiceOutputPlayer.shared.enqueueSegmented(markdownContent, sessionId: VoiceOutputPlayer.manualOwnerId)
+                            })
+                        ])]
+                    } content: {
                         Button {
                             PrintHelper.printText(markdownContent, jobName: currentURL.lastPathComponent)
                         } label: {
