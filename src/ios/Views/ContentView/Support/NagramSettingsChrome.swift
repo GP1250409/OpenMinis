@@ -6096,6 +6096,16 @@ final class NagramMainNavPlatterCoordinator {
         let pressGlow: CGFloat
     }
 
+    private struct HomePrincipalCapsuleSnapshot {
+        let frameInNav: CGRect
+        let fullImage: UIImage
+        let contentImage: UIImage
+        let tintColor: UIColor?
+        let pressScale: CGFloat
+        let pressGlow: CGFloat
+        let signature: String
+    }
+
     private final class WeakAlphaBox {
         weak var view: UIView?
         let originalAlpha: CGFloat
@@ -6109,6 +6119,7 @@ final class NagramMainNavPlatterCoordinator {
     private var cachedHomeSlots: [HomeSlotSnapshot] = []
     private var cachedHomeRowFrame: CGRect = .zero
     private var cachedHomeHasPrincipalCapsule: Bool = false
+    private var cachedHomePrincipalCapsule: HomePrincipalCapsuleSnapshot?
     private var fixedChromePushAnimatedToken: Int = -1
     private var heldHomePrincipalCapsuleForPush: WeakAlphaBox?
     private var activePlatterView: NagramSettingsPlatterTransitionView?
@@ -6159,6 +6170,10 @@ final class NagramMainNavPlatterCoordinator {
     /// during a drag; while it is set it is the single visible capsule surface
     /// and the fixed row stays hidden.
     private weak var fixedChromeReleaseMorphView: NagramSettingsPlatterTransitionView?
+    /// True when the active Chat -> Home release morph includes Home's `.principal`
+    /// Recent/Pinned capsule as its `.center` platter (so all 3 capsules morph in place
+    /// instead of fading out Chat's center pill to a plain-text Home title).
+    private var fixedChromeReleaseMorphHasHomeCenter: Bool = false
     /// Retains the title content hosting view for as long as the morph draws it.
     private var fixedChromeReleaseMorphTitleHosting: UIHostingController<AnyView>?
     // [T-fixed-chat-chrome] Plain Home title reveal for an interactive
@@ -7347,7 +7362,7 @@ final class NagramMainNavPlatterCoordinator {
         guard let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC),
               host.superview === nav.view, !host.isHidden,
               host.bounds.width > 100.0, host.frame.width > 100.0 else { return false }
-        let homeSide = buildHomeSide(in: nav)
+        let homeSide = buildHomeSide(in: nav, includePrincipalCapsule: true)
         guard !cachedHomeSlots.isEmpty,
               homeSide.slots[.leading] != nil, homeSide.slots[.trailing(0)] != nil,
               abs(homeSide.rowFrame.width - nav.view.bounds.width) < 2.0,
@@ -7355,12 +7370,16 @@ final class NagramMainNavPlatterCoordinator {
 
         let morph = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
         morph.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        let hasHomeCenter = homeSide.slots[.center] != nil
+        fixedChromeReleaseMorphHasHomeCenter = hasHomeCenter
         // Chat is the outgoing bar, Home the arriving one: the renderer's top
         // side is the from-bar and its bottom side the to-bar
         // (`beginTransition(isInteractive:toTop:)` reads `toTop ? .bottom : .top`),
         // so bottom = Home, top = Chat, toTop = false. Never the reverse.
         morph.setSides(bottom: homeSide, top: chatSide)
-        morph.isolateOutgoingCenter()
+        if !hasHomeCenter {
+            morph.isolateOutgoingCenter()
+        }
         nav.view.addSubview(morph)
         fixedChromeReleaseMorphView = morph
         CATransaction.begin()
@@ -7386,6 +7405,7 @@ final class NagramMainNavPlatterCoordinator {
     /// guards elsewhere (d45 family); the extra turn costs one runloop and
     /// happens after the boundary, never during a gesture.
     private func stopFixedChromeReleaseMorph() {
+        fixedChromeReleaseMorphHasHomeCenter = false
         guard let morph = fixedChromeReleaseMorphView else { return }
         fixedChromeReleaseMorphView = nil
         morph.isUserInteractionEnabled = false
@@ -7425,10 +7445,6 @@ final class NagramMainNavPlatterCoordinator {
               isFixedChromeTransition,
               fixedChromeIsPopping,
               fixedChromeHomeTitleLink == nil else { return }
-        // A plain-title overlay cannot represent the live Home capsule.
-        // Leave the entire native Home bar to UIKit rather than holding its
-        // alpha at zero behind a renderer that only draws the edge buttons.
-        guard !cachedHomeHasPrincipalCapsule else { return }
         // Reduce Motion: the pages cross-fade, so "revealed Home" has no sliding
         // pane to clip against. Keeping the native hand-over is the safe read.
         guard !UIAccessibility.isReduceMotionEnabled else { return }
@@ -7440,8 +7456,16 @@ final class NagramMainNavPlatterCoordinator {
               let homeView = homeVC.viewIfLoaded,
               let chatView = chatVC.viewIfLoaded else { return }
 
-        guard let snapshot = resolvedHomePlainTitleSnapshot(in: nav, navView: navView) else { return }
-        let reveal = NagramHomePlainTitleRevealView(snapshot: snapshot)
+        let reveal: NagramHomePlainTitleRevealView
+        if cachedHomeHasPrincipalCapsule {
+            guard let capsule = cachedHomePrincipalCapsule else { return }
+            let clamped = clampedHomePlainTitleRect(capsule.frameInNav, in: navView)
+            guard clamped.width >= 12.0, clamped.height >= 12.0 else { return }
+            reveal = NagramHomePlainTitleRevealView(capsuleImage: capsule.fullImage, rectInNav: clamped)
+        } else {
+            guard let snapshot = resolvedHomePlainTitleSnapshot(in: nav, navView: navView) else { return }
+            reveal = NagramHomePlainTitleRevealView(snapshot: snapshot)
+        }
         reveal.frame = navView.bounds
         reveal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         if nav.navigationBar.superview === navView {
@@ -7508,8 +7532,15 @@ final class NagramMainNavPlatterCoordinator {
             let handoff = NagramHomePlainTitleRevealGeometry.titleHandoff(
                 visibleChatWidth: least, releaseChatWidth: releaseWidth
             )
-            morph.setOutgoingCenterOpacity(handoff.chat)
-            reveal.alpha = handoff.home
+            if fixedChromeReleaseMorphHasHomeCenter {
+                // Center platter morphs directly from Chat's title capsule into
+                // Home's principal capsule; keep the reveal surface hidden so no
+                // second capsule draws behind the live morph.
+                reveal.alpha = 0
+            } else {
+                morph.setOutgoingCenterOpacity(handoff.chat)
+                reveal.alpha = handoff.home
+            }
             // Only once incoming Home chrome has started to appear; while the
             // glyph is still Back this hit target must not exist.
             if handoff.home > 0 { installHomeSettingsTapTarget(in: nav) }
@@ -7567,7 +7598,8 @@ final class NagramMainNavPlatterCoordinator {
         in nav: UINavigationController,
         navView: UIView
     ) -> NagramHomePlainTitleSnapshot? {
-        if let cached = cachedHomePlainTitle {
+        let liveText = homePlainTitleText(homeViewController: nav.viewControllers.first, preferBarItem: false)
+        if let cached = cachedHomePlainTitle, liveText.isEmpty || cached.text == liveText {
             let clamped = clampedHomePlainTitleRect(cached.rectInNav, in: navView)
             if clamped.width >= 8.0, clamped.height >= 8.0 {
                 return NagramHomePlainTitleSnapshot(text: cached.text, rectInNav: clamped)
@@ -7576,17 +7608,16 @@ final class NagramMainNavPlatterCoordinator {
         // Harmless when a chat page is on top (it returns early), and the only
         // chance to read a native rect when Home never rested on top.
         captureHomePlainTitle(in: nav)
-        if let cached = cachedHomePlainTitle {
+        if let cached = cachedHomePlainTitle, liveText.isEmpty || cached.text == liveText {
             let clamped = clampedHomePlainTitleRect(cached.rectInNav, in: navView)
             if clamped.width >= 8.0, clamped.height >= 8.0 {
                 return NagramHomePlainTitleSnapshot(text: cached.text, rectInNav: clamped)
             }
         }
-        let text = homePlainTitleText(homeViewController: nav.viewControllers.first, preferBarItem: false)
-        guard !text.isEmpty else { return nil }
-        let rect = centredHomePlainTitleRect(text: text, in: nav, navView: navView)
+        guard !liveText.isEmpty else { return nil }
+        let rect = centredHomePlainTitleRect(text: liveText, in: nav, navView: navView)
         guard rect.width >= 8.0 else { return nil }
-        let snapshot = NagramHomePlainTitleSnapshot(text: text, rectInNav: rect)
+        let snapshot = NagramHomePlainTitleSnapshot(text: liveText, rectInNav: rect)
         cachedHomePlainTitle = snapshot
         return snapshot
     }
@@ -7642,6 +7673,9 @@ final class NagramMainNavPlatterCoordinator {
             if let label = nav.navigationBar.topItem?.titleView?.accessibilityLabel, !label.isEmpty {
                 return label
             }
+        }
+        if let bridged = NagramOpticsThemeBridge.homePlainTitleProvider(), !bridged.isEmpty {
+            return bridged
         }
         for key in ["CFBundleDisplayName", "CFBundleName"] {
             if let name = Bundle.main.object(forInfoDictionaryKey: key) as? String, !name.isEmpty {
@@ -7922,6 +7956,8 @@ final class NagramMainNavPlatterCoordinator {
         var leadingCandidates: [(glass: NagramGlassUIView, frame: CGRect, id: String)] = []
         var trailingCandidates: [(glass: NagramGlassUIView, frame: CGRect, id: String)] = []
         var sawPrincipalCapsule = false
+        var principalCapsuleGlass: NagramGlassUIView?
+        var principalCapsuleFrameInNav: CGRect = .zero
         let isRTL = nav.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
 
         var queue: [UIView] = bar.subviews
@@ -7933,10 +7969,6 @@ final class NagramMainNavPlatterCoordinator {
                !glass.isHidden,
                glass.bounds.width > 12.0,
                glass.bounds.height > 12.0 {
-                if isHomeNavPrincipalCapsule(glass, in: bar) {
-                    sawPrincipalCapsule = true
-                    continue
-                }
                 let frameInBar = glass.convert(glass.bounds, to: bar)
                 let frameInNav: CGRect
                 if barVisibleInNav {
@@ -7954,6 +7986,14 @@ final class NagramMainNavPlatterCoordinator {
                         width: frameInBar.width,
                         height: frameInBar.height
                     )
+                }
+                if isHomeNavPrincipalCapsule(glass, in: bar) {
+                    sawPrincipalCapsule = true
+                    if principalCapsuleGlass == nil {
+                        principalCapsuleGlass = glass
+                        principalCapsuleFrameInNav = frameInNav
+                    }
+                    continue
                 }
                 let ident = resolveAccessibilityIdentifier(for: glass, stopAt: bar)
                 let isLeading = isRTL ? (frameInNav.midX > barWidth * 0.5) : (frameInNav.midX < barWidth * 0.5)
@@ -8001,10 +8041,96 @@ final class NagramMainNavPlatterCoordinator {
         let homeBarVisibleAtRest = barVisibleInNav
             && bar.alpha > 0.5
             && nav.topViewController === nav.viewControllers.first
-        if homeBarVisibleAtRest { cachedHomeHasPrincipalCapsule = sawPrincipalCapsule }
+        if homeBarVisibleAtRest {
+            cachedHomeHasPrincipalCapsule = sawPrincipalCapsule
+            if sawPrincipalCapsule,
+               let capsuleGlass = principalCapsuleGlass,
+               principalCapsuleFrameInNav.width > 12.0,
+               principalCapsuleFrameInNav.height > 12.0,
+               let captured = captureHomePrincipalCapsule(
+                   glass: capsuleGlass,
+                   frameInNav: principalCapsuleFrameInNav,
+                   in: bar
+               ) {
+                cachedHomePrincipalCapsule = captured
+            } else if !sawPrincipalCapsule {
+                cachedHomePrincipalCapsule = nil
+            }
+        }
         // The plain title is captured in the same at-rest pass as the capsule
         // slots (it returns early unless Home itself is on top).
         captureHomePlainTitle(in: nav)
+    }
+
+    /// Snapshots Home's centered `.principal` Recent/Pinned capsule while Home is
+    /// resting on top:
+    /// - `fullImage`: full frosted capsule (`drawHierarchy` without screen update)
+    ///   for the interactive-drag reveal layer (`NagramHomePlainTitleRevealView`).
+    /// - `contentImage`: foreground content ONLY (`layer.render` with `glass.isHidden`)
+    ///   for `NagramSettingsPlatterTransitionView`'s `.center` live glass platter so
+    ///   the release morph never doubles up glass or shadows.
+    private func captureHomePrincipalCapsule(
+        glass: NagramGlassUIView,
+        frameInNav: CGRect,
+        in bar: UINavigationBar
+    ) -> HomePrincipalCapsuleSnapshot? {
+        let capsuleHost = findHomePrincipalCapsuleHost(in: bar) ?? glass
+        guard capsuleHost.window != nil,
+              !capsuleHost.isHidden,
+              capsuleHost.alpha > 0.5,
+              glass.bounds.width > 12.0,
+              glass.bounds.height > 12.0 else { return nil }
+
+        let glassRectInHost = glass.convert(glass.bounds, to: capsuleHost)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+        format.scale = nav?.viewIfLoaded?.window?.screen.scale ?? UIScreen.main.scale
+        let renderer = UIGraphicsImageRenderer(size: glass.bounds.size, format: format)
+
+        let fullImage = renderer.image { ctx in
+            ctx.cgContext.translateBy(x: -glassRectInHost.minX, y: -glassRectInHost.minY)
+            if !capsuleHost.drawHierarchy(in: capsuleHost.bounds, afterScreenUpdates: false) {
+                capsuleHost.layer.render(in: ctx.cgContext)
+            }
+        }
+
+        let contentImage: UIImage
+        if capsuleHost === glass {
+            contentImage = fullImage
+        } else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let wasHidden = glass.isHidden
+            glass.isHidden = true
+            contentImage = renderer.image { ctx in
+                ctx.cgContext.translateBy(x: -glassRectInHost.minX, y: -glassRectInHost.minY)
+                capsuleHost.layer.render(in: ctx.cgContext)
+            }
+            glass.isHidden = wasHidden
+            CATransaction.commit()
+        }
+
+        let press = glass.activePressStateForTransition()
+        let sig = "home.nav.recentPinnedCapsule.\(Int(frameInNav.width.rounded()))x\(Int(frameInNav.height.rounded()))"
+        return HomePrincipalCapsuleSnapshot(
+            frameInNav: frameInNav,
+            fullImage: fullImage,
+            contentImage: contentImage,
+            tintColor: glass.customTintColor,
+            pressScale: press.scale,
+            pressGlow: press.glow,
+            signature: sig
+        )
+    }
+
+    private func makeHomePrincipalCapsuleContentView(_ capsule: HomePrincipalCapsuleSnapshot, size: CGSize) -> UIView {
+        let imageView = UIImageView(image: capsule.contentImage)
+        imageView.frame = CGRect(origin: .zero, size: size)
+        imageView.contentMode = .scaleToFill
+        imageView.backgroundColor = .clear
+        imageView.isOpaque = false
+        imageView.isUserInteractionEnabled = false
+        return imageView
     }
 
     private func resolveAccessibilityIdentifier(for view: UIView, stopAt root: UIView) -> String {
@@ -8020,7 +8146,10 @@ final class NagramMainNavPlatterCoordinator {
         return ""
     }
 
-    private func buildHomeSide(in nav: UINavigationController) -> NagramSettingsPlatterTransitionView.Side {
+    private func buildHomeSide(
+        in nav: UINavigationController,
+        includePrincipalCapsule: Bool = false
+    ) -> NagramSettingsPlatterTransitionView.Side {
         let isDark = nav.traitCollection.userInterfaceStyle == .dark
         let homeUsesWallpaperTint = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
         var slots: [NagramSettingsPlatterTransitionView.Role: NagramSettingsPlatterTransitionView.SideSlot] = [:]
@@ -8076,6 +8205,25 @@ final class NagramMainNavPlatterCoordinator {
                     pressScale: item.pressScale,
                     pressGlow: item.pressGlow,
                     signature: "home.\(item.identifier)",
+                    usesWallpaperTint: homeUsesWallpaperTint,
+                    suppressesShadowInLightMode: true
+                )
+            }
+        }
+        if includePrincipalCapsule,
+           cachedHomeHasPrincipalCapsule,
+           let capsule = cachedHomePrincipalCapsule,
+           let navView = nav.viewIfLoaded {
+            let clampedFrame = clampedHomePlainTitleRect(capsule.frameInNav, in: navView)
+            if clampedFrame.width > 12.0, clampedFrame.height > 12.0 {
+                slots[.center] = NagramSettingsPlatterTransitionView.SideSlot(
+                    role: .center,
+                    frame: clampedFrame,
+                    contentView: makeHomePrincipalCapsuleContentView(capsule, size: clampedFrame.size),
+                    tintColor: capsule.tintColor,
+                    pressScale: capsule.pressScale,
+                    pressGlow: capsule.pressGlow,
+                    signature: capsule.signature,
                     usesWallpaperTint: homeUsesWallpaperTint,
                     suppressesShadowInLightMode: true
                 )

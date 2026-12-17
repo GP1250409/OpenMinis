@@ -1107,6 +1107,27 @@ def check_wiring_contracts():
          and 'let shareVisible = (displayedTab == "logs")' in log_mgmt
          and 'if loadedRevision == requested { return }' in read('Views/Settings/ConfigAuditView.swift'),
          'LogRedaction streams files with bounded RAM, LogManagementView/LogDetailView serialize on-demand shares without trailing-bar teardown churn, ConfigAuditView skips unchanged-revision reloads, and LiquidGlassSegmentedControl handles taps via pure-UIKit UIControl immune to iOS 16 SwiftUI Button wedging'),
+        # 57. ToolLiveSheet Liquid Glass sheet chrome, 44/40pt top & bottom buttons, and sibling chat detail sheets
+        ('LiquidGlassSheetChrome(installsTopFeather: true)' in tool_live
+         and 'LiquidGlassNavBarIconChrome(' in tool_live
+         and 'LiquidGlassNavBarIconChrome()' in tool_live
+         and 'LiquidGlassChromeSizeSettings.controlDiameter' in tool_live
+         and 'ToolLiveBottomEdgeEffect(' in tool_live
+         and 'frame(width: 32, height: 32)' not in tool_live
+         and 'LiquidGlassSheetChrome(installsTopFeather: true)' in read('Views/Chat/AIChatView/Sheets/ThinkingFullSheet.swift')
+         and 'LiquidGlassSheetChrome(installsTopFeather: true)' in read('Agent/MessageList/CollectionViewMessageListV3/Sheets/RetryLogSheet.swift'),
+         'ToolLiveSheet uses LiquidGlassSheetChrome(installsTopFeather: true), 44/40pt LiquidGlassNavBarIconChrome & bottom glass controls with ToolLiveBottomEdgeEffect, drops legacy 32pt nav circles, and aligns ThinkingFullSheet & RetryLogSheet'),
+        # 58. Chat -> Home fixed-chrome pop supports Home principal capsule reveal & 3-capsule morph, and live Soul name bridge
+        ('guard !cachedHomeHasPrincipalCapsule else { return }' not in settings_chrome
+         and 'private struct HomePrincipalCapsuleSnapshot' in settings_chrome
+         and 'buildHomeSide(in: nav, includePrincipalCapsule: true)' in settings_chrome
+         and 'fixedChromeReleaseMorphHasHomeCenter' in settings_chrome
+         and 'init(capsuleImage: UIImage, rectInNav: CGRect)' in read('Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift')
+         and 'homePlainTitleProvider: () -> String?' in optics
+         and 'NagramOpticsThemeBridge.homePlainTitleProvider =' in wallpaper
+         and 'NagramOpticsThemeBridge.homePlainTitleProvider()' in settings_chrome
+         and 'SoulStore' not in settings_chrome,
+         'Chat -> Home pop keeps Chat capsules pinned during drag, reveals & morphs Home principal capsule in place on commit, and resolves live Soul app name via NagramOpticsThemeBridge without flashing Minis'),
     ]
 
     for ok, msg in checks:

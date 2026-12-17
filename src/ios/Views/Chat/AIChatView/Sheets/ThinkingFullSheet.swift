@@ -140,6 +140,7 @@ struct ThinkingFullSheet: View {
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         // Chunking is O(n) but a 1M-character thought should not hold the
         // main thread while the sheet animates in.
         .task {

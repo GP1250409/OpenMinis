@@ -118,6 +118,10 @@ enum NagramOpticsThemeBridge {
     nonisolated(unsafe) static var activeWallpaperCardColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var activeWallpaperBubbleColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var isChatWallpaperVisibleInWindow: (_ window: UIWindow) -> Bool = { _ in false }
+    /// Live Home plain-title provider (wired to `SoulDiag.nameForUI` by
+    /// `NagramOpticsBridgeInstaller` so `NagramSettingsChrome` stays decoupled
+    /// from `SoulStore` for standalone UIKit harnesses).
+    nonisolated(unsafe) static var homePlainTitleProvider: () -> String? = { nil }
     static let wallpaperDidChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
     static let wallpaperStorageKey = "nagramChatWallpaperId"
     static let wallpaperDimStorageKey = "nagramChatWallpaperDimPercent"

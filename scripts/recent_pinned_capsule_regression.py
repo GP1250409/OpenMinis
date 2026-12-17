@@ -120,8 +120,12 @@ check('usesHomeWallpaperFeather: true' in data and 'usesHomeWallpaperFeather: us
       'opt-in full-list top feather samples Home wallpaper')
 check('if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {\n                                FolderWeldStrip(' in headers,
       'the translucent wallpaper weld excludes the separate preview body')
-check('guard !cachedHomeHasPrincipalCapsule else { return }' in settings_chrome and 'cachedHomePrincipalCapsuleSnapshot' not in settings_chrome,
-      'a live Home capsule stays on the native handoff path, never a cached title view')
+check('guard !cachedHomeHasPrincipalCapsule else { return }' not in settings_chrome
+      and 'private struct HomePrincipalCapsuleSnapshot' in settings_chrome
+      and 'NagramHomePlainTitleRevealView(capsuleImage: capsule.fullImage, rectInNav: clamped)' in settings_chrome
+      and 'buildHomeSide(in: nav, includePrincipalCapsule: true)' in settings_chrome
+      and 'fixedChromeReleaseMorphHasHomeCenter' in settings_chrome,
+      'Home principal capsule participates in fixed-chrome pop drag reveal and 3-capsule release morph')
 check('LiquidGlassChatCardSurface(' in notice and 'ChatSearchDisplayText.infoLines(block.content)' in notice,
       'model-switch notice uses themed card chrome without changing searchable reason/result text')
 check('("checkmark.circle.fill", Color(red:' in session_row and 'sessionCategoryIcon(for: "productivity")' in read('ContentView/Sheets/SessionEditSheet.swift'),

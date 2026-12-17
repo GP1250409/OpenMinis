@@ -1527,7 +1527,19 @@ struct UserAskSummaryView: View {
     @ObservedObject private var center = UserAskCenter.shared
     @ObservedObject private var notSent = UserAskNotSentStore.shared
     @ObservedObject private var fonts = FontSettings.shared
+    #if os(iOS)
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    #endif
     private var t: UserAskTypography { .current }
+
+    private var usesLegacyGlass: Bool {
+        #if os(iOS)
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+        #else
+        return false
+        #endif
+    }
 
     static let tileSize = CGSize(width: 100, height: 65)
 
@@ -1748,6 +1760,10 @@ struct UserAskSummaryView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(ChatColors.background)
+        .background {
+            if !usesLegacyGlass {
+                ChatColors.background
+            }
+        }
     }
 }
