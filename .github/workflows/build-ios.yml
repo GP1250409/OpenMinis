@@ -291,7 +291,7 @@ jobs:
         if: steps.prebuilt_deps.outputs.hit != 'true'
         run: |
           export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
-          export GOTOOLCHAIN=go1.25.5
+          export GOTOOLCHAIN=go1.27.4
           which clang ld.lld lld go || true
           go version
           ./deps/build_lame.sh
