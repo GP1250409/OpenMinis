@@ -2872,17 +2872,10 @@ struct ToolLiveSheet: View {
             let buttonDiameter = LiquidGlassChromeSizeSettings.controlDiameter
             let canGoBack = currentIdx > 0
             let canGoForward = currentIdx < toolBlocks.count - 1
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 toolInfoRow
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .modifier(LiquidGlassFloatingSurface(
-                        shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
-                        style: .popup,
-                        shadowCornerRadius: 22,
-                        interactiveOnModernOS: false
-                    ))
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
 
                 // Navigation row: 44/40pt |< ... Live / n/m ... >|
                 HStack {
@@ -2921,13 +2914,7 @@ struct ToolLiveSheet: View {
                                 .foregroundStyle(ChatColors.primaryText)
                         }
                     }
-                    .padding(.horizontal, 16)
                     .frame(height: buttonDiameter)
-                    .modifier(LiquidGlassFloatingSurface(
-                        shape: Capsule(),
-                        style: .pill,
-                        interactiveOnModernOS: false
-                    ))
 
                     Spacer()
 

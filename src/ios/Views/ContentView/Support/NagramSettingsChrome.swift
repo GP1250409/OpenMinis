@@ -4725,7 +4725,6 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             let rawFinalTo = transitionContext.viewController(forKey: .to)
                 .map { transitionContext.finalFrame(for: $0) } ?? .zero
             let finalToFrame = rawFinalTo.isEmpty ? bounds : rawFinalTo
-            let initialFromFrame = fromView?.frame ?? bounds
 
             let dimView = UIView(frame: bounds)
             dimView.backgroundColor = .black
@@ -4736,10 +4735,21 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             } else {
                 container.addSubview(dimView)
             }
-            container.addSubview(toView)
+            // Pin `toView` at its final frame once and animate purely via
+            // `CGAffineTransform` (matching `ChatSwipeBackPopAnimator`).
+            // Mutating `UIHostingController.view.frame` or forcing
+            // `layoutIfNeeded()` mid-transition re-enters CoreAutoLayout /
+            // SwiftUI layout and triggers iOS 16 SIGSEGV (`far = 0x70`).
+            toView.transform = .identity
+            if toView.frame != finalToFrame {
+                toView.frame = finalToFrame
+            }
+            if toView.superview !== container {
+                container.addSubview(toView)
+            }
+            fromView?.transform = .identity
 
             if reduceMotion {
-                toView.frame = finalToFrame
                 toView.alpha = 0.0
                 UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
                     toView.alpha = 1.0
@@ -4747,6 +4757,8 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                     let cancelled = transitionContext.transitionWasCancelled
                     dimView.removeFromSuperview()
                     toView.alpha = 1.0
+                    toView.transform = .identity
+                    fromView?.transform = .identity
                     if cancelled { toView.removeFromSuperview() }
                     transitionContext.completeTransition(!cancelled)
                     self.onCompleted?(!cancelled)
@@ -4754,21 +4766,18 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                 return
             }
 
-            if fromTrailing {
-                toView.frame = finalToFrame.offsetBy(dx: width, dy: 0)
-            } else {
-                toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)
-            }
-            toView.layoutIfNeeded()
+            let enterOffsetX: CGFloat = fromTrailing ? width : -width
+            let parallaxOffsetX: CGFloat = (fromTrailing ? -width : width) * Self.parallaxFraction
+            toView.transform = CGAffineTransform(translationX: enterOffsetX, y: 0)
             toView.layer.shadowColor = UIColor.black.cgColor
             toView.layer.shadowOpacity = 0.16
             toView.layer.shadowRadius = 12.0
             toView.layer.shadowOffset = CGSize(width: fromTrailing ? -4.0 : 4.0, height: 0.0)
-            toView.layer.shadowPath = UIBezierPath(rect: toView.bounds).cgPath
+            toView.layer.shadowPath = UIBezierPath(rect: CGRect(origin: .zero, size: finalToFrame.size)).cgPath
 
             let animations = {
-                toView.frame = finalToFrame
-                fromView?.frame = initialFromFrame.offsetBy(dx: (self.fromTrailing ? -width : width) * Self.parallaxFraction, dy: 0)
+                toView.transform = .identity
+                fromView?.transform = CGAffineTransform(translationX: parallaxOffsetX, y: 0)
                 dimView.alpha = Self.dimMaxAlpha
             }
             let completion: (Bool) -> Void = { _ in
@@ -4776,7 +4785,8 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                 dimView.removeFromSuperview()
                 toView.layer.shadowOpacity = 0.0
                 toView.layer.shadowPath = nil
-                fromView?.frame = initialFromFrame
+                toView.transform = .identity
+                fromView?.transform = .identity
                 if cancelled { toView.removeFromSuperview() }
                 transitionContext.completeTransition(!cancelled)
                 self.onCompleted?(!cancelled)
@@ -4797,7 +4807,6 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                 return
             }
             let toView = transitionContext.view(forKey: .to)
-            let initialFromFrame = fromView.frame
             let rawFinalTo = transitionContext.viewController(forKey: .to)
                 .map { transitionContext.finalFrame(for: $0) } ?? .zero
             let finalToFrame = rawFinalTo.isEmpty ? bounds : rawFinalTo
@@ -4807,15 +4816,25 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             dimView.alpha = Self.dimMaxAlpha
             dimView.isUserInteractionEnabled = false
 
+            fromView.transform = .identity
+            let dismissOffsetX: CGFloat = fromTrailing
+                ? width
+                : NagramSettingsDismissDirection.offset(width)
+            let parallaxStartX: CGFloat = fromTrailing
+                ? -width * Self.parallaxFraction
+                : -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction
+
             if let toView {
-                if reduceMotion {
+                toView.transform = .identity
+                if toView.frame != finalToFrame {
                     toView.frame = finalToFrame
-                } else if fromTrailing {
-                    toView.frame = finalToFrame.offsetBy(dx: -width * Self.parallaxFraction, dy: 0)
-                } else {
-                    toView.frame = finalToFrame.offsetBy(dx: -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction, dy: 0)
                 }
-                container.insertSubview(toView, belowSubview: fromView)
+                if toView.superview !== container {
+                    container.insertSubview(toView, belowSubview: fromView)
+                }
+                if !reduceMotion {
+                    toView.transform = CGAffineTransform(translationX: parallaxStartX, y: 0)
+                }
                 container.insertSubview(dimView, aboveSubview: toView)
             } else {
                 container.insertSubview(dimView, belowSubview: fromView)
@@ -4829,12 +4848,10 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                     let cancelled = transitionContext.transitionWasCancelled
                     dimView.removeFromSuperview()
                     fromView.alpha = 1.0
+                    fromView.transform = .identity
+                    toView?.transform = .identity
                     if cancelled {
-                        fromView.frame = initialFromFrame
-                        toView?.frame = finalToFrame
                         toView?.removeFromSuperview()
-                    } else {
-                        toView?.frame = finalToFrame
                     }
                     transitionContext.completeTransition(!cancelled)
                     self.onCompleted?(!cancelled)
@@ -4849,15 +4866,11 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                 width: fromTrailing ? -4.0 : -NagramSettingsDismissDirection.offset(4.0),
                 height: 0.0
             )
-            fromView.layer.shadowPath = UIBezierPath(rect: fromView.bounds).cgPath
+            fromView.layer.shadowPath = UIBezierPath(rect: CGRect(origin: .zero, size: fromView.bounds.size)).cgPath
 
             let animations = {
-                if self.fromTrailing {
-                    fromView.frame = initialFromFrame.offsetBy(dx: width, dy: 0)
-                } else {
-                    fromView.frame = initialFromFrame.offsetBy(dx: NagramSettingsDismissDirection.offset(width), dy: 0)
-                }
-                toView?.frame = finalToFrame
+                fromView.transform = CGAffineTransform(translationX: dismissOffsetX, y: 0)
+                toView?.transform = .identity
                 dimView.alpha = 0.0
             }
             let completion: (Bool) -> Void = { _ in
@@ -4865,12 +4878,10 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                 dimView.removeFromSuperview()
                 fromView.layer.shadowOpacity = 0.0
                 fromView.layer.shadowPath = nil
+                fromView.transform = .identity
+                toView?.transform = .identity
                 if cancelled {
-                    fromView.frame = initialFromFrame
-                    toView?.frame = finalToFrame
                     toView?.removeFromSuperview()
-                } else {
-                    toView?.frame = finalToFrame
                 }
                 transitionContext.completeTransition(!cancelled)
                 self.onCompleted?(!cancelled)

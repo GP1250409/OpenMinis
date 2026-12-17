@@ -714,9 +714,11 @@ def check_wiring_contracts():
          and 'NagramSettingsDismissInteraction: ChatSwipeBackDriver' in settings_chrome
          and 'class ChatSwipeBackDriver: UIPercentDrivenInteractiveTransition' in read('Views/Chat/AIChatView/Support/ChatSwipeBackGesture.swift')
          and 'static func canBeginRootDismiss(in viewController: UIViewController) -> Bool' in settings_chrome
-         and 'toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)' in settings_chrome
-         and 'fromView.frame = initialFromFrame.offsetBy(dx: NagramSettingsDismissDirection.offset(width), dy: 0)' in settings_chrome
-         and 'finalToFrame.offsetBy(dx: -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction, dy: 0)' in settings_chrome
+         and 'let enterOffsetX: CGFloat = fromTrailing ? width : -width' in settings_chrome
+         and 'toView.transform = CGAffineTransform(translationX: enterOffsetX, y: 0)' in settings_chrome
+         and 'fromView.transform = CGAffineTransform(translationX: dismissOffsetX, y: 0)' in settings_chrome
+         and ': -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction' in settings_chrome
+         and 'toView.transform = CGAffineTransform(translationX: parallaxStartX, y: 0)' in settings_chrome
          and 'content.followsLeftwardIntent = true' in settings_chrome
          and '.nagramHorizontalSlideCover(item: routeHorizontalFullScreen()' in browser_sheet
          and 'NagramHorizontalSlideTransitionDelegate.canBeginRootDismiss' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
@@ -1155,6 +1157,16 @@ def check_wiring_contracts():
          and '$clearSecret.animation(NagramMotion.smoothFold)' in read('Views/Settings/BackupDestinationDetailView.swift')
          and 'withAnimation(NagramMotion.smoothFold) {\n                userTimestampContentVisible = false' in chat_msg_views,
          'Usage/timestamp row shifts use presentation-layer 120Hz NagramCardFoldMotion.animateRowShift and remaining fold/panel transitions share NagramMotion.smoothFold'),
+        # 60. ToolLiveSheet drops bottom status/page capsules, non-glass Home gear matches trailing terminal icon, and NagramHorizontalSlideAnimator uses transform-only slides to avoid iOS 16 SwiftUI layout SIGSEGV
+        ('shape: RoundedRectangle(cornerRadius: 22, style: .continuous)' not in tool_live
+         and 'style: .pill,\n                        interactiveOnModernOS: false' not in tool_live
+         and 'style: .navBarButton,\n                                interactiveOnModernOS: canGoBack' in tool_live
+         and 'style: .navBarButton,\n                                interactiveOnModernOS: canGoForward' in tool_live
+         and 'Image(systemName: "gear")\n                    .font(.system(size: 19.5, weight: .medium))' not in sidebar_toolbar
+         and 'finalToFrame.offsetBy(' not in settings_chrome
+         and 'initialFromFrame.offsetBy(' not in settings_chrome
+         and 'toView.layoutIfNeeded()' not in settings_chrome,
+         'ToolLiveSheet removes bottom status/page capsules while keeping pager buttons, non-glass Home Settings gear uses native bar size/tint matching trailing icon, and NagramHorizontalSlideAnimator animates via transform without mid-transition frame/layoutIfNeeded SwiftUI SIGSEGV'),
     ]
 
     for ok, msg in checks:

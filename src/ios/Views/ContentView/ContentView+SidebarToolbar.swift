@@ -556,9 +556,7 @@ private struct SidebarSettingsCapsuleButton: View {
         if #available(iOS 26.0, *) {
             Button(action: onTap) {
                 Image(systemName: "gear")
-                    .font(.system(size: 19.5, weight: .medium))
             }
-            .buttonStyle(.plain)
         } else if liquidGlassEnabled {
             NagramNavBarIconCapsuleButton(
                 icon: .symbol(name: "gear", pointSize: 19.5, weight: .medium),
@@ -577,9 +575,7 @@ private struct SidebarSettingsCapsuleButton: View {
         } else {
             Button(action: onTap) {
                 Image(systemName: "gear")
-                    .font(.system(size: 19.5, weight: .medium))
             }
-            .buttonStyle(.plain)
         }
     }
 }
@@ -600,7 +596,6 @@ private struct SidebarAlarmCapsuleButton: View {
                 Image(systemName: "alarm")
                     .font(.system(size: 15, weight: .medium))
             }
-            .buttonStyle(.plain)
         } else if liquidGlassEnabled {
             NagramNavBarIconCapsuleButton(
                 icon: .symbol(name: "alarm", pointSize: 15, weight: .medium),
@@ -619,7 +614,6 @@ private struct SidebarAlarmCapsuleButton: View {
                 Image(systemName: "alarm")
                     .font(.system(size: 15, weight: .medium))
             }
-            .buttonStyle(.plain)
         }
     }
 }
