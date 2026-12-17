@@ -109,7 +109,16 @@ struct MountedFoldersSettingsView: View {
         }
         .nagramSettingsTrailingBar {
             // [T-netmount-p2] Two kinds of mount, each with its own limit.
-            Menu {
+            DirectGlassToolbarMenu {
+                let locked = model.waitingForProtectedData || network.waitingForProtectedData
+                return [LiquidGlassMenuSection(items: [
+                    LiquidGlassMenuItem(title: AppLocalized("Folder From Files"), systemImage: "folder.badge.plus",
+                                        isDisabled: locked || model.isAtCapacity, action: { showingPicker = true }),
+                    LiquidGlassMenuItem(title: AppLocalized("Network Disk"), systemImage: "network",
+                                        isDisabled: locked || network.entries.count >= NetworkMountStore.maxCount,
+                                        action: { showingNetworkEditor = true })
+                ])]
+            } content: {
                 Button {
                     showingPicker = true
                 } label: {

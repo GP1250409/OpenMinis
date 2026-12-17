@@ -308,7 +308,43 @@ struct FileBrowserView: View {
     /// when applicable) → create/import → display options (sort, hidden
     /// files). T-hidden-files a3e7f1d0.
     private var moreMenu: some View {
-        Menu {
+        DirectGlassToolbarMenu {
+            var sections: [LiquidGlassMenuSection] = []
+            if viewModel.canGoBack {
+                sections.append(LiquidGlassMenuSection(items: [
+                    LiquidGlassMenuItem(title: AppLocalized("Go to Parent Folder"), systemImage: "arrow.up.doc",
+                                        action: { viewModel.goBack() })
+                ]))
+            }
+            if viewModel.networkLocation == nil {
+                sections.append(LiquidGlassMenuSection(items: [
+                    LiquidGlassMenuItem(title: AppLocalized("Import File"), systemImage: "plus",
+                                        action: { showImportPicker = true })
+                ]))
+            }
+            let sorts = FileSortKey.allCases.map { key -> LiquidGlassMenuItem in
+                let title: String
+                switch key {
+                case .name: title = AppLocalized("Name")
+                case .modified: title = AppLocalized("Date Modified")
+                case .size: title = AppLocalized("Size")
+                case .kind: title = AppLocalized("Kind")
+                }
+                return LiquidGlassMenuItem(title: title, isSelected: sortKeyRaw == key.rawValue,
+                                           action: { sortKeyRaw = key.rawValue })
+            }
+            sections.append(LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(title: AppLocalized("Sort By"), systemImage: "arrow.up.arrow.down", children: sorts),
+                LiquidGlassMenuItem(title: sortAscending ? AppLocalized("Ascending") : AppLocalized("Descending"),
+                                    systemImage: sortAscending ? "arrow.up" : "arrow.down", action: { sortAscending.toggle() }),
+                LiquidGlassMenuItem(title: AppLocalized("Folders First"), systemImage: "folder",
+                                    isSelected: foldersFirst, action: { foldersFirst.toggle() }),
+                LiquidGlassMenuItem(title: showHidden ? AppLocalized("Hide Hidden Files") : AppLocalized("Show Hidden Files"),
+                                    systemImage: showHidden ? "eye.slash" : "eye", isSelected: showHidden,
+                                    action: { showHidden.toggle() })
+            ]))
+            return sections
+        } content: {
             if viewModel.canGoBack {
                 Button {
                     viewModel.goBack()

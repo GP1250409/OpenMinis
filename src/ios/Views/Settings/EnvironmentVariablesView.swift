@@ -87,7 +87,18 @@ struct EnvironmentVariablesView: View {
             // into one overflow menu beside `+` so the bar stays at 2 capsules
             // (`96pt` / `88pt` compact) instead of 3 (`148pt` / `136pt`), keeping
             // the centered title unclipped on 375–390pt phones and Dynamic Type.
-            Menu {
+            DirectGlassToolbarMenu {
+                [LiquidGlassMenuSection(headerTitle: AppLocalized("Import", comment: "Env var import menu"), items: [
+                    LiquidGlassMenuItem(title: AppLocalized("Paste", comment: "Env var import source"), systemImage: "doc.on.clipboard",
+                                        action: { startImport(text: Pasteboard.string ?? "", fileName: nil) }),
+                    LiquidGlassMenuItem(title: AppLocalized("Choose File…", comment: "Env var import source"), systemImage: "doc",
+                                        action: { showingImportFile = true })
+                ]), LiquidGlassMenuSection(items: [
+                    LiquidGlassMenuItem(title: AppLocalized("Export", comment: "Env var export button"), systemImage: "square.and.arrow.up",
+                                        isDisabled: store.waitingForProtectedData || store.entries.isEmpty,
+                                        action: { showingExport = true })
+                ])]
+            } content: {
                 Section {
                     Button {
                         startImport(text: Pasteboard.string ?? "", fileName: nil)
