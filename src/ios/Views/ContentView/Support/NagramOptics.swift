@@ -2319,7 +2319,7 @@ final class NagramEdgeEffectUIView: UIView {
         maskedContainer.addSubview(solidFillView)
 
         wallpaperCloneView.isUserInteractionEnabled = false
-        wallpaperCloneView.contentMode = .scaleToFill
+        wallpaperCloneView.contentMode = .scaleAspectFill
         maskedContainer.addSubview(wallpaperCloneView)
 
         wallpaperObserver = NotificationCenter.default.addObserver(
@@ -2382,10 +2382,20 @@ final class NagramEdgeEffectUIView: UIView {
         maskedContainer.frame = b
         solidFillView.frame = b
 
-        // Coordinate-lock the cloned wallpaper to `window.bounds` — exact match to
-        // Nagram's `WallpaperEdgeEffectNodeImpl` (`bounds.origin = rect.origin`).
+        // Coordinate-lock the cloned wallpaper vertically (so bottom edge effects above
+        // the keyboard stay aligned with the backdrop) while anchoring `x = 0` to this
+        // page's own bounds so horizontal UINavigationController push/pop parallax never
+        // shifts the top/bottom feather wallpaper off the leading edge.
         if let window {
-            wallpaperCloneView.frame = maskedContainer.convert(window.bounds, from: window)
+            let winInLocal = maskedContainer.convert(window.bounds, from: window)
+            let targetHeight = max(b.height, winInLocal.height)
+            let targetY: CGFloat = (edge == .top) ? 0.0 : winInLocal.origin.y
+            wallpaperCloneView.frame = CGRect(
+                x: 0.0,
+                y: targetY,
+                width: b.width,
+                height: targetHeight
+            )
         } else {
             wallpaperCloneView.frame = b
         }

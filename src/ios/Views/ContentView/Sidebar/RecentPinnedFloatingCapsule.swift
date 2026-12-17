@@ -1187,6 +1187,8 @@ struct RecentPinnedFloatingCapsule: View {
                     .frame(width: isCompact ? 4.5 : 5.5, height: isCompact ? 4.5 : 5.5)
             }
 
+            NetworkStatusCompactIcons(isCompact: isCompact)
+
             Spacer(minLength: 0)
         }
         .frame(height: RecentPinnedCapsuleMetrics.headerLineHeight)

@@ -54,10 +54,172 @@ struct SettingsSheet: View {
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @State private var navPath = NavigationPath()
     @State private var showFeedbackDialog = false
+    /// When opened via a specific `minis://settings/<subpage>` link (or home
+    /// Tailscale/proxy badge), render that destination directly as the root of
+    /// the NavigationStack so there is no Settings-home flash / double push,
+    /// and tapping Back or swiping right dismisses straight back to the caller.
+    @State private var directDestination: SettingsDestination?
+    @State private var directLogsInitialTab: String
+
+    @MainActor
+    init(showTerminal: Binding<Bool>) {
+        _showTerminal = showTerminal
+        _directDestination = State(initialValue: Self.resolveInitialDirectDestination())
+        _directLogsInitialTab = State(initialValue: DeepLinkCoordinator.shared.pendingLogsTab ?? "logs")
+    }
+
+    @MainActor
+    static func hasDirectDeepLinkTarget() -> Bool {
+        resolveInitialDirectDestination() != nil
+    }
+
+    @MainActor
+    private static func resolveInitialDirectDestination() -> SettingsDestination? {
+        let coord = DeepLinkCoordinator.shared
+        if let pending = coord.pendingSettingsTarget {
+            return destination(for: pending)
+        }
+        if coord.pendingEnvVarCreate != nil || coord.showEnvironmentVariables {
+            return .environments
+        }
+        if coord.showPermissions {
+            return .permissions
+        }
+        return nil
+    }
+
+    private static func destination(for target: SettingsDeepLinkTarget) -> SettingsDestination? {
+        switch target {
+        case .home: return nil
+        case .providers: return .providers
+        case .providerDetail(let id): return .providerDetail(instanceId: id)
+        case .modelGroups: return .modelGroups
+        case .modelGroupDetail(let id): return .modelGroupDetail(groupId: id)
+        case .usage: return .usage
+        case .skills: return .skills
+        case .soul: return .soul
+        case .tools: return .tools
+        case .memory: return .memory
+        case .storage: return .storage
+        case .mountedFolders: return .mountedFolders
+        case .sharedFolders: return .sharedFolders
+        case .logs: return .logs
+        case .appearance: return .appearance
+        case .background: return .background
+        case .about: return .about
+        case .permissions: return .permissions
+        case .environments: return .environments
+        case .network: return .network
+        case .tailscale: return .tailscale
+        case .proxies: return .proxies
+        case .proxyDetail(let id): return .proxyDetail(proxyId: id)
+        case .containerDns: return .containerDns
+        case .mcpIntegrations: return .mcpIntegrations
+        case .mcpServerDetail(let id): return .mcpServerDetail(serverId: id)
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $navPath) {
-            List {
+            Group {
+                if let directDestination {
+                    directRootContent(for: directDestination)
+                        .id(directDestination)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button {
+                                    dismiss()
+                                } label: {
+                                    Image(systemName: "chevron.left")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .modifier(LiquidGlassNavBarIconChrome())
+                                }
+                                .accessibilityLabel(Text("Back"))
+                            }
+                        }
+                } else {
+                    settingsHomeList
+                }
+            }
+            .navigationDestination(for: SettingsDestination.self) { dest in
+                destinationView(for: dest)
+            }
+            .onAppear {
+                guard directDestination == nil else {
+                    consumeInitialDirectDeepLink()
+                    return
+                }
+                applyPendingDeepLink()
+                // Legacy flags — kept so older call sites keep working.
+                if deepLink.showEnvironmentVariables {
+                    navPath.append(SettingsDestination.environments)
+                    deepLink.showEnvironmentVariables = false
+                }
+                if deepLink.showPermissions {
+                    navPath.append(SettingsDestination.permissions)
+                    deepLink.showPermissions = false
+                }
+                // Restore the user's location after a language-change rebuild.
+                // AppearanceSettingsView's language picker writes this flag
+                // right before flipping `appLanguage`, knowing the root
+                // `.id(appLanguage)` will tear the whole tree down. ContentView
+                // re-opens the sheet on re-mount; here we push back to the
+                // destination so the user lands where they were, now rendered
+                // in the new language.
+                if let dest = UserDefaults.standard.string(forKey: "pendingSettingsReopen") {
+                    UserDefaults.standard.removeObject(forKey: "pendingSettingsReopen")
+                    switch dest {
+                    case "appearance":
+                        navPath.append(SettingsDestination.appearance)
+                    case "appearance-language":
+                        navPath.append(SettingsDestination.appearance)
+                        navPath.append(SettingsDestination.appearanceLanguage)
+                    default:
+                        break
+                    }
+                }
+            }
+            .onChange(of: deepLink.pendingSettingsTarget) { _ in
+                applyPendingDeepLink()
+            }
+            .task {
+                // Prewarm provider Keychain summaries and wallpaper preview tiles
+                // off the main thread as soon as Settings opens so tapping
+                // "Manage Providers" or "Appearance" pays zero main-thread IPC
+                // or PNG pattern decoding on push.
+                let store = ProviderConfigStore.shared
+                ProviderRowCredentialCache.shared.prewarmAsync(
+                    instances: store.instances,
+                    revision: store.authRevision
+                )
+                TelegramWallpaperPreviewTile.prewarmVisiblePresets(isDark: colorScheme == .dark)
+            }
+        }
+        .modifier(NagramSettingsChrome())
+        .background {
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                ChatSwipeBackInstaller(settingsStack: true)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        // [FEAT-261105-11] Mirrored in Arabic / Persian; a no-op otherwise.
+        .settingsLayoutDirection()
+        .appFontScale()
+    }
+
+    @ViewBuilder
+    private func directRootContent(for dest: SettingsDestination) -> some View {
+        if case .logs = dest {
+            LogManagementView(initialTab: directLogsInitialTab)
+        } else {
+            destinationView(for: dest)
+        }
+    }
+
+    @ViewBuilder
+    private var settingsHomeList: some View {
+        List {
                 Section {
                     NavigationLink {
                         ProviderInstancesView()
@@ -371,8 +533,11 @@ struct SettingsSheet: View {
                         .modifier(LiquidGlassNavBarPillChrome())
                 }
             }
-            .navigationDestination(for: SettingsDestination.self) { dest in
-                switch dest {
+    }
+
+    @ViewBuilder
+    private func destinationView(for dest: SettingsDestination) -> some View {
+        switch dest {
                 case .providers:
                     ProviderInstancesView()
                 case .providerDetail(let id):
@@ -435,66 +600,18 @@ struct SettingsSheet: View {
                     MCPIntegrationsView()
                 case .mcpServerDetail(let serverId):
                     MCPIntegrationsView(initialEditServerId: serverId)
-                }
-            }
-            .onAppear {
-                applyPendingDeepLink()
-                // Legacy flags — kept so older call sites keep working.
-                if deepLink.showEnvironmentVariables {
-                    navPath.append(SettingsDestination.environments)
-                    deepLink.showEnvironmentVariables = false
-                }
-                if deepLink.showPermissions {
-                    navPath.append(SettingsDestination.permissions)
-                    deepLink.showPermissions = false
-                }
-                // Restore the user's location after a language-change rebuild.
-                // AppearanceSettingsView's language picker writes this flag
-                // right before flipping `appLanguage`, knowing the root
-                // `.id(appLanguage)` will tear the whole tree down. ContentView
-                // re-opens the sheet on re-mount; here we push back to the
-                // destination so the user lands where they were, now rendered
-                // in the new language.
-                if let dest = UserDefaults.standard.string(forKey: "pendingSettingsReopen") {
-                    UserDefaults.standard.removeObject(forKey: "pendingSettingsReopen")
-                    switch dest {
-                    case "appearance":
-                        navPath.append(SettingsDestination.appearance)
-                    case "appearance-language":
-                        navPath.append(SettingsDestination.appearance)
-                        navPath.append(SettingsDestination.appearanceLanguage)
-                    default:
-                        break
-                    }
-                }
-            }
-            .onChange(of: deepLink.pendingSettingsTarget) { _ in
-                applyPendingDeepLink()
-            }
-            .task {
-                // Prewarm provider Keychain summaries and wallpaper preview tiles
-                // off the main thread as soon as Settings opens so tapping
-                // "Manage Providers" or "Appearance" pays zero main-thread IPC
-                // or PNG pattern decoding on push.
-                let store = ProviderConfigStore.shared
-                ProviderRowCredentialCache.shared.prewarmAsync(
-                    instances: store.instances,
-                    revision: store.authRevision
-                )
-                TelegramWallpaperPreviewTile.prewarmVisiblePresets(isDark: colorScheme == .dark)
-            }
         }
-        .modifier(NagramSettingsChrome())
-        .background {
-            if UIDevice.current.userInterfaceIdiom == .phone {
-                ChatSwipeBackInstaller(settingsStack: true)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+    }
+
+    private func consumeInitialDirectDeepLink() {
+        deepLink.pendingSettingsTarget = nil
+        deepLink.pendingLogsTab = nil
+        if deepLink.showEnvironmentVariables {
+            deepLink.showEnvironmentVariables = false
         }
-        // [FEAT-261105-11] Mirrored in Arabic / Persian; a no-op otherwise.
-        .settingsLayoutDirection()
-        .appFontScale()
+        if deepLink.showPermissions {
+            deepLink.showPermissions = false
+        }
     }
 
     /// A settings row: a title and a white symbol in a coloured circle, like
@@ -520,6 +637,16 @@ struct SettingsSheet: View {
         if target == .environments, deepLink.environmentDestinationVisible {
             // The destination observes request IDs itself. Do not tear down an
             // already visible editor/navigation destination on a repeated link.
+            deepLink.pendingSettingsTarget = nil
+            return
+        }
+        if directDestination != nil {
+            navPath = NavigationPath()
+            if case .logs = target {
+                directLogsInitialTab = deepLink.pendingLogsTab ?? "logs"
+                deepLink.pendingLogsTab = nil
+            }
+            directDestination = Self.destination(for: target)
             deepLink.pendingSettingsTarget = nil
             return
         }

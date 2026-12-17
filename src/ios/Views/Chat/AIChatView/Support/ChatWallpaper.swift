@@ -702,7 +702,7 @@ final class NagramWallpaperHostUIView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         clipsToBounds = true
-        imageView.contentMode = .scaleToFill
+        imageView.contentMode = .scaleAspectFill
         imageView.isUserInteractionEnabled = false
         addSubview(imageView)
         Self.liveHosts.add(self)
@@ -757,11 +757,13 @@ final class NagramWallpaperHostUIView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if let window {
-            imageView.frame = convert(window.bounds, from: window)
-        } else {
-            imageView.frame = bounds
-        }
+        // Keep the wallpaper anchored to this page's own horizontal origin (`x = 0`)
+        // instead of converting `window.bounds`. During UINavigationController push/pop
+        // parallax (`fromView.frame.origin.x = -0.3 * width`), `convert(window.bounds, from: window)`
+        // reads the model-layer offset and pushes `imageView` right, exposing a blank white
+        // strip along the leading edge of the home/chat screen mid-transition.
+        let targetHeight = max(bounds.height, window?.bounds.height ?? bounds.height)
+        imageView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: targetHeight)
         if imageView.image == nil && ChatWallpaperStore.shared.hasActiveWallpaper {
             refreshWallpaper()
         }

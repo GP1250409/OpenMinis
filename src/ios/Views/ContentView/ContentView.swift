@@ -902,7 +902,9 @@ struct ContentView: View {
             AlarmListView()
         }
         .browserAwareSheet(item: $activeToolSheet, isBrowser: { $0 == .browser },
-                           isFullScreen: { $0 == .settings }, interactiveCover: homeSettingsSwipe, interactiveCoverItem: .settings) { sheet in
+                           isFullScreen: { $0 == .settings },
+                           isSlideFromTrailing: { $0 == .settings && SettingsSheet.hasDirectDeepLinkTarget() },
+                           interactiveCover: homeSettingsSwipe, interactiveCoverItem: .settings) { sheet in
             switch sheet {
             case .settings:
                 SettingsSheet(showTerminal: $showTerminal)

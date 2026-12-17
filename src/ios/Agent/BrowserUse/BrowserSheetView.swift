@@ -1520,13 +1520,16 @@ extension View {
         item: Binding<Item?>,
         isBrowser: @escaping (Item) -> Bool,
         isFullScreen: @escaping (Item) -> Bool = { _ in false },
+        isSlideFromTrailing: @escaping @MainActor (Item) -> Bool = { _ in false },
         interactiveCover: NagramCoverSwipeRequest? = nil,
         interactiveCoverItem: Item? = nil,
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> SheetContent
     ) -> some View {
         modifier(BrowserReaderPresentation(item: item, isBrowser: isBrowser,
-                                           isFullScreen: isFullScreen, interactiveCover: interactiveCover,
+                                           isFullScreen: isFullScreen,
+                                           isSlideFromTrailing: isSlideFromTrailing,
+                                           interactiveCover: interactiveCover,
                                            interactiveCoverItem: interactiveCoverItem,
                                            onDismiss: onDismiss, sheetContent: content))
     }
@@ -1551,6 +1554,7 @@ private struct BrowserReaderPresentation<Item: Identifiable, SheetContent: View>
     @Binding var item: Item?
     let isBrowser: (Item) -> Bool
     let isFullScreen: (Item) -> Bool
+    let isSlideFromTrailing: @MainActor (Item) -> Bool
     let interactiveCover: NagramCoverSwipeRequest?
     let interactiveCoverItem: Item?
     let onDismiss: (() -> Void)?
@@ -1603,7 +1607,8 @@ private struct BrowserReaderPresentation<Item: Identifiable, SheetContent: View>
                     sheetContent(item).environment(\.browserReaderPanelLayout, metrics)
                 }
             }
-            .nagramHorizontalSlideCover(item: routeHorizontalFullScreen(), interactiveCover: interactiveCover,
+            .nagramHorizontalSlideCover(item: routeHorizontalFullScreen(), isSlideFromTrailing: isSlideFromTrailing,
+                                         interactiveCover: interactiveCover,
                                          interactiveCoverItem: interactiveCoverItem,
                                          canClaimInteractiveCover: { [source = $item] in source.wrappedValue == nil },
                                          onDismiss: onDismiss) { item in

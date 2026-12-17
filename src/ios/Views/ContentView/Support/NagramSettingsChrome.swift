@@ -4695,10 +4695,12 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
     static let dimMaxAlpha: CGFloat = 0.14
 
     let operation: Operation
+    let fromTrailing: Bool
     var onCompleted: ((_ finished: Bool) -> Void)?
 
-    init(operation: Operation) {
+    init(operation: Operation, fromTrailing: Bool = false) {
         self.operation = operation
+        self.fromTrailing = fromTrailing
         super.init()
     }
 
@@ -4752,17 +4754,21 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                 return
             }
 
-            toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)
+            if fromTrailing {
+                toView.frame = finalToFrame.offsetBy(dx: width, dy: 0)
+            } else {
+                toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)
+            }
             toView.layoutIfNeeded()
             toView.layer.shadowColor = UIColor.black.cgColor
             toView.layer.shadowOpacity = 0.16
             toView.layer.shadowRadius = 12.0
-            toView.layer.shadowOffset = CGSize(width: 4.0, height: 0.0)
+            toView.layer.shadowOffset = CGSize(width: fromTrailing ? -4.0 : 4.0, height: 0.0)
             toView.layer.shadowPath = UIBezierPath(rect: toView.bounds).cgPath
 
             let animations = {
                 toView.frame = finalToFrame
-                fromView?.frame = initialFromFrame.offsetBy(dx: width * Self.parallaxFraction, dy: 0)
+                fromView?.frame = initialFromFrame.offsetBy(dx: (self.fromTrailing ? -width : width) * Self.parallaxFraction, dy: 0)
                 dimView.alpha = Self.dimMaxAlpha
             }
             let completion: (Bool) -> Void = { _ in
@@ -4802,9 +4808,13 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             dimView.isUserInteractionEnabled = false
 
             if let toView {
-                toView.frame = reduceMotion
-                    ? finalToFrame
-                    : finalToFrame.offsetBy(dx: -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction, dy: 0)
+                if reduceMotion {
+                    toView.frame = finalToFrame
+                } else if fromTrailing {
+                    toView.frame = finalToFrame.offsetBy(dx: -width * Self.parallaxFraction, dy: 0)
+                } else {
+                    toView.frame = finalToFrame.offsetBy(dx: -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction, dy: 0)
+                }
                 container.insertSubview(toView, belowSubview: fromView)
                 container.insertSubview(dimView, aboveSubview: toView)
             } else {
@@ -4835,11 +4845,18 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             fromView.layer.shadowColor = UIColor.black.cgColor
             fromView.layer.shadowOpacity = 0.16
             fromView.layer.shadowRadius = 12.0
-            fromView.layer.shadowOffset = CGSize(width: -NagramSettingsDismissDirection.offset(4.0), height: 0.0)
+            fromView.layer.shadowOffset = CGSize(
+                width: fromTrailing ? -4.0 : -NagramSettingsDismissDirection.offset(4.0),
+                height: 0.0
+            )
             fromView.layer.shadowPath = UIBezierPath(rect: fromView.bounds).cgPath
 
             let animations = {
-                fromView.frame = initialFromFrame.offsetBy(dx: NagramSettingsDismissDirection.offset(width), dy: 0)
+                if self.fromTrailing {
+                    fromView.frame = initialFromFrame.offsetBy(dx: width, dy: 0)
+                } else {
+                    fromView.frame = initialFromFrame.offsetBy(dx: NagramSettingsDismissDirection.offset(width), dy: 0)
+                }
                 toView?.frame = finalToFrame
                 dimView.alpha = 0.0
             }
@@ -4930,6 +4947,7 @@ private final class NagramSettingsDismissInteraction: ChatSwipeBackDriver {
 /// dismiss gesture on the Settings root page (`nav.viewControllers.count <= 1`).
 @MainActor
 final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerTransitioningDelegate, UIGestureRecognizerDelegate {
+    let fromTrailing: Bool
     private var activeInteraction: NagramSettingsDismissInteraction?
     private weak var presentedVC: UIViewController?
     private weak var panGesture: UIPanGestureRecognizer?
@@ -4937,6 +4955,22 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     var onDidDismiss: (() -> Void)?
     var presentationDrag: NagramCoverSwipeDrag?
     var onPresentationEnded: ((Bool) -> Void)?
+
+    init(fromTrailing: Bool = false) {
+        self.fromTrailing = fromTrailing
+        super.init()
+    }
+
+    private func usesEdgePan(startX: CGFloat, width: CGFloat) -> Bool {
+        if fromTrailing {
+            return startX <= 24.0
+        }
+        return NagramSettingsDismissDirection.usesEdgePan(startX: startX, width: width)
+    }
+
+    private func dismissDelta(_ x: CGFloat) -> CGFloat {
+        fromTrailing ? x : NagramSettingsDismissDirection.offset(x)
+    }
 
     func attach(to viewController: UIViewController) {
         detach()
@@ -4953,7 +4987,11 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
             content.maximumNumberOfTouches = 1
             content.delegate = self
             content.delaysTouchesBegan = false
-            content.followsLeftwardIntent = true
+            if fromTrailing {
+                content.followsLeftwardIntent = false
+            } else {
+                content.followsLeftwardIntent = true
+            }
             content.vetoProvider = { [weak self] point in self?.contentVeto(point) ?? .noWindow }
             viewController.view.addGestureRecognizer(content)
             contentPan = content
@@ -4966,7 +5004,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
               vc.transitionCoordinator == nil, Self.canBeginRootDismiss(in: vc),
               nagramFindFirstNavigationController(in: vc)?.topViewController?.navigationItem.searchController?.isActive != true else { return .excludedHit }
         guard view.effectiveUserInterfaceLayoutDirection != .rightToLeft else { return .rightToLeft }
-        if NagramSettingsDismissDirection.usesEdgePan(startX: point.x, width: view.bounds.width) { return .systemEdgeZone }
+        if usesEdgePan(startX: point.x, width: view.bounds.width) { return .systemEdgeZone }
         return Self.isTouchInsideHorizontalControl(view.hitTest(point, with: nil), stoppingAt: view)
             ? .excludedHit : .none
     }
@@ -5030,9 +5068,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
         if contentPan != nil, !UIAccessibility.isReduceMotionEnabled,
            view.effectiveUserInterfaceLayoutDirection != .rightToLeft,
-           !NagramSettingsDismissDirection.usesEdgePan(startX: start.x, width: view.bounds.width) { return false }
+           !usesEdgePan(startX: start.x, width: view.bounds.width) { return false }
         let vel = pan.velocity(in: view)
-        guard NagramSettingsDismissDirection.offset(vel.x) > abs(vel.y) * 1.25 else { return false }
+        guard dismissDelta(vel.x) > abs(vel.y) * 1.25 else { return false }
         let hit = view.hitTest(start, with: nil)
         if Self.isTouchInsideHorizontalControl(hit, stoppingAt: view) {
             return false
@@ -5062,6 +5100,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
               Self.canBeginRootDismiss(in: vc) else {
             return false
         }
+        if fromTrailing {
+            return pan.location(in: view).x <= 48.0
+        }
         return view.bounds.width - pan.location(in: view).x <= 48.0
     }
 
@@ -5077,9 +5118,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         let width = max(1.0, view.bounds.width)
         let content = pan as? ChatSwipeBackPanRecognizer
         let coordinateView: UIView = view.window ?? view
-        let tx = NagramSettingsDismissDirection.offset(content?.rawTranslation.x ?? pan.translation(in: coordinateView).x)
+        let tx = dismissDelta(content?.rawTranslation.x ?? pan.translation(in: coordinateView).x)
         let progress = ChatSwipeBackPolicy.progress(translationX: tx, width: width)
-        let vx = NagramSettingsDismissDirection.offset(content?.motion.velocity ?? pan.velocity(in: coordinateView).x)
+        let vx = dismissDelta(content?.motion.velocity ?? pan.velocity(in: coordinateView).x)
 
         switch pan.state {
         case .began:
@@ -5115,7 +5156,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         presenting: UIViewController,
         source: UIViewController
     ) -> UIViewControllerAnimatedTransitioning? {
-        let animator = NagramHorizontalSlideAnimator(operation: .present)
+        let animator = NagramHorizontalSlideAnimator(operation: .present, fromTrailing: fromTrailing)
         if let drag = presentationDrag {
             animator.onCompleted = { [weak self, weak drag] finished in
                 drag?.driver.stopPageSpring()
@@ -5135,7 +5176,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     func animationController(
         forDismissed dismissed: UIViewController
     ) -> UIViewControllerAnimatedTransitioning? {
-        let animator = NagramHorizontalSlideAnimator(operation: .dismiss)
+        let animator = NagramHorizontalSlideAnimator(operation: .dismiss, fromTrailing: fromTrailing)
         let interaction = activeInteraction
         animator.onCompleted = { [weak self, weak interaction] finished in
             guard let self else { return }
@@ -5209,13 +5250,15 @@ extension View {
     /// presented navigation stack's root page.
     func nagramHorizontalSlideCover<Item: Identifiable, CoverContent: View>(
         item: Binding<Item?>,
+        isSlideFromTrailing: @escaping @MainActor (Item) -> Bool = { _ in false },
         interactiveCover: NagramCoverSwipeRequest? = nil,
         interactiveCoverItem: Item? = nil,
         canClaimInteractiveCover: @escaping () -> Bool = { true },
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> CoverContent
     ) -> some View {
-        modifier(NagramHorizontalSlideCoverModifier(item: item, interactiveCover: interactiveCover,
+        modifier(NagramHorizontalSlideCoverModifier(item: item, isSlideFromTrailing: isSlideFromTrailing,
+            interactiveCover: interactiveCover,
             interactiveCoverItem: interactiveCoverItem, canClaimInteractiveCover: canClaimInteractiveCover,
             onDismiss: onDismiss, coverContent: content))
     }
@@ -5223,6 +5266,7 @@ extension View {
 
 private struct NagramHorizontalSlideCoverModifier<Item: Identifiable, CoverContent: View>: ViewModifier {
     @Binding var item: Item?
+    let isSlideFromTrailing: @MainActor (Item) -> Bool
     let interactiveCover: NagramCoverSwipeRequest?
     let interactiveCoverItem: Item?
     let canClaimInteractiveCover: () -> Bool
@@ -5238,6 +5282,7 @@ private struct NagramHorizontalSlideCoverModifier<Item: Identifiable, CoverConte
         content.background(
             NagramHorizontalCoverBridge(
                 item: $item,
+                isSlideFromTrailing: isSlideFromTrailing,
                 interactiveCover: interactiveCover,
                 interactiveCoverItem: interactiveCoverItem,
                 canClaimInteractiveCover: canClaimInteractiveCover,
@@ -5263,6 +5308,7 @@ private struct NagramHorizontalSlideCoverModifier<Item: Identifiable, CoverConte
 
 private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewControllerRepresentable {
     @Binding var item: Item?
+    let isSlideFromTrailing: @MainActor (Item) -> Bool
     let interactiveCover: NagramCoverSwipeRequest?
     let interactiveCoverItem: Item?
     let canClaimInteractiveCover: () -> Bool
@@ -5281,6 +5327,7 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
     @MainActor
     final class Coordinator {
         var itemBinding: Binding<Item?>
+        var isSlideFromTrailing: @MainActor (Item) -> Bool = { _ in false }
         var onDismiss: (() -> Void)?
         var buildRootView: (Item) -> AnyView
         weak var hostVC: HostViewController?
@@ -5359,7 +5406,8 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
         private func present(_ item: Item, from presenter: UIViewController, drag: NagramCoverSwipeDrag?) {
             let hc = UIHostingController(rootView: buildRootView(item))
             hc.view.backgroundColor = NagramOpticsThemeBridge.groupedPageBackground()
-            let delegate = NagramHorizontalSlideTransitionDelegate()
+            let slideFromTrailing = (drag == nil) && isSlideFromTrailing(item)
+            let delegate = NagramHorizontalSlideTransitionDelegate(fromTrailing: slideFromTrailing)
             delegate.onDidDismiss = { [weak self, weak hc] in
                 guard let self, let hc, self.presentedHC === hc else { return }
                 self.cleanupPresented()
@@ -5440,7 +5488,9 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(item: $item, onDismiss: onDismiss, buildRootView: buildRootView)
+        let coord = Coordinator(item: $item, onDismiss: onDismiss, buildRootView: buildRootView)
+        coord.isSlideFromTrailing = isSlideFromTrailing
+        return coord
     }
 
     func makeUIViewController(context: Context) -> HostViewController {
@@ -5456,6 +5506,7 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
 
     func updateUIViewController(_ uiViewController: HostViewController, context: Context) {
         context.coordinator.itemBinding = $item
+        context.coordinator.isSlideFromTrailing = isSlideFromTrailing
         context.coordinator.onDismiss = onDismiss
         context.coordinator.buildRootView = buildRootView
         context.coordinator.hostVC = uiViewController

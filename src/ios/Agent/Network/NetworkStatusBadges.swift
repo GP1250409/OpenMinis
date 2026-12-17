@@ -147,7 +147,7 @@ struct NetworkStatusBadges: View {
     /// A long proxy name is cut here rather than widening the pill row.
     private static let maxNameWidth: CGFloat = 80
 
-    private struct Pill: Identifiable {
+    fileprivate struct Pill: Identifiable {
         let id: String
         let name: String
         let symbol: String
@@ -157,7 +157,7 @@ struct NetworkStatusBadges: View {
     }
 
     var body: some View {
-        let pills = self.pills
+        let pills = Self.activePills(hub: hub, alerts: alerts, monitor: monitor)
         if !pills.isEmpty {
             // The iPad sidebar column (340 pt) leaves the title only the
             // space between the gear and the trailing buttons, too little for
@@ -208,21 +208,26 @@ struct NetworkStatusBadges: View {
     /// At most two pills, so both names stay readable in the sidebar column
     /// (340 pt on iPad): Tailscale, and one for proxies. A single proxy is
     /// named; several share a "Proxies ×N" pill showing the worst state.
-    private var pills: [Pill] {
+    @MainActor
+    fileprivate static func activePills(
+        hub: NetworkHub,
+        alerts: NetworkAlertCenter,
+        monitor: NetworkStatusMonitor
+    ) -> [Pill] {
         let s = hub.settings
         guard s.routingEnabled else { return [] }
         var out: [Pill] = []
         if s.wantsNode {
-            let (state, color) = tailscaleState
+            let (state, color) = tailscaleState(hub: hub, alerts: alerts)
             out.append(Pill(id: "tailscale", name: "Tailscale", symbol: "point.3.connected.trianglepath.dotted", state: state, color: color, target: .tailscale))
         }
         let proxies = NetworkStatusMonitor.proxiesInUse(s)
         if proxies.count == 1, let proxy = proxies.first {
-            let (state, color) = proxyLevel(proxy.id).display
+            let (state, color) = proxyLevel(proxy.id, alerts: alerts, monitor: monitor).display
             out.append(Pill(id: "proxy", name: proxy.displayName, symbol: "arrow.triangle.branch", state: state, color: color,
                             target: .proxyDetail(proxyId: proxy.id)))
         } else if proxies.count > 1 {
-            let worst = proxies.map { proxyLevel($0.id) }.max() ?? .checking
+            let worst = proxies.map { proxyLevel($0.id, alerts: alerts, monitor: monitor) }.max() ?? .checking
             let (state, color) = worst.display
             out.append(Pill(id: "proxy", name: AppLocalized("Proxies") + " ×\(proxies.count)",
                             symbol: "arrow.triangle.branch", state: state,
@@ -232,7 +237,8 @@ struct NetworkStatusBadges: View {
     }
 
     /// Same reading of the node as the status row in Settings > Network.
-    private var tailscaleState: (LocalizedStringKey, Color) {
+    @MainActor
+    private static func tailscaleState(hub: NetworkHub, alerts: NetworkAlertCenter) -> (LocalizedStringKey, Color) {
         let st = hub.tailscale
         if hub.isApplying && !st.running { return ("Connecting…", .secondary) }
         if st.isLoggedIn {
@@ -263,7 +269,12 @@ struct NetworkStatusBadges: View {
         }
     }
 
-    private func proxyLevel(_ id: String) -> ProxyLevel {
+    @MainActor
+    private static func proxyLevel(
+        _ id: String,
+        alerts: NetworkAlertCenter,
+        monitor: NetworkStatusMonitor
+    ) -> ProxyLevel {
         // Real traffic failing beats an older successful probe; the alert
         // clears itself once the proxy recovers.
         if alerts.failing[.proxy(id: id)] != nil { return .unavailable }
@@ -271,6 +282,48 @@ struct NetworkStatusBadges: View {
         case .available: return .available
         case .unavailable: return .unavailable
         case .checking, nil: return .checking
+        }
+    }
+}
+
+/// Compact icon-only micro-capsules for the Home Recent/Pinned navigation bar
+/// capsule header line (Option A1). Observes the same live network stores as
+/// `NetworkStatusBadges` so Tailscale and proxy health stay visible even when
+/// the capsule replaces the default title + pill stack. Pure status display
+/// (`allowsHitTesting(false)`) so capsule tap/long-press/swipe gestures stay
+/// completely uncontested.
+struct NetworkStatusCompactIcons: View {
+    var isCompact: Bool = false
+    @ObservedObject private var hub = NetworkHub.shared
+    @ObservedObject private var alerts = NetworkAlertCenter.shared
+    @ObservedObject private var monitor = NetworkStatusMonitor.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let pills = NetworkStatusBadges.activePills(hub: hub, alerts: alerts, monitor: monitor)
+        if !pills.isEmpty {
+            HStack(spacing: isCompact ? 3 : 3.5) {
+                ForEach(pills) { pill in
+                    Image(systemName: pill.symbol)
+                        .font(.system(size: isCompact ? 8.0 : 8.5, weight: .semibold))
+                        .foregroundStyle(pill.color)
+                        .padding(.horizontal, isCompact ? 4.0 : 4.5)
+                        .frame(height: isCompact ? 12.5 : 13.5)
+                        .background(
+                            Capsule().fill(pill.color.opacity(colorScheme == .dark ? 0.22 : 0.14))
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(
+                                pill.color.opacity(colorScheme == .dark ? 0.34 : 0.24),
+                                lineWidth: 0.5
+                            )
+                        )
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: pill.name + ", ") + Text(pill.state))
+                }
+            }
+            .fixedSize()
+            .allowsHitTesting(false)
         }
     }
 }

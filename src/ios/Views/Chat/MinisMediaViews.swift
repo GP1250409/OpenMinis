@@ -464,11 +464,16 @@ struct AsyncImageTile: View {
             onTap()
         } label: {
             if let img = thumbnail {
-                Image(uiImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
+                Color.clear
                     .frame(width: tileSize, height: tileSize)
+                    .overlay {
+                        Image(uiImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .allowsHitTesting(false)
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
                             .strokeBorder(ChatColors.primaryText.opacity(0.15), lineWidth: 0.5)
@@ -478,6 +483,7 @@ struct AsyncImageTile: View {
                 attachmentPlaceholderTile(icon: "photo", size: tileSize)
             }
         }
+        .contentShape(RoundedRectangle(cornerRadius: 8))
         .buttonStyle(.plain)
         // Fingerprint id (path + size + mtime) so an in-place rewrite of
         // the underlying minis:// file invalidates the displayed
@@ -522,11 +528,16 @@ struct AsyncVideoTile: View {
         } label: {
             ZStack(alignment: .bottomLeading) {
                 if let img = thumbnail {
-                    Image(uiImage: img)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                    Color.clear
                         .frame(width: tileSize, height: tileSize)
+                        .overlay {
+                            Image(uiImage: img)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .allowsHitTesting(false)
+                        }
                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .contentShape(RoundedRectangle(cornerRadius: 8))
                         .overlay(
                             RoundedRectangle(cornerRadius: 8)
                                 .strokeBorder(ChatColors.primaryText.opacity(0.15), lineWidth: 0.5)
@@ -545,6 +556,7 @@ struct AsyncVideoTile: View {
                     .padding(4)
             }
         }
+        .contentShape(RoundedRectangle(cornerRadius: 8))
         .buttonStyle(.plain)
         // Fingerprint id (path + size + mtime) so an in-place rewrite of
         // the underlying minis:// file invalidates the displayed
@@ -595,11 +607,16 @@ struct AsyncCacheURLImageTile: View {
     var body: some View {
         Group {
             if let img = thumbnail {
-                Image(uiImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
+                Color.clear
                     .frame(width: tileSize, height: tileSize)
+                    .overlay {
+                        Image(uiImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .allowsHitTesting(false)
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
             } else {
                 attachmentPlaceholderTile(icon: "photo", size: tileSize)
             }
