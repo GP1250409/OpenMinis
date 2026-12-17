@@ -292,16 +292,20 @@ private struct ActiveTopSearchFieldSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: .capsule)
-        } else if liquidGlassEnabled {
-            content.modifier(
-                LiquidGlassSurface(
-                    shape: Capsule(),
-                    style: .navBarButton,
-                    showsShadow: colorScheme != .light
-                )
-            )
         } else {
-            content.background(idleFillColor, in: Capsule(style: .circular))
+            content.background {
+                if liquidGlassEnabled {
+                    Color.clear.modifier(
+                        LiquidGlassSurface(
+                            shape: Capsule(),
+                            style: .navBarButton,
+                            showsShadow: colorScheme != .light
+                        )
+                    )
+                } else {
+                    Capsule(style: .circular).fill(idleFillColor)
+                }
+            }
         }
     }
 }
@@ -357,20 +361,22 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
                 .toolbar(navBarVisibility, for: .navigationBar)
                 .toolbar { items }
                 .overlay { topChromeFade }
-        } else if liquidGlassEnabled {
+        } else {
+            // Keep ONE identity-stable view/toolbar branch on iOS 16–25 across
+            // `liquidGlassEnabled` toggles. Branching `content` + `.toolbar` into
+            // separate `if/else` arms destroys and rebuilds Home's navigation bar
+            // items while Home is detached behind full-screen Settings, causing
+            // iOS 16 SwiftUI SIGSEGV (`far=0x70`/`pc=0`) when Home re-enters the window.
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(navBarVisibility, for: .navigationBar)
-                .toolbarBackground(.hidden, for: .navigationBar)
+                .toolbarBackground(liquidGlassEnabled ? .hidden : .automatic, for: .navigationBar)
                 .toolbar { items }
                 .overlay {
-                    if !nativeFeather { topChromeFade }
+                    if liquidGlassEnabled {
+                        if !nativeFeather { topChromeFade }
+                    }
                 }
-        } else {
-            content
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar(navBarVisibility, for: .navigationBar)
-                .toolbar { items }
         }
     }
 

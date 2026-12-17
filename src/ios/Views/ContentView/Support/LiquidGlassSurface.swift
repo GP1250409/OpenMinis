@@ -689,10 +689,12 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
     let icon: Icon
     var leading: Bool = false
     var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+    var showsGlass: Bool = true
     var suppressesShadowInLightMode: Bool = true
     var usesWallpaperTint: Bool = false
     var accessibilityId: String? = nil
     var accessibilityText: String? = nil
+    var nativeMenu: (() -> UIMenu)? = nil
     let onTap: (UIView) -> Void
 
     final class CapsuleButton: UIButton {
@@ -703,7 +705,19 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
         var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
         var leading: Bool = false
+        private var showsGlass: Bool = true
+        private var hasNativeMenu: Bool = false
         var onTap: ((UIView) -> Void)?
+
+        override var isHighlighted: Bool {
+            didSet {
+                if !showsGlass {
+                    iconView.alpha = isHighlighted ? 0.35 : 1.0
+                } else if iconView.alpha != 1.0 {
+                    iconView.alpha = 1.0
+                }
+            }
+        }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -768,10 +782,12 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
             icon: Icon,
             leading: Bool,
             diameter: CGFloat,
+            showsGlass: Bool,
             suppressesShadowInLightMode: Bool,
             usesWallpaperTint: Bool,
             accessibilityId: String?,
             accessibilityText: String?,
+            nativeMenu: (() -> UIMenu)?,
             onTap: @escaping (UIView) -> Void
         ) {
             if abs(self.diameter - diameter) > 0.25 {
@@ -779,8 +795,25 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
                 invalidateIntrinsicContentSize()
             }
             self.leading = leading
+            self.showsGlass = showsGlass
+            glassView.isHidden = !showsGlass
             glassView.suppressesShadowInLightMode = suppressesShadowInLightMode
             glassView.usesWallpaperTint = usesWallpaperTint
+            highlightRecognizer?.isEnabled = showsGlass
+            if showsGlass {
+                iconView.alpha = 1.0
+                hasNativeMenu = false
+                showsMenuAsPrimaryAction = false
+                menu = nil
+            } else if let nativeMenu {
+                menu = nativeMenu()
+                showsMenuAsPrimaryAction = true
+                hasNativeMenu = true
+            } else {
+                hasNativeMenu = false
+                showsMenuAsPrimaryAction = false
+                menu = nil
+            }
             switch icon {
             case .symbol(let name, let pointSize, let weight):
                 let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
@@ -796,8 +829,14 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         }
 
         private func applyThemeColors() {
-            iconView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
-            glassView.applyColors()
+            if showsGlass {
+                iconView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+                glassView.applyColors()
+            } else {
+                iconView.tintColor = NagramOpticsThemeBridge.isCustomThemeActive()
+                    ? NagramOpticsThemeBridge.controlTintColor()
+                    : nil
+            }
         }
 
         private func unclipNavBarAncestors() {
@@ -844,6 +883,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         }
 
         @objc private func handleTap() {
+            guard !hasNativeMenu else { return }
             onTap?(self)
         }
     }
@@ -855,10 +895,12 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
             icon: icon,
             leading: leading,
             diameter: diameter,
+            showsGlass: showsGlass,
             suppressesShadowInLightMode: suppressesShadowInLightMode,
             usesWallpaperTint: usesWallpaperTint,
             accessibilityId: accessibilityId,
             accessibilityText: accessibilityText,
+            nativeMenu: nativeMenu,
             onTap: onTap
         )
         return button
@@ -869,10 +911,12 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
             icon: icon,
             leading: leading,
             diameter: diameter,
+            showsGlass: showsGlass,
             suppressesShadowInLightMode: suppressesShadowInLightMode,
             usesWallpaperTint: usesWallpaperTint,
             accessibilityId: accessibilityId,
             accessibilityText: accessibilityText,
+            nativeMenu: nativeMenu,
             onTap: onTap
         )
     }

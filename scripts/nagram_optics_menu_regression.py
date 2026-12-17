@@ -1167,6 +1167,18 @@ def check_wiring_contracts():
          and 'initialFromFrame.offsetBy(' not in settings_chrome
          and 'toView.layoutIfNeeded()' not in settings_chrome,
          'ToolLiveSheet removes bottom status/page capsules while keeping pager buttons, non-glass Home Settings gear uses native bar size/tint matching trailing icon, and NagramHorizontalSlideAnimator animates via transform without mid-transition frame/layoutIfNeeded SwiftUI SIGSEGV'),
+        # 61. Identity-stable Home navigation bar, toolbar buttons, touch effect, and FAB surfaces across off-window Liquid Glass toggles (fixes iOS 16.6 SIGSEGV during Settings dismiss insertSubview:belowSubview:)
+        ('.toolbarBackground(liquidGlassEnabled ? .hidden : .automatic, for: .navigationBar)' in sidebar_chrome
+         and 'var showsGlass: Bool = true' in surface
+         and 'var nativeMenu: (() -> UIMenu)? = nil' in surface
+         and 'guard !hasNativeMenu else { return }' in surface
+         and 'showsGlass: liquidGlassEnabled' in sidebar_toolbar
+         and 'pointSize: liquidGlassEnabled ? 19.5 : 16.5' in sidebar_toolbar
+         and 'makeNativeUIMenu(from: buildSections())' in sidebar_toolbar
+         and 'NagramTouchEffectModifier(pressedScale: pressedScale, sizeIncrease: sizeIncrease, enabled: enabled)' in optics
+         and 'let showLegacyGlass = !reduceTransparency && liquidGlassEnabled' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
+         and '.nagramTouchEffect(enabled: liquidGlassEnabled)' in fab,
+         'Home navigation chrome, toolbar icon buttons, Recent/Pinned capsule, nagramTouchEffect, and FAB surfaces update in-place without structural if/else view teardown when Liquid Glass is toggled while Home is detached behind full-screen Settings'),
     ]
 
     for ok, msg in checks:

@@ -538,10 +538,10 @@ extension ContentView {
     }
 }
 
-/// Reactive wrapper so toggling `liquidGlassLegacyEnabled` in Settings immediately
-/// switches the sidebar Settings button between pure UIKit `NagramNavBarIconCapsuleButton`
-/// (matching `NagramSettingsBackCapsuleButton` / `NagramChatBackCapsuleButton` press swell)
-/// and standard SwiftUI `Button`.
+/// Reactive wrapper so toggling `liquidGlassLegacyEnabled` in Settings updates
+/// the sidebar Settings button in-place on iOS 16–25 using ONE identity-stable
+/// `NagramNavBarIconCapsuleButton` (preventing off-window `UINavigationBar`
+/// `UIViewRepresentable` teardown/rebuild crashes on Settings dismiss).
 private struct SidebarSettingsCapsuleButton: View {
     let onTap: () -> Void
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
@@ -557,11 +557,16 @@ private struct SidebarSettingsCapsuleButton: View {
             Button(action: onTap) {
                 Image(systemName: "gear")
             }
-        } else if liquidGlassEnabled {
+        } else {
             NagramNavBarIconCapsuleButton(
-                icon: .symbol(name: "gear", pointSize: 19.5, weight: .medium),
+                icon: .symbol(
+                    name: "gear",
+                    pointSize: liquidGlassEnabled ? 19.5 : 16.5,
+                    weight: liquidGlassEnabled ? .medium : .regular
+                ),
                 leading: true,
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                showsGlass: liquidGlassEnabled,
                 suppressesShadowInLightMode: true,
                 usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
                 accessibilityId: "home.nav.settings",
@@ -572,10 +577,6 @@ private struct SidebarSettingsCapsuleButton: View {
                 width: LiquidGlassNavBarMetrics.navSlotDiameter,
                 height: LiquidGlassNavBarMetrics.navSlotDiameter
             )
-        } else {
-            Button(action: onTap) {
-                Image(systemName: "gear")
-            }
         }
     }
 }
@@ -596,31 +597,29 @@ private struct SidebarAlarmCapsuleButton: View {
                 Image(systemName: "alarm")
                     .font(.system(size: 15, weight: .medium))
             }
-        } else if liquidGlassEnabled {
+        } else {
             NagramNavBarIconCapsuleButton(
                 icon: .symbol(name: "alarm", pointSize: 15, weight: .medium),
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                showsGlass: liquidGlassEnabled,
                 suppressesShadowInLightMode: true,
                 usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
                 accessibilityId: "home.nav.alarms",
+                accessibilityText: AppLocalized("Alarms"),
                 onTap: { _ in onTap() }
             )
             .frame(
                 width: LiquidGlassNavBarMetrics.navSlotDiameter,
                 height: LiquidGlassNavBarMetrics.navSlotDiameter
             )
-        } else {
-            Button(action: onTap) {
-                Image(systemName: "alarm")
-                    .font(.system(size: 15, weight: .medium))
-            }
         }
     }
 }
 
-/// Reactive wrapper so toggling `liquidGlassLegacyEnabled` in Settings immediately
-/// switches the sidebar tools button between pure UIKit `NagramNavBarIconCapsuleButton`
-/// (`LiquidGlassPopoverMenu`) and native `Menu`.
+/// Reactive wrapper so toggling `liquidGlassLegacyEnabled` in Settings updates
+/// the sidebar tools button in-place on iOS 16–25 using ONE identity-stable
+/// `NagramNavBarIconCapsuleButton` (`LiquidGlassPopoverMenu` when glass is ON,
+/// native `UIMenu` when glass is OFF).
 private struct SidebarToolsMenuButton<NativeMenu: View>: View {
     let icon: UIImage
     let buildSections: () -> [LiquidGlassMenuSection]
@@ -630,19 +629,43 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
     @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
 
+    private static func makeNativeUIMenu(from sections: [LiquidGlassMenuSection]) -> UIMenu {
+        let sectionMenus: [UIMenuElement] = sections.map { section in
+            let actions: [UIMenuElement] = section.items.map { item in
+                let image: UIImage? = item.uiImage ?? item.systemImage.flatMap { UIImage(systemName: $0) }
+                var attributes: UIMenuElement.Attributes = []
+                if item.isDestructive { attributes.insert(.destructive) }
+                if item.isDisabled { attributes.insert(.disabled) }
+                return UIAction(
+                    title: item.title,
+                    image: image,
+                    attributes: attributes,
+                    state: item.isSelected ? .on : .off
+                ) { _ in
+                    item.action?()
+                }
+            }
+            return UIMenu(title: section.headerTitle ?? "", options: .displayInline, children: actions)
+        }
+        return UIMenu(children: sectionMenus)
+    }
+
     var body: some View {
         let _ = compact40ptEnabled
         let _ = wallpaperId
         let _ = homeWallpaperEnabled
         if #available(iOS 26.0, *) {
             nativeMenu()
-        } else if liquidGlassEnabled {
+        } else {
             NagramNavBarIconCapsuleButton(
                 icon: .templateImage(icon),
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
+                showsGlass: liquidGlassEnabled,
                 suppressesShadowInLightMode: true,
                 usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
                 accessibilityId: "home.nav.tools",
+                accessibilityText: AppLocalized("Tools"),
+                nativeMenu: { Self.makeNativeUIMenu(from: buildSections()) },
                 onTap: { anchorButton in
                     LiquidGlassPopoverMenu.present(
                         sections: buildSections(),
@@ -655,8 +678,6 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
                 height: LiquidGlassNavBarMetrics.navSlotDiameter
             )
             .accessibilityIdentifier("home.nav.tools")
-        } else {
-            nativeMenu()
         }
     }
 }

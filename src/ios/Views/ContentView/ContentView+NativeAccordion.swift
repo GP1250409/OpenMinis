@@ -143,14 +143,10 @@ private struct StickySectionLabelBackdrop: View {
 
     var body: some View {
         let _ = colorScheme
-        if usesTransparentStickyLabel {
-            Color.clear
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        } else {
-            (appTheme.isDefault ? Color(NagramOpticsThemeBridge.fallbackPageBackground()) : appTheme.pageBg)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        (usesTransparentStickyLabel
+            ? Color.clear
+            : (appTheme.isDefault ? Color(NagramOpticsThemeBridge.fallbackPageBackground()) : appTheme.pageBg))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

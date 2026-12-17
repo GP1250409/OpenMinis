@@ -1291,31 +1291,49 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = Capsule(style: .continuous)
         let usesHomeWallpaper = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
-        if !reduceTransparency {
-            if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *) {
+            if !reduceTransparency {
                 if usesHomeWallpaper,
                    let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
                     content.glassEffect(.regular.tint(Color(tint).opacity(0.55)), in: shape)
                 } else {
                     content.glassEffect(.regular, in: shape)
                 }
-            } else if liquidGlassEnabled {
-                content.background {
-                    // Match leading/trailing Home top navigation bar capsules
-                    // (`SidebarSettingsCapsuleButton` / `SidebarToolsMenuButton`):
-                    // identical glass tint, rim, and light-mode shadow policy.
-                    NagramGlassSwiftUIBackdrop(
-                        cornerMode: .capsule,
-                        showsShadow: colorScheme != .light,
-                        usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper()
-                    )
-                    .allowsHitTesting(false)
-                }
             } else {
                 fallbackSurface(content: content, shape: shape)
             }
         } else {
-            fallbackSurface(content: content, shape: shape)
+            let showLegacyGlass = !reduceTransparency && liquidGlassEnabled
+            let wallpaperFill = usesHomeWallpaper
+                ? NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark)
+                : nil
+            let fill = wallpaperFill.map { Color($0.withAlphaComponent(1)) }
+                ?? (appTheme.isDefault ? Color(UIColor.secondarySystemBackground) : appTheme.groupedCardBg)
+            // Keep `content` identity-stable inside `ToolbarItem(placement: .principal)`
+            // so toggling `liquidGlassEnabled` while Home is off-window never tears
+            // down `NagramNavigationStripeView` or `BarCentreLayout`'s child graph.
+            content
+                .background {
+                    if showLegacyGlass {
+                        // Match leading/trailing Home top navigation bar capsules
+                        // (`SidebarSettingsCapsuleButton` / `SidebarToolsMenuButton`):
+                        // identical glass tint, rim, and light-mode shadow policy.
+                        NagramGlassSwiftUIBackdrop(
+                            cornerMode: .capsule,
+                            showsShadow: colorScheme != .light,
+                            usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper()
+                        )
+                        .allowsHitTesting(false)
+                    } else {
+                        shape.fill(fill)
+                    }
+                }
+                .overlay {
+                    if !showLegacyGlass {
+                        shape.strokeBorder(appTheme.separator.opacity(0.6), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    }
+                }
         }
     }
 

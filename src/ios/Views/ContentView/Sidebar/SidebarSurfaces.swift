@@ -150,15 +150,18 @@ struct SearchBarSurface: ViewModifier {
             // No .clipShape needed — glassEffect(in:) already clips to the
             // capsule, and no .shadow: the material carries its own.
             content.glassEffect(.regular, in: .capsule)
-        } else if liquidGlassEnabled {
-            content
-                .clipShape(Capsule())
-                .modifier(LiquidGlassSurface(shape: Capsule(), style: .composer))
         } else {
             content
-                .background(appTheme.secondaryBg)
                 .clipShape(Capsule())
-                .shadow(color: .black.opacity(0.1), radius: 6, x: 0, y: 2)
+                .background {
+                    if liquidGlassEnabled {
+                        Color.clear.modifier(LiquidGlassSurface(shape: Capsule(), style: .composer))
+                    } else {
+                        Capsule()
+                            .fill(appTheme.secondaryBg)
+                            .shadow(color: .black.opacity(0.1), radius: 6, x: 0, y: 2)
+                    }
+                }
         }
     }
 }

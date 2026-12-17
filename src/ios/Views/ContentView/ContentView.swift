@@ -1532,12 +1532,16 @@ private struct ExportHUDCardSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: shape)
-        } else if liquidGlassEnabled {
+        } else {
             content
                 .clipShape(shape)
-                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 16))
-        } else {
-            content.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .background {
+                    if liquidGlassEnabled {
+                        Color.clear.modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 16))
+                    } else {
+                        shape.fill(.ultraThinMaterial)
+                    }
+                }
         }
     }
 }

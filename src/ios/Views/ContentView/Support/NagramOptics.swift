@@ -1838,11 +1838,13 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
     let state: NagramSwiftUITouchEffectState
     let pressedScale: CGFloat?
     let sizeIncrease: CGFloat
+    let enabled: Bool
 
     final class ProbeView: UIView {
         weak var state: NagramSwiftUITouchEffectState?
         var pressedScale: CGFloat?
         var sizeIncrease: CGFloat = NagramTouchPhysics.defaultSizeIncrease
+        var isEffectEnabled: Bool = true
         private weak var attachedHost: UIView?
         private weak var attachedDirectTarget: UIView?
         private weak var cachedGlassView: NagramGlassUIView?
@@ -1852,7 +1854,7 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil {
+            if window != nil && isEffectEnabled {
                 attachIfNeeded()
             } else {
                 detach()
@@ -1861,7 +1863,7 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            if window != nil {
+            if window != nil && isEffectEnabled {
                 if attachedHost == nil || (!attachedAsDirectCoreAnimation && bounds.width > 1.0) {
                     attachIfNeeded()
                 } else if let directRec = directHighlightRecognizer,
@@ -1974,6 +1976,10 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
         }
 
         func attachIfNeeded() {
+            guard isEffectEnabled else {
+                detach()
+                return
+            }
             guard let resolution = resolveHostResolution() else { return }
             let host = resolution.host
             let wantsDirect = (resolution.directTarget != nil)
@@ -2065,6 +2071,7 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
         v.state = state
         v.pressedScale = pressedScale
         v.sizeIncrease = sizeIncrease
+        v.isEffectEnabled = enabled
         return v
     }
 
@@ -2072,7 +2079,10 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
         uiView.state = state
         uiView.pressedScale = pressedScale
         uiView.sizeIncrease = sizeIncrease
-        if uiView.window != nil {
+        uiView.isEffectEnabled = enabled
+        if !enabled {
+            uiView.detach()
+        } else if uiView.window != nil {
             uiView.attachIfNeeded()
         }
     }
@@ -2085,6 +2095,7 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
 private struct NagramTouchEffectModifier: ViewModifier {
     let pressedScale: CGFloat?
     let sizeIncrease: CGFloat
+    let enabled: Bool
     @StateObject private var state = NagramSwiftUITouchEffectState()
 
     func body(content: Content) -> some View {
@@ -2093,14 +2104,15 @@ private struct NagramTouchEffectModifier: ViewModifier {
                 NagramTouchAttachmentBridge(
                     state: state,
                     pressedScale: pressedScale,
-                    sizeIncrease: sizeIncrease
+                    sizeIncrease: sizeIncrease,
+                    enabled: enabled
                 )
                 .allowsHitTesting(false)
             )
-            .scaleEffect(x: state.scaleX, y: state.scaleY, anchor: .center)
-            .offset(x: state.offsetX, y: state.offsetY)
+            .scaleEffect(x: enabled ? state.scaleX : 1.0, y: enabled ? state.scaleY : 1.0, anchor: .center)
+            .offset(x: enabled ? state.offsetX : 0.0, y: enabled ? state.offsetY : 0.0)
             .animation(
-                state.animateTransition
+                enabled && state.animateTransition
                     ? (state.isTracking
                         ? .interpolatingSpring(
                             mass: NagramTouchPhysics.liftOn.mass,
@@ -2132,10 +2144,8 @@ extension View {
     ) -> some View {
         if #available(iOS 26.0, *) {
             self
-        } else if enabled {
-            self.modifier(NagramTouchEffectModifier(pressedScale: pressedScale, sizeIncrease: sizeIncrease))
         } else {
-            self
+            self.modifier(NagramTouchEffectModifier(pressedScale: pressedScale, sizeIncrease: sizeIncrease, enabled: enabled))
         }
     }
 }
