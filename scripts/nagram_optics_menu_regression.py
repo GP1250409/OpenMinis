@@ -1173,7 +1173,8 @@ def check_wiring_contracts():
          and 'var nativeMenu: (() -> UIMenu)? = nil' in surface
          and 'guard !hasNativeMenu else { return }' in surface
          and 'showsGlass: liquidGlassEnabled' in sidebar_toolbar
-         and 'pointSize: liquidGlassEnabled ? 19.5 : 16.5' in sidebar_toolbar
+         and 'pointSize: liquidGlassEnabled ? 19.5 : Self.nonGlassGearPointSize' in sidebar_toolbar
+         and 'private static let nonGlassGearPointSize: CGFloat = 20.25' in sidebar_toolbar
          and 'makeNativeUIMenu(from: buildSections())' in sidebar_toolbar
          and 'NagramTouchEffectModifier(pressedScale: pressedScale, sizeIncrease: sizeIncrease, enabled: enabled)' in optics
          and 'let showLegacyGlass = !reduceTransparency && liquidGlassEnabled' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')

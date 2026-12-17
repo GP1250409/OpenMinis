@@ -543,6 +543,10 @@ extension ContentView {
 /// `NagramNavBarIconCapsuleButton` (preventing off-window `UINavigationBar`
 /// `UIViewRepresentable` teardown/rebuild crashes on Settings dismiss).
 private struct SidebarSettingsCapsuleButton: View {
+    // Match the visible diameter (~22 pt), not the 24 pt canvas, of TerminalCircle.
+    // The old 16.5 pt regular SF Symbol measured ~18 pt tip-to-tip at 3×.
+    private static let nonGlassGearPointSize: CGFloat = 20.25
+
     let onTap: () -> Void
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
@@ -561,7 +565,7 @@ private struct SidebarSettingsCapsuleButton: View {
             NagramNavBarIconCapsuleButton(
                 icon: .symbol(
                     name: "gear",
-                    pointSize: liquidGlassEnabled ? 19.5 : 16.5,
+                    pointSize: liquidGlassEnabled ? 19.5 : Self.nonGlassGearPointSize,
                     weight: liquidGlassEnabled ? .medium : .regular
                 ),
                 leading: true,
