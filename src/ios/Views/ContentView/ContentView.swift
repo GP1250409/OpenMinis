@@ -476,6 +476,9 @@ struct ContentView: View {
     @AppStorage(RecentPinnedCapsuleSettings.defaultsKey) var recentPinnedCapsuleEnabled: Bool = false
     @State var recentPinnedListRoute: RecentPinnedListRoute?
     @State var pendingCapsuleSessionId: String?
+    /// Whether Tailscale or an active routed proxy currently needs a clickable
+    /// status pill directly below the Home nav-bar Recent/Pinned capsule.
+    @State var hasActiveNetworkStatusBadges: Bool = false
     @AppStorage(SidebarTopSearchMetrics.defaultsKey) var sidebarTopSearchBarEnabled: Bool = false
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) var compact40ptChromeEnabled: Bool = false
     @State var sidebarTopSearchBridge = SidebarTopSearchScrollBridge()

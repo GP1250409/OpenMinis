@@ -1003,7 +1003,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         // Now: the learned real height, else the layout formula.
                         layout.setEstimatedHeight(layout.headerEstimate(width: cvWidth), at: i)
 
-                    case .assistantFooter:
+                    case .assistantFooter(let footerMsgId):
                         // Prominent banners (error/resume/typing) measure
                         // ~44-56pt; the quiet meta footer is ~0-4pt. Seeding
                         // closer to the real height keeps the first-display
@@ -1023,6 +1023,12 @@ extension CollectionViewMessageListV3.Coordinator {
                         let quietSeed: CGFloat? = (preserveVisibleAnchor && !footerProminent)
                             ? layout.quietFooterEstimate(width: cvWidth) : nil
                         layout.setEstimatedHeight(footerProminent ? 48 : (quietSeed ?? 4), at: i)
+                        // If a non-toggle snapshot runs while a revealed usage
+                        // footer is still unmeasured, keep its quiet estimate
+                        // instead of downgrading it back to 4pt.
+                        if !footerProminent, quietSeed == nil, cellBridges[footerMsgId]?.showUsage == true {
+                            layout.setEstimatedHeight(layout.quietFooterEstimate(width: cvWidth), at: i)
+                        }
                         if preserveVisibleAnchor {
                             CrashBreadcrumbs.record("usage.seed",
                                                     detail: "idx=\(i) seed=\(Int(quietSeed ?? 4)) learned=\(quietLearned != nil ? Int(quietLearned!) : 0) formula=\(Int(QuietFooterMetrics.formulaHeight()))")

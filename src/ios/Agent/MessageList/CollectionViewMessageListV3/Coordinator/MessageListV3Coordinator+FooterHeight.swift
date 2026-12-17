@@ -344,6 +344,8 @@ extension CollectionViewMessageListV3.Coordinator {
                     // Counteract the quietSeed (21pt) written by applySnapshot's
                     // seed loop when hiding an in-place last-assistant footer.
                     layout.setEstimatedHeight(0, at: idx)
+                } else if !prominent {
+                    layout.setEstimatedHeight(layout.quietFooterEstimate(width: cv.bounds.width), at: idx)
                 }
                 let oldH = frame?.height ?? 0
                 if (wantsVisible && oldH < 8) || (!wantsVisible && oldH >= 8) {
@@ -368,6 +370,14 @@ extension CollectionViewMessageListV3.Coordinator {
             }
             cv.setNeedsLayout()
             cv.layoutIfNeeded()
+            for idx in targetIndices {
+                guard case .assistantFooter(let mid) = items[idx] else { continue }
+                let msg = vm.messages.first(where: { $0.id == mid })
+                let prominent = isFooterProminent(mid, footerMessage: msg, messages: vm.messages, vm: vm)
+                if (cellBridges[mid]?.showUsage == true) || prominent {
+                    measureMountedUsageFooterIfUnmeasured(at: idx, in: cv, layout: layout)
+                }
+            }
             layout.suppressContentOffsetAdjustment = wasSuppressed
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak layout] in
                 layout?.endTopAnchor(token: anchorToken)
@@ -378,16 +388,60 @@ extension CollectionViewMessageListV3.Coordinator {
         /// from `usageToggle` so any next-runloop self-sizing delta (difference
         /// between `quietSeed` and measured hosting height) does not fire
         /// visible-cell `contentOffsetAdjustment` and jitter the viewport.
+        /// Also synchronously measures the mounted cell if UIKit skipped real
+        /// self-sizing while the cell was detached during `dataSource.apply`.
         func anchorInsertedUsageFooterIfNeeded(inserted: [MessageListItem], newItems: [MessageListItem]) {
             guard let layout = viewController?.messageListLayout else { return }
             for item in inserted.reversed() {
                 if case .assistantFooter = item, let idx = newItems.firstIndex(of: item) {
                     let anchorToken = layout.beginTopAnchor(index: idx)
+                    if let cv = viewController?.collectionView {
+                        let wasSuppressed = layout.suppressContentOffsetAdjustment
+                        layout.suppressContentOffsetAdjustment = true
+                        measureMountedUsageFooterIfUnmeasured(at: idx, in: cv, layout: layout)
+                        layout.suppressContentOffsetAdjustment = wasSuppressed
+                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak layout] in
                         layout?.endTopAnchor(token: anchorToken)
                     }
                     return
                 }
+            }
+        }
+
+        /// If UIKit checked `preferredLayoutAttributesFitting` while a newly
+        /// inserted/reconfigured footer cell was still detached (`superview == nil`),
+        /// the off-collection guard returned the estimated height without measuring.
+        /// Once mounted in `cv`, measure the cell synchronously so it lands at its
+        /// exact height immediately instead of waiting for a later snapshot.
+        private func measureMountedUsageFooterIfUnmeasured(
+            at idx: Int,
+            in cv: UICollectionView,
+            layout: MessageListLayout
+        ) {
+            guard layout.cachedHeight(at: idx) == nil else { return }
+            let ip = IndexPath(item: idx, section: 0)
+            guard let cell = cv.cellForItem(at: ip) as? SelfSizingCell,
+                  let attrs = layout.layoutAttributesForItem(at: ip)?.copy() as? UICollectionViewLayoutAttributes else {
+                return
+            }
+            var fittedHeight: CGFloat = 0
+            UIView.performWithoutAnimation {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                cell.contentView.setNeedsLayout()
+                cell.contentView.layoutIfNeeded()
+                cell.clearCachedHeight()
+                fittedHeight = cell.preferredLayoutAttributesFitting(attrs).size.height
+                if fittedHeight.isFinite, fittedHeight >= 4 {
+                    layout.setMeasuredHeight(fittedHeight, at: idx)
+                    if abs(fittedHeight - attrs.size.height) > 0.5 {
+                        layout.invalidateLayout()
+                        (cv as? NoAnimationCollectionView)?.animatesNextLayoutPass = false
+                        cv.layoutIfNeeded()
+                    }
+                }
+                CATransaction.commit()
             }
         }
 }

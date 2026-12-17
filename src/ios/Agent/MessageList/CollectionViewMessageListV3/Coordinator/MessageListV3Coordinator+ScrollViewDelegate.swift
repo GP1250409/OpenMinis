@@ -40,7 +40,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 // when the user scrolls back through long history. See 3a9fb98 for the
                 // matching configureCell guard.
                 guard layout.cachedHeight(at: index) == nil,
-                      !layout.hasPrecalcHeight(at: index) else { continue }
+                      !layout.hasPrecalcHeight(at: index),
+                      !layout.hasEstimatedHeight(at: index) else { continue }
                 guard index < previousSnapshotIds.count else { continue }
                 let item = previousSnapshotIds[index]
                 let est = Self.estimateItemHeight(item, messages: messages, width: width)

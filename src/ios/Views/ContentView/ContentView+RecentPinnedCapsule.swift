@@ -51,13 +51,25 @@ extension ContentView {
         usesRecentPinnedCapsule && didInitialLoad && !recentPinnedCapsuleData.isEmpty
     }
 
+    /// Whether clickable Tailscale / proxy status pills should appear directly
+    /// below the Home nav bar (only while the Recent/Pinned capsule occupies
+    /// `.principal` and hides the inline title pills).
+    var showsBelowNavNetworkBadges: Bool {
+        showsNavBarRecentPinnedCapsule && hasActiveNetworkStatusBadges
+    }
+
     var recentPinnedCapsuleInset: CGFloat {
-        // The capsule now lives directly inside the Home navigation bar's
-        // `.principal` slot (matching leading/trailing 44/40pt nav capsules)
-        // and occupies zero vertical inset below the bar.
+        // The capsule itself lives directly inside the Home navigation bar's
+        // `.principal` slot (`slotHeight == 0`). When Tailscale or a routed
+        // proxy is active alongside the capsule, reserve a compact strip below
+        // the bar so clickable status pills never collide with the list, top
+        // pull-search bar, or the floating expanded-folder mini-bar.
         let _ = compact40ptChromeEnabled
-        return usesRecentPinnedCapsule && !recentPinnedCapsuleData.isEmpty
+        let capsuleSlot = usesRecentPinnedCapsule && !recentPinnedCapsuleData.isEmpty
             ? RecentPinnedCapsuleMetrics.slotHeight : 0
+        let networkBadgeSlot = showsBelowNavNetworkBadges
+            ? NetworkStatusBadges.belowNavSlotHeight : 0
+        return capsuleSlot + networkBadgeSlot
     }
 
     func capsuleAdjustedGroups(_ groups: [SidebarGroup]) -> [SidebarGroup] {

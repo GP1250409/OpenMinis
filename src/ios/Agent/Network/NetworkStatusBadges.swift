@@ -17,6 +17,7 @@ private let logger = AppLogger(category: "Network")
 @MainActor
 final class NetworkStatusMonitor: ObservableObject {
     static let shared = NetworkStatusMonitor()
+    static let badgeVisibilityDidChangeNotification = Notification.Name("NetworkStatusBadgeVisibilityDidChange")
 
     enum ProxyHealth: Equatable {
         case checking
@@ -26,6 +27,11 @@ final class NetworkStatusMonitor: ObservableObject {
 
     /// Latest probe result per proxy id.
     @Published private(set) var proxyHealth: [String: ProxyHealth] = [:]
+    /// Whether `NetworkStatusBadges` currently renders at least one pill.
+    /// Changes only when routing/Tailscale/routed-proxy settings flip (never on
+    /// periodic health polls), so `ContentView` can reserve the below-nav slot
+    /// without invalidating on probe ticks.
+    @Published private(set) var hasActiveBadges: Bool = false
 
     /// A proxy is probed again after this long, or at once when its settings change.
     private static let probeInterval: TimeInterval = 180
@@ -39,6 +45,7 @@ final class NetworkStatusMonitor: ObservableObject {
 
     private init() {
         let hub = NetworkHub.shared
+        hasActiveBadges = Self.hasActiveBadges(hub.settings)
         hub.$settings
             .receive(on: DispatchQueue.main)
             .sink { [weak self] s in self?.settingsChanged(s) }
@@ -54,13 +61,23 @@ final class NetworkStatusMonitor: ObservableObject {
 
     /// Proxies that some route actually sends traffic through. A proxy that
     /// is only saved changes nothing, so it gets no pill.
-    static func proxiesInUse(_ s: NetworkSettings) -> [ProxyServer] {
+    nonisolated static func proxiesInUse(_ s: NetworkSettings) -> [ProxyServer] {
         guard s.routingEnabled else { return [] }
         let routes = Set([s.defaultRoute] + Array(s.scopes.values) + Array(s.providerRoutes.values))
         return s.proxies.filter { routes.contains("proxy:\($0.id)") }
     }
 
+    nonisolated static func hasActiveBadges(_ s: NetworkSettings) -> Bool {
+        guard s.routingEnabled else { return false }
+        return s.wantsNode || !proxiesInUse(s).isEmpty
+    }
+
     private func settingsChanged(_ s: NetworkSettings) {
+        let nextActive = Self.hasActiveBadges(s)
+        if hasActiveBadges != nextActive {
+            hasActiveBadges = nextActive
+            NotificationCenter.default.post(name: Self.badgeVisibilityDidChangeNotification, object: nil)
+        }
         let ids = Set(Self.proxiesInUse(s).map(\.id))
         for id in proxyHealth.keys where !ids.contains(id) { proxyHealth[id] = nil }
         for id in probedAt.keys where !ids.contains(id) { probedAt[id] = nil }
@@ -140,9 +157,18 @@ final class NetworkStatusMonitor: ObservableObject {
 /// unless network routing is on and Tailscale or a proxy is in use. A tap
 /// opens the matching page in Settings > Network.
 struct NetworkStatusBadges: View {
+    /// Reserved vertical strip directly below the Home navigation bar when the
+    /// Recent/Pinned capsule occupies `.principal` and hides the inline title
+    /// pills. Keeps the pills clickable while the list, top feather, pull-search
+    /// bar, and expanded-folder mini-bar all yield cleanly below.
+    static let belowNavSlotHeight: CGFloat = 26
+
+    var usesFrostedBackdrop: Bool = false
+
     @ObservedObject private var hub = NetworkHub.shared
     @ObservedObject private var alerts = NetworkAlertCenter.shared
     @ObservedObject private var monitor = NetworkStatusMonitor.shared
+    @Environment(\.colorScheme) private var colorScheme
 
     /// A long proxy name is cut here rather than widening the pill row.
     private static let maxNameWidth: CGFloat = 80
@@ -198,9 +224,27 @@ struct NetworkStatusBadges: View {
         }
         .font(.system(size: 10, weight: .medium))
         .foregroundStyle(pill.color)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(Capsule().fill(pill.color.opacity(0.14)))
+        .padding(.horizontal, usesFrostedBackdrop ? 7 : 6)
+        .padding(.vertical, usesFrostedBackdrop ? 2.5 : 2)
+        .background {
+            if usesFrostedBackdrop {
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(pill.color.opacity(colorScheme == .dark ? 0.22 : 0.14))
+                }
+            } else {
+                Capsule().fill(pill.color.opacity(0.14))
+            }
+        }
+        .overlay {
+            if usesFrostedBackdrop {
+                Capsule().strokeBorder(
+                    pill.color.opacity(colorScheme == .dark ? 0.32 : 0.24),
+                    lineWidth: 0.5
+                )
+            }
+        }
+        .contentShape(Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: pill.name + ", ") + Text(pill.state))
     }
@@ -282,48 +326,6 @@ struct NetworkStatusBadges: View {
         case .available: return .available
         case .unavailable: return .unavailable
         case .checking, nil: return .checking
-        }
-    }
-}
-
-/// Compact icon-only micro-capsules for the Home Recent/Pinned navigation bar
-/// capsule header line (Option A1). Observes the same live network stores as
-/// `NetworkStatusBadges` so Tailscale and proxy health stay visible even when
-/// the capsule replaces the default title + pill stack. Pure status display
-/// (`allowsHitTesting(false)`) so capsule tap/long-press/swipe gestures stay
-/// completely uncontested.
-struct NetworkStatusCompactIcons: View {
-    var isCompact: Bool = false
-    @ObservedObject private var hub = NetworkHub.shared
-    @ObservedObject private var alerts = NetworkAlertCenter.shared
-    @ObservedObject private var monitor = NetworkStatusMonitor.shared
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let pills = NetworkStatusBadges.activePills(hub: hub, alerts: alerts, monitor: monitor)
-        if !pills.isEmpty {
-            HStack(spacing: isCompact ? 3 : 3.5) {
-                ForEach(pills) { pill in
-                    Image(systemName: pill.symbol)
-                        .font(.system(size: isCompact ? 8.0 : 8.5, weight: .semibold))
-                        .foregroundStyle(pill.color)
-                        .padding(.horizontal, isCompact ? 4.0 : 4.5)
-                        .frame(height: isCompact ? 12.5 : 13.5)
-                        .background(
-                            Capsule().fill(pill.color.opacity(colorScheme == .dark ? 0.22 : 0.14))
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(
-                                pill.color.opacity(colorScheme == .dark ? 0.34 : 0.24),
-                                lineWidth: 0.5
-                            )
-                        )
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(verbatim: pill.name + ", ") + Text(pill.state))
-                }
-            }
-            .fixedSize()
-            .allowsHitTesting(false)
         }
     }
 }

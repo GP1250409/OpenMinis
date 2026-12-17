@@ -62,25 +62,36 @@ extension ContentView {
             }
         }
         .overlay(alignment: .top) {
-            if sidebarTopSearchBarEnabled && !isSelecting {
+            if !isSelecting && (showsBelowNavNetworkBadges || sidebarTopSearchBarEnabled) {
                 SidebarTopSearchPageAnchor(
                     model: sidebarTopSearchBridge.barModel,
                     enabled: useNavigationLinks && usesIdleNativeSidebar
                 ) {
-                    SidebarTopSearchBar(
-                        model: sidebarTopSearchBridge.barModel,
-                        showSearchBar: $showSearchBar,
-                        searchText: $searchText,
-                        searchFocused: $searchFocused,
-                        onActivate: {
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                showSearchBar = true
-                            }
-                            DispatchQueue.main.async { searchFocused = true }
-                        },
-                        onSearchChanged: { scheduleSearch() },
-                        onDismiss: { dismissSearch() }
-                    )
+                    VStack(spacing: 0) {
+                        if showsBelowNavNetworkBadges {
+                            NetworkStatusBadges(usesFrostedBackdrop: true)
+                                .padding(.top, 5)
+                                .padding(.bottom, 3)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: NetworkStatusBadges.belowNavSlotHeight)
+                        }
+                        if sidebarTopSearchBarEnabled {
+                            SidebarTopSearchBar(
+                                model: sidebarTopSearchBridge.barModel,
+                                showSearchBar: $showSearchBar,
+                                searchText: $searchText,
+                                searchFocused: $searchFocused,
+                                onActivate: {
+                                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                                        showSearchBar = true
+                                    }
+                                    DispatchQueue.main.async { searchFocused = true }
+                                },
+                                onSearchChanged: { scheduleSearch() },
+                                onDismiss: { dismissSearch() }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -116,6 +127,10 @@ extension ContentView {
         .background(VerticalBarProbe(usesVerticalBar: $homeUsesVerticalBar))
         .onAppear {
             SpeechCapsulePlacement.shared.setBarOwnsControls(homeBarOwnsSpeechControls, owner: "home")
+            let activeBadges = NetworkStatusMonitor.shared.hasActiveBadges
+            if hasActiveNetworkStatusBadges != activeBadges {
+                hasActiveNetworkStatusBadges = activeBadges
+            }
         }
         .onChange(of: homeBarOwnsSpeechControls) { owns in
             SpeechCapsulePlacement.shared.setBarOwnsControls(owns, owner: "home")
@@ -130,6 +145,12 @@ extension ContentView {
         // and can't drop a .soulMdChanged notification arriving during reconstruction.
         .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
             soulName = SoulDiag.nameForUI("ContentView.onReceive")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NetworkStatusMonitor.badgeVisibilityDidChangeNotification)) { _ in
+            let activeBadges = NetworkStatusMonitor.shared.hasActiveBadges
+            if hasActiveNetworkStatusBadges != activeBadges {
+                hasActiveNetworkStatusBadges = activeBadges
+            }
         }
     }
 
