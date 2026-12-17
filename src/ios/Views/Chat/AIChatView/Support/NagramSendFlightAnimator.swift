@@ -128,6 +128,7 @@ final class NagramSendFlightAnimator {
         spring.stiffness = 360.0
         spring.damping = 34.0
         spring.duration = spring.settlingDuration
+        spring.fillMode = .backwards
         spring.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         layer.add(spring, forKey: "nagramSendTransform")
 
@@ -135,6 +136,7 @@ final class NagramSendFlightAnimator {
         fade.fromValue = 0.0
         fade.toValue = 1.0
         fade.duration = 0.14
+        fade.fillMode = .backwards
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer.add(fade, forKey: "nagramSendOpacity")
     }
@@ -286,17 +288,24 @@ enum NagramToolGroupMotion {
         spring.stiffness = 256.0
         spring.damping = 32.0
         spring.duration = spring.settlingDuration
+        spring.fillMode = .backwards
         spring.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         return spring
     }
 
-    private static func applyVerticalGlide(to cell: UICollectionViewCell, fromDeltaY deltaY: CGFloat) {
+    private static func applyVerticalGlide(to cell: UICollectionViewCell, fromDeltaY deltaY: CGFloat, beginMediaTime: CFTimeInterval? = nil) {
         let layer = cell.layer
         for key in animationKeys { layer.removeAnimation(forKey: key) }
 
         let spring = makeSilkySpring(keyPath: "transform.translation.y")
         spring.fromValue = deltaY
         spring.toValue = 0.0
+        if let beginMediaTime {
+            let localBegin = layer.convertTime(beginMediaTime, from: nil)
+            if localBegin.isFinite && localBegin > 0 {
+                spring.beginTime = localBegin
+            }
+        }
         layer.add(spring, forKey: "nagramToolFoldTranslateY")
     }
 
@@ -327,10 +336,10 @@ enum NagramToolGroupMotion {
         fade.fromValue = 0.0
         fade.toValue = 1.0
         fade.duration = 0.24
+        fade.fillMode = .backwards
         fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
         if delay > 0 {
             fade.beginTime = beginTime
-            fade.fillMode = .backwards
         }
         layer.add(fade, forKey: "nagramToolFoldOpacity")
     }
@@ -511,6 +520,7 @@ enum NagramCardFoldMotion {
         let newOffsetY = collectionView.contentOffset.y
         let maxShift = max(collectionView.bounds.height * 2.5, 800.0)
         let insertedSet = Set(insertedItems)
+        let beginMediaTime = CACurrentMediaTime()
 
         var deltaByIndex: [Int: CGFloat] = [:]
         for cell in collectionView.visibleCells {
@@ -523,7 +533,7 @@ enum NagramCardFoldMotion {
             let deltaY = oldScreenY - newScreenY
             guard abs(deltaY) > 0.75, abs(deltaY) < maxShift else { continue }
             deltaByIndex[ip.item] = deltaY
-            applyVerticalGlide(to: cell, fromDeltaY: deltaY)
+            applyVerticalGlide(to: cell, fromDeltaY: deltaY, beginMediaTime: beginMediaTime)
         }
 
         for item in insertedItems {
@@ -539,7 +549,7 @@ enum NagramCardFoldMotion {
             } else {
                 startShiftY = -6.0
             }
-            applyVerticalGlide(to: cell, fromDeltaY: startShiftY)
+            applyVerticalGlide(to: cell, fromDeltaY: startShiftY, beginMediaTime: beginMediaTime)
         }
     }
 
@@ -740,6 +750,7 @@ enum NagramCardFoldMotion {
         spring.stiffness = 256.0
         spring.damping = 32.0
         spring.duration = spring.settlingDuration
+        spring.fillMode = .backwards
         spring.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         return spring
     }
@@ -749,13 +760,23 @@ enum NagramCardFoldMotion {
         layer.removeAnimation(forKey: "nagramToolFoldTranslateY")
     }
 
-    private static func applyVerticalGlide(to cell: UICollectionViewCell, fromDeltaY deltaY: CGFloat) {
+    private static func applyVerticalGlide(
+        to cell: UICollectionViewCell,
+        fromDeltaY deltaY: CGFloat,
+        beginMediaTime: CFTimeInterval? = nil
+    ) {
         let layer = cell.layer
         clearSlideAnimations(on: layer)
 
         let spring = makeSilkySpring(keyPath: "transform.translation.y")
         spring.fromValue = deltaY
         spring.toValue = 0.0
+        if let beginMediaTime {
+            let localBegin = layer.convertTime(beginMediaTime, from: nil)
+            if localBegin.isFinite && localBegin > 0 {
+                spring.beginTime = localBegin
+            }
+        }
         layer.add(spring, forKey: "nagramCardFoldTranslateY")
     }
 

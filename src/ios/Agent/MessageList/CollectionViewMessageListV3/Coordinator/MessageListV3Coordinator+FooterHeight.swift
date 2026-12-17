@@ -221,10 +221,14 @@ extension CollectionViewMessageListV3.Coordinator {
             let wasSuppressed = layout.suppressContentOffsetAdjustment
             layout.suppressContentOffsetAdjustment = true
 
+            // Keep model layout mutation, offset anchoring, and presentation-layer
+            // spring attachment inside one single atomic CATransaction so the
+            // render server never presents the new cell frames before the springs.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+
             var fittedHeight: CGFloat = 0
             UIView.performWithoutAnimation {
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
                 var noAnim = Transaction(animation: nil)
                 noAnim.disablesAnimations = true
                 withTransaction(noAnim) {
@@ -237,7 +241,6 @@ extension CollectionViewMessageListV3.Coordinator {
                 cell.contentView.layoutIfNeeded()
                 cell.clearCachedHeight()
                 fittedHeight = cell.preferredLayoutAttributesFitting(oldAttrs).size.height
-                CATransaction.commit()
             }
 
             if !userHoldsOffset, fittedHeight.isFinite, fittedHeight > 1 {
@@ -256,8 +259,6 @@ extension CollectionViewMessageListV3.Coordinator {
             }
 
             UIView.performWithoutAnimation {
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
                 if fittedHeight.isFinite, fittedHeight > 1 {
                     layout.setMeasuredHeight(fittedHeight, at: idx)
                 }
@@ -277,7 +278,6 @@ extension CollectionViewMessageListV3.Coordinator {
                         cv.contentOffset = CGPoint(x: cv.contentOffset.x, y: plan.offset)
                     }
                 }
-                CATransaction.commit()
             }
 
             layout.suppressContentOffsetAdjustment = wasSuppressed
@@ -286,6 +286,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 items: currentItems,
                 snapshot: motionSnapshot
             )
+            CATransaction.commit()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak layout] in
                 layout?.endTopAnchor(token: anchorToken)
             }
@@ -310,6 +311,8 @@ extension CollectionViewMessageListV3.Coordinator {
             let wasSuppressed = layout.suppressContentOffsetAdjustment
             layout.suppressContentOffsetAdjustment = true
             snap.reconfigureItems([wholeItem])
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             UIView.performWithoutAnimation {
                 (cv as? NoAnimationCollectionView)?.isApplyingSnapshot = true
                 ds.apply(snap, animatingDifferences: false)
@@ -323,6 +326,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 items: currentItems,
                 snapshot: motionSnapshot
             )
+            CATransaction.commit()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak layout] in
                 layout?.endTopAnchor(token: anchorToken)
             }
@@ -379,6 +383,8 @@ extension CollectionViewMessageListV3.Coordinator {
             layout.suppressContentOffsetAdjustment = true
             let toReconfigure = targetIndices.map { items[$0] }
             snap.reconfigureItems(toReconfigure)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             UIView.performWithoutAnimation {
                 (cv as? NoAnimationCollectionView)?.isApplyingSnapshot = true
                 ds.apply(snap, animatingDifferences: false)
@@ -406,6 +412,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 snapshot: motionSnapshot,
                 insertedItems: revealedFooters
             )
+            CATransaction.commit()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak layout] in
                 layout?.endTopAnchor(token: anchorToken)
             }

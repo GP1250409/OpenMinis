@@ -1133,8 +1133,11 @@ def check_wiring_contracts():
         ('struct RowShiftSnapshot' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
          and 'static func captureVisibleRowPositions(' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
          and 'static func animateRowShift(' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift').count('spring.fillMode = .backwards') >= 3
+         and 'let beginMediaTime = CACurrentMediaTime()' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
          and 'NagramCardFoldMotion.captureVisibleRowPositions(' in v3_snapshot
          and 'NagramCardFoldMotion.animateRowShift(' in v3_snapshot
+         and 'let wrapsUsageMotionTxn = usageMotionSnapshot != nil' in v3_snapshot
          and 'NagramCardFoldMotion.captureVisibleRowPositions(' in footer_height_v3
          and 'NagramCardFoldMotion.animateRowShift(' in footer_height_v3
          and 'withAnimation(NagramMotion.smoothFold) { expanded.toggle() }' in read('Agent/MessageList/CollectionViewMessageListV3/Cells/UsageStampRow.swift')

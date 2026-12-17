@@ -1488,6 +1488,14 @@ extension CollectionViewMessageListV3.Coordinator {
                 (caller == "usageToggle" && !clampAfterSessionLoad)
                 ? viewController.map { NagramCardFoldMotion.captureVisibleRowPositions(in: $0.collectionView, items: oldItems) }
                 : nil
+            let wrapsUsageMotionTxn = usageMotionSnapshot != nil
+            if wrapsUsageMotionTxn {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+            }
+            defer {
+                if wrapsUsageMotionTxn { CATransaction.commit() }
+            }
             // [MOD usage-ghost-diag] Numbers only, usage-toggle applies only:
             // contentOffset / contentSize and how many cell VIEWS UIKit holds
             // against how many it reports visible, before the apply, right after
