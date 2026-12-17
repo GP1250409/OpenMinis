@@ -1000,9 +1000,6 @@ enum NagramOpticsBridgeInstaller {
         NagramOpticsThemeBridge.primaryTextColor = {
             ChatColors.primaryTextUIColor
         }
-        NagramOpticsThemeBridge.homePlainTitleProvider = {
-            SoulDiag.nameForUI("NagramOpticsThemeBridge.homePlainTitleProvider")
-        }
         NagramOpticsThemeBridge.secondaryTextColor = {
             ChatColors.secondaryTextUIColor
         }

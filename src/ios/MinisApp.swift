@@ -100,6 +100,9 @@ struct MinisApp: App {
         ProtectedDataGate.start()
         LaunchDiagnostics.note("App.init protectedData=\(ProtectedDataGate.isAvailable ? "yes" : "NO")")
         NagramOpticsBridgeInstaller.installIfNeeded()
+        NagramOpticsThemeBridge.homePlainTitleProvider = {
+            SoulDiag.nameForUI("NagramOpticsThemeBridge.homePlainTitleProvider")
+        }
         NagramGroupedListStyler.installIfNeeded()
         AppThemeGroupedSurfaceStyler.installIfNeeded()
         AppAppearanceSync.installIfNeeded()

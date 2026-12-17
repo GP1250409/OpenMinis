@@ -1124,7 +1124,8 @@ def check_wiring_contracts():
          and 'fixedChromeReleaseMorphHasHomeCenter' in settings_chrome
          and 'init(capsuleImage: UIImage, rectInNav: CGRect)' in read('Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift')
          and 'homePlainTitleProvider: () -> String?' in optics
-         and 'NagramOpticsThemeBridge.homePlainTitleProvider =' in wallpaper
+         and 'NagramOpticsThemeBridge.homePlainTitleProvider =' in minis_app
+         and 'SoulDiag' not in wallpaper
          and 'NagramOpticsThemeBridge.homePlainTitleProvider()' in settings_chrome
          and 'SoulStore' not in settings_chrome,
          'Chat -> Home pop keeps Chat capsules pinned during drag, reveals & morphs Home principal capsule in place on commit, and resolves live Soul app name via NagramOpticsThemeBridge without flashing Minis'),
