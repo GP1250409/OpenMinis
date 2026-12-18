@@ -132,6 +132,14 @@ final class CachedViewModel: ObservableObject {
             minisLogger.info("🔑DRAFT CachedViewModel.init DRAFT vm=\(draft.vmInstanceId)")
         }
         openedWithMessagesSid = !isNew && !vm.messages.isEmpty && !vm.isLoadingSession ? vm.sessionId : nil
+        // [draft thinking levels] Seed the draft's group before the first body
+        // evaluation. onAppear assigns it too, but that is a plain property on
+        // the VM (no objectWillChange), so the very first render would resolve
+        // thinking levels from the default primary group until something else
+        // happened to redraw the view.
+        if sessionId == nil, vm.initialGroupId == nil {
+            vm.initialGroupId = initialGroupId
+        }
         // Forward VM's objectWillChange → this wrapper's objectWillChange
         // so that SwiftUI re-renders when any @Published property on `vm` changes.
         cancellable = vm.objectWillChange
