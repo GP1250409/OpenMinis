@@ -1374,6 +1374,12 @@ struct LiquidGlassSheetChrome: ViewModifier {
         } else if glassEnabled {
             let listAware = erased
                 .scrollContentBackground(chatWallpaperTint ? .hidden : .automatic)
+                .background(ChatSheetWallpaperSurfaceHelper(
+                    usesChatWallpaperTint: chatWallpaperTint,
+                    wallpaperId: wallpaperId,
+                    wallpaperDimPercent: wallpaperDimPercent,
+                    colorScheme: colorScheme
+                ))
             if #available(iOS 17.0, *) {
                 listAware
                     .modifier(NagramSettingsChrome(
@@ -1472,6 +1478,94 @@ struct LiquidGlassSheetChrome: ViewModifier {
                 )
             }
         }
+    }
+}
+
+/// Marks the presented sheet root view so `AppThemeGroupedSurfaceStyler`
+/// tints inset-grouped `List` / `Form` cards inside chat-scoped sheets with
+/// the active chat wallpaper family across iOS 16–25.
+private struct ChatSheetWallpaperSurfaceHelper: UIViewRepresentable {
+    var usesChatWallpaperTint: Bool
+    var wallpaperId: String
+    var wallpaperDimPercent: Int
+    var colorScheme: ColorScheme
+
+    final class ProbeView: UIView {
+        private weak var markedRoot: UIView?
+        private var refreshPending = false
+        private var dismantled = false
+        var usesChatWallpaperTint = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                clearMark()
+            } else {
+                scheduleRefresh()
+            }
+        }
+
+        func scheduleRefresh() {
+            guard window != nil, !refreshPending, !dismantled else { return }
+            refreshPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.refreshPending = false
+                self.applyMark()
+            }
+        }
+
+        private func applyMark() {
+            guard !dismantled, let window else { return }
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let vc = current as? UIViewController,
+                   vc.presentingViewController?.presentedViewController === vc,
+                   let root = vc.viewIfLoaded, root.window === window,
+                   isDescendant(of: root) {
+                    if markedRoot !== root {
+                        clearMark()
+                        markedRoot = root
+                    }
+                    AppThemeGroupedSurfaceStyler.setChatWallpaperTintedSheet(usesChatWallpaperTint, on: root)
+                    return
+                }
+                responder = current.next
+            }
+            clearMark()
+        }
+
+        func clearMark() {
+            if let root = markedRoot {
+                AppThemeGroupedSurfaceStyler.setChatWallpaperTintedSheet(false, on: root)
+            }
+            markedRoot = nil
+        }
+
+        func dismantle() {
+            dismantled = true
+            clearMark()
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.usesChatWallpaperTint = usesChatWallpaperTint
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        _ = colorScheme
+        view.usesChatWallpaperTint = usesChatWallpaperTint
+        view.scheduleRefresh()
+    }
+
+    static func dismantleUIView(_ view: ProbeView, coordinator: ()) {
+        view.dismantle()
     }
 }
 

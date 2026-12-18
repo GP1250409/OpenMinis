@@ -3801,34 +3801,54 @@ enum MinisStepTimestampFormatter {
 private struct ToolLiveBottomEdgeEffect: UIViewRepresentable {
     let featherHeight: CGFloat
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
 
-    func makeUIView(context: Context) -> NagramEdgeEffectUIView {
-        NagramOpticsBridgeInstaller.installIfNeeded()
-        let v = NagramEdgeEffectUIView()
+    private var usesChatWallpaperTint: Bool {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        return chatWallpaperTintEnabled && NagramOpticsThemeBridge.hasActiveWallpaper()
+    }
+
+    private func configure(_ v: NagramEdgeEffectUIView) {
         v.edge = .bottom
         v.featherHeight = featherHeight
         v.blurEnabled = true
         v.usesChatWallpaper = false
         v.trimsBlurFeather = false
-        v.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
+        if usesChatWallpaperTint {
+            v.solidColorProvider = {
+                UIColor { traits in
+                    let isDark = traits.userInterfaceStyle == .dark
+                    let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+                        ?? NagramOpticsThemeBridge.groupedPageBackground()
+                    return tint.resolvedColor(with: traits).withAlphaComponent(1.0)
+                }
+            }
+        } else {
+            v.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
+        }
         v.refresh()
+    }
+
+    func makeUIView(context: Context) -> NagramEdgeEffectUIView {
+        NagramOpticsBridgeInstaller.installIfNeeded()
+        let v = NagramEdgeEffectUIView()
+        configure(v)
         return v
     }
 
     func updateUIView(_ uiView: NagramEdgeEffectUIView, context: Context) {
         NagramOpticsBridgeInstaller.installIfNeeded()
         _ = chatThemeId
+        _ = wallpaperId
+        _ = wallpaperDimPercent
         _ = colorScheme
         _ = reduceTransparency
-        uiView.edge = .bottom
-        uiView.featherHeight = featherHeight
-        uiView.blurEnabled = true
-        uiView.usesChatWallpaper = false
-        uiView.trimsBlurFeather = false
-        uiView.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
-        uiView.refresh()
+        configure(uiView)
     }
 }
 

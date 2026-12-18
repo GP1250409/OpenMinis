@@ -2621,6 +2621,54 @@ enum AppThemeGroupedSurfaceStyler {
         }
     }
 
+    private static var chatWallpaperSheetKey: UInt8 = 0
+
+    static func setChatWallpaperTintedSheet(_ enabled: Bool, on rootView: UIView) {
+        let current = (objc_getAssociatedObject(rootView, &chatWallpaperSheetKey) as? NSNumber)?.boolValue ?? false
+        if current != enabled {
+            objc_setAssociatedObject(
+                rootView,
+                &chatWallpaperSheetKey,
+                enabled ? NSNumber(value: true) : nil,
+                .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+            )
+        }
+        refreshTree(rootView)
+    }
+
+    private static func isInsideChatWallpaperTintedSheet(_ view: UIView) -> Bool {
+        var cursor: UIView? = view
+        while let current = cursor {
+            if (objc_getAssociatedObject(current, &chatWallpaperSheetKey) as? NSNumber)?.boolValue == true {
+                return true
+            }
+            cursor = current.superview
+        }
+        return false
+    }
+
+    private static func chatSheetWallpaperCardColor() -> UIColor? {
+        guard NagramOpticsThemeBridge.hasActiveWallpaper() else { return nil }
+        guard NagramOpticsThemeBridge.activeWallpaperCardColor(false) != nil
+            || NagramOpticsThemeBridge.activeWallpaperCardColor(true) != nil
+            || NagramOpticsThemeBridge.activeWallpaperTintColor(false) != nil
+            || NagramOpticsThemeBridge.activeWallpaperTintColor(true) != nil else {
+            return nil
+        }
+        return UIColor { traits in
+            let isDark = traits.userInterfaceStyle == .dark
+            let base = (NagramOpticsThemeBridge.activeWallpaperCardColor(isDark)
+                ?? NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+                ?? NagramOpticsThemeBridge.groupedCardBackground())
+                .resolvedColor(with: traits)
+            if isDark {
+                return NagramGlassUIView.blend(base, with: .white, fraction: 0.10).withAlphaComponent(0.78)
+            } else {
+                return NagramGlassUIView.blend(.white, with: base, fraction: 0.45).withAlphaComponent(0.78)
+            }
+        }
+    }
+
     static func installIfNeeded() {
         guard !didInstall else { return }
         didInstall = true
@@ -2721,6 +2769,16 @@ enum AppThemeGroupedSurfaceStyler {
         guard collectionView.collectionViewLayout is UICollectionViewCompositionalLayout else {
             return
         }
+        if isInsideChatWallpaperTintedSheet(collectionView) {
+            restoreBackground(of: collectionView)
+            if let bgView = collectionView.backgroundView {
+                restoreBackground(of: bgView)
+            }
+            for subview in collectionView.subviews where isSectionBackgroundDecorationView(subview) {
+                restoreBackground(of: subview)
+            }
+            return
+        }
         guard NagramOpticsThemeBridge.isCustomThemeActive() else {
             restoreBackground(of: collectionView)
             if let bgView = collectionView.backgroundView {
@@ -2746,7 +2804,8 @@ enum AppThemeGroupedSurfaceStyler {
     }
 
     static func styleListCellThemeIfNeeded(_ cell: UICollectionViewListCell) {
-        guard NagramOpticsThemeBridge.isCustomThemeActive() else {
+        let wpCardColor = isInsideChatWallpaperTintedSheet(cell) ? chatSheetWallpaperCardColor() : nil
+        guard let cardColor = wpCardColor ?? (NagramOpticsThemeBridge.isCustomThemeActive() ? NagramOpticsThemeBridge.groupedCardBackground() : nil) else {
             restoreCellBackgroundColors(of: cell)
             return
         }
@@ -2764,7 +2823,6 @@ enum AppThemeGroupedSurfaceStyler {
             restoreCellBackgroundColors(of: cell)
             return
         }
-        let cardColor = NagramOpticsThemeBridge.groupedCardBackground()
         for bg in NagramGroupedListStyler.resolveCellBackgroundViews(of: cell) {
             applyCardColor(cardColor, toSystemBackgroundView: bg)
         }
@@ -2775,7 +2833,8 @@ enum AppThemeGroupedSurfaceStyler {
               backgroundView !== cell.contentView else {
             return
         }
-        guard NagramOpticsThemeBridge.isCustomThemeActive() else {
+        let wpCardColor = isInsideChatWallpaperTintedSheet(cell) ? chatSheetWallpaperCardColor() : nil
+        guard let cardColor = wpCardColor ?? (NagramOpticsThemeBridge.isCustomThemeActive() ? NagramOpticsThemeBridge.groupedCardBackground() : nil) else {
             restoreSystemBackgroundColorTree(backgroundView)
             return
         }
@@ -2793,13 +2852,17 @@ enum AppThemeGroupedSurfaceStyler {
             restoreSystemBackgroundColorTree(backgroundView)
             return
         }
-        applyCardColor(NagramOpticsThemeBridge.groupedCardBackground(), toSystemBackgroundView: backgroundView)
+        applyCardColor(cardColor, toSystemBackgroundView: backgroundView)
     }
 
     // MARK: UITableView (Grouped / InsetGrouped UIKit Lists)
 
     static func styleTableViewThemeIfNeeded(_ tableView: UITableView) {
         guard tableView.style == .insetGrouped || tableView.style == .grouped else {
+            return
+        }
+        if isInsideChatWallpaperTintedSheet(tableView) {
+            restoreBackground(of: tableView)
             return
         }
         guard NagramOpticsThemeBridge.isCustomThemeActive() else {
@@ -2835,7 +2898,8 @@ enum AppThemeGroupedSurfaceStyler {
         guard let tableView, tableView.style == .insetGrouped || tableView.style == .grouped else {
             return
         }
-        guard NagramOpticsThemeBridge.isCustomThemeActive() else {
+        let wpCardColor = isInsideChatWallpaperTintedSheet(cell) ? chatSheetWallpaperCardColor() : nil
+        guard let cardColor = wpCardColor ?? (NagramOpticsThemeBridge.isCustomThemeActive() ? NagramOpticsThemeBridge.groupedCardBackground() : nil) else {
             restoreBackground(of: cell)
             return
         }
@@ -2846,7 +2910,7 @@ enum AppThemeGroupedSurfaceStyler {
             restoreBackground(of: cell)
             return
         }
-        applyBackground(NagramOpticsThemeBridge.groupedCardBackground(), to: cell, skipIfExplicitClear: true, skipIfNil: false)
+        applyBackground(cardColor, to: cell, skipIfExplicitClear: true, skipIfNil: false)
     }
 
     // MARK: Background Color Apply / Restore Helpers
@@ -2984,9 +3048,10 @@ enum AppThemeGroupedSurfaceStyler {
            collectionView.collectionViewLayout is UICollectionViewCompositionalLayout {
             styleCollectionViewThemeIfNeeded(collectionView)
             let isCustom = NagramOpticsThemeBridge.isCustomThemeActive()
+            let isWallpaperSheet = isInsideChatWallpaperTintedSheet(collectionView) && NagramOpticsThemeBridge.hasActiveWallpaper()
             for cell in collectionView.visibleCells {
                 if let listCell = cell as? UICollectionViewListCell {
-                    let needsConfigFallback = !isCustom && restoreNeedsConfigUpdate(in: listCell)
+                    let needsConfigFallback = !isCustom && !isWallpaperSheet && restoreNeedsConfigUpdate(in: listCell)
                     styleListCellThemeIfNeeded(listCell)
                     if needsConfigFallback {
                         // Run fallback configuration refresh atomically with
