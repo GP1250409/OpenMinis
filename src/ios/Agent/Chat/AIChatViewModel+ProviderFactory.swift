@@ -159,14 +159,20 @@ extension AIChatViewModel {
     /// L1 cache (T-new-session-hang-credential-cache): SwiftUI body re-eval
     /// drives this ~84-178×/new-session (nav-bar thinking badge etc.), each call
     /// re-walking the group + per-member `hasAnyCredential`. The result is a pure
-    /// function of (sessionId, cachedSessionModelId, defaultGroupId, configRevision,
-    /// authRevision); when all five are unchanged the answer can't change, so we
-    /// memoize. configRevision/authRevision are the epoch counters bumped on any
+    /// function of (sessionId, cachedSessionModelId, defaultGroupId,
+    /// draftGroupId, draftSource, configRevision, authRevision); when all seven
+    /// are unchanged the answer can't change, so we memoize.
+    /// The two draft fields are part of the key because a pick made on a draft
+    /// (model picker / long-press FAB group) changes `resolveDraftEntry`'s
+    /// answer without touching the store or bumping configRevision.
+    /// configRevision/authRevision are the epoch counters bumped on any
     /// config or credential mutation, so a stale entry cannot survive a change.
     private struct ResolveCacheKey: Hashable {
         let sessionId: String
         let cachedModelId: String
         let defaultGroupId: String
+        let draftGroupId: String
+        let draftSource: SessionModelSource?
         let configRevision: UInt
         let authRevision: UInt
     }
@@ -181,6 +187,8 @@ extension AIChatViewModel {
             sessionId: sessionId ?? "",
             cachedModelId: cachedSessionModelId,
             defaultGroupId: store.defaultPrimaryGroupId ?? "",
+            draftGroupId: sessionId == nil ? (initialGroupId ?? "") : "",
+            draftSource: sessionId == nil ? draftModelSource : nil,
             configRevision: store.configRevision,
             authRevision: store.authRevision
         )
@@ -242,6 +250,20 @@ extension AIChatViewModel {
             }
         } else {
             logger.info("🔀RESOLVE no binding for session=\(self.sessionId ?? "nil")")
+        }
+
+        // 1b. Draft picks: a chat that has no session yet can still have a
+        // model/group chosen in the model picker (`draftModelSource`) or a
+        // group chosen from the long-press FAB (`initialGroupId`). Those are
+        // what the title bar shows and what `createInitialBinding` will bind
+        // on the first send, so they must also drive `resolveCurrentEntry`
+        // (thinking levels, reasoning support, capability checks) BEFORE that
+        // send. Without this step a draft fell through to the default primary
+        // group, and picking a model whose declared effort tiers differ from
+        // that group's (e.g. DeepSeek's low/high/max vs GPT's
+        // low/medium/high/xhigh/max) hid Medium until the session existed.
+        if sessionId == nil, let entry = resolveDraftEntry(store: store) {
+            return entry
         }
 
         // 2. Try the session's persisted modelId (cached at loadSession time)
@@ -331,6 +353,55 @@ extension AIChatViewModel {
 
         // 4. No config — return nil
         logger.warning("🔀RESOLVE no config store data, returning nil")
+        return nil
+    }
+
+    /// Resolve the entry a not-yet-created chat (draft) will bind on its first
+    /// send, mirroring `createInitialBinding`'s tier -1 / tier 0 rules:
+    ///   - a specific model picked in the model picker (`draftModelSource`)
+    ///     wins over a group pick, and
+    ///   - a group picked on the draft (`initialGroupId`) comes next.
+    /// Returns nil when the draft has no pick (the caller then falls through
+    /// to the persisted/default-group paths exactly as before).
+    private func resolveDraftEntry(store: ProviderConfigStore) -> ModelEntry? {
+        let resolveId = "__resolve__"
+        if let picked = draftModelSource {
+            switch picked {
+            case .directEntry(let entryId, _):
+                if let entry = store.entry(for: entryId) {
+                    logger.info("🔀RESOLVE draft directEntry=\(entryId) model=\(entry.model.id)")
+                    return entry
+                }
+            case .group(let groupId, let resolvedEntryId):
+                // Mirror the session-binding path: honour a specific member
+                // pick only while its instance is usable, else re-resolve the
+                // group through the router (enabled + credentialed + not hidden).
+                if !resolvedEntryId.isEmpty,
+                   let entry = store.entry(for: resolvedEntryId),
+                   let inst = store.instance(for: entry.providerInstanceId),
+                   inst.isEnabled, inst.hasAnyCredential, !entry.isHidden {
+                    logger.info("🔀RESOLVE draft group=\(groupId) resolvedEntry=\(resolvedEntryId) model=\(entry.model.id)")
+                    return entry
+                }
+                if let group = store.group(for: groupId),
+                   let freshEntryId = ModelGroupRouter.resolve(group: group, sessionId: resolveId, store: store),
+                   let entry = store.entry(for: freshEntryId) {
+                    logger.info("🔀RESOLVE draft group=\(groupId) → entry=\(freshEntryId) model=\(entry.model.id)")
+                    return entry
+                }
+                if let entry = store.entry(for: resolvedEntryId) {
+                    logger.warning("🔀RESOLVE draft group=\(groupId) resolvedEntry=\(resolvedEntryId) unavailable, using it anyway model=\(entry.model.id)")
+                    return entry
+                }
+            }
+        }
+        if let groupId = initialGroupId,
+           let group = store.group(for: groupId),
+           let entryId = ModelGroupRouter.resolve(group: group, sessionId: resolveId, store: store),
+           let entry = store.entry(for: entryId) {
+            logger.info("🔀RESOLVE draft initialGroup=\(groupId) → entry=\(entryId) model=\(entry.model.id)")
+            return entry
+        }
         return nil
     }
 

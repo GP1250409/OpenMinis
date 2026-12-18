@@ -132,6 +132,8 @@ def check_wiring_contracts():
     raw_conv = read('Agent/Chat/RawMessage+Conversion.swift')
     agent_loop = read('Agent/Chat/AIChatViewModel+AgentLoop.swift')
     vm_persist = read('Agent/Chat/AIChatViewModel+Persistence.swift')
+    provider_factory = read('Agent/Chat/AIChatViewModel+ProviderFactory.swift')
+    thinking_level = read('Agent/Chat/AIChatViewModel+ThinkingLevel.swift')
     whole_msg_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedWholeMessageV3.swift')
     footer_height_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+FooterHeight.swift')
     msg_layout = read('Agent/MessageList/MessageListLayout.swift')
@@ -1197,6 +1199,19 @@ def check_wiring_contracts():
          and footer_v3.count('.environment(\\.chatWallpaperTintEnabled, true)') >= 1
          and '.environment(\\.chatWallpaperTintEnabled, true)' in read('Views/Chat/AIChatView/Sheets/ThinkingFullSheet.swift'),
          'Chat-scoped LiquidGlassSheetChrome surfaces share the active chat wallpaper tone (backdrop, list content, legacy blur fallback, top feather) and manually hosted chat sheets inherit the chat wallpaper environment'),
+        # 63. Draft (no session yet) model picks drive resolveCurrentEntry so
+        # thinking-level options follow the chosen model/group before the
+        # first send (e.g. GPT's Low/Med/High/XHigh/Max), not the default
+        # primary group's declared tiers (DeepSeek's Low/High/Max hid Med).
+        ('if sessionId == nil, let entry = resolveDraftEntry(store: store) {' in provider_factory
+         and 'private func resolveDraftEntry(store: ProviderConfigStore) -> ModelEntry?' in provider_factory
+         and 'draftGroupId: sessionId == nil ? (initialGroupId ?? "") : "",' in provider_factory
+         and 'draftSource: sessionId == nil ? draftModelSource : nil,' in provider_factory
+         and '🔀RESOLVE draft initialGroup=' in provider_factory
+         and '🔀RESOLVE draft group=' in provider_factory
+         and 'if sessionId == nil, let draft = draftModelSource, case .directEntry = draft { return .off }' in thinking_level
+         and 'if sessionId == nil, vm.initialGroupId == nil {\n            vm.initialGroupId = initialGroupId\n        }' in ai_chat,
+         'Draft model/group picks (model picker or long-press FAB) resolve through resolveDraftEntry and are part of the resolve cache key, so draft thinking levels follow the chosen model before the session exists; direct-entry drafts start Off and AIChatView seeds initialGroupId before first render'),
     ]
 
     for ok, msg in checks:

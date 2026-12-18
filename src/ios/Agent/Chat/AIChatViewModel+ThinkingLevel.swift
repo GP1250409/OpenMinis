@@ -38,6 +38,11 @@ extension AIChatViewModel {
     /// is the one the session starts with. [T-newchat-thinking-off-kept]
     private var defaultGroupThinkingLevel: ThinkingLevel {
         let store = ProviderConfigStore.shared
+        // A direct model pick on a draft (not a group pick) gets no group
+        // default: createInitialBinding tier -1 applies group defaults only
+        // when the source is a group, so the session starts Off. Mirror that
+        // before the first send instead of borrowing the default group's level.
+        if sessionId == nil, let draft = draftModelSource, case .directEntry = draft { return .off }
         guard let groupId = initialGroupId ?? store.defaultPrimaryGroupId,
               let group = store.group(for: groupId) else { return .off }
         return group.defaultThinkingLevel ?? .off
