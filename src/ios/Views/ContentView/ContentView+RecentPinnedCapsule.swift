@@ -81,6 +81,7 @@ extension ContentView {
 
     var recentPinnedFullListSheet: some View {
         let data = recentPinnedCapsuleData
+        configureCapsuleMenuActions()
         return NavigationStack {
             RecentPinnedFullListView(
                 initialTab: recentPinnedListRoute?.initialTab ?? .recent,
@@ -93,7 +94,8 @@ extension ContentView {
                     pendingCapsuleSessionId = id
                     recentPinnedListRoute = nil
                 },
-                onMarkAllRead: { markAllSessionsRead() })
+                onMarkAllRead: { markAllSessionsRead() },
+                menuActions: capsuleMenuActions)
         }
         .modifier(HomeWallpaperTintEnvironmentModifier())
         .modifier(LiquidGlassSheetChrome(
@@ -103,7 +105,26 @@ extension ContentView {
         ))
     }
 
+    private func configureCapsuleMenuActions() {
+        capsuleMenuActions.handler = { [self] action in
+            switch action {
+            case .editTitle, .moveToFolder, .delete, .exportJSON, .exportText, .select:
+                // Defer sheet-presenting or Home-mode actions until this sheet
+                // finishes dismissing so UIKit never drops a nested presentation.
+                pendingCapsuleMenuAction = action
+                recentPinnedListRoute = nil
+            default:
+                menuActions.send(action)
+            }
+        }
+    }
+
     func finishRecentPinnedListDismissal() {
+        if let action = pendingCapsuleMenuAction {
+            pendingCapsuleMenuAction = nil
+            menuActions.send(action)
+            return
+        }
         guard let id = pendingCapsuleSessionId else { return }
         pendingCapsuleSessionId = nil
         guard sessionForRow(id) != nil else { return }

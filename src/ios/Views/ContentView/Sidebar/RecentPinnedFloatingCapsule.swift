@@ -1366,6 +1366,7 @@ struct RecentPinnedFullListView: View {
     let onSelectSession: (String) -> Void
     let onMarkAllRead: () -> Void
     var isPresentedAsSheet: Bool = true
+    var menuActions: SessionMenuActionChannel? = nil
 
     @State private var selectedTab: RecentPinnedCapsuleTab
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
@@ -1385,7 +1386,8 @@ struct RecentPinnedFullListView: View {
         resolveSession: @escaping (String) -> ChatSession?,
         onSelectSession: @escaping (String) -> Void,
         onMarkAllRead: @escaping () -> Void,
-        isPresentedAsSheet: Bool = true
+        isPresentedAsSheet: Bool = true,
+        menuActions: SessionMenuActionChannel? = nil
     ) {
         self.initialTab = initialTab
         self.recentItems = recentItems
@@ -1395,6 +1397,7 @@ struct RecentPinnedFullListView: View {
         self.onSelectSession = onSelectSession
         self.onMarkAllRead = onMarkAllRead
         self.isPresentedAsSheet = isPresentedAsSheet
+        self.menuActions = menuActions
         _selectedTab = State(initialValue: initialTab)
     }
 
@@ -1436,6 +1439,11 @@ struct RecentPinnedFullListView: View {
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
+                        .modifier(OptionalSessionRowContextMenu(
+                            session: session,
+                            isUnread: item.isUnread,
+                            menuActions: menuActions
+                        ))
                     }
                 }
             }
@@ -1521,6 +1529,32 @@ struct RecentPinnedFullListView: View {
                     .accessibilityLabel(AppLocalized("Close"))
                 }
             }
+        }
+    }
+}
+
+private struct OptionalSessionRowContextMenu: ViewModifier {
+    let session: ChatSession
+    let isUnread: Bool
+    let menuActions: SessionMenuActionChannel?
+
+    func body(content: Content) -> some View {
+        if let menuActions {
+            content.modifier(SessionRowContextMenu(
+                key: MenuKey(
+                    sid: session.id,
+                    pinned: session.isPinned,
+                    title: session.title,
+                    filed: session.isFiled,
+                    unread: isUnread,
+                    autoFiled: session.isAutoFiled
+                ),
+                actions: menuActions,
+                inFolder: false,
+                compactSidebar: true
+            ))
+        } else {
+            content
         }
     }
 }

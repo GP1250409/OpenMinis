@@ -174,6 +174,7 @@ struct FolderComposedIcon: View {
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
     @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
     @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
+    @ObservedObject private var fontSettings = FontSettings.shared
     @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
 
@@ -211,7 +212,7 @@ struct FolderComposedIcon: View {
 
     var body: some View {
         let _ = compact40ptEnabled
-        let resolvedDiameter = diameter ?? LiquidGlassChromeSizeSettings.controlDiameter
+        let resolvedDiameter = diameter ?? fontSettings.scaledApp(LiquidGlassChromeSizeSettings.controlDiameter).rounded()
         let scale = resolvedDiameter / 44
         let shape = RoundedRectangle(cornerRadius: 12 * scale, style: .continuous)
         ZStack(alignment: .topLeading) {
@@ -763,7 +764,7 @@ struct SessionRow: View, Equatable {
 
     var body: some View {
         let _ = compact40ptEnabled
-        let iconSize = LiquidGlassChromeSizeSettings.controlDiameter
+        let iconSize = fontSettings.scaledApp(LiquidGlassChromeSizeSettings.controlDiameter).rounded()
         let cornerRadius = iconSize * 0.28
         HStack(spacing: 8) {
             // Provider icon with optional border-flowing running/suspended ring
@@ -1048,7 +1049,7 @@ struct SessionRow: View, Equatable {
     @ViewBuilder
     private var providerIcon: some View {
         let icon = categoryIcon
-        let size: CGFloat = icon.systemName == "bubble.left.fill" ? 18 : 20
+        let size: CGFloat = fontSettings.scaledApp(icon.systemName == "bubble.left.fill" ? 18 : 20)
         SessionCategoryGlyphView(
             systemName: icon.systemName,
             size: size,
@@ -1167,11 +1168,12 @@ private struct LockedRowEffect: ViewModifier {
 struct RemoteSessionRow: View {
     let session: ChatSession
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @ObservedObject private var fontSettings = FontSettings.shared
     @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         let _ = compact40ptEnabled
-        let iconSize = LiquidGlassChromeSizeSettings.controlDiameter
+        let iconSize = fontSettings.scaledApp(LiquidGlassChromeSizeSettings.controlDiameter).rounded()
         HStack(spacing: 8) {
             // Category icon with iCloud badge
             providerIcon
@@ -1223,7 +1225,7 @@ struct RemoteSessionRow: View {
     @ViewBuilder
     private var providerIcon: some View {
         let icon = categoryIcon
-        let size: CGFloat = icon.systemName == "bubble.left.fill" ? 18 : 20
+        let size: CGFloat = fontSettings.scaledApp(icon.systemName == "bubble.left.fill" ? 18 : 20)
         SessionCategoryGlyphView(
             systemName: icon.systemName,
             size: size,

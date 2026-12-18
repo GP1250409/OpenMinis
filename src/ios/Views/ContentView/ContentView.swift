@@ -476,6 +476,8 @@ struct ContentView: View {
     @AppStorage(RecentPinnedCapsuleSettings.defaultsKey) var recentPinnedCapsuleEnabled: Bool = false
     @State var recentPinnedListRoute: RecentPinnedListRoute?
     @State var pendingCapsuleSessionId: String?
+    @State var pendingCapsuleMenuAction: SessionMenuAction?
+    @State var capsuleMenuActions = SessionMenuActionChannel()
     /// Whether Tailscale or an active routed proxy currently needs a clickable
     /// status pill directly below the Home nav-bar Recent/Pinned capsule.
     @State var hasActiveNetworkStatusBadges: Bool = false
