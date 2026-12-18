@@ -212,7 +212,7 @@ struct FolderComposedIcon: View {
 
     var body: some View {
         let _ = compact40ptEnabled
-        let iconScale = min(1.0, fontSettings.appBaseScale.multiplier)
+        let iconScale = min(1.0, fontSettings.scaledApp(1.0))
         let resolvedDiameter = diameter ?? (LiquidGlassChromeSizeSettings.controlDiameter * iconScale).rounded()
         let scale = resolvedDiameter / 44
         let shape = RoundedRectangle(cornerRadius: 12 * scale, style: .continuous)
@@ -765,7 +765,7 @@ struct SessionRow: View, Equatable {
 
     var body: some View {
         let _ = compact40ptEnabled
-        let iconScale = min(1.0, fontSettings.appBaseScale.multiplier)
+        let iconScale = min(1.0, fontSettings.scaledApp(1.0))
         let iconSize = (LiquidGlassChromeSizeSettings.controlDiameter * iconScale).rounded()
         let cornerRadius = iconSize * 0.28
         HStack(spacing: 8) {
@@ -1051,7 +1051,7 @@ struct SessionRow: View, Equatable {
     @ViewBuilder
     private var providerIcon: some View {
         let icon = categoryIcon
-        let size: CGFloat = (icon.systemName == "bubble.left.fill" ? 18 : 20) * min(1.0, fontSettings.appBaseScale.multiplier)
+        let size: CGFloat = (icon.systemName == "bubble.left.fill" ? 18 : 20) * min(1.0, fontSettings.scaledApp(1.0))
         SessionCategoryGlyphView(
             systemName: icon.systemName,
             size: size,
@@ -1175,7 +1175,7 @@ struct RemoteSessionRow: View {
 
     var body: some View {
         let _ = compact40ptEnabled
-        let iconSize = (LiquidGlassChromeSizeSettings.controlDiameter * min(1.0, fontSettings.appBaseScale.multiplier)).rounded()
+        let iconSize = (LiquidGlassChromeSizeSettings.controlDiameter * min(1.0, fontSettings.scaledApp(1.0))).rounded()
         HStack(spacing: 8) {
             // Category icon with iCloud badge
             providerIcon
@@ -1227,7 +1227,7 @@ struct RemoteSessionRow: View {
     @ViewBuilder
     private var providerIcon: some View {
         let icon = categoryIcon
-        let size: CGFloat = (icon.systemName == "bubble.left.fill" ? 18 : 20) * min(1.0, fontSettings.appBaseScale.multiplier)
+        let size: CGFloat = (icon.systemName == "bubble.left.fill" ? 18 : 20) * min(1.0, fontSettings.scaledApp(1.0))
         SessionCategoryGlyphView(
             systemName: icon.systemName,
             size: size,
