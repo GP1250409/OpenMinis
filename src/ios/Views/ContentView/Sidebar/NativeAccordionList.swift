@@ -740,6 +740,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     /// The bar going missing leaves no other trace; this lets the next
     /// occurrence be matched to the exact preceding page/sheet transition.
     private var lastNavProbe = ""
+    private var needsReloadOnAppear = false
     func probeNavigationBar(_ why: String) {
         guard let nav = parent?.navigationController ?? navigationController else {
             if lastNavProbe != "nonav" { lastNavProbe = "nonav"; CrashBreadcrumbs.record("navbar", detail: "\(why) no-nav") }
@@ -758,11 +759,36 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         lastNavProbe = state
         CrashBreadcrumbs.record("navbar", detail: "\(why) \(state)")
     }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        flushPendingOffWindowReloadIfNeeded()
+    }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        flushPendingOffWindowReloadIfNeeded()
         view.setNeedsLayout()
         probeNavigationBar("appear")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.probeNavigationBar("appear+0.6") }
+    }
+    private func flushPendingOffWindowReloadIfNeeded() {
+        guard needsReloadOnAppear, isViewLoaded, view.window != nil else { return }
+        needsReloadOnAppear = false
+        accordionLayout.invalidateLayout()
+        collection.reloadData()
+        collection.layoutIfNeeded()
+        let effectiveContentHeight = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
+        let clampedY = AccordionMotion.clampedOffset(
+            collection.contentOffset.y,
+            contentHeight: effectiveContentHeight,
+            viewportHeight: collection.bounds.height,
+            inset: collection.adjustedContentInset
+        )
+        if abs(clampedY - collection.contentOffset.y) > 0.5 {
+            collection.setContentOffset(CGPoint(x: 0, y: clampedY), animated: false)
+        }
+        refreshVisible()
+        updateTopSearchBarProgress()
+        updateMiniBar()
     }
     func stop() {
         pending = nil
@@ -817,6 +843,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         if allowAnimation, sameMembers, old != target, canStartReveal(from: old, to: target) {
             beginMotion(from: old, to: target)
         } else {
+            if !sameMembers && view.window == nil {
+                needsReloadOnAppear = true
+            }
             accordionLayout.reveal = target
             accordionLayout.invalidateLayout()
             if !sameMembers { collection.reloadData() }
