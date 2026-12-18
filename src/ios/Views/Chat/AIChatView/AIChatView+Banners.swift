@@ -29,7 +29,7 @@ extension AIChatView {
         switch vm.kernelStatus {
         case .booting:
             ZStack {
-                ChatColors.background
+                ChatWallpaperBackdropView()
                     .ignoresSafeArea()
                 VStack(spacing: 16) {
                     // Same three-dot language as SessionLoadingCard — this
@@ -46,7 +46,7 @@ extension AIChatView {
             .transition(.opacity)
         case .failed(let msg):
             ZStack {
-                ChatColors.background
+                ChatWallpaperBackdropView()
                     .ignoresSafeArea()
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.circle.fill")
