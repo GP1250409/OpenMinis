@@ -1372,8 +1372,10 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
     var showsShadow: Bool = true
     var isClearStyle: Bool = false
     var usesWallpaperTint: Bool = false
+    var refreshRevision: Int = 0
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
     @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
     @AppStorage(NagramOpticsThemeBridge.glassTransparencyModeStorageKey) private var glassTransparencyMode: String = "system"
     @AppStorage(NagramOpticsThemeBridge.glassTintStrengthPercentStorageKey) private var glassTintStrengthPercent: Int = 100
@@ -1393,9 +1395,11 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
     func updateUIView(_ uiView: NagramGlassUIView, context: Context) {
         _ = chatThemeId
         _ = wallpaperId
+        _ = homeWallpaperEnabled
         _ = wallpaperDimPercent
         _ = glassTransparencyMode
         _ = glassTintStrengthPercent
+        _ = refreshRevision
         let targetStyle: UIUserInterfaceStyle = (context.environment.colorScheme == .dark) ? .dark : .light
         if uiView.overrideUserInterfaceStyle != targetStyle {
             uiView.overrideUserInterfaceStyle = targetStyle

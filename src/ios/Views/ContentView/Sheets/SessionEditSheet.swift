@@ -17,16 +17,15 @@ struct SessionEditSheet: View {
     let onSave: (String, String?) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.appTheme) private var appTheme
     @State private var editTitle: String = ""
     @State private var editCategory: String = ""
     @State private var isRegenerating = false
 
     private static let categories: [(key: String, label: String, icon: String, color: Color)] = [
-        ("code",         "Code",         "chevron.left.forwardslash.chevron.right", .orange),
+        ("code",         "Code",         "terminal.fill",               .orange),
         ("writing",      "Writing",      "doc.text.fill",               .blue),
-        ("research",     "Research",     "magnifyingglass",             .teal),
-        ("analysis",     "Analysis",     "chart.bar.fill",              .indigo),
+        ("research",     "Research",     "globe.americas.fill",         .teal),
+        ("analysis",     "Analysis",     "chart.pie.fill",              .indigo),
         ("creative",     "Creative",     "paintbrush.pointed.fill",     .pink),
         ("chat",         "Chat",         "bubble.left.fill",            .green),
         ("math",         "Math",         "number.circle.fill",          .purple),
@@ -38,7 +37,7 @@ struct SessionEditSheet: View {
         ("design",       "Design",       "paintpalette.fill",           .pink),
         ("productivity", "Productivity", sessionCategoryIcon(for: "productivity").systemName,
             sessionCategoryIcon(for: "productivity").color),
-        ("support",      "Support",      "ladybug.fill",                .red),
+        ("support",      "Support",      "gearshape.fill",              .brown),
         ("other",        "Other",        "square.grid.2x2.fill",       .gray),
     ]
 
@@ -52,31 +51,24 @@ struct SessionEditSheet: View {
                 Section("Category") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 12)], spacing: 12) {
                         ForEach(Self.categories, id: \.key) { cat in
-                            let tint = resolvedSessionCategoryColor(cat.color, theme: appTheme)
                             Button {
                                 editCategory = cat.key
                             } label: {
                                 VStack(spacing: 6) {
-                                    SessionCategoryGlyphView(
-                                        systemName: cat.icon,
-                                        size: LiquidGlassChromeSizeSettings.isCompact40ptNow ? 18 : 20,
-                                        weight: .semibold,
-                                        color: editCategory == cat.key ? .white : tint
-                                    )
-                                    .frame(
-                                        width: LiquidGlassChromeSizeSettings.controlDiameter,
-                                        height: LiquidGlassChromeSizeSettings.controlDiameter
-                                    )
-                                    .background(
-                                        RoundedRectangle(
-                                            cornerRadius: LiquidGlassChromeSizeSettings.controlDiameter * 0.28,
-                                            style: .continuous
+                                    Image(systemName: cat.icon)
+                                        .font(.system(size: LiquidGlassChromeSizeSettings.isCompact40ptNow ? 18 : 20))
+                                        .foregroundStyle(editCategory == cat.key ? .white : cat.color)
+                                        .frame(
+                                            width: LiquidGlassChromeSizeSettings.controlDiameter,
+                                            height: LiquidGlassChromeSizeSettings.controlDiameter
                                         )
-                                        .fill(editCategory == cat.key ? tint : tint.opacity(0.18))
-                                    )
+                                        .background(
+                                            Circle()
+                                                .fill(editCategory == cat.key ? cat.color : cat.color.opacity(0.12))
+                                        )
                                     Text(LocalizedStringKey(cat.label))
                                         .font(.caption2)
-                                        .foregroundStyle(editCategory == cat.key ? tint : .secondary)
+                                        .foregroundStyle(editCategory == cat.key ? cat.color : .secondary)
                                 }
                             }
                             .buttonStyle(.plain)

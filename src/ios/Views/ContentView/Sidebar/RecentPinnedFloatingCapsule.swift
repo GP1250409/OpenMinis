@@ -1125,7 +1125,6 @@ struct RecentPinnedFloatingCapsule: View {
 
     private func sessionAvatarTile(item: RecentPinnedCapsuleItem, size: CGFloat) -> some View {
         let icon = sessionCategoryIcon(for: item.category)
-        let tint = resolvedSessionCategoryColor(icon.color, theme: appTheme)
         let isCompact = RecentPinnedCapsuleMetrics.isCompact
         let cornerRadius = RecentPinnedCapsuleMetrics.avatarCornerRadius
         let tileShape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -1133,18 +1132,15 @@ struct RecentPinnedFloatingCapsule: View {
 
         return ZStack {
             tileShape
-                .fill(tint.opacity(colorScheme == .dark ? 0.24 : 0.18))
+                .fill(icon.color.opacity(colorScheme == .dark ? 0.24 : 0.18))
             tileShape
                 .strokeBorder(
-                    item.isRunning ? activeAccentColor.opacity(0.85) : tint.opacity(colorScheme == .dark ? 0.32 : 0.22),
+                    item.isRunning ? activeAccentColor.opacity(0.85) : icon.color.opacity(colorScheme == .dark ? 0.32 : 0.22),
                     lineWidth: item.isRunning ? 1.4 : 0.6
                 )
-            SessionCategoryGlyphView(
-                systemName: icon.systemName,
-                size: RecentPinnedCapsuleMetrics.avatarIconFontSize,
-                weight: .semibold,
-                color: tint.opacity(dim ? RecentSectionPlanner.dimOpacity : 1.0)
-            )
+            Image(systemName: icon.systemName)
+                .font(.system(size: RecentPinnedCapsuleMetrics.avatarIconFontSize, weight: .semibold))
+                .foregroundStyle(icon.color.opacity(dim ? RecentSectionPlanner.dimOpacity : 1.0))
         }
         .frame(width: size, height: size)
         .overlay(alignment: .topTrailing) {
@@ -1291,53 +1287,67 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
     let reduceTransparency: Bool
     let appTheme: AppTheme
     let colorScheme: ColorScheme
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @State private var wallpaperRevision: Int = 0
 
     func body(content: Content) -> some View {
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
+        let _ = wallpaperDimPercent
+        let _ = wallpaperRevision
         let shape = Capsule(style: .continuous)
         let usesHomeWallpaper = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
-        if #available(iOS 26.0, *) {
-            if !reduceTransparency {
-                if usesHomeWallpaper,
-                   let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
-                    content.glassEffect(.regular.tint(Color(tint).opacity(0.55)), in: shape)
+        Group {
+            if #available(iOS 26.0, *) {
+                if !reduceTransparency {
+                    if usesHomeWallpaper,
+                       let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
+                        content.glassEffect(.regular.tint(Color(tint).opacity(0.55)), in: shape)
+                    } else {
+                        content.glassEffect(.regular, in: shape)
+                    }
                 } else {
-                    content.glassEffect(.regular, in: shape)
+                    fallbackSurface(content: content, shape: shape)
                 }
             } else {
-                fallbackSurface(content: content, shape: shape)
-            }
-        } else {
-            let showLegacyGlass = !reduceTransparency && liquidGlassEnabled
-            let wallpaperFill = usesHomeWallpaper
-                ? NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark)
-                : nil
-            let fill = wallpaperFill.map { Color($0.withAlphaComponent(1)) }
-                ?? (appTheme.isDefault ? Color(UIColor.secondarySystemBackground) : appTheme.groupedCardBg)
-            // Keep `content` identity-stable inside `ToolbarItem(placement: .principal)`
-            // so toggling `liquidGlassEnabled` while Home is off-window never tears
-            // down `NagramNavigationStripeView` or `BarCentreLayout`'s child graph.
-            content
-                .background {
-                    if showLegacyGlass {
-                        // Match leading/trailing Home top navigation bar capsules
-                        // (`SidebarSettingsCapsuleButton` / `SidebarToolsMenuButton`):
-                        // identical glass tint, rim, and light-mode shadow policy.
-                        NagramGlassSwiftUIBackdrop(
-                            cornerMode: .capsule,
-                            showsShadow: colorScheme != .light,
-                            usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper()
-                        )
-                        .allowsHitTesting(false)
-                    } else {
-                        shape.fill(fill)
-                    }
-                }
-                .overlay {
-                    if !showLegacyGlass {
-                        shape.strokeBorder(appTheme.separator.opacity(0.6), lineWidth: 0.5)
+                let showLegacyGlass = !reduceTransparency && liquidGlassEnabled
+                let wallpaperFill = usesHomeWallpaper
+                    ? NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark)
+                    : nil
+                let fill = wallpaperFill.map { Color($0.withAlphaComponent(1)) }
+                    ?? (appTheme.isDefault ? Color(UIColor.secondarySystemBackground) : appTheme.groupedCardBg)
+                // Keep `content` identity-stable inside `ToolbarItem(placement: .principal)`
+                // so toggling `liquidGlassEnabled` while Home is off-window never tears
+                // down `NagramNavigationStripeView` or `BarCentreLayout`'s child graph.
+                content
+                    .background {
+                        if showLegacyGlass {
+                            // Match leading/trailing Home top navigation bar capsules
+                            // (`SidebarSettingsCapsuleButton` / `SidebarToolsMenuButton`):
+                            // identical glass tint, rim, and light-mode shadow policy.
+                            NagramGlassSwiftUIBackdrop(
+                                cornerMode: .capsule,
+                                showsShadow: colorScheme != .light,
+                                usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
+                                refreshRevision: wallpaperRevision
+                            )
                             .allowsHitTesting(false)
+                        } else {
+                            shape.fill(fill)
+                        }
                     }
-                }
+                    .overlay {
+                        if !showLegacyGlass {
+                            shape.strokeBorder(appTheme.separator.opacity(0.6), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("NagramChatWallpaperDidChange"))) { _ in
+            wallpaperRevision &+= 1
         }
     }
 

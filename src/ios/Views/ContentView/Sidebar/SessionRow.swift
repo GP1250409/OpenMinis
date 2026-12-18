@@ -23,13 +23,10 @@ import UIKit
 /// Pure function — safe to call from the `groupedSessions` aggregation pass.
 func sessionCategoryIcon(for category: String?) -> (systemName: String, color: Color) {
     switch category {
-    case "code":         return ("chevron.left.forwardslash.chevron.right", .orange)
-    case "bug":          return ("ladybug.fill", .red)
-    case "devops":       return ("server.rack", .teal)
-    case "agent":        return ("point.3.filled.connected.trianglepath.dotted", .indigo)
+    case "code":         return ("terminal.fill", .orange)
     case "writing":      return ("doc.text.fill", .blue)
-    case "research":     return ("magnifyingglass", .teal)
-    case "analysis":     return ("chart.bar.fill", .indigo)
+    case "research":     return ("globe.americas.fill", .teal)
+    case "analysis":     return ("chart.pie.fill", .indigo)
     case "creative":     return ("paintbrush.pointed.fill", .pink)
     case "chat":         return ("bubble.left.fill", .green)
     case "math":         return ("number.circle.fill", .purple)
@@ -39,8 +36,8 @@ func sessionCategoryIcon(for category: String?) -> (systemName: String, color: C
     case "travel":       return ("map.fill", .orange)
     case "education":    return ("book.closed.fill", .blue)
     case "design":       return ("paintpalette.fill", .pink)
-    case "productivity": return (ProductivityGlyphShape.sentinelName, .accentColor)
-    case "support":      return ("ladybug.fill", .red)
+    case "productivity": return ("checkmark.circle.fill", Color(red: 0.58, green: 0.34, blue: 0.03))
+    case "support":      return ("gearshape.fill", .brown)
     case "other":        return ("square.grid.2x2.fill", .gray)
     default:             return ("bubble.left.fill", .gray)
     }
@@ -74,78 +71,6 @@ struct GroupGlyphShape: Shape {
         line(cy: 581.8)
         line(cy: 768.0)
         return p
-    }
-}
-
-/// Custom checklist glyph for the `productivity` category: a filled circle
-/// with a checkmark cutout + horizontal bar on top, and a hollow circle +
-/// horizontal bar on the bottom. Uses even-odd fill so the checkmark and
-/// bottom ring cut out cleanly against any translucent or wallpaper surface.
-struct ProductivityGlyphShape: Shape {
-    static let sentinelName = "minis.productivity"
-
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        let side = min(rect.width, rect.height)
-        let ox = rect.midX - side * 0.5
-        let oy = rect.midY - side * 0.5
-        let u = side / 100.0
-
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: ox + x * u, y: oy + y * u)
-        }
-
-        // Top row: filled circle (cx=24, cy=27, r=17) with checkmark cutout
-        let topR: CGFloat = 17 * u
-        p.addEllipse(in: CGRect(x: ox + (24 - 17) * u, y: oy + (27 - 17) * u, width: topR * 2, height: topR * 2))
-
-        var check = Path()
-        check.move(to: pt(16.5, 27.5))
-        check.addLine(to: pt(22.0, 33.0))
-        check.addLine(to: pt(31.5, 21.5))
-        p.addPath(check.strokedPath(StrokeStyle(lineWidth: 5.5 * u, lineCap: .round, lineJoin: .round)))
-
-        // Bottom row: hollow ring (cx=24, cy=73, outer r=17, inner r=10.5)
-        let botOuterR: CGFloat = 17 * u
-        let botInnerR: CGFloat = 10.5 * u
-        p.addEllipse(in: CGRect(x: ox + (24 - 17) * u, y: oy + (73 - 17) * u, width: botOuterR * 2, height: botOuterR * 2))
-        p.addEllipse(in: CGRect(x: ox + (24 - 10.5) * u, y: oy + (73 - 10.5) * u, width: botInnerR * 2, height: botInnerR * 2))
-
-        // Right horizontal pill bars aligned with the two circles
-        let barW = 44 * u
-        let barH = 8.5 * u
-        let barCorner = CGSize(width: barH * 0.5, height: barH * 0.5)
-        p.addRoundedRect(in: CGRect(x: ox + 50 * u, y: oy + (27 - 4.25) * u, width: barW, height: barH), cornerSize: barCorner)
-        p.addRoundedRect(in: CGRect(x: ox + 50 * u, y: oy + (73 - 4.25) * u, width: barW, height: barH), cornerSize: barCorner)
-
-        return p
-    }
-}
-
-/// Resolves `.accentColor` category tints to the active `AppTheme`'s control tint
-/// so theme-following categories (such as `productivity`) update live with theme changes.
-func resolvedSessionCategoryColor(_ color: Color, theme: AppTheme) -> Color {
-    color == .accentColor ? theme.controlTint : color
-}
-
-/// Renders either the custom `ProductivityGlyphShape` or an SF Symbol for a
-/// session category icon, keeping all Home / folder / sheet surfaces in sync.
-struct SessionCategoryGlyphView: View {
-    let systemName: String
-    let size: CGFloat
-    var weight: Font.Weight = .semibold
-    let color: Color
-
-    var body: some View {
-        if systemName == ProductivityGlyphShape.sentinelName {
-            ProductivityGlyphShape()
-                .fill(color, style: FillStyle(eoFill: true))
-                .frame(width: size, height: size)
-        } else {
-            Image(systemName: systemName)
-                .font(.system(size: size, weight: weight))
-                .foregroundStyle(color)
-        }
     }
 }
 
@@ -237,17 +162,11 @@ struct FolderComposedIcon: View {
                 ForEach(Array(zip(glyphs, cells).enumerated()), id: \.offset) { _, pair in
                     let (glyph, cell) = pair
                     let side = cell.side * scale
-                    let tint = resolvedSessionCategoryColor(glyph.color, theme: appTheme)
-                    let cellShape = RoundedRectangle(cornerRadius: side * 0.28, style: .continuous)
                     ZStack {
-                        cellShape.fill(tint.opacity(0.22))
-                        cellShape.strokeBorder(tint.opacity(0.35), lineWidth: 0.5)
-                        SessionCategoryGlyphView(
-                            systemName: glyph.systemName,
-                            size: side * 0.5,
-                            weight: .semibold,
-                            color: tint
-                        )
+                        Circle().fill(glyph.color.opacity(0.22))
+                        Image(systemName: glyph.systemName)
+                            .font(.system(size: side * 0.5, weight: .semibold))
+                            .foregroundStyle(glyph.color)
                     }
                     .frame(width: side, height: side)
                     .offset(x: cell.x * scale, y: cell.y * scale)
@@ -767,19 +686,13 @@ struct SessionRow: View, Equatable {
         let _ = compact40ptEnabled
         let iconScale = min(1.0, fontSettings.scaledApp(1.0))
         let iconSize = (LiquidGlassChromeSizeSettings.controlDiameter * iconScale).rounded()
-        let cornerRadius = iconSize * 0.28
+        let ringSize = iconSize - 2
         HStack(spacing: 8) {
-            // Provider icon with optional border-flowing running/suspended ring
+            // Provider icon with optional spinning/suspended ring
             providerIcon
                 .frame(width: iconSize, height: iconSize)
-                .background(
-                    iconBackgroundColor.opacity(isHighlighted ? 0.35 : 0.18),
-                    in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(iconBackgroundColor.opacity(isHighlighted ? 0.6 : 0.35), lineWidth: 0.7)
-                }
+                .background(iconBackgroundColor.opacity(isHighlighted ? 0.35 : 0.18))
+                .clipShape(Circle())
                 .overlay {
                     // [UI-261109-badge-opaque] The ring's stroke runs right
                     // under the unread dot and the corner badge; drawn
@@ -788,15 +701,11 @@ struct SessionRow: View, Equatable {
                     // (plus a 1.5pt gap), whatever the row's background.
                     Group {
                         if isSuspended {
-                            SuspendedRing(color: .yellow, cornerRadius: cornerRadius)
-                                .frame(width: iconSize, height: iconSize)
+                            SuspendedRing(color: .yellow)
+                                .frame(width: ringSize, height: ringSize)
                         } else if isActive {
-                            FolderLoadingBorder(
-                                cornerRadius: cornerRadius,
-                                lineWidth: 2,
-                                color: iconBackgroundColor
-                            )
-                            .frame(width: iconSize, height: iconSize)
+                            SpinningRing(color: iconBackgroundColor)
+                                .frame(width: ringSize, height: ringSize)
                         }
                     }
                     .frame(width: iconSize, height: iconSize)
@@ -1051,17 +960,14 @@ struct SessionRow: View, Equatable {
     @ViewBuilder
     private var providerIcon: some View {
         let icon = categoryIcon
-        let size: CGFloat = (icon.systemName == "bubble.left.fill" ? 18 : 20) * min(1.0, fontSettings.scaledApp(1.0))
-        SessionCategoryGlyphView(
-            systemName: icon.systemName,
-            size: size,
-            weight: .semibold,
-            color: iconBackgroundColor
-        )
+        let size: CGFloat = ((icon.systemName == "bubble.left.fill" || icon.systemName == "terminal.fill") ? 18 : 20) * min(1.0, fontSettings.scaledApp(1.0))
+        Image(systemName: icon.systemName)
+            .font(.system(size: size))
+            .foregroundStyle(icon.color)
     }
 
     private var iconBackgroundColor: Color {
-        resolvedSessionCategoryColor(categoryIcon.color, theme: appTheme)
+        categoryIcon.color
     }
 
     private func relativeDate(_ date: Date) -> String {
@@ -1180,14 +1086,8 @@ struct RemoteSessionRow: View {
             // Category icon with iCloud badge
             providerIcon
                 .frame(width: iconSize, height: iconSize)
-                .background(
-                    iconColor.opacity(0.18),
-                    in: RoundedRectangle(cornerRadius: iconSize * 0.28, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: iconSize * 0.28, style: .continuous)
-                        .strokeBorder(iconColor.opacity(0.35), lineWidth: 0.7)
-                }
+                .background(iconColor.opacity(0.18))
+                .clipShape(Circle())
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "icloud.fill")
                         .font(.system(size: 7, weight: .bold))
@@ -1220,30 +1120,24 @@ struct RemoteSessionRow: View {
         sessionCategoryIcon(for: session.category)
     }
 
-    private var iconColor: Color {
-        resolvedSessionCategoryColor(categoryIcon.color, theme: appTheme)
-    }
+    private var iconColor: Color { categoryIcon.color }
 
     @ViewBuilder
     private var providerIcon: some View {
         let icon = categoryIcon
-        let size: CGFloat = (icon.systemName == "bubble.left.fill" ? 18 : 20) * min(1.0, fontSettings.scaledApp(1.0))
-        SessionCategoryGlyphView(
-            systemName: icon.systemName,
-            size: size,
-            weight: .semibold,
-            color: iconColor
-        )
+        let size: CGFloat = ((icon.systemName == "bubble.left.fill" || icon.systemName == "terminal.fill") ? 18 : 20) * min(1.0, fontSettings.scaledApp(1.0))
+        Image(systemName: icon.systemName)
+            .font(.system(size: size))
+            .foregroundStyle(icon.color)
     }
 }
 
-/// A dashed rounded-rectangle border indicating a session is suspended (waiting for a concurrency slot).
+/// A dashed circle ring indicating a session is suspended (waiting for a concurrency slot).
 private struct SuspendedRing: View {
     let color: Color
-    let cornerRadius: CGFloat
 
     var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .strokeBorder(color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+        Circle()
+            .stroke(color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
     }
 }

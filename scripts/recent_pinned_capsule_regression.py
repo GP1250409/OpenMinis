@@ -138,6 +138,8 @@ check('if fixedChromeReleaseMorphHasHomeCenter || reveal.isPrincipalCapsule {' i
       'accepted pop gives the release morph sole ownership of capsule chrome even when the Home center is unavailable')
 check('LiquidGlassChatCardSurface(' in notice and 'ChatSearchDisplayText.infoLines(block.content)' in notice,
       'model-switch notice uses themed card chrome without changing searchable reason/result text')
-check('(ProductivityGlyphShape.sentinelName, .accentColor)' in session_row and 'sessionCategoryIcon(for: "productivity")' in read('ContentView/Sheets/SessionEditSheet.swift'),
-      'productivity shares the same themed checklist glyph across rows and picker')
+check('("checkmark.circle.fill", Color(red:' in session_row and 'sessionCategoryIcon(for: "productivity")' in read('ContentView/Sheets/SessionEditSheet.swift'),
+      'productivity shares the same amber-contrast checkmark tint across rows and picker')
+check('NagramChatWallpaperDidChange' in capsule and 'refreshRevision: wallpaperRevision' in capsule,
+      'RecentCapsuleGlassSurface refreshes wallpaper tint immediately without restarting the app')
 print(f'RECENT_PINNED_CAPSULE_SOURCE_PASS checks={checks}')
