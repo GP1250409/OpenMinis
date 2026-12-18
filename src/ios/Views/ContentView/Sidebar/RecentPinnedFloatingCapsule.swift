@@ -1125,6 +1125,7 @@ struct RecentPinnedFloatingCapsule: View {
 
     private func sessionAvatarTile(item: RecentPinnedCapsuleItem, size: CGFloat) -> some View {
         let icon = sessionCategoryIcon(for: item.category)
+        let tint = resolvedSessionCategoryColor(icon.color, theme: appTheme)
         let isCompact = RecentPinnedCapsuleMetrics.isCompact
         let cornerRadius = RecentPinnedCapsuleMetrics.avatarCornerRadius
         let tileShape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -1132,15 +1133,18 @@ struct RecentPinnedFloatingCapsule: View {
 
         return ZStack {
             tileShape
-                .fill(icon.color.opacity(colorScheme == .dark ? 0.24 : 0.16))
+                .fill(tint.opacity(colorScheme == .dark ? 0.24 : 0.18))
             tileShape
                 .strokeBorder(
-                    item.isRunning ? activeAccentColor.opacity(0.85) : icon.color.opacity(colorScheme == .dark ? 0.32 : 0.22),
+                    item.isRunning ? activeAccentColor.opacity(0.85) : tint.opacity(colorScheme == .dark ? 0.32 : 0.22),
                     lineWidth: item.isRunning ? 1.4 : 0.6
                 )
-            Image(systemName: icon.systemName)
-                .font(.system(size: RecentPinnedCapsuleMetrics.avatarIconFontSize, weight: .semibold))
-                .foregroundStyle(icon.color.opacity(dim ? RecentSectionPlanner.dimOpacity : 1.0))
+            SessionCategoryGlyphView(
+                systemName: icon.systemName,
+                size: RecentPinnedCapsuleMetrics.avatarIconFontSize,
+                weight: .semibold,
+                color: tint.opacity(dim ? RecentSectionPlanner.dimOpacity : 1.0)
+            )
         }
         .frame(width: size, height: size)
         .overlay(alignment: .topTrailing) {

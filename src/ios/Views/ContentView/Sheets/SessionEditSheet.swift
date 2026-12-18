@@ -17,6 +17,7 @@ struct SessionEditSheet: View {
     let onSave: (String, String?) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var appTheme
     @State private var editTitle: String = ""
     @State private var editCategory: String = ""
     @State private var isRegenerating = false
@@ -51,24 +52,31 @@ struct SessionEditSheet: View {
                 Section("Category") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 12)], spacing: 12) {
                         ForEach(Self.categories, id: \.key) { cat in
+                            let tint = resolvedSessionCategoryColor(cat.color, theme: appTheme)
                             Button {
                                 editCategory = cat.key
                             } label: {
                                 VStack(spacing: 6) {
-                                    Image(systemName: cat.icon)
-                                        .font(.system(size: LiquidGlassChromeSizeSettings.isCompact40ptNow ? 18 : 20))
-                                        .foregroundStyle(editCategory == cat.key ? .white : cat.color)
-                                        .frame(
-                                            width: LiquidGlassChromeSizeSettings.controlDiameter,
-                                            height: LiquidGlassChromeSizeSettings.controlDiameter
+                                    SessionCategoryGlyphView(
+                                        systemName: cat.icon,
+                                        size: LiquidGlassChromeSizeSettings.isCompact40ptNow ? 18 : 20,
+                                        weight: .semibold,
+                                        color: editCategory == cat.key ? .white : tint
+                                    )
+                                    .frame(
+                                        width: LiquidGlassChromeSizeSettings.controlDiameter,
+                                        height: LiquidGlassChromeSizeSettings.controlDiameter
+                                    )
+                                    .background(
+                                        RoundedRectangle(
+                                            cornerRadius: LiquidGlassChromeSizeSettings.controlDiameter * 0.28,
+                                            style: .continuous
                                         )
-                                        .background(
-                                            Circle()
-                                                .fill(editCategory == cat.key ? cat.color : cat.color.opacity(0.12))
-                                        )
+                                        .fill(editCategory == cat.key ? tint : tint.opacity(0.18))
+                                    )
                                     Text(LocalizedStringKey(cat.label))
                                         .font(.caption2)
-                                        .foregroundStyle(editCategory == cat.key ? cat.color : .secondary)
+                                        .foregroundStyle(editCategory == cat.key ? tint : .secondary)
                                 }
                             }
                             .buttonStyle(.plain)
