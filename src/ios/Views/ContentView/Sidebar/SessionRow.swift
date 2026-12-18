@@ -236,8 +236,10 @@ struct FolderComposedIcon: View {
                     let (glyph, cell) = pair
                     let side = cell.side * scale
                     let tint = resolvedSessionCategoryColor(glyph.color, theme: appTheme)
+                    let cellShape = RoundedRectangle(cornerRadius: side * 0.28, style: .continuous)
                     ZStack {
-                        Circle().fill(tint.opacity(0.22))
+                        cellShape.fill(tint.opacity(0.22))
+                        cellShape.strokeBorder(tint.opacity(0.35), lineWidth: 0.5)
                         SessionCategoryGlyphView(
                             systemName: glyph.systemName,
                             size: side * 0.5,
