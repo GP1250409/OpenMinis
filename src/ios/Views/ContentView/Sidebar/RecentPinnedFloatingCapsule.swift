@@ -1403,7 +1403,47 @@ struct RecentPinnedFullListView: View {
     }
 
     var body: some View {
-        Group {
+        // Keep `List` permanently mounted inside a `ZStack` instead of
+        // structurally swapping `List` <-> `VStack` on `if activeItems.isEmpty`:
+        // on iOS 16, tearing down the root `List` inside a sheet `NavigationStack`
+        // when switching from a non-empty Pinned tab to an empty Recent tab
+        // stalls the root hosting view's structural update until a scenePhase
+        // pass forces a full refresh.
+        ZStack {
+            List {
+                ForEach(activeItems) { item in
+                    if let session = resolveSession(item.id) {
+                        Button {
+                            if isPresentedAsSheet { dismiss() }
+                            onSelectSession(session.id)
+                        } label: {
+                            SessionRow(
+                                session: session,
+                                compactSidebar: true,
+                                isActive: item.isRunning,
+                                topInset: CompactSidebarRowMetrics.normalRowVerticalInset,
+                                bottomInset: CompactSidebarRowMetrics.normalRowVerticalInset,
+                                unreadSource: selectedTab == .recent ? item.source : nil
+                            )
+                            .opacity(
+                                (selectedTab == .recent && item.isDimmed && !item.isRunning && !item.isUnread)
+                                    ? RecentSectionPlanner.dimOpacity
+                                    : 1.0
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .opacity(activeItems.isEmpty ? 0 : 1)
+            .allowsHitTesting(!activeItems.isEmpty)
+
             if activeItems.isEmpty {
                 VStack(spacing: 10) {
                     RecentPinnedCategoryGlyph(tab: selectedTab, size: 36)
@@ -1413,38 +1453,7 @@ struct RecentPinnedFullListView: View {
                         .foregroundStyle(appTheme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach(activeItems) { item in
-                        if let session = resolveSession(item.id) {
-                            Button {
-                                if isPresentedAsSheet { dismiss() }
-                                onSelectSession(session.id)
-                            } label: {
-                                SessionRow(
-                                    session: session,
-                                    compactSidebar: true,
-                                    isActive: item.isRunning,
-                                    topInset: CompactSidebarRowMetrics.normalRowVerticalInset,
-                                    bottomInset: CompactSidebarRowMetrics.normalRowVerticalInset,
-                                    unreadSource: selectedTab == .recent ? item.source : nil
-                                )
-                                .opacity(
-                                    (selectedTab == .recent && item.isDimmed && !item.isRunning && !item.isUnread)
-                                        ? RecentSectionPlanner.dimOpacity
-                                        : 1.0
-                                )
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                        }
-                    }
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
+                .allowsHitTesting(false)
             }
         }
         .modifier(HomeWallpaperTintEnvironmentModifier())
