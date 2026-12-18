@@ -23,10 +23,13 @@ import UIKit
 /// Pure function — safe to call from the `groupedSessions` aggregation pass.
 func sessionCategoryIcon(for category: String?) -> (systemName: String, color: Color) {
     switch category {
-    case "code":         return ("terminal.fill", .orange)
+    case "code":         return ("chevron.left.forwardslash.chevron.right", .orange)
+    case "bug":          return ("ladybug.fill", .red)
+    case "devops":       return ("server.rack", .teal)
+    case "agent":        return ("point.3.filled.connected.trianglepath.dotted", .indigo)
     case "writing":      return ("doc.text.fill", .blue)
-    case "research":     return ("globe.americas.fill", .teal)
-    case "analysis":     return ("chart.pie.fill", .indigo)
+    case "research":     return ("magnifyingglass", .teal)
+    case "analysis":     return ("chart.bar.fill", .indigo)
     case "creative":     return ("paintbrush.pointed.fill", .pink)
     case "chat":         return ("bubble.left.fill", .green)
     case "math":         return ("number.circle.fill", .purple)
@@ -37,7 +40,7 @@ func sessionCategoryIcon(for category: String?) -> (systemName: String, color: C
     case "education":    return ("book.closed.fill", .blue)
     case "design":       return ("paintpalette.fill", .pink)
     case "productivity": return ("checkmark.circle.fill", Color(red: 0.58, green: 0.34, blue: 0.03))
-    case "support":      return ("gearshape.fill", .brown)
+    case "support":      return ("ladybug.fill", .red)
     case "other":        return ("square.grid.2x2.fill", .gray)
     default:             return ("bubble.left.fill", .gray)
     }
@@ -688,8 +691,14 @@ struct SessionRow: View, Equatable {
             // Provider icon with optional spinning/suspended ring
             providerIcon
                 .frame(width: iconSize, height: iconSize)
-                .background(iconBackgroundColor.opacity(isHighlighted ? 0.35 : 0.18))
-                .clipShape(Circle())
+                .background(
+                    Color(uiColor: .secondarySystemBackground),
+                    in: RoundedRectangle(cornerRadius: iconSize * 0.28, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: iconSize * 0.28, style: .continuous)
+                        .strokeBorder(iconBackgroundColor.opacity(isHighlighted ? 0.6 : 0.35), lineWidth: 0.7)
+                }
                 .overlay {
                     // [UI-261109-badge-opaque] The ring's stroke runs right
                     // under the unread dot and the corner badge; drawn
@@ -957,9 +966,9 @@ struct SessionRow: View, Equatable {
     @ViewBuilder
     private var providerIcon: some View {
         let icon = categoryIcon
-        let size: CGFloat = (icon.systemName == "bubble.left.fill" || icon.systemName == "terminal.fill") ? 18 : 20
+        let size: CGFloat = icon.systemName == "bubble.left.fill" ? 18 : 20
         Image(systemName: icon.systemName)
-            .font(.system(size: size))
+            .font(.system(size: size, weight: .semibold))
             .foregroundStyle(icon.color)
     }
 
@@ -1082,8 +1091,14 @@ struct RemoteSessionRow: View {
             // Category icon with iCloud badge
             providerIcon
                 .frame(width: iconSize, height: iconSize)
-                .background(iconColor.opacity(0.18))
-                .clipShape(Circle())
+                .background(
+                    Color(uiColor: .secondarySystemBackground),
+                    in: RoundedRectangle(cornerRadius: iconSize * 0.28, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: iconSize * 0.28, style: .continuous)
+                        .strokeBorder(iconColor.opacity(0.35), lineWidth: 0.7)
+                }
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "icloud.fill")
                         .font(.system(size: 7, weight: .bold))
@@ -1121,9 +1136,9 @@ struct RemoteSessionRow: View {
     @ViewBuilder
     private var providerIcon: some View {
         let icon = categoryIcon
-        let size: CGFloat = (icon.systemName == "bubble.left.fill" || icon.systemName == "terminal.fill") ? 18 : 20
+        let size: CGFloat = icon.systemName == "bubble.left.fill" ? 18 : 20
         Image(systemName: icon.systemName)
-            .font(.system(size: size))
+            .font(.system(size: size, weight: .semibold))
             .foregroundStyle(icon.color)
     }
 }

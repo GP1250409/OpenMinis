@@ -22,10 +22,10 @@ struct SessionEditSheet: View {
     @State private var isRegenerating = false
 
     private static let categories: [(key: String, label: String, icon: String, color: Color)] = [
-        ("code",         "Code",         "terminal.fill",               .orange),
+        ("code",         "Code",         "chevron.left.forwardslash.chevron.right", .orange),
         ("writing",      "Writing",      "doc.text.fill",               .blue),
-        ("research",     "Research",     "globe.americas.fill",         .teal),
-        ("analysis",     "Analysis",     "chart.pie.fill",              .indigo),
+        ("research",     "Research",     "magnifyingglass",             .teal),
+        ("analysis",     "Analysis",     "chart.bar.fill",              .indigo),
         ("creative",     "Creative",     "paintbrush.pointed.fill",     .pink),
         ("chat",         "Chat",         "bubble.left.fill",            .green),
         ("math",         "Math",         "number.circle.fill",          .purple),
@@ -37,7 +37,7 @@ struct SessionEditSheet: View {
         ("design",       "Design",       "paintpalette.fill",           .pink),
         ("productivity", "Productivity", sessionCategoryIcon(for: "productivity").systemName,
             sessionCategoryIcon(for: "productivity").color),
-        ("support",      "Support",      "gearshape.fill",              .brown),
+        ("support",      "Support",      "ladybug.fill",                .red),
         ("other",        "Other",        "square.grid.2x2.fill",       .gray),
     ]
 
