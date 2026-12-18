@@ -152,6 +152,7 @@ struct BridgedAssistantFooterV3: View {
                 // [T-retry-log-sheet] The retry details, on the same zero-size view.
                 .sheet(isPresented: $showRetryLog) {
                     RetryLogSheet(key: retryLogKey)
+                        .environment(\.chatWallpaperTintEnabled, true)
                 }
                 .contextMenu {
                     Button {

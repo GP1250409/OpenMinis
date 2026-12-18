@@ -447,6 +447,7 @@ struct ChatMessageRow: View {
         .padding(.vertical, 16)
         .sheet(isPresented: $showCompactSummary) {
             CompactSummarySheet(summary: message.compactSummary ?? "", onRevert: onRevertCompact)
+                .environment(\.chatWallpaperTintEnabled, true)
         }
     }
 
@@ -809,6 +810,7 @@ struct ChatMessageRow: View {
             ToolLiveSheet(toolBlocks: message.blocks.filter { $0.toolStatus != nil },
                           initialIdx: message.blocks.filter({ $0.toolStatus != nil }).firstIndex(where: { $0.id == block.id }) ?? 0,
                           toolSnapshots: toolSnapshots, browserPool: browserPool)
+                .environment(\.chatWallpaperTintEnabled, true)
         }
     }
 

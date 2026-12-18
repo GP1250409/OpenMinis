@@ -1342,10 +1342,20 @@ struct LiquidGlassSheetChrome: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
     @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
     @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
+
+    private var usesChatWallpaperTint: Bool {
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        return chatWallpaperTintEnabled
+            && !usesHomeWallpaperFeather
+            && NagramOpticsThemeBridge.hasActiveWallpaper()
+    }
 
     func body(content: Content) -> some View {
         // Erase the sheet's root `NavigationStack` generic tree ONCE before
@@ -1353,6 +1363,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
         // huge view hierarchies (e.g. `SettingsSheet`, `UnifiedModelPicker`)
         // across 5 conditional branches and stalls `swift-frontend`.
         let theme = themeStore.current
+        let chatWallpaperTint = usesChatWallpaperTint
         let erased = AnyView(
             content
                 .environment(\.appTheme, theme)
@@ -1361,13 +1372,16 @@ struct LiquidGlassSheetChrome: ViewModifier {
         if #available(iOS 26.0, *) {
             erased
         } else if glassEnabled {
+            let listAware = erased
+                .scrollContentBackground(chatWallpaperTint ? .hidden : .automatic)
             if #available(iOS 17.0, *) {
-                erased
+                listAware
                     .modifier(NagramSettingsChrome(
                         installsTopFeather: installsTopFeather,
                         enablesTrailingHost: false,
                         usesPageBackgroundFeather: usesPageBackgroundFeather,
-                        usesHomeWallpaperFeather: usesHomeWallpaperFeather
+                        usesHomeWallpaperFeather: usesHomeWallpaperFeather,
+                        usesChatWallpaperTint: chatWallpaperTint
                     ))
                     .presentationBackground { sheetGlassBackdrop }
                     .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
@@ -1376,25 +1390,34 @@ struct LiquidGlassSheetChrome: ViewModifier {
                 // an opaque `systemBackground` on its inner hosting controller,
                 // hiding `.presentationBackground`. Clear the inner navigation
                 // stack host backgrounds so the frosted glass shines through.
-                erased
+                listAware
                     .modifier(NagramSettingsChrome(
                         installsTopFeather: installsTopFeather,
                         enablesTrailingHost: false,
                         usesPageBackgroundFeather: usesPageBackgroundFeather,
-                        usesHomeWallpaperFeather: usesHomeWallpaperFeather
+                        usesHomeWallpaperFeather: usesHomeWallpaperFeather,
+                        usesChatWallpaperTint: chatWallpaperTint
                     ))
                     .presentationBackground { sheetGlassBackdrop }
                     .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
-                    .background(LegacySheetGlassBackdropHelper(installsBlurView: false))
+                    .background(LegacySheetGlassBackdropHelper(
+                        installsBlurView: false,
+                        usesChatWallpaperTint: chatWallpaperTint
+                    ))
             } else {
-                erased
+                listAware
                     .modifier(NagramSettingsChrome(
                         installsTopFeather: installsTopFeather,
                         enablesTrailingHost: false,
                         usesPageBackgroundFeather: usesPageBackgroundFeather,
-                        usesHomeWallpaperFeather: usesHomeWallpaperFeather
+                        usesHomeWallpaperFeather: usesHomeWallpaperFeather,
+                        usesChatWallpaperTint: chatWallpaperTint
                     ))
-                    .background(LegacySheetGlassBackdropHelper(installsBlurView: true, reduceTransparency: reduceTransparency))
+                    .background(LegacySheetGlassBackdropHelper(
+                        installsBlurView: true,
+                        reduceTransparency: reduceTransparency,
+                        usesChatWallpaperTint: chatWallpaperTint
+                    ))
             }
         } else {
             erased
@@ -1407,22 +1430,42 @@ struct LiquidGlassSheetChrome: ViewModifier {
         let _ = wallpaperId
         let _ = homeWallpaperEnabled
         let theme = themeStore.current
+        let isDark = (colorScheme == .dark)
+        let wallpaperTint: UIColor? = usesChatWallpaperTint
+            ? NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+            : nil
         ZStack {
             if usesHomeWallpaperFeather && NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
                 Color.clear
+            } else if let wallpaperTint {
+                if reduceTransparency {
+                    Color(wallpaperTint.withAlphaComponent(1.0))
+                } else {
+                    Rectangle().fill(.ultraThinMaterial)
+                    Color(wallpaperTint)
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(isDark ? 0.05 : 0.14), location: 0.0),
+                            .init(color: .white.opacity(isDark ? 0.01 : 0.03), location: 0.45),
+                            .init(color: .white.opacity(isDark ? 0.03 : 0.07), location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
             } else if reduceTransparency {
                 Color(NagramOpticsThemeBridge.groupedPageBackground())
             } else {
                 Rectangle().fill(.ultraThinMaterial)
                 if !theme.isDefault {
                     theme.groupedPageBg
-                        .opacity(colorScheme == .dark ? 0.56 : 0.62)
+                        .opacity(isDark ? 0.56 : 0.62)
                 }
                 LinearGradient(
                     stops: [
-                        .init(color: .white.opacity(colorScheme == .dark ? 0.08 : 0.32), location: 0.0),
-                        .init(color: .white.opacity(colorScheme == .dark ? 0.01 : 0.08), location: 0.45),
-                        .init(color: .white.opacity(colorScheme == .dark ? 0.04 : 0.16), location: 1.0)
+                        .init(color: .white.opacity(isDark ? 0.08 : 0.32), location: 0.0),
+                        .init(color: .white.opacity(isDark ? 0.01 : 0.08), location: 0.45),
+                        .init(color: .white.opacity(isDark ? 0.04 : 0.16), location: 1.0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -1439,6 +1482,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
 private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
     var installsBlurView: Bool
     var reduceTransparency = false
+    var usesChatWallpaperTint = false
 
     final class BackdropProbe: UIView {
         private struct SavedBackground {
@@ -1456,6 +1500,12 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         private var dismantled = false
         var installsBlurView = true
         var reduceTransparency = false
+        var usesChatWallpaperTint = false {
+            didSet {
+                guard oldValue != usesChatWallpaperTint else { return }
+                scheduleRefresh()
+            }
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -1526,13 +1576,22 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
                 root.insertSubview(backing, at: 0)
                 backdrop = backing
             }
+            let isDark = traitCollection.userInterfaceStyle == .dark
+            let wallpaperTint = usesChatWallpaperTint
+                ? NagramOpticsThemeBridge.activeWallpaperTintColor(isDark).map { $0.resolvedColor(with: traitCollection) }
+                : nil
             if reduceTransparency {
                 backing.effect = nil
-                backing.backgroundColor = NagramOpticsThemeBridge.groupedPageBackground()
+                backing.backgroundColor = wallpaperTint
+                    ?? NagramOpticsThemeBridge.groupedPageBackground().resolvedColor(with: traitCollection)
             } else {
-                backing.backgroundColor = NagramOpticsThemeBridge.isCustomThemeActive()
-                    ? NagramOpticsThemeBridge.groupedPageBackground().withAlphaComponent(0.55)
-                    : .clear
+                if let wallpaperTint {
+                    backing.backgroundColor = wallpaperTint.withAlphaComponent(isDark ? 0.82 : 0.80)
+                } else {
+                    backing.backgroundColor = NagramOpticsThemeBridge.isCustomThemeActive()
+                        ? NagramOpticsThemeBridge.groupedPageBackground().withAlphaComponent(0.55)
+                        : .clear
+                }
                 if backing.effect == nil {
                     backing.effect = UIBlurEffect(style: .systemUltraThinMaterial)
                 }
@@ -1578,6 +1637,7 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         let view = BackdropProbe()
         view.installsBlurView = installsBlurView
         view.reduceTransparency = reduceTransparency
+        view.usesChatWallpaperTint = usesChatWallpaperTint
         view.isHidden = true
         view.isUserInteractionEnabled = false
         return view
@@ -1586,6 +1646,7 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
     func updateUIView(_ view: BackdropProbe, context: Context) {
         view.installsBlurView = installsBlurView
         view.reduceTransparency = reduceTransparency
+        view.usesChatWallpaperTint = usesChatWallpaperTint
         view.scheduleRefresh()
     }
 

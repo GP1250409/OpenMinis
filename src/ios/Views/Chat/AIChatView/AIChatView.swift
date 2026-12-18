@@ -2378,5 +2378,8 @@ struct AIChatView: View {
         // descendants (e.g. ToolCapsuleView's long-press menu) can react to
         // `vm.isProcessing` without threading the vm through every level.
         .environmentObject(vm)
+        // Keep the opt-in on the outermost chain so sheets attached above
+        // the in-page environment also present as chat-scoped surfaces.
+        .environment(\.chatWallpaperTintEnabled, true)
     }
 }

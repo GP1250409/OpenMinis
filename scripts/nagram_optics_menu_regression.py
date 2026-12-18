@@ -1119,7 +1119,7 @@ def check_wiring_contracts():
          and 'LiquidGlassSheetChrome(installsTopFeather: true)' in read('Views/Chat/AIChatView/Sheets/ThinkingFullSheet.swift')
          and 'LiquidGlassSheetChrome(installsTopFeather: true)' in read('Agent/MessageList/CollectionViewMessageListV3/Sheets/RetryLogSheet.swift'),
          'ToolLiveSheet uses LiquidGlassSheetChrome(installsTopFeather: true), 44/40pt LiquidGlassNavBarIconChrome & bottom glass controls with ToolLiveBottomEdgeEffect, drops legacy 32pt nav circles, and aligns ThinkingFullSheet & RetryLogSheet'),
-        # 58. Chat -> Home fixed-chrome pop supports Home principal capsule reveal & 3-capsule morph, and live Soul name bridge
+        # 58. Chat -> Home reserves the principal capsule for the release morph; plain titles use the live Soul name bridge
         ('guard !cachedHomeHasPrincipalCapsule else { return }' not in settings_chrome
          and 'private struct HomePrincipalCapsuleSnapshot' in settings_chrome
          and 'buildHomeSide(in: nav, includePrincipalCapsule: true)' in settings_chrome
@@ -1130,7 +1130,7 @@ def check_wiring_contracts():
          and 'SoulDiag' not in wallpaper
          and 'NagramOpticsThemeBridge.homePlainTitleProvider()' in settings_chrome
          and 'SoulStore' not in settings_chrome,
-         'Chat -> Home pop keeps Chat capsules pinned during drag, reveals & morphs Home principal capsule in place on commit, and resolves live Soul app name via NagramOpticsThemeBridge without flashing Minis'),
+         'Chat -> Home pop keeps Chat capsules pinned during drag, morphs Home principal capsule in place on commit, and resolves live Soul app name via NagramOpticsThemeBridge without flashing Minis'),
         # 59. Unified 120Hz Nagram critically-damped spring for usage/timestamp row shifts and remaining fold/panel transitions
         ('struct RowShiftSnapshot' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
          and 'static func captureVisibleRowPositions(' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
@@ -1180,6 +1180,23 @@ def check_wiring_contracts():
          and 'let showLegacyGlass = !reduceTransparency && liquidGlassEnabled' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
          and '.nagramTouchEffect(enabled: liquidGlassEnabled)' in fab,
          'Home navigation chrome, toolbar icon buttons, Recent/Pinned capsule, nagramTouchEffect, and FAB surfaces update in-place without structural if/else view teardown when Liquid Glass is toggled while Home is detached behind full-screen Settings'),
+        # 62. Chat-scoped Liquid Glass sheets harmonize their background with the active chat wallpaper (ToolLiveSheet, TokenUsageSheet, and all other chat sheet chrome)
+        ('private var usesChatWallpaperTint: Bool' in surface
+         and 'usesHomeWallpaperFeather\n            && NagramOpticsThemeBridge.hasActiveWallpaper()' in surface
+         and 'usesChatWallpaperTint: chatWallpaperTint' in surface
+         and '.scrollContentBackground(chatWallpaperTint ? .hidden : .automatic)' in surface
+         and 'backing.backgroundColor = wallpaperTint.withAlphaComponent(isDark ? 0.82 : 0.80)' in surface
+         and 'var usesChatWallpaperTint: Bool = false' in settings_chrome
+         and 'let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)' in settings_chrome
+         and 'return tint.resolvedColor(with: traits).withAlphaComponent(1.0)' in settings_chrome
+         and 'LiquidGlassSheetChrome(installsTopFeather: true)' in tool_live
+         and 'LiquidGlassSheetChrome()' in read('Views/Chat/AIChatView/Sheets/TokenUsageSheet.swift')
+         and ai_chat.count('.environment(\\.chatWallpaperTintEnabled, true)') >= 2
+         and '.environment(\\.chatWallpaperTintEnabled, true)' in read('Agent/MessageList/CollectionViewMessageListV3/Sheets/MessageListV3SheetPresenters.swift')
+         and chat_msg_views.count('.environment(\\.chatWallpaperTintEnabled, true)') >= 2
+         and footer_v3.count('.environment(\\.chatWallpaperTintEnabled, true)') >= 1
+         and '.environment(\\.chatWallpaperTintEnabled, true)' in read('Views/Chat/AIChatView/Sheets/ThinkingFullSheet.swift'),
+         'Chat-scoped LiquidGlassSheetChrome surfaces share the active chat wallpaper tone (backdrop, list content, legacy blur fallback, top feather) and manually hosted chat sheets inherit the chat wallpaper environment'),
     ]
 
     for ok, msg in checks:

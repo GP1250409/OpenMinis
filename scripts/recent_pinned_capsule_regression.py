@@ -125,7 +125,17 @@ check('guard !cachedHomeHasPrincipalCapsule else { return }' not in settings_chr
       and 'NagramHomePlainTitleRevealView(capsuleImage: capsule.fullImage, rectInNav: clamped)' in settings_chrome
       and 'buildHomeSide(in: nav, includePrincipalCapsule: true)' in settings_chrome
       and 'fixedChromeReleaseMorphHasHomeCenter' in settings_chrome,
-      'Home principal capsule participates in fixed-chrome pop drag reveal and 3-capsule release morph')
+      'Home principal capsule can be prepared for the fixed-chrome 3-capsule release morph')
+pop_title_frame = settings_chrome.split('private func applyFixedChromeTitleFrame(', 1)[1].split('private func presentationRect(', 1)[0]
+release_title, drag_title = pop_title_frame.split('let home = presentationRect(of: homeView, in: navView)', 1)
+check('guard !reveal.isPrincipalCapsule else { return }' in release_title
+      and release_title.index('guard !reveal.isPrincipalCapsule else { return }') > release_title.index('installHomeSettingsTapTarget(in: nav)')
+      and 'reveal.apply(clip: clip, titleRect: title)' in drag_title,
+      'drag and cancel never draw the Home capsule snapshot under the fixed Back/title/menu row; plain Home titles still reveal')
+check('if fixedChromeReleaseMorphHasHomeCenter || reveal.isPrincipalCapsule {' in release_title
+      and 'reveal.alpha = 0' in release_title
+      and 'host.isHidden = true' in settings_chrome.split('private func startFixedChromeReleaseMorph(', 1)[1].split('private func stopFixedChromeReleaseMorph(', 1)[0],
+      'accepted pop gives the release morph sole ownership of capsule chrome even when the Home center is unavailable')
 check('LiquidGlassChatCardSurface(' in notice and 'ChatSearchDisplayText.infoLines(block.content)' in notice,
       'model-switch notice uses themed card chrome without changing searchable reason/result text')
 check('("checkmark.circle.fill", Color(red:' in session_row and 'sessionCategoryIcon(for: "productivity")' in read('ContentView/Sheets/SessionEditSheet.swift'),

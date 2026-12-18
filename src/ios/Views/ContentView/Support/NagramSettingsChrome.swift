@@ -195,6 +195,7 @@ struct NagramSettingsChrome: ViewModifier {
     var enablesTrailingHost: Bool = true
     var usesPageBackgroundFeather: Bool = false
     var usesHomeWallpaperFeather: Bool = false
+    var usesChatWallpaperTint: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -219,7 +220,8 @@ struct NagramSettingsChrome: ViewModifier {
                     installsTopFeather: installsTopFeather,
                     enablesTrailingHost: enablesTrailingHost,
                     usesPageBackgroundFeather: usesPageBackgroundFeather,
-                    usesHomeWallpaperFeather: usesHomeWallpaperFeather
+                    usesHomeWallpaperFeather: usesHomeWallpaperFeather,
+                    usesChatWallpaperTint: usesChatWallpaperTint
                 )
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -818,6 +820,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
     let enablesTrailingHost: Bool
     let usesPageBackgroundFeather: Bool
     let usesHomeWallpaperFeather: Bool
+    let usesChatWallpaperTint: Bool
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
@@ -826,6 +829,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         view.enablesTrailingHost = enablesTrailingHost
         view.usesPageBackgroundFeather = usesPageBackgroundFeather
         view.usesHomeWallpaperFeather = usesHomeWallpaperFeather
+        view.usesChatWallpaperTint = usesChatWallpaperTint
         return view
     }
 
@@ -835,6 +839,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         uiView.enablesTrailingHost = enablesTrailingHost
         uiView.usesPageBackgroundFeather = usesPageBackgroundFeather
         uiView.usesHomeWallpaperFeather = usesHomeWallpaperFeather
+        uiView.usesChatWallpaperTint = usesChatWallpaperTint
         uiView.syncAttachment()
     }
 
@@ -848,6 +853,7 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         var enablesTrailingHost: Bool = true
         var usesPageBackgroundFeather: Bool = false
         var usesHomeWallpaperFeather: Bool = false
+        var usesChatWallpaperTint: Bool = false
         private weak var attachedNav: UINavigationController?
         private var attachment: NagramSettingsNavBackdropAttachment?
         private var pendingRetryToken: Int = 0
@@ -893,7 +899,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                     installsTopFeather: installsTopFeather,
                     enablesTrailingHost: enablesTrailingHost,
                     usesPageBackgroundFeather: usesPageBackgroundFeather,
-                    usesHomeWallpaperFeather: usesHomeWallpaperFeather
+                    usesHomeWallpaperFeather: usesHomeWallpaperFeather,
+                    usesChatWallpaperTint: usesChatWallpaperTint
                 )
             } else {
                 attachment?.apply(enabled: styleEnabled)
@@ -919,7 +926,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                                     installsTopFeather: self.installsTopFeather,
                                     enablesTrailingHost: self.enablesTrailingHost,
                                     usesPageBackgroundFeather: self.usesPageBackgroundFeather,
-                                    usesHomeWallpaperFeather: self.usesHomeWallpaperFeather
+                                    usesHomeWallpaperFeather: self.usesHomeWallpaperFeather,
+                                    usesChatWallpaperTint: self.usesChatWallpaperTint
                                 )
                             } else {
                                 self.attachment?.apply(enabled: self.styleEnabled)
@@ -1865,6 +1873,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private let enablesTrailingHost: Bool
     private let usesPageBackgroundFeather: Bool
     private let usesHomeWallpaperFeather: Bool
+    private let usesChatWallpaperTint: Bool
     private var enabled: Bool = false
     private var edgeEffectView: NagramEdgeEffectUIView?
     private var persistentBackButton: NagramSettingsBackCapsuleButton?
@@ -1904,7 +1913,8 @@ private final class NagramSettingsNavBackdropAttachment {
         installsTopFeather: Bool = true,
         enablesTrailingHost: Bool = true,
         usesPageBackgroundFeather: Bool = false,
-        usesHomeWallpaperFeather: Bool = false
+        usesHomeWallpaperFeather: Bool = false,
+        usesChatWallpaperTint: Bool = false
     ) {
         self.nav = nav
         self.enabled = enabled
@@ -1912,6 +1922,7 @@ private final class NagramSettingsNavBackdropAttachment {
         self.enablesTrailingHost = enablesTrailingHost
         self.usesPageBackgroundFeather = usesPageBackgroundFeather
         self.usesHomeWallpaperFeather = usesHomeWallpaperFeather
+        self.usesChatWallpaperTint = usesChatWallpaperTint
         NagramSettingsNavRegistry.register(self, for: nav)
         installObservers(on: nav)
         apply(enabled: enabled)
@@ -3346,10 +3357,21 @@ private final class NagramSettingsNavBackdropAttachment {
             v.usesChatWallpaperProvider = { NagramOpticsThemeBridge.hasActiveHomeWallpaper() }
         }
         let usePageBg = usesPageBackgroundFeather
-        v.solidColorProvider = {
-            usePageBg
-                ? NagramOpticsThemeBridge.fallbackPageBackground()
-                : NagramOpticsThemeBridge.groupedPageBackground()
+        if usesChatWallpaperTint {
+            v.solidColorProvider = {
+                UIColor { traits in
+                    let isDark = traits.userInterfaceStyle == .dark
+                    let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+                        ?? NagramOpticsThemeBridge.groupedPageBackground()
+                    return tint.resolvedColor(with: traits).withAlphaComponent(1.0)
+                }
+            }
+        } else {
+            v.solidColorProvider = {
+                usePageBg
+                    ? NagramOpticsThemeBridge.fallbackPageBackground()
+                    : NagramOpticsThemeBridge.groupedPageBackground()
+            }
         }
         edgeEffectView = v
         return v
@@ -7543,13 +7565,14 @@ final class NagramMainNavPlatterCoordinator {
             let handoff = NagramHomePlainTitleRevealGeometry.titleHandoff(
                 visibleChatWidth: least, releaseChatWidth: releaseWidth
             )
-            if fixedChromeReleaseMorphHasHomeCenter {
-                // Center platter morphs directly from Chat's title capsule into
-                // Home's principal capsule; keep the reveal surface hidden so no
-                // second capsule draws behind the live morph.
+            if !fixedChromeReleaseMorphHasHomeCenter {
+                morph.setOutgoingCenterOpacity(handoff.chat)
+            }
+            if fixedChromeReleaseMorphHasHomeCenter || reveal.isPrincipalCapsule {
+                // Glass is drawn by the morph alone. If it lacks a Home
+                // center, UIKit shows the real Home capsule at completion.
                 reveal.alpha = 0
             } else {
-                morph.setOutgoingCenterOpacity(handoff.chat)
                 reveal.alpha = handoff.home
             }
             // Only once incoming Home chrome has started to appear; while the
@@ -7557,6 +7580,10 @@ final class NagramMainNavPlatterCoordinator {
             if handoff.home > 0 { installHomeSettingsTapTarget(in: nav) }
             return
         }
+        // The fixed Chat row does not move with the pane. A clipped Home
+        // capsule can pass underneath Back (or More in RTL) even outside
+        // the protected title band. Reserve glass for the confirmed morph.
+        guard !reveal.isPrincipalCapsule else { return }
         let home = presentationRect(of: homeView, in: navView)
         var clip = NagramHomePlainTitleRevealGeometry.revealedRect(home: home, chat: chat, container: navView.bounds)
         let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC)

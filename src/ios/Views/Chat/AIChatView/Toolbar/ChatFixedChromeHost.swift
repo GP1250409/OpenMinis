@@ -305,10 +305,12 @@ enum NagramHomePlainTitleMetrics {
 final class NagramHomePlainTitleRevealView: UIView {
     /// The native title/capsule rect captured at rest, in navigation-view coordinates.
     let restingTitleRect: CGRect
+    let isPrincipalCapsule: Bool
     private let clipView = UIView()
     private let contentView: UIView
 
     init(snapshot: NagramHomePlainTitleSnapshot) {
+        self.isPrincipalCapsule = false
         let label = UILabel()
         label.text = snapshot.text
         label.font = NagramHomePlainTitleMetrics.font
@@ -330,6 +332,7 @@ final class NagramHomePlainTitleRevealView: UIView {
     }
 
     init(capsuleImage: UIImage, rectInNav: CGRect) {
+        self.isPrincipalCapsule = true
         let imageView = UIImageView(image: capsuleImage)
         imageView.contentMode = .scaleToFill
         imageView.backgroundColor = .clear
