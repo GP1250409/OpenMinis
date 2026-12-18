@@ -87,6 +87,10 @@ final class ChatWallpaperStore: ObservableObject {
 
     nonisolated static let selectionDefaultsKey = "nagramChatWallpaperId"
     nonisolated static let blurDefaultsKey = "nagramChatWallpaperBlur"
+    nonisolated static let blurRadiusDefaultsKey = "nagramChatWallpaperBlurRadius"
+    nonisolated static let defaultBlurRadius: Int = 14
+    nonisolated static let minBlurRadius: Int = 2
+    nonisolated static let maxBlurRadius: Int = 40
     nonisolated static let dimDefaultsKey = "nagramChatWallpaperDimPercent"
     nonisolated static let applyToHomeDefaultsKey = "nagramHomeWallpaperEnabled"
     static let didChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
@@ -104,6 +108,20 @@ final class ChatWallpaperStore: ObservableObject {
         didSet {
             guard blurEnabled != oldValue else { return }
             UserDefaults.standard.set(blurEnabled, forKey: Self.blurDefaultsKey)
+            invalidateRenderedCache()
+            notifyChange()
+        }
+    }
+
+    @Published var blurRadius: Int {
+        didSet {
+            let clamped = min(max(blurRadius, Self.minBlurRadius), Self.maxBlurRadius)
+            if clamped != blurRadius {
+                blurRadius = clamped
+                return
+            }
+            guard blurRadius != oldValue else { return }
+            UserDefaults.standard.set(blurRadius, forKey: Self.blurRadiusDefaultsKey)
             invalidateRenderedCache()
             notifyChange()
         }
@@ -138,6 +156,7 @@ final class ChatWallpaperStore: ObservableObject {
         let selectedId: String
         let isDark: Bool
         let blurEnabled: Bool
+        let blurRadius: Int
         let dimPercent: Int
         let widthPx: Int
         let heightPx: Int
@@ -154,6 +173,8 @@ final class ChatWallpaperStore: ObservableObject {
         let d = UserDefaults.standard
         self.selectedId = d.string(forKey: Self.selectionDefaultsKey) ?? "none"
         self.blurEnabled = d.bool(forKey: Self.blurDefaultsKey)
+        let savedBlurRadius = d.object(forKey: Self.blurRadiusDefaultsKey) as? Int ?? Self.defaultBlurRadius
+        self.blurRadius = min(max(savedBlurRadius, Self.minBlurRadius), Self.maxBlurRadius)
         self.dimOpacityPercent = min(max(d.integer(forKey: Self.dimDefaultsKey), 0), 60)
         self.applyToHome = d.bool(forKey: Self.applyToHomeDefaultsKey)
         if let data = try? Data(contentsOf: Self.customWallpaperFileURL),
@@ -236,7 +257,7 @@ final class ChatWallpaperStore: ObservableObject {
     /// no wallpaper is selected so listeners can skip redundant cache clears.
     var wallpaperColorRevision: String {
         guard hasActiveWallpaper else { return "" }
-        return "\(selectedId):\(dimOpacityPercent):\(blurEnabled ? 1 : 0):\(cacheRevision)"
+        return "\(selectedId):\(dimOpacityPercent):\(blurEnabled ? blurRadius : 0):\(cacheRevision)"
     }
 
     /// Returns a representative hue-matched base color for the currently active
@@ -529,6 +550,7 @@ final class ChatWallpaperStore: ObservableObject {
             selectedId: selectedId,
             isDark: isDark,
             blurEnabled: blurEnabled,
+            blurRadius: blurEnabled ? blurRadius : 0,
             dimPercent: dimOpacityPercent,
             widthPx: Int(safeW * min(scale, 2.0)),
             heightPx: Int(safeH * min(scale, 2.0)),
@@ -574,7 +596,7 @@ final class ChatWallpaperStore: ObservableObject {
             let clamped = ciInput.clampedToExtent()
             if let filter = CIFilter(name: "CIGaussianBlur") {
                 filter.setValue(clamped, forKey: kCIInputImageKey)
-                filter.setValue(14.0 as NSNumber, forKey: kCIInputRadiusKey)
+                filter.setValue(Double(blurRadius) as NSNumber, forKey: kCIInputRadiusKey)
                 if let out = filter.outputImage?.cropped(to: ciInput.extent),
                    let cgOut = Self.ciContext.createCGImage(out, from: ciInput.extent) {
                     baseImage = UIImage(cgImage: cgOut, scale: baseImage.scale, orientation: .up)
@@ -807,6 +829,7 @@ struct ChatWallpaperBackdropView: UIViewRepresentable {
     func updateUIView(_ uiView: NagramWallpaperHostUIView, context: Context) {
         _ = store.selectedId
         _ = store.blurEnabled
+        _ = store.blurRadius
         _ = store.dimOpacityPercent
         _ = store.cacheRevision
         _ = colorScheme
@@ -1139,6 +1162,7 @@ struct NagramChatEdgeEffect: UIViewRepresentable {
         NagramOpticsBridgeInstaller.installIfNeeded()
         _ = wallpaperStore.selectedId
         _ = wallpaperStore.blurEnabled
+        _ = wallpaperStore.blurRadius
         _ = wallpaperStore.dimOpacityPercent
         _ = wallpaperStore.cacheRevision
         _ = chatThemeId

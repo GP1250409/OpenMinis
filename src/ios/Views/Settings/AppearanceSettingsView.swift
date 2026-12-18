@@ -762,6 +762,27 @@ struct AppearanceSettingsView: View {
                     Toggle(isZhLocale ? "壁纸同时应用于首页" : "Apply Wallpaper to Home", isOn: $wallpaperStore.applyToHome)
                     Toggle(isZhLocale ? "壁纸柔和虚化" : "Wallpaper Blur", isOn: $wallpaperStore.blurEnabled)
 
+                    if wallpaperStore.blurEnabled {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(isZhLocale ? "虚化程度" : "Blur Intensity")
+                                Spacer()
+                                Text("\(wallpaperStore.blurRadius)")
+                                    .font(.footnote.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(
+                                value: Binding(
+                                    get: { Double(wallpaperStore.blurRadius) },
+                                    set: { wallpaperStore.blurRadius = Int($0.rounded()) }
+                                ),
+                                in: Double(ChatWallpaperStore.minBlurRadius)...Double(ChatWallpaperStore.maxBlurRadius),
+                                step: 2
+                            )
+                        }
+                        .padding(.vertical, 2)
+                    }
+
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(isZhLocale ? "壁纸压暗程度" : "Wallpaper Dimming")
