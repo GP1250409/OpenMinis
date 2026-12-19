@@ -359,7 +359,8 @@ jobs:
       - name: Package
         id: package
         run: |
-          APP=$(python3 -c 'from pathlib import Path; print(next(Path("build/Build/Products").glob("*/Minis.app")))')
+          APP="build/Build/Products/Release-iphoneos/MinisMod.app"
+          test -x "$APP/MinisMod"
           SHORT_SHA=$(git rev-parse --short=8 HEAD)
           IPA_NAME="Minis-mod-unsigned-${SHORT_SHA}.ipa"
           ARTIFACT_NAME="Minis-mod-unsigned-${SHORT_SHA}"
@@ -370,8 +371,8 @@ jobs:
           echo "ipa_path=out/$IPA_NAME" >> "$GITHUB_OUTPUT"
           echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
           mkdir -p out/Payload && cp -R "$APP" out/Payload/
-          /usr/libexec/PlistBuddy -c "Delete :MinisBuildCommit" out/Payload/Minis.app/Info.plist 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :MinisBuildCommit string $SHORT_SHA" out/Payload/Minis.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Delete :MinisBuildCommit" out/Payload/MinisMod.app/Info.plist 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :MinisBuildCommit string $SHORT_SHA" out/Payload/MinisMod.app/Info.plist
           (cd out && zip -qry "$IPA_NAME" Payload)
           ls -la out
       - name: Bundle identity IPA gate

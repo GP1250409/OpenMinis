@@ -1251,7 +1251,7 @@ def check_wiring_contracts():
         # 65. AboutView displays the CI-stamped 8-char git commit hash (MinisBuildCommit) in Version X (sha) while keeping CFBundleVersion numeric for Apple/bundle-id gates.
         ('Bundle.main.infoDictionary?["MinisBuildCommit"] as? String' in read('Views/Settings/AboutView.swift')
          and 'Add :MinisBuildCommit string $SHORT_SHA' in (ROOT / '.github/workflows/build-ios.yml').read_text(encoding='utf-8'),
-         'build-ios.yml stamps MinisBuildCommit into packaged Minis.app/Info.plist and AboutView displays it inside Version <short> (<commit>) with CFBundleVersion fallback'),
+         'build-ios.yml stamps MinisBuildCommit into packaged MinisMod.app/Info.plist and AboutView displays it inside Version <short> (<commit>) with CFBundleVersion fallback'),
         # 66. Opening a session from Home search forwards initialSearchQuery into AIChatView, opens ChatSearchBar without auto-focusing the keyboard, lands on the first match (with multi-keyword fallback), and skips initial scroll-to-bottom.
         ('initialSearchQuery: (!isNew && isSearching) ? searchQuery : nil' in read('Views/ContentView/ContentView+Layout.swift')
          and 'initialSearchQuery: (!isDraft && isSearching) ? searchQuery : nil' in read('Views/ContentView/ContentView+Layout.swift')

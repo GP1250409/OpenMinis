@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse,collections,json,plistlib,re,struct,zipfile
 R=Path(__file__).resolve().parents[1]; I=R/'src/ios'; OLD='com.gonepaul.minismod'; NEW='com.minismod'; GROUP='group.'+NEW
-TARGETS={'main':('Minis','', 'Minis.entitlements'),'widget':('AgentWidgetExtension','PlugIns/AgentWidgetExtension.appex/','AgentWidget/AgentWidget.entitlements'),'fp':('MinisFileProvider','PlugIns/MinisFileProvider.appex/','FileProvider/FileProvider.entitlements'),'share':('MinisShare','PlugIns/MinisShare.appex/','ShareExtension/ShareExtension.entitlements')}
+TARGETS={'main':('MinisMod','', 'Minis.entitlements'),'widget':('AgentWidgetExtension','PlugIns/AgentWidgetExtension.appex/','AgentWidget/AgentWidget.entitlements'),'fp':('MinisFileProvider','PlugIns/MinisFileProvider.appex/','FileProvider/FileProvider.entitlements'),'share':('MinisShare','PlugIns/MinisShare.appex/','ShareExtension/ShareExtension.entitlements')}
 IDS={'main':NEW,'widget':NEW+'.AgentWidget','fp':NEW+'.FileProvider','share':NEW+'.ShareExtension'}
 def pl(p):return plistlib.loads(p.read_bytes())
 def check_info(main,fp):
@@ -34,6 +34,10 @@ def source():
   bundle=field('PRODUCT_BUNDLE_IDENTIFIER')
   if bundle not in IDS.values():continue
   kind=next(k for k,v in IDS.items() if v==bundle)
+  if kind=='main':
+   # TrollFools matches /<executable>.app/<executable>, not bundle ID.
+   assert field('PRODUCT_NAME')=='MinisMod', 'must not collide with Minis Bot'
+   assert field('PRODUCT_MODULE_NAME')=='Minis', 'preserve Swift imports and bridging header'
   assert field('CODE_SIGN_ENTITLEMENTS')==TARGETS[kind][2],bundle
   assert field('MARKETING_VERSION')=='1.16' and field('IPHONEOS_DEPLOYMENT_TARGET')==('16.2' if kind=='widget' else '16.0'),bundle
   seen.append((bundle,field('name')))
@@ -62,6 +66,9 @@ def source():
  for p in ['MinisApp.swift','FileProvider/AppGroupChangeWatcher.swift','Views/Rootfs/FileBrowserView.swift','Views/Settings/MountDetailView.swift','Views/Settings/SharedFoldersSettingsView.swift']:
   assert NEW+'.files' in (I/p).read_text(),p
  for key in ['com.apple.developer.icloud-container-identifiers','com.apple.developer.ubiquity-container-identifiers']:assert pl(I/'Minis.entitlements')[key]==['iCloud.'+NEW]
+ assert 'path = MinisMod.app;' in project and 'Minis.app/Minis.debug.dylib' not in project
+ scheme=(I/'Minis.xcodeproj/xcshareddata/xcschemes/Minis.xcscheme').read_text()
+ assert 'BuildableName = "MinisMod.app"' in scheme and 'BuildableName = "Minis.app"' not in scheme
  print('BUNDLE_ID_SOURCE_PASS targets=4 legacy_entries='+str(sum(actual.values())))
  return allowed
 def embedded(b):
@@ -84,7 +91,8 @@ def ipa(path,signed,allowed):
  allow={m.decode() for x in allowed for m in re.findall(pattern,x['line'].encode())}
  with zipfile.ZipFile(path) as z:
   assert z.testzip() is None
-  base='Payload/Minis.app/'
+  base='Payload/MinisMod.app/'
+  assert not any(n.startswith('Payload/Minis.app/') or n==base+'Minis' for n in z.namelist()), 'stale Minis product'
   assert len([n for n in z.namelist() if n.endswith('.appex/Info.plist')])==3
   for key,(exe,tail,ent) in TARGETS.items():
    info=plistlib.loads(z.read(base+tail+'Info.plist')); assert info['CFBundleIdentifier']==IDS[key],key
