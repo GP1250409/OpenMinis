@@ -143,4 +143,13 @@ check('("checkmark.circle.fill", Color(red:' in session_row and 'sessionCategory
       'productivity shares the same amber-contrast checkmark tint across rows and picker')
 check('NagramChatWallpaperDidChange' in capsule and 'refreshRevision: wallpaperRevision' in capsule,
       'RecentCapsuleGlassSurface refreshes wallpaper tint immediately without restarting the app')
+avatar = capsule[capsule.index('    private func sessionAvatarTile('):capsule.index('    @ViewBuilder\n    private func headerTitleLine(')]
+header = capsule[capsule.index('    private func headerTitleLine('):capsule.index('    private func currentCategoryButton(')]
+check('let tileShape = Circle()' in avatar and 'static var avatarCornerRadius: CGFloat { avatarSize * 0.5 }' in capsule,
+      'capsule avatar uses circular shape matching Home session icons')
+check('if item.isRunning {\n                FolderLoadingBorder(\n                    cornerRadius: size * 0.5,' in avatar
+      and 'color: icon.color' in avatar,
+      'running capsule avatar uses circular FolderLoadingBorder tinted with session category color')
+check('if item.isRunning {\n                Circle()\n                    .fill(activeAccentColor)' in header,
+      'running capsule keeps the header title status dot')
 print(f'RECENT_PINNED_CAPSULE_SOURCE_PASS checks={checks}')

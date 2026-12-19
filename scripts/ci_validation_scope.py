@@ -105,6 +105,7 @@ ALLOWED_INCREMENTAL_PREFIXES = (
     'scripts/minismod_accordion_regression.py',
     'scripts/accordion-tests/',
     'scripts/sidebar_recent_regression.py',
+    'scripts/recent_pinned_capsule_regression.py',
     'src/ios/Views/ContentView/Sidebar/',
     'src/ios/Views/ContentView/ContentView+NativeAccordion.swift',
     'src/ios/Views/ContentView/ContentView+SectionHeaders.swift',

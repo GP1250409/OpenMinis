@@ -37,7 +37,7 @@ enum RecentPinnedCapsuleMetrics {
     /// synchronized with the 44pt / 40pt chrome size setting.
     static var fixedWidth: CGFloat { isCompact ? 216.0 : 228.0 }
     static var avatarSize: CGFloat { isCompact ? 24.0 : 28.0 }
-    static var avatarCornerRadius: CGFloat { isCompact ? 7.0 : 8.0 }
+    static var avatarCornerRadius: CGFloat { avatarSize * 0.5 }
     static var avatarIconFontSize: CGFloat { isCompact ? 11.5 : 13.0 }
     static var leadingInset: CGFloat { isCompact ? 11.0 : 12.0 }
     static var trailingInset: CGFloat { isCompact ? 5.0 : 6.0 }
@@ -988,7 +988,7 @@ struct RecentPinnedFloatingCapsule: View {
             .padding(.leading, RecentPinnedCapsuleMetrics.leadingInset)
             .opacity(isBodyPressed ? 0.4 : 1.0)
 
-            // Left-middle: squircle category avatar + two-line sliding content
+            // Left-middle: circular category avatar + two-line sliding content
             HStack(spacing: RecentPinnedCapsuleMetrics.avatarToTextGap) {
                 sessionAvatarTile(item: item, size: avatarSize)
 
@@ -1081,18 +1081,25 @@ struct RecentPinnedFloatingCapsule: View {
     private func sessionAvatarTile(item: RecentPinnedCapsuleItem, size: CGFloat) -> some View {
         let icon = sessionCategoryIcon(for: item.category)
         let isCompact = RecentPinnedCapsuleMetrics.isCompact
-        let cornerRadius = RecentPinnedCapsuleMetrics.avatarCornerRadius
-        let tileShape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let tileShape = Circle()
         let dim = item.isDimmed && !item.isRunning && !item.isUnread
 
         return ZStack {
             tileShape
                 .fill(icon.color.opacity(colorScheme == .dark ? 0.24 : 0.18))
-            tileShape
-                .strokeBorder(
-                    item.isRunning ? activeAccentColor.opacity(0.85) : icon.color.opacity(colorScheme == .dark ? 0.32 : 0.22),
-                    lineWidth: item.isRunning ? 1.4 : 0.6
+            if item.isRunning {
+                FolderLoadingBorder(
+                    cornerRadius: size * 0.5,
+                    lineWidth: isCompact ? 1.4 : 1.5,
+                    color: icon.color
                 )
+            } else {
+                tileShape
+                    .strokeBorder(
+                        icon.color.opacity(colorScheme == .dark ? 0.32 : 0.22),
+                        lineWidth: 0.6
+                    )
+            }
             Image(systemName: icon.systemName)
                 .font(.system(size: RecentPinnedCapsuleMetrics.avatarIconFontSize, weight: .semibold))
                 .foregroundStyle(icon.color.opacity(dim ? RecentSectionPlanner.dimOpacity : 1.0))
@@ -1109,7 +1116,6 @@ struct RecentPinnedFloatingCapsule: View {
                             lineWidth: 1.0
                         )
                     )
-                    .offset(x: 1.5, y: -1.5)
             }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90), value: item.id)
