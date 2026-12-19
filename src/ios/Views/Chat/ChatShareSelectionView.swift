@@ -1008,7 +1008,7 @@ enum ChatShareDefaults {
 
 private struct ShareProgressCardSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
-    private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    private let shape = RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
@@ -1016,9 +1016,9 @@ private struct ShareProgressCardSurface: ViewModifier {
         } else if liquidGlassEnabled {
             content
                 .clipShape(shape)
-                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 14))
+                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
         } else {
-            content.background(RoundedRectangle(cornerRadius: 14).fill(.regularMaterial))
+            content.background(shape.fill(.regularMaterial))
         }
     }
 }

@@ -121,8 +121,8 @@ let card = between(sheet, "private func readImageResultContent(_ text: String) -
 check("read-image card exists", !card.isEmpty)
 check("card matches the file editor card: title bar, divider, monospaced body, rounded border",
       card.contains("Divider()") && card.contains(".font(.system(size: 13, design: .monospaced))")
-      && card.contains(".clipShape(RoundedRectangle(cornerRadius: 10))")
-      && card.contains(".overlay(RoundedRectangle(cornerRadius: 10).stroke(") && card.contains("lineWidth: 0.5))"))
+      && card.contains(".clipShape(cardShape)")
+      && card.contains(".overlay(cardShape.stroke(") && card.contains("lineWidth: 0.5))"))
 check("failure is marked in the card", card.contains("if case .failed = block.toolStatus") && card.contains("Text(\"Failed\")"))
 check("card used in the live path", sheet.contains("case .readImageTool:\n                // [T-readimage-fail-visible] Same card as the completed view,"))
 check("card used in the snapshot (text) path",

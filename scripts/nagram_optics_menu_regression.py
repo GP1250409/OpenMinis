@@ -1227,6 +1227,31 @@ def check_wiring_contracts():
          and 'if sessionId == nil, let draft = draftModelSource, case .directEntry = draft { return .off }' in thinking_level
          and 'if sessionId == nil, vm.initialGroupId == nil {\n            vm.initialGroupId = initialGroupId\n        }' in ai_chat,
          'Draft model/group picks (model picker or long-press FAB) resolve through resolveDraftEntry and are part of the resolve cache key, so draft thinking levels follow the chosen model before the session exists; direct-entry drafts start Off and AIChatView seeds initialGroupId before first render'),
+        # 64. ToolLiveSheet & AgentDetailCard cards adopt concentric 12pt-inset Liquid Glass corners (38-12=26pt / 36-12=24pt continuous),
+        # and secondary sheets, HUDs, banners, and chat media cards align to unified 20pt continuous Liquid Glass radii.
+        ('static func concentricCardCornerRadius(inset: CGFloat = 12.0, minimum: CGFloat = 12.0) -> CGFloat' in surface
+         and 'LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 12)' in tool_live
+         and 'RoundedRectangle(cornerRadius: 10)' not in tool_live
+         and 'LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 12)' in helper_block
+         and 'LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 24, minimum: 12)' in helper_block
+         and 'LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 24, minimum: 12)' in read('Views/Chat/AIChatView/Sheets/SubAgentRunDetail.swift')
+         and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in read('Views/Providers/ModelQuickTestSheet.swift')
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in read('Views/Providers/ModelQuickTestSheet.swift')
+         and '.modifier(LiquidGlassSheetChrome())' in read('Views/Providers/CopilotDeviceLoginSheet.swift')
+         and '.modifier(LiquidGlassSheetChrome())' in read('Views/Providers/KimiDeviceLoginSheet.swift')
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in read('Views/Settings/BackupHUD.swift')
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in read('Views/Chat/AIChatView/AIChatView+Banners.swift')
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in read('Views/ContentView/UserAskBanner/UserAskBannerView.swift')
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in footer_v3
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in minis_media
+         and 'imageView.layer.cornerCurve = .continuous' in read('Views/Chat/Markdown/Attachments/ImageAttachment.swift')
+         and 'thumbView.layer.cornerCurve = .continuous' in read('Views/Chat/Markdown/Attachments/VideoAttachment.swift')
+         and 'bg.layer.cornerCurve = .continuous' in read('Views/Chat/Markdown/Attachments/AudioAttachment.swift'),
+         'ToolLiveSheet & AgentDetailCard use concentric 12pt-inset sheet corners (26/24pt continuous) while secondary sheets, HUDs, banners, and chat media align to unified Liquid Glass continuous corners'),
+        # 65. AboutView displays the CI-stamped 8-char git commit hash (MinisBuildCommit) in Version X (sha) while keeping CFBundleVersion numeric for Apple/bundle-id gates.
+        ('Bundle.main.infoDictionary?["MinisBuildCommit"] as? String' in read('Views/Settings/AboutView.swift')
+         and 'Add :MinisBuildCommit string $SHORT_SHA' in (ROOT / '.github/workflows/build-ios.yml').read_text(encoding='utf-8'),
+         'build-ios.yml stamps MinisBuildCommit into packaged Minis.app/Info.plist and AboutView displays it inside Version <short> (<commit>) with CFBundleVersion fallback'),
     ]
 
     for ok, msg in checks:

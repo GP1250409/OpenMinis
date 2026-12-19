@@ -2095,9 +2095,9 @@ private struct BrowserTabCard: View {
                 .frame(height: 190)
                 .frame(maxWidth: .infinity)
                 .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
                         .strokeBorder(isSelected ? appTheme.controlTint : Color.primary.opacity(0.08),
                                       lineWidth: isSelected ? 3 : 0.5)
                 )
@@ -2472,10 +2472,10 @@ struct BrowserDownloadCardRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .modifier(LiquidGlassFloatingSurface(
-            shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+            shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
             style: .popup,
             fallbackMaterial: .regularMaterial,
-            shadowCornerRadius: 14,
+            shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius,
             interactiveOnModernOS: false
         ))
         .onTapGesture { onTap?() }

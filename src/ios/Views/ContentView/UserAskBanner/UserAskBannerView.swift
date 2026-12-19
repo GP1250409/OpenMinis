@@ -64,8 +64,8 @@ private struct UserAskBannerCard: View {
             if expanded { panel }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.regularMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
         // "+N" sits on the corner, outside the layout: a new arrival changes
         // no size and moves nothing under the user's finger.
         .overlay(alignment: .topTrailing) {

@@ -245,17 +245,20 @@ final class VideoAttachment: NSTextAttachment {
         let container = UIView(frame: CGRect(x: 0, y: 0, width: totalWidth, height: h + 24))
         container.backgroundColor = .clear
 
+        let mediaRadius = min(LiquidGlassPopupMetrics.cornerRadius, min(maxWidth, h) * 0.5)
         let thumbView = UIImageView(image: thumb)
         thumbView.contentMode = .scaleAspectFill
         thumbView.frame = CGRect(x: 0, y: 0, width: maxWidth, height: h)
-        thumbView.layer.cornerRadius = 8
+        thumbView.layer.cornerRadius = mediaRadius
+        thumbView.layer.cornerCurve = .continuous
         thumbView.clipsToBounds = true
         container.addSubview(thumbView)
 
         // Dark overlay
         let overlay = UIView(frame: thumbView.frame)
         overlay.backgroundColor = UIColor.black.withAlphaComponent(0.3)
-        overlay.layer.cornerRadius = 8
+        overlay.layer.cornerRadius = mediaRadius
+        overlay.layer.cornerCurve = .continuous
         overlay.clipsToBounds = true
         container.addSubview(overlay)
 
@@ -299,7 +302,8 @@ final class VideoAttachment: NSTextAttachment {
 
         let bg = UIView(frame: CGRect(x: 0, y: 0, width: maxWidth, height: h))
         bg.backgroundColor = .secondarySystemBackground
-        bg.layer.cornerRadius = 8
+        bg.layer.cornerRadius = LiquidGlassPopupMetrics.cornerRadius
+        bg.layer.cornerCurve = .continuous
         bg.clipsToBounds = true
         container.addSubview(bg)
 

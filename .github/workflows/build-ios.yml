@@ -370,6 +370,8 @@ jobs:
           echo "ipa_path=out/$IPA_NAME" >> "$GITHUB_OUTPUT"
           echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
           mkdir -p out/Payload && cp -R "$APP" out/Payload/
+          /usr/libexec/PlistBuddy -c "Delete :MinisBuildCommit" out/Payload/Minis.app/Info.plist 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :MinisBuildCommit string $SHORT_SHA" out/Payload/Minis.app/Info.plist
           (cd out && zip -qry "$IPA_NAME" Payload)
           ls -la out
       - name: Bundle identity IPA gate

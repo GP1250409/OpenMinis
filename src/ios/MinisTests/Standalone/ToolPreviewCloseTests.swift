@@ -28,7 +28,7 @@ check("the menu is on the thumbnail mounted in the collapsed bar",
 check("the menu offers one destructive 'Close Preview Window' item",
       mount.contains("Button(role: .destructive)") && mount.contains("AppLocalized(\"Close Preview Window\")"))
 check("the lift preview keeps the tile's rounded shape",
-      mount.contains(".contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))"))
+      mount.contains(".contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))"))
 check("the menu is NOT inside ToolPreviewThumbnail (it renders itself again for a sub agent)",
       {
           guard let s = sheet.range(of: "private struct ToolPreviewThumbnail: View {") else { return false }

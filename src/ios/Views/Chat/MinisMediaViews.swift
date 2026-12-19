@@ -439,8 +439,8 @@ private struct MinisFileChipView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(ChatColors.toolBg)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolBorder, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous).stroke(ChatColors.toolBorder, lineWidth: 1))
         }
         .sheet(isPresented: $showShareSheet) {
             if let fileURL = resolveMinisFileURL(url: url) {
@@ -472,10 +472,10 @@ struct AsyncImageTile: View {
                             .aspectRatio(contentMode: .fill)
                             .allowsHitTesting(false)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(ChatColors.primaryText.opacity(0.15), lineWidth: 0.5)
                     )
                     .shadow(color: .black.opacity(0.08), radius: 2, x: 0, y: 1)
@@ -483,7 +483,7 @@ struct AsyncImageTile: View {
                 attachmentPlaceholderTile(icon: "photo", size: tileSize)
             }
         }
-        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .buttonStyle(.plain)
         // Fingerprint id (path + size + mtime) so an in-place rewrite of
         // the underlying minis:// file invalidates the displayed
@@ -536,10 +536,10 @@ struct AsyncVideoTile: View {
                                 .aspectRatio(contentMode: .fill)
                                 .allowsHitTesting(false)
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .contentShape(RoundedRectangle(cornerRadius: 8))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .strokeBorder(ChatColors.primaryText.opacity(0.15), lineWidth: 0.5)
                         )
                         .shadow(color: .black.opacity(0.08), radius: 2, x: 0, y: 1)
@@ -556,7 +556,7 @@ struct AsyncVideoTile: View {
                     .padding(4)
             }
         }
-        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .buttonStyle(.plain)
         // Fingerprint id (path + size + mtime) so an in-place rewrite of
         // the underlying minis:// file invalidates the displayed
@@ -595,7 +595,7 @@ private func attachmentPlaceholderTile(icon: String, size: CGFloat) -> some View
     }
     .frame(width: size, height: size)
     .background(ChatColors.toolPillBg)
-    .clipShape(RoundedRectangle(cornerRadius: 8))
+    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 }
 
 /// Shows attachment previews for queued messages using InputAttachment cache URLs.
@@ -615,8 +615,8 @@ struct AsyncCacheURLImageTile: View {
                             .aspectRatio(contentMode: .fill)
                             .allowsHitTesting(false)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
                 attachmentPlaceholderTile(icon: "photo", size: tileSize)
             }
@@ -728,8 +728,8 @@ private struct MinisImageView: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: 400, maxHeight: maxH, alignment: .leading)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8)
+                        .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
                             .stroke(ChatColors.toolBorder, lineWidth: 0.5))
                         .shadow(color: .black.opacity(0.15), radius: 4, x: 0, y: 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -755,8 +755,8 @@ private struct MinisImageView: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(maxWidth: 400, maxHeight: maxH, alignment: .leading)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8)
+                .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
                     .stroke(ChatColors.toolBorder, lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.15), radius: 4, x: 0, y: 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -782,7 +782,7 @@ private struct MinisImageView: View {
             .frame(maxWidth: 400, minHeight: mediaPlaceholderHeight, maxHeight: mediaPlaceholderHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(ChatColors.secondaryBg)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
         }
     }
 

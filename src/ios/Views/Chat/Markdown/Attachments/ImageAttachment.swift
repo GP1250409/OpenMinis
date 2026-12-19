@@ -578,6 +578,7 @@ final class ImageAttachment: NSTextAttachment {
         container.backgroundColor = .clear
         container.clipsToBounds = false
 
+        let mediaRadius = min(LiquidGlassPopupMetrics.cornerRadius, min(imgWidth, h) * 0.5)
         // Shadow wrapper — positioned at the inset so the shadow's spill stays
         // inside the container/attachment box.
         let shadowView = UIView(frame: CGRect(x: shadowInset, y: shadowInset, width: imgWidth, height: h))
@@ -586,14 +587,15 @@ final class ImageAttachment: NSTextAttachment {
         shadowView.layer.shadowOpacity = 0.15
         shadowView.layer.shadowRadius = 4
         shadowView.layer.shadowOffset = CGSize(width: 0, height: 2)
-        shadowView.layer.shadowPath = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: imgWidth, height: h), cornerRadius: 8).cgPath
+        shadowView.layer.shadowPath = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: imgWidth, height: h), cornerRadius: mediaRadius).cgPath
 
         // Image view — its bounds now match the bitmap aspect, with no letterboxing.
         let imageView = UIImageView(image: img)
         imageView.contentMode = .scaleAspectFit
         imageView.backgroundColor = .clear
         imageView.frame = shadowView.bounds
-        imageView.layer.cornerRadius = 8
+        imageView.layer.cornerRadius = mediaRadius
+        imageView.layer.cornerCurve = .continuous
         imageView.clipsToBounds = true
         imageView.isUserInteractionEnabled = true
 
@@ -615,7 +617,8 @@ final class ImageAttachment: NSTextAttachment {
 
         let bg = UIView(frame: CGRect(x: 0, y: 0, width: min(width, 400), height: h))
         bg.backgroundColor = .secondarySystemBackground
-        bg.layer.cornerRadius = 8
+        bg.layer.cornerRadius = LiquidGlassPopupMetrics.cornerRadius
+        bg.layer.cornerCurve = .continuous
         bg.clipsToBounds = true
         container.addSubview(bg)
 

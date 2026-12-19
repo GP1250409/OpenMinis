@@ -15,7 +15,7 @@ import UIKit
 /// Displays an image fitted to the container width with pinch-to-zoom and drag support.
 struct ZoomableImageView: View {
     let image: UIImage
-    var cornerRadius: CGFloat = 10
+    var cornerRadius: CGFloat = LiquidGlassPopupMetrics.cornerRadius
 
     @State private var scale: CGFloat = 1.0
     @State private var lastScale: CGFloat = 1.0
@@ -31,7 +31,7 @@ struct ZoomableImageView: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: geo.size.width)
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .contextMenu {
                     Button { UIPasteboard.general.image = image } label: {
                         Label("Copy Image", systemImage: "doc.on.doc")

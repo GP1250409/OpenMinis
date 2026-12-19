@@ -509,6 +509,12 @@ enum LiquidGlassSheetMetrics {
     static let ctaHeight: CGFloat = 50.0
     static let actionCircleDiameter: CGFloat = 48.0
 
+    /// Concentric inner card corner radius for content inset by `inset` inside a
+    /// Liquid Glass modal sheet (`38 - 12 = 26pt` standard, `36 - 12 = 24pt` compact).
+    static func concentricCardCornerRadius(inset: CGFloat = 12.0, minimum: CGFloat = 12.0) -> CGFloat {
+        max(minimum, cornerRadius - inset)
+    }
+
     /// Concentric top safe-area inset added to a modal sheet's root hosting
     /// controller so top-corner navigation bar capsules sit at exact
     /// `cornerRadius - capsuleDiameter / 2 = 16pt` from the sheet's top edge.

@@ -138,7 +138,7 @@ struct AssistantBlockView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .modifier(LiquidGlassChatCardSurface(
-                shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
                 fallbackFill: ChatColors.primaryText.opacity(0.055),
                 fallbackBorder: ChatColors.primaryText.opacity(0.12)
             ))

@@ -864,7 +864,7 @@ extension FloatingToolBar {
                 // preview off. Mounted here, not inside ToolPreviewThumbnail,
                 // because that view renders itself again for a sub agent's
                 // inner tool and the menus would nest.
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .contextMenu {
                     // [UI-261025-08] Move to the other side - the same switch
                     // as the drag. Worded and drawn by the physical side it
@@ -1015,6 +1015,27 @@ struct ToolLiveSheet: View {
     private var usesGlassChrome: Bool {
         if #available(iOS 26.0, *) { return true }
         return liquidGlassEnabled
+    }
+
+    /// Concentric inner card corner radius for `12pt` horizontal sheet margins
+    /// (`38 - 12 = 26pt` standard, `36 - 12 = 24pt` compact) when Liquid Glass
+    /// is active; falls back to `10pt` when legacy glass is disabled.
+    private var cardCornerRadius: CGFloat {
+        let _ = compact40ptEnabled
+        return usesGlassChrome ? LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 12) : 10
+    }
+
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
+    }
+
+    private var footerCardCornerRadius: CGFloat {
+        let _ = compact40ptEnabled
+        return usesGlassChrome ? LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 12) : 8
+    }
+
+    private var footerCardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: footerCardCornerRadius, style: .continuous)
     }
 
     /// [T-sub-agents-resume] True for an agent block whose run the app lost —
@@ -1692,8 +1713,8 @@ struct ToolLiveSheet: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10)
+                    .clipShape(cardShape)
+                    .overlay(cardShape
                         .stroke(ChatColors.divider.opacity(0.5), lineWidth: 0.5))
                     .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                     .contextMenu {
@@ -1740,8 +1761,8 @@ struct ToolLiveSheet: View {
                             .padding(.vertical, 14)
                         }
                         .background(ChatColors.toolCardBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                        .clipShape(cardShape)
+                        .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                         .padding(.horizontal, 12)
                     }
             }
@@ -1819,8 +1840,8 @@ struct ToolLiveSheet: View {
                         .padding(.vertical, 14)
                     }
                     .background(ChatColors.toolCardBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                    .clipShape(cardShape)
+                    .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                 }
             }
@@ -1830,7 +1851,7 @@ struct ToolLiveSheet: View {
 
     /// Zoomable image: fits width, supports pinch-to-zoom and drag.
     private func zoomableImage(_ img: UIImage) -> some View {
-        ZoomableImageView(image: img)
+        ZoomableImageView(image: img, cornerRadius: cardCornerRadius)
     }
 
     /// Rendered snapshot text (last N lines of tool output).
@@ -1865,8 +1886,8 @@ struct ToolLiveSheet: View {
                 .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, minHeight: cardMinHeight, alignment: .topLeading)
                 .background(Color.black)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                .clipShape(cardShape)
+                .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
                 .padding(.bottom, 16)
@@ -1901,7 +1922,7 @@ struct ToolLiveSheet: View {
                     .textSelection(.enabled)
                     .padding(.vertical, 14)
                     .background(Color(white: 0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(cardShape)
                     .padding(.horizontal, 12)
                 }
                 .padding(.bottom, 16)
@@ -2107,8 +2128,8 @@ struct ToolLiveSheet: View {
                     }
                         .frame(maxWidth: .infinity, minHeight: cardMinHeight, maxHeight: .infinity, alignment: .topLeading)
                         .background(ChatColors.toolCardBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                        .clipShape(cardShape)
+                        .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                         .padding(.horizontal, 12)
                         .padding(.top, 12)
                     }
@@ -2202,7 +2223,7 @@ struct ToolLiveSheet: View {
                     .font(.system(size: 11))
                     .foregroundStyle(ChatColors.tertiaryText)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, usesGlassChrome ? 14 : 12)
             .padding(.vertical, 10)
             .background(ChatColors.toolCardHeaderBg)
 
@@ -2223,8 +2244,8 @@ struct ToolLiveSheet: View {
             .padding(.vertical, 12)
         }
         .background(ChatColors.toolCardBg)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+        .clipShape(cardShape)
+        .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
         .padding(.horizontal, 12)
     }
 
@@ -2283,8 +2304,8 @@ struct ToolLiveSheet: View {
                     .padding(.vertical, 14)
                 }
                 .background(ChatColors.toolCardBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                .clipShape(cardShape)
+                .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
             }
@@ -2343,8 +2364,8 @@ struct ToolLiveSheet: View {
                         .textSelection(.enabled)
                 }
                 .background(ChatColors.toolCardBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                .clipShape(cardShape)
+                .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
 
@@ -2360,11 +2381,11 @@ struct ToolLiveSheet: View {
                             .truncationMode(.middle)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, usesGlassChrome ? 14 : 12)
                     .padding(.vertical, 10)
                     .background(ChatColors.toolCardSubtleBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                    .clipShape(footerCardShape)
+                    .overlay(footerCardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
                 }
@@ -2439,8 +2460,8 @@ struct ToolLiveSheet: View {
                     .padding(.vertical, 14)
                 }
                 .background(ChatColors.toolCardBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                .clipShape(cardShape)
+                .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
 
@@ -2466,11 +2487,11 @@ struct ToolLiveSheet: View {
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(ChatColors.tertiaryText)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, usesGlassChrome ? 14 : 12)
                     .padding(.vertical, 10)
                     .background(ChatColors.toolCardSubtleBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                    .clipShape(footerCardShape)
+                    .overlay(footerCardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
                 }
@@ -2654,8 +2675,8 @@ struct ToolLiveSheet: View {
                             .background(Color(white: 0.08))
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                    .clipShape(cardShape)
+                    .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                     .padding(.top, 12)
                     .padding(.bottom, 16)
@@ -2696,7 +2717,7 @@ struct ToolLiveSheet: View {
                         .padding(.vertical, 14)
                         .frame(maxWidth: .infinity, minHeight: cardMinHeight, alignment: .topLeading)
                         .background(Color(white: 0.12))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .clipShape(cardShape)
                         .padding(.horizontal, 12)
                     }
                     .padding(.bottom, 16)
@@ -2764,8 +2785,8 @@ struct ToolLiveSheet: View {
                             .resizable()
                             .scaledToFit()
                             .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10)
+                            .clipShape(cardShape)
+                            .overlay(cardShape
                                 .stroke(ChatColors.divider.opacity(0.5), lineWidth: 0.5))
                             .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                             .contextMenu {
@@ -3202,7 +3223,7 @@ private struct ToolPreviewThumbnail: View {
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         // [T-agent-thumbnail-accent] A sub agent's tile is marked as one
         // whatever it happens to be showing. The agent block's preview swaps to
         // the live browser page while the child is inside browser_use, and that
@@ -3219,13 +3240,13 @@ private struct ToolPreviewThumbnail: View {
                 // stroke blurred just enough to read as a glow. At ~6pt on a
                 // 100x65 tile it covers about a tenth of the area and leaves
                 // the preview underneath legible.
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(HelperAccent.color.opacity(0.55), lineWidth: 6)
                     .blur(radius: 4)
                     // The blur spreads past the corner radius; clip it back to
                     // the tile so the glow stays inside and the rounded corners
                     // are not smeared square.
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .allowsHitTesting(false)
             }
         }
@@ -3233,7 +3254,7 @@ private struct ToolPreviewThumbnail: View {
         // same hairline every other tool has. A violet border on top of the
         // glow read as an alert rather than an accent.
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(ChatColors.divider.opacity(0.4), lineWidth: 0.5)
         )
         .overlay(alignment: .bottom) {
@@ -3244,7 +3265,7 @@ private struct ToolPreviewThumbnail: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 2)
                     .background(Color.black.opacity(0.6))
-                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8))
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14, style: .continuous))
             }
         }
         .shadow(color: .black.opacity(0.3), radius: 10, x: 0, y: 3)
