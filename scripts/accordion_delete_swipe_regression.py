@@ -18,6 +18,21 @@ checks = {
     'abort pan': 'swipePan.isEnabled = false' in section('private func resetSwipe', 'private func animateSwipe'),
     'confirmation': 'menuActions.send(.delete(sid))' in w,
 }
+cap = (base/'Sidebar/RecentPinnedFloatingCapsule.swift').read_text()
+checks.update({
+    'video width': 'swipeActionWidth: CGFloat = 74' in s,
+    'first tap shield': 'override func hitTest' in s and 'return contentView' in s,
+    'translate action': 'bounds.width - swipeInset + swipeOffset' in s,
+    'folder inset': 's.geometry.cardSideInset' in s and 'swipeClip' in s,
+    'folder last row': 'swipeLastMember ? CompactSidebarRowMetrics.folderCardCornerRadius' in s and '[.bottomLeft, .bottomRight]' in s,
+    'fixed back': 'Haptics.impact(.light)\n            onBack()' in (base.parent/'Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift').read_text(),
+    'fallback back': 'Haptics.impact(.light); dismiss()' in (base.parent/'Chat/AIChatView/Toolbar/ChatToolbarHost.swift').read_text(),
+    'settings entry': 'Haptics.impact(.light)\n        activeToolSheet = .settings' in (base/'ContentView+SidebarToolbar.swift').read_text(),
+    'settings pop': (base/'Support/NagramSettingsChrome.swift').read_text().count('if nav.popViewController(animated: true) != nil { Haptics.impact(.light) }') == 2,
+    'settings exit': (base.parent/'Settings/SettingsSheet.swift').read_text().count('Haptics.impact(.light); dismiss()') == 2,
+    'sheet reveal': 'ListSwipeFeedbackProbe()' in cap and 'feedback.impactOccurred()' in cap,
+    'native actions': '.swipeActions(edge: .trailing, allowsFullSwipe: true)' in cap,
+})
 failed = [k for k, v in checks.items() if not v]
 if failed: raise SystemExit('FAIL: ' + ', '.join(failed))
 print('ACCORDION_DELETE_SWIPE_SOURCE_PASS', len(checks))

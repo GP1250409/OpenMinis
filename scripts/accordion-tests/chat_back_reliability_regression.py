@@ -24,6 +24,11 @@ swift = r'''
 import Foundation
 struct Logger { init(subsystem: String, category: String) {}; func info(_ message: String) {} }
 struct AppLogger { let category: String; func info(_ message: String) {} }
+@MainActor enum Haptics {
+    enum Impact { case light }
+    static var count = 0
+    static func impact(_ style: Impact) { count += 1 }
+}
 @MainActor enum DispatchQueue {
     static let main = Self.stub
     case stub
@@ -144,6 +149,7 @@ enum NavDiag { static func ids(_ path: NavigationPath) -> [String]? { path.ids }
         probe.window = nil
         probe.requestBack()
         check(events.count == 3, "detached probe is ignored")
+        precondition(Haptics.count == events.count, "only delivered back taps produce feedback")
 
         var content = Content(navigationPath: NavigationPath(ids: ["under", "top"]))
         content.popChatFromFixedBack(expectedID: "other")

@@ -1313,6 +1313,71 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
 
 // MARK: - Full-Screen Recent & Pinned List Page (Nagram `openPinnedList` equivalent)
 
+// A passive observer: never wins or delays List's native swipe, scroll or tap.
+private struct ListSwipeFeedbackProbe: UIViewRepresentable {
+    final class Observer: UIGestureRecognizer {
+        private let feedback = UIImpactFeedbackGenerator(style: .light)
+        private var start = CGPoint.zero
+        private var origin: CGFloat = 0
+        weak var anchor: UIView?
+        override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard numberOfTouches <= 1, let touch = touches.first, let anchor, let view,
+                  anchor.window != nil else { state = .failed; return }
+            start = touch.location(in: anchor.window)
+            origin = anchor.convert(anchor.bounds, to: view).minX
+            feedback.prepare()
+        }
+        private func check(_ touch: UITouch, ending: Bool) {
+            guard state == .possible, let anchor, let view else { return }
+            let point = touch.location(in: anchor.window)
+            let dx = start.x - point.x
+            let dy = abs(start.y - point.y)
+            if dx < -6 || (dy > 8 && dy > abs(dx)) { state = .failed; return }
+            let displacement = origin - anchor.convert(anchor.bounds, to: view).minX
+            if dx > dy * 1.4 && (displacement >= 35 || (ending && dx >= 37)) {
+                feedback.impactOccurred()
+                state = .failed
+            }
+        }
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            if let touch = touches.first { check(touch, ending: false) }
+        }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            if let touch = touches.first { check(touch, ending: true) }
+            if state == .possible { state = .failed }
+        }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    }
+    final class Probe: UIView {
+        private let observer = Observer(target: nil, action: nil)
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            observer.view?.removeGestureRecognizer(observer)
+            guard window != nil else { return }
+            var parent = superview
+            while let node = parent {
+                if node is UICollectionViewCell || node is UITableViewCell {
+                    observer.anchor = self
+                    observer.cancelsTouchesInView = false
+                    observer.delaysTouchesBegan = false
+                    observer.delaysTouchesEnded = false
+                    node.addGestureRecognizer(observer)
+                    break
+                }
+                parent = node.superview
+            }
+        }
+    }
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        return probe
+    }
+    func updateUIView(_ view: Probe, context: Context) {}
+}
+
 struct RecentPinnedFullListView: View {
     let initialTab: RecentPinnedCapsuleTab
     let recentItems: [RecentPinnedCapsuleItem]
@@ -1392,6 +1457,7 @@ struct RecentPinnedFullListView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .background { if menuActions != nil { ListSwipeFeedbackProbe() } }
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -1486,6 +1552,7 @@ struct RecentPinnedFullListView: View {
             if isPresentedAsSheet {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
+                        Haptics.impact(.light)
                         dismiss()
                     } label: {
                         Image(systemName: "xmark")

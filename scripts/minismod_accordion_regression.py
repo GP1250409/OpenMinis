@@ -117,6 +117,7 @@ chat_chrome_leaves.write_text('import SwiftUI\nimport UIKit\nimport OSLog\n'+
     chat_toolbar_text[chat_toolbar_text.index('struct NagramChatBackCapsuleButton:'):chat_toolbar_text.index('/// [T-ios-navbar-uikit-menu] UIKit-owned replacement')])
 subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5','-O','-sdk',sdk,
  '-target',arch+'-apple-ios16.0-simulator',str(root/'src/ios/Shared/UnreadPartition.swift'),
+ str(root/'src/ios/Shared/Platform/Haptics.swift'),
  str(ios/'AccordionCollectionLayout.swift'),str(ios/'NativeAccordionList.swift'),
  str(ios/'FloatingSidebarSurface.swift'), str(ios/'SidebarNavigationChrome.swift'),
  str(ios.parent/'Support/NagramOptics.swift'), str(ios.parent/'Support/LiquidGlassSurface.swift'), str(ios.parent/'Support/LiquidGlassPopoverMenu.swift'),

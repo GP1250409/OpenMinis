@@ -128,7 +128,7 @@ struct SettingsSheet: View {
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 Button {
-                                    dismiss()
+                                    Haptics.impact(.light); dismiss()
                                 } label: {
                                     Image(systemName: "chevron.left")
                                         .font(.system(size: 16, weight: .semibold))
@@ -527,7 +527,7 @@ struct SettingsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .nagramSettingsTrailingBar {
                 Button {
-                    dismiss()
+                    Haptics.impact(.light); dismiss()
                 } label: {
                     Text("Done")
                         .modifier(LiquidGlassNavBarPillChrome())

@@ -2627,7 +2627,7 @@ private final class NagramSettingsNavBackdropAttachment {
         guard enabled, self.nav === nav, pendingBackRequest == nil,
               nav.viewControllers.count > 1, let target = nav.topViewController else { return }
         guard let coordinator = nav.transitionCoordinator else {
-            nav.popViewController(animated: true)
+            if nav.popViewController(animated: true) != nil { Haptics.impact(.light) }
             return
         }
         guard !coordinator.isInteractive,
@@ -2672,7 +2672,7 @@ private final class NagramSettingsNavBackdropAttachment {
             return
         }
         pendingBackRequest = nil
-        nav.popViewController(animated: true)
+        if nav.popViewController(animated: true) != nil { Haptics.impact(.light) }
     }
 
     private func findNavigationBarContentView(in bar: UINavigationBar) -> UIView? {

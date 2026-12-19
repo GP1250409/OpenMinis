@@ -657,6 +657,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
                 return
             }
             backLog.info("tap dispatched")
+            Haptics.impact(.light)
             onBack()
         }
 

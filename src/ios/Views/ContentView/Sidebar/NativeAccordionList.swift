@@ -96,7 +96,10 @@ final class AccordionRowHostingController: UIHostingController<AnyView> {
 }
 
 final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDelegate {
-    private static let swipeActionWidth: CGFloat = 88
+    private static let swipeActionWidth: CGFloat = 74
+    private var swipeInset: CGFloat = 0
+    private var swipeLastMember = false
+    private let swipeClip = CAShapeLayer()
     private var host: AccordionRowHostingController?
     private var fullHeight: CGFloat = 0
     private var slidesDuringReveal = false
@@ -160,16 +163,47 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
         onSwipeBegan = nil
     }
 
+    // The native action travels with the row, rather than sitting behind it.
     private func swipeDeleteFrame() -> CGRect {
-        CGRect(x: max(0, bounds.width - Self.swipeActionWidth), y: 0,
-               width: min(Self.swipeActionWidth, bounds.width), height: bounds.height)
+        CGRect(x: bounds.width - swipeInset + swipeOffset, y: 0,
+               width: max(Self.swipeActionWidth, -swipeOffset), height: bounds.height)
     }
 
-    func configureSwipeDelete(sessionId: String?, onDelete: (() -> Void)?) {
+    private func updateSwipeClip() {
+        guard swipeInset > 0, !swipeDeleteButton.isHidden else {
+            if contentView.layer.mask === swipeClip { contentView.layer.mask = nil }
+            return
+        }
+        guard contentView.layer.mask == nil || contentView.layer.mask === swipeClip else { return }
+        let rect = contentView.bounds.insetBy(dx: swipeInset, dy: 0)
+        let radius = swipeLastMember ? CompactSidebarRowMetrics.folderCardCornerRadius : 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        swipeClip.frame = contentView.bounds
+        swipeClip.path = UIBezierPath(roundedRect: rect, byRoundingCorners: [.bottomLeft, .bottomRight],
+            cornerRadii: CGSize(width: radius, height: radius)).cgPath
+        contentView.layer.mask = swipeClip
+        CATransaction.commit()
+    }
+
+    // Never deliver an open-row tap to the underlying SwiftUI session Button.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        guard swipeIsOpen && swipeHasAction else { return hit }
+        let p = convert(point, to: contentView)
+        if p.x < bounds.width - swipeInset && swipeDeleteButton.frame.contains(p) && !trackingSwipe {
+            return swipeDeleteButton
+        }
+        return contentView
+    }
+
+    func configureSwipeDelete(sessionId: String?, onDelete: (() -> Void)?, inset: CGFloat = 0, lastMember: Bool = false) {
         let enabled = sessionId != nil && onDelete != nil
         if swipeSessionId != sessionId || !enabled {
             resetSwipe(animated: false)
         }
+        swipeInset = inset
+        swipeLastMember = lastMember
         swipeSessionId = sessionId
         swipeDeleteHandler = onDelete
         swipeHasAction = enabled
@@ -215,12 +249,14 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
         swipeTap.isEnabled = false
         swipeDeleteButton.isUserInteractionEnabled = false
         host?.view.layer.removeAnimation(forKey: "transform")
+        swipeDeleteButton.layer.removeAllAnimations()
         swipeOffset = 0
         host?.view.transform = .identity
         swipeDeleteButton.isHidden = true
+        updateSwipeClip()
     }
 
-    private func animateSwipe(to target: CGFloat, open: Bool) {
+    private func animateSwipe(to target: CGFloat, open: Bool, velocity: CGFloat = 0) {
         swipeRevision &+= 1
         let revision = swipeRevision
         swipeIsOpen = open
@@ -229,7 +265,11 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
         swipeDeleteButton.isUserInteractionEnabled = open
         swipeDeleteButton.frame = swipeDeleteFrame()
         swipeDeleteButton.isHidden = false
-        UIView.animate(withDuration: 0.28, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0,
+        updateSwipeClip()
+        let distance = target - swipeOffset
+        let speed = abs(distance) > 1 ? min(20, max(0, velocity / distance)) : 0
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.16 : 0.59,
+                       delay: 0, usingSpringWithDamping: open ? 0.84 : 1.0, initialSpringVelocity: speed,
                        options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.swipeOffset = target
             self.swipeDeleteButton.frame = self.swipeDeleteFrame()
@@ -240,21 +280,17 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
                 self.swipeOffset = 0
                 self.host?.view.transform = .identity
                 self.swipeDeleteButton.isHidden = true
+                self.updateSwipeClip()
             }
         }
     }
 
     private func updateSwipeOffset(_ raw: CGFloat) {
-        var offset = raw
-        if offset > 0 {
-            offset = min(20, offset * 0.18)
-        } else {
-            offset = max(offset, -bounds.width)
-        }
+        let offset = min(0, max(raw, -(bounds.width - 2 * swipeInset)))
         swipeOffset = offset
-        swipeDeleteButton.isUserInteractionEnabled = offset <= -Self.swipeActionWidth * 0.5
+        swipeDeleteButton.isUserInteractionEnabled = false
         swipeDeleteButton.frame = swipeDeleteFrame()
-        swipeDeleteButton.isHidden = offset >= -0.5
+        swipeDeleteButton.isHidden = false
         host?.view.transform = offset == 0 ? .identity : CGAffineTransform(translationX: offset, y: 0)
         let crossed = offset <= -Self.swipeActionWidth * 0.5
         if crossed != swipeDidCrossOpenThreshold {
@@ -279,7 +315,9 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
             swipeRevealHaptic.prepare()
             swipeCommitHaptic.prepare()
             host?.view.layer.removeAnimation(forKey: "transform")
+            swipeDeleteButton.layer.removeAllAnimations()
             swipeDeleteButton.isHidden = false
+            updateSwipeClip()
             updateSwipeOffset(swipePanStartOffset + translation)
         case .changed:
             guard trackingSwipe else { return }
@@ -310,7 +348,7 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
                 if shouldOpen && !swipeDidCrossOpenThreshold {
                     swipeRevealHaptic.selectionChanged()
                 }
-                animateSwipe(to: shouldOpen ? -Self.swipeActionWidth : 0, open: shouldOpen)
+                animateSwipe(to: shouldOpen ? -Self.swipeActionWidth : 0, open: shouldOpen, velocity: velocity)
             }
         default:
             break
@@ -401,7 +439,8 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
     }
     func applyCardClip(_ localCardRect: CGRect?) {
         guard let localCardRect, localCardRect.width > 0, localCardRect.height > 0 else {
-            if contentView.layer.mask != nil { contentView.layer.mask = nil }
+            if contentView.layer.mask === cardClipMask { contentView.layer.mask = nil }
+            if swipeHasAction && !swipeDeleteButton.isHidden { updateSwipeClip() }
             return
         }
         let mask = cardClipMask ?? {
@@ -507,6 +546,7 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
         }
         if swipeHasAction {
             swipeDeleteButton.frame = swipeDeleteFrame()
+            updateSwipeClip()
         }
     }
 }
@@ -1489,7 +1529,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
                 let deleteAction: (() -> Void)? = onDelete == nil ? nil : { [weak self] in
                     self?.onDelete?(sid)
                 }
-                cell.configureSwipeDelete(sessionId: sid, onDelete: deleteAction)
+                cell.configureSwipeDelete(sessionId: sid, onDelete: deleteAction,
+                    inset: group.folderId == nil ? 0 : s.geometry.cardSideInset,
+                    lastMember: group.folderId != nil && memberIndex == s.members.count - 1)
                 cell.onSwipeBegan = { [weak self, weak cell] in
                     guard let self else { return }
                     for visible in self.collection.visibleCells {

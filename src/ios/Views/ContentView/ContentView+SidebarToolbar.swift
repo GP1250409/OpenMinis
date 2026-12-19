@@ -440,6 +440,8 @@ extension ContentView {
     }
 
     func openSidebarSettings() {
+        guard activeToolSheet == nil else { return }
+        Haptics.impact(.light)
         activeToolSheet = .settings
     }
 
