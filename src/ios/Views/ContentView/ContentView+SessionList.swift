@@ -389,8 +389,49 @@ extension ContentView {
         )
     }
 
-    @ViewBuilder
+    private var stackShowsBottomControls: Bool {
+        guard !isSelecting else { return false }
+        if homeUsesVerticalBar { return showSearchBar && !sidebarTopSearchBarEnabled }
+        // An open search always keeps the FAB row, even with no results.
+        return !hidesFABForOnboarding(listIsEmpty: sessions.isEmpty)
+    }
+
+    /// The native and results renderers can swap on the first/last character.
+    /// Keep the focused TextField in a sibling overlay, not in either renderer.
     private var stackList: some View {
+        ZStack { stackListRenderer }
+            .overlay(alignment: .bottom) {
+                stackBottomControls
+            }
+            // Without an inline field, a stale keyboard inset must not lift
+            // the closed FABs. While editing, keep normal keyboard avoidance.
+            .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
+    }
+
+    @ViewBuilder
+    private var stackBottomControls: some View {
+        if stackShowsBottomControls {
+            Group {
+                if homeUsesVerticalBar { homeSearchRow }
+                else { fabRow }
+            }
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { stackBottomControlsHeight = geo.size.height }
+                        .onChange(of: geo.size.height) { stackBottomControlsHeight = $0 }
+                }
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    var stackBottomClearance: CGFloat {
+        stackShowsBottomControls ? stackBottomControlsHeight : 0
+    }
+
+    @ViewBuilder
+    private var stackListRenderer: some View {
         if !isSelecting && !isSearching {
             nativeAccordionSidebar
                 .background(UnreadListProbe().allowsHitTesting(false))
@@ -579,23 +620,10 @@ extension ContentView {
         .modifier(IOS16TransactionProbeModifier())
         .safeAreaInset(edge: .bottom) {
             if isSelecting { selectionToolbar }
-            // [UI-261025-02] In the vertical bar search and new chat are bar
-            // items; only the search bar, while searching, sits at the bottom
-            // of the list.
-            else if homeUsesVerticalBar { homeSearchRow }
-            // [FIX-261027-01] One column on a horizontal bar (every other
-            // iPhone, Slide Over): the floating buttons in the bottom corners,
-            // with the search bar beside new chat while searching.
-            else if !hidesFABForOnboarding(listIsEmpty: filteredSessions.isEmpty) { fabRow }
+            else if stackShowsBottomControls {
+                Color.clear.frame(height: stackBottomClearance).allowsHitTesting(false)
+            }
         }
-        // [T-home-fab-keyboard-inset] Mirror of the voice panel's structural
-        // immunity (604a9947 / T-voice-bg-fg-gap): with the inline search bar
-        // closed, nothing down here accepts text — any keyboard inset reaching
-        // this list is a stale/zombie one (stranded responder, interrupted
-        // bg-snapshot dismiss) and must not push the New/Search FABs up. With
-        // the search bar open its TextField legitimately rises with the
-        // keyboard, so normal avoidance is restored.
-        .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         .navigationBarTitleDisplayMode(.inline)
         )
     }

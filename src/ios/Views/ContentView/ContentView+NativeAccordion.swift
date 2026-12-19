@@ -43,7 +43,7 @@ extension ContentView {
                 NativeAccordionList(
                     sections: items,
                     viewport: accordionViewport,
-                    bottomInset: nativeFabInset,
+                    bottomInset: stackBottomClearance,
                     topSearchBarEnabled: sidebarTopSearchBarEnabled && !isSelecting,
                     topSearchActive: showSearchBar,
                     topSearchBridge: sidebarTopSearchBridge,
@@ -61,22 +61,8 @@ extension ContentView {
                 .opacity(didInitialLoad ? 1 : 0)
                 .overlay { if didInitialLoad, filteredSessions.isEmpty { emptyState } }
             } controls: {
-                if homeUsesVerticalBar {
-                    homeSearchRow
-                        .onAppear { nativeFabInset = showSearchBar ? 76 : 0 }
-                        .onChange(of: showSearchBar) { nativeFabInset = $0 ? 76 : 0 }
-                } else if !hidesFABForOnboarding(listIsEmpty: filteredSessions.isEmpty) {
-                    fabRow
-                        .background {
-                            GeometryReader { geo in
-                                Color.clear
-                                    .onAppear { nativeFabInset = geo.size.height }
-                                    .onChange(of: geo.size.height) { nativeFabInset = $0 }
-                            }
-                        }
-                }
+                EmptyView()
             }
-            .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         )
     }
 

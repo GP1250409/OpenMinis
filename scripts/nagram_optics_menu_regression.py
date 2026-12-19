@@ -139,7 +139,22 @@ def check_wiring_contracts():
     msg_layout = read('Agent/MessageList/MessageListLayout.swift')
     v3_snapshot = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Snapshot.swift')
 
+    session_list = read('Views/ContentView/ContentView+SessionList.swift')
+    stack_container = slice_between(session_list, 'private var stackList: some View',
+                                    'private func stackListBody', 'home list renderer boundary')
+    top_search = slice_between(session_list, '.overlay(alignment: .top) {\n            if !isSelecting',
+                               '// Hardware', 'stable top search owner')
     checks = [
+        ('stackListRenderer' in stack_container
+         and '.overlay(alignment: .bottom)' in stack_container
+         and 'stackBottomControls' in stack_container
+         and 'homeSearchRow' not in native_accordion and 'fabRow' not in native_accordion
+         and 'homeSearchRow' not in slice_between(session_list, 'private func stackListBody',
+                                                  'private var splitList', 'search results list'),
+         'Bottom search keeps one field across empty/nonempty query renderer swaps'),
+        ('SidebarTopSearchBar(' in top_search and 'searchFocused: $searchFocused' in top_search
+         and 'isSearching' not in top_search,
+         'Top search keeps its existing query-independent overlay and focus binding'),
         # 1. Nagram Optics runtime & parameters
         ('CABackdropLayer' in optics and 'gaussianBlur' in optics and 'colorMatrix' in optics and 'variableBlur' in optics,
          'NagramOptics declares CABackdropLayer + gaussianBlur + colorMatrix + variableBlur'),
