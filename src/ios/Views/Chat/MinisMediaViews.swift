@@ -1122,7 +1122,7 @@ private final class MinisPreviewTextView: UITextView {
                 CGPoint(x: bounds.minX, y: bounds.minY), to: nil).y
             neededTop = max(0, barBottomInWindow - viewportTopInWindow)
         }
-        let neededBottom = max(0, window.safeAreaInsets.bottom)
+        let neededBottom = max(0, window.safeAreaInsets.bottom - safeAreaInsets.bottom)
         let wasAtTop = !hasAlignedInitialOffset || contentOffset.y <= -adjustedContentInset.top + 1.0
         if abs(contentInset.top - neededTop) > 0.5 || abs(contentInset.bottom - neededBottom) > 0.5 {
             contentInset.top = neededTop
