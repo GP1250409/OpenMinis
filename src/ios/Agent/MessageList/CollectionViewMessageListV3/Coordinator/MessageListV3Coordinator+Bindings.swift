@@ -76,6 +76,11 @@ extension CollectionViewMessageListV3.Coordinator {
             // and push the CURRENT geometry into the new VM's published flags.
             if !newVM.isLoadingSession {
                 applySnapshot(messages: newVM.messages, caller: "rebind")
+                if !newVM.messages.isEmpty, newVM.chatSearch.hasPendingInitialSearch {
+                    scrollMode = .userBrowsing
+                    clampAfterSessionLoad = false
+                    newVM.chatSearch.runPendingInitialSearchIfNeeded()
+                }
             }
             syncScrollFlags()
         }
@@ -83,6 +88,13 @@ extension CollectionViewMessageListV3.Coordinator {
         func bindViewModel(_ vm: AIChatViewModel) {
             // [T-in-chat-search] Search results scroll this list.
             bindChatSearch(vm)
+            vm.chatSearch.onInitialSearchNoMatches = { [weak self] in
+                guard let self else { return }
+                self.scrollMode = .autoScrolling
+                self.clampAfterSessionLoad = true
+                self.clampDeadline = Date().addingTimeInterval(8.0)
+                self.scrollToLastItem()
+            }
 
             // 1. Messages → snapshot
             //    Skip while isLoadingSession — binding 3 handles the post-load apply.
@@ -108,6 +120,11 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
                     self.flushPendingSnapshotIfNeeded(caller: "bind1-messages")
                     self.applySnapshot(messages: msgs, caller: "bind1-messages")
+                    if !msgs.isEmpty, let vm = self.vm, vm.chatSearch.hasPendingInitialSearch {
+                        self.scrollMode = .userBrowsing
+                        self.clampAfterSessionLoad = false
+                        vm.chatSearch.runPendingInitialSearchIfNeeded()
+                    }
                 }
                 .store(in: &subscriptions)
 
@@ -325,15 +342,21 @@ extension CollectionViewMessageListV3.Coordinator {
                         self.applySnapshot(messages: msgs, caller: "bind3-sessionLoad")
                     }
                     if isFirstLoad {
-                        // First load: scroll to bottom and clamp.
-                        // 8s window (was 2s) so async video thumbnail
-                        // generation can complete and the cell-height
-                        // correction reaches the user before we release
-                        // the bottom pin.
-                        self.scrollMode = .autoScrolling
-                        self.clampAfterSessionLoad = true
-                        self.clampDeadline = Date().addingTimeInterval(8.0)
-                        self.scrollToLastItem()
+                        if let vm = self.vm, vm.chatSearch.hasPendingInitialSearch {
+                            self.scrollMode = .userBrowsing
+                            self.clampAfterSessionLoad = false
+                            vm.chatSearch.runPendingInitialSearchIfNeeded()
+                        } else {
+                            // First load: scroll to bottom and clamp.
+                            // 8s window (was 2s) so async video thumbnail
+                            // generation can complete and the cell-height
+                            // correction reaches the user before we release
+                            // the bottom pin.
+                            self.scrollMode = .autoScrolling
+                            self.clampAfterSessionLoad = true
+                            self.clampDeadline = Date().addingTimeInterval(8.0)
+                            self.scrollToLastItem()
+                        }
                     }
                     // Sync reload: keep current scroll position, just update data
                 }

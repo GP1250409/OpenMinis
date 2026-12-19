@@ -171,6 +171,9 @@ struct AIChatView: View {
     var remoteDeviceId: String? = nil
     /// Model group to bind when creating a new session (from long-press FAB).
     var initialGroupId: String? = nil
+    /// Non-empty when opened from a Home search result: opens in-chat search
+    /// without keyboard focus and scrolls to the first keyword match.
+    var initialSearchQuery: String? = nil
     /// Optional one-shot startup handoff. Does not participate in layout or
     /// navigation; the parent can safely enqueue the deferred sidebar fetch.
     private let onStackBack: (@MainActor () -> Void)?
@@ -240,12 +243,14 @@ struct AIChatView: View {
 
     init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil,
          initialGroupId: String? = nil, initialSession: ChatSession? = nil,
+         initialSearchQuery: String? = nil,
          onLaunchChatReady: (@MainActor () -> Void)? = nil,
          onStackBack: (@MainActor () -> Void)? = nil) {
         self.sessionId = sessionId
         self.draftId = draftId
         self.remoteDeviceId = remoteDeviceId
         self.initialGroupId = initialGroupId
+        self.initialSearchQuery = initialSearchQuery
         self.onLaunchChatReady = onLaunchChatReady
         self.onStackBack = onStackBack
         _titlePillSession = State(initialValue: initialSession ?? sessionId.flatMap { ViewModelCache.sessionSeeds[$0] })
@@ -296,6 +301,8 @@ struct AIChatView: View {
     /// [T-in-chat-search] The search bar is open (mirrors vm.chatSearch.isActive):
     /// it shows under the navigation bar and the composer is hidden.
     @State var isChatSearchActive = false
+    /// Tracks the one-shot Home search query already consumed by this view instance.
+    @State private var consumedInitialSearchQuery: String? = nil
     /// [T-ipad-floating-keyboard] True while the iPad keyboard is visible but
     /// NOT docked across the bottom of the screen (floating mini keyboard,
     /// split / undocked keyboard). The composer then keeps its own position
@@ -1873,6 +1880,11 @@ struct AIChatView: View {
             // used to write it from loadSession()/ensureSessionReturningId()
             // and steal resolution out from under the visible session.
             if let sessionId { AIChatViewModel.activeSessionId = sessionId }
+            if let q = initialSearchQuery?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !q.isEmpty, consumedInitialSearchQuery != q {
+                consumedInitialSearchQuery = q
+                vm.chatSearch.prepareInitialSearch(query: q)
+            }
             vm.ensureKernelBooted()
             // [FIX-261030-10] A chat just entered (fresh view model) or a new
             // chat: hand VoiceOver to the composer - a new chat at once, an
@@ -1941,8 +1953,15 @@ struct AIChatView: View {
                     let mountElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
                     // Cached VM already has messages — trigger scroll-to-bottom
                     // since isLoadingSession won't transition and its onChange won't fire.
+                    // Skip when jumping in from Home search so we land on the first match instead.
                     if !vm.messages.isEmpty {
-                        vm.forceScrollToBottom.send()
+                        if vm.chatSearch.hasPendingInitialSearch {
+                            if vm.chatSearch.onNavigate != nil {
+                                vm.chatSearch.runPendingInitialSearchIfNeeded()
+                            }
+                        } else if !vm.chatSearch.isActive {
+                            vm.forceScrollToBottom.send()
+                        }
                     }
                     let totalElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
                     minisLogger.info("[SessionLoad] \(sessionId) — REUSE: \(String(format: "%.1f", totalElapsed))ms [mount: \(String(format: "%.1f", mountElapsed)) | msgs: \(vm.messages.count)]")

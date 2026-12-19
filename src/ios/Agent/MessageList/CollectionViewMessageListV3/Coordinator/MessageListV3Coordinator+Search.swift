@@ -152,6 +152,12 @@ extension CollectionViewMessageListV3.Coordinator {
                 self.placeSearchMatch(match, at: ip, item: item)
                 self.syncScrollFlags()
             }
+            // Extra settle pass after ChatSearchBar finishes updating topBannersHeight / extraTopInset.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                guard let self, vm.chatSearch.currentMatch == match, !cv.isTracking, !cv.isDecelerating else { return }
+                self.placeSearchMatch(match, at: ip, item: item)
+                self.syncScrollFlags()
+            }
         }
 
         /// The list changed width (rotation, Split View): every row re-flows

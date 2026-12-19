@@ -1252,6 +1252,16 @@ def check_wiring_contracts():
         ('Bundle.main.infoDictionary?["MinisBuildCommit"] as? String' in read('Views/Settings/AboutView.swift')
          and 'Add :MinisBuildCommit string $SHORT_SHA' in (ROOT / '.github/workflows/build-ios.yml').read_text(encoding='utf-8'),
          'build-ios.yml stamps MinisBuildCommit into packaged Minis.app/Info.plist and AboutView displays it inside Version <short> (<commit>) with CFBundleVersion fallback'),
+        # 66. Opening a session from Home search forwards initialSearchQuery into AIChatView, opens ChatSearchBar without auto-focusing the keyboard, lands on the first match (with multi-keyword fallback), and skips initial scroll-to-bottom.
+        ('initialSearchQuery: (!isNew && isSearching) ? searchQuery : nil' in read('Views/ContentView/ContentView+Layout.swift')
+         and 'initialSearchQuery: (!isDraft && isSearching) ? searchQuery : nil' in read('Views/ContentView/ContentView+Layout.swift')
+         and 'vm.chatSearch.prepareInitialSearch(query: q)' in ai_chat
+         and 'if search.shouldAutoFocusOnAppear {' in read('Views/Chat/AIChatView/Overlays/ChatSearchBar.swift')
+         and 'self.apply(result: found.result, query: found.query, landing: .first)' in read('Agent/Chat/ChatSearchController.swift')
+         and 'ChatSearchEngine.searchWithFallback(' in read('Agent/Chat/ChatSearchController.swift')
+         and 'vm.chatSearch.runPendingInitialSearchIfNeeded()' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Bindings.swift')
+         and 'scrollMode = .autoScrolling' not in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Search.swift'),
+         'Home search session open forwards initialSearchQuery to AIChatView, runs first-match search with multi-keyword fallback without keyboard auto-focus, and suppresses initial scroll-to-bottom'),
     ]
 
     for ok, msg in checks:

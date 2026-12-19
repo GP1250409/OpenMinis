@@ -104,7 +104,11 @@ struct ChatSearchBar: View {
         .padding(.vertical, 8)
         .modifier(ChatSearchBarSurface())
         .overlay(alignment: .bottom) { noticeView.offset(y: 34) }
-        .onAppear { fieldFocused = true }
+        .onAppear {
+            if search.shouldAutoFocusOnAppear {
+                fieldFocused = true
+            }
+        }
         .onChange(of: search.focusRequest) { _ in fieldFocused = true }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatSearchBar")

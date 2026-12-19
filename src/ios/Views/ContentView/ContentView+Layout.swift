@@ -139,6 +139,7 @@ extension ContentView {
                         let parts = id.split(separator: ":", maxSplits: 2)
                         if parts.count == 3 {
                             AIChatView(sessionId: String(parts[2]), remoteDeviceId: String(parts[1]),
+                                       initialSearchQuery: isSearching ? searchQuery : nil,
                                        onLaunchChatReady: launchChatReadyHandler(for: id),
                                        onStackBack: { popChatFromFixedBack(expectedID: id) })
                                 .id(id)
@@ -149,6 +150,7 @@ extension ContentView {
                         AIChatView(sessionId: isNew ? nil : id, draftId: isNew ? id : nil,
                                    initialGroupId: Self.extractGroupId(from: id),
                                    initialSession: initialSession,
+                                   initialSearchQuery: (!isNew && isSearching) ? searchQuery : nil,
                                    onLaunchChatReady: launchChatReadyHandler(for: id),
                                    onStackBack: { popChatFromFixedBack(expectedID: id) })
                             .id(id)
@@ -219,6 +221,7 @@ extension ContentView {
             let initialSession = isDraft ? nil : sessionForRow(id)
             AIChatView(sessionId: effectiveId, draftId: isDraft ? id : nil, initialGroupId: Self.extractGroupId(from: id),
                        initialSession: initialSession,
+                       initialSearchQuery: (!isDraft && isSearching) ? searchQuery : nil,
                        onLaunchChatReady: launchChatReadyHandler(for: id))
                 .id(id)
                 .onAppear {

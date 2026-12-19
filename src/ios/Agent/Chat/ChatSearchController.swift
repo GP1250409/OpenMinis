@@ -38,7 +38,7 @@ final class ChatSearchController: ObservableObject {
     @Published var query: String = "" {
         didSet {
             guard query != oldValue, isActive, !suppressQueryObserver else { return }
-            scheduleSearch(delay: Self.typingDebounce, landOnNewest: true)
+            scheduleSearch(delay: Self.typingDebounce, landing: .newest)
         }
     }
     @Published private(set) var matchCount = 0
@@ -51,22 +51,43 @@ final class ChatSearchController: ObservableObject {
     @Published private(set) var notice: Notice?
     /// Bumped to ask the search field to take focus.
     @Published private(set) var focusRequest = 0
+    /// Whether `ChatSearchBar` should automatically claim keyboard focus on
+    /// appear (true for manual "Search in Chat", false when jumping in from
+    /// Home search so the keyboard does not cover the matched content).
+    private(set) var shouldAutoFocusOnAppear = true
 
     private(set) var matches: [ChatSearchMatch] = []
     let highlights = ChatSearchHighlightCenter()
 
     /// Scrolls the list to a match. Set by the message list coordinator.
     var onNavigate: ((ChatSearchMatch) -> Void)?
+    /// Called when an automatic home-search jump finds no hits inside message
+    /// bodies (e.g. a title-only or folder-name match) so the list can fall
+    /// back to its normal bottom position.
+    var onInitialSearchNoMatches: (() -> Void)?
     /// The conversation searched.
     weak var viewModel: AIChatViewModel?
 
+    /// True while a home-search jump is queued or searching before landing.
+    var hasPendingInitialSearch: Bool {
+        pendingInitialSearchQuery != nil || pendingInitialSearchInFlight
+    }
+
     static let typingDebounce: TimeInterval = 0.25
     static let streamingThrottle: TimeInterval = 0.3
+
+    private enum SearchLanding {
+        case newest
+        case first
+        case preserve
+    }
 
     private var suppressQueryObserver = false
     private var generation = 0
     private var pendingWork: DispatchWorkItem?
     private var searchTask: Task<Void, Never>?
+    private var pendingInitialSearchQuery: String?
+    private var pendingInitialSearchInFlight = false
     private var contentSub: AnyCancellable?
     private var contentRefreshScheduled = false
     private var noticeClear: DispatchWorkItem?
@@ -90,6 +111,9 @@ final class ChatSearchController: ObservableObject {
     /// empty and the field takes focus.
     func activate(prefill: String? = nil) {
         let trimmed = prefill.map { ChatSearchMatcher.normalizedQuery($0) } ?? ""
+        pendingInitialSearchQuery = nil
+        pendingInitialSearchInFlight = false
+        shouldAutoFocusOnAppear = true
         let wasActive = isActive
         if !wasActive {
             isActive = true
@@ -99,20 +123,87 @@ final class ChatSearchController: ObservableObject {
         focusRequest += 1
         if !trimmed.isEmpty, trimmed != query {
             setQuerySilently(trimmed)
-            scheduleSearch(delay: 0, landOnNewest: true)
+            scheduleSearch(delay: 0, landing: .newest)
+        }
+    }
+
+    /// Queues a home-search query to run as soon as the session's messages are
+    /// loaded and the list coordinator has applied its snapshot. Opens the
+    /// search bar without popping the keyboard and lands on the first match.
+    func prepareInitialSearch(query rawQuery: String) {
+        let trimmed = ChatSearchMatcher.normalizedQuery(rawQuery)
+        guard !trimmed.isEmpty else { return }
+        pendingInitialSearchQuery = trimmed
+        pendingInitialSearchInFlight = false
+        logger.info("[ChatSearch] queued home-search jump chars=\(trimmed.count)")
+    }
+
+    /// Executes a queued home-search query against the currently loaded
+    /// messages. No-op when nothing is queued or messages are not yet loaded.
+    func runPendingInitialSearchIfNeeded() {
+        guard let rawQuery = pendingInitialSearchQuery,
+              let vm = viewModel,
+              !vm.messages.isEmpty,
+              !vm.isLoadingSession else { return }
+        pendingInitialSearchQuery = nil
+        pendingInitialSearchInFlight = true
+        pendingWork?.cancel()
+        pendingWork = nil
+        searchTask?.cancel()
+        generation += 1
+        let gen = generation
+        let started = CFAbsoluteTimeGetCurrent()
+        let pending = ChatSearchUnitBuilder.snapshot(messages: vm.messages)
+        searchedSignature = contentSignature()
+        let cache = textCache
+        let fallbackTerms = SearchKeywords.terms(rawQuery)
+        searchTask = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let resolved = ChatSearchUnitBuilder.resolve(pending, cache: cache,
+                                                               isCancelled: { Task.isCancelled }),
+                  let found = ChatSearchEngine.searchWithFallback(
+                      units: resolved.units,
+                      query: rawQuery,
+                      fallbackTerms: fallbackTerms,
+                      isCancelled: { Task.isCancelled }
+                  ) else { return }
+            await MainActor.run { [weak self] in
+                guard let self, gen == self.generation else { return }
+                self.pendingInitialSearchInFlight = false
+                self.textCache = resolved.cache
+                self.searchTask = nil
+                let totalMs = (CFAbsoluteTimeGetCurrent() - started) * 1000
+                self.logger.info("[ChatSearch] home-jump matches=\(found.result.matches.count) queryChars=\(found.query.count) total=\(String(format: "%.1f", totalMs))ms")
+                if found.result.matches.isEmpty {
+                    self.onInitialSearchNoMatches?()
+                    return
+                }
+                self.shouldAutoFocusOnAppear = false
+                if !self.isActive {
+                    self.isActive = true
+                    self.observeContent()
+                }
+                self.setQuerySilently(found.query)
+                self.apply(result: found.result, query: found.query, landing: .first)
+            }
         }
     }
 
     /// Closes the bar: highlights go, the scroll position stays.
     func deactivate() {
-        guard isActive else { return }
-        logger.info("[ChatSearch] close query=\(query.count) chars results=\(matches.count)")
+        let hadPending = hasPendingInitialSearch
+        pendingInitialSearchQuery = nil
+        pendingInitialSearchInFlight = false
+        shouldAutoFocusOnAppear = true
+        guard isActive || hadPending else { return }
+        if isActive {
+            logger.info("[ChatSearch] close query=\(query.count) chars results=\(matches.count)")
+        }
         isActive = false
         contentSub = nil
         contentRefreshScheduled = false
         cancelSearch()
         setQuerySilently("")
-        apply(result: .empty, query: "", landOnNewest: false)
+        apply(result: .empty, query: "", landing: .preserve)
         notice = nil
     }
 
@@ -151,11 +242,11 @@ final class ChatSearchController: ObservableObject {
     }
 
     /// Runs a search after `delay`, replacing any search not yet finished.
-    /// `landOnNewest`: a new query moves to the newest match and scrolls; a
+    /// `landing`: a new query moves to the newest/first match and scrolls; a
     /// refresh after new content keeps the current match and does not scroll.
-    private func scheduleSearch(delay: TimeInterval, landOnNewest: Bool) {
+    private func scheduleSearch(delay: TimeInterval, landing: SearchLanding) {
         pendingWork?.cancel()
-        if landOnNewest {
+        if landing != .preserve {
             // A new query invalidates whatever is in flight right away, so a
             // slow old search can never land after the user typed on.
             searchTask?.cancel()
@@ -163,7 +254,7 @@ final class ChatSearchController: ObservableObject {
             isSearching = !normalizedQuery.isEmpty
         }
         let work = DispatchWorkItem { [weak self] in
-            self?.runSearch(landOnNewest: landOnNewest)
+            self?.runSearch(landing: landing)
         }
         pendingWork = work
         if delay <= 0 {
@@ -173,12 +264,12 @@ final class ChatSearchController: ObservableObject {
         }
     }
 
-    private func runSearch(landOnNewest: Bool) {
+    private func runSearch(landing: SearchLanding) {
         pendingWork = nil
         let query = normalizedQuery
         guard isActive, !query.isEmpty, let vm = viewModel else {
             cancelSearch()
-            apply(result: .empty, query: query, landOnNewest: landOnNewest)
+            apply(result: .empty, query: query, landing: landing)
             return
         }
         searchTask?.cancel()
@@ -203,26 +294,29 @@ final class ChatSearchController: ObservableObject {
                 self.textCache = resolved.cache
                 self.searchTask = nil
                 let totalMs = (CFAbsoluteTimeGetCurrent() - started) * 1000
-                self.logger.info("[ChatSearch] searched units=\(unitCount) matches=\(result.matches.count)\(result.truncated ? "+" : "") snapshot=\(String(format: "%.1f", snapshotMs))ms total=\(String(format: "%.1f", totalMs))ms landOnNewest=\(landOnNewest)")
-                self.apply(result: result, query: query, landOnNewest: landOnNewest)
+                self.logger.info("[ChatSearch] searched units=\(unitCount) matches=\(result.matches.count)\(result.truncated ? "+" : "") snapshot=\(String(format: "%.1f", snapshotMs))ms total=\(String(format: "%.1f", totalMs))ms landing=\(landing)")
+                self.apply(result: result, query: query, landing: landing)
             }
         }
     }
 
-    private func apply(result: ChatSearchResult, query: String, landOnNewest: Bool) {
+    private func apply(result: ChatSearchResult, query: String, landing: SearchLanding) {
         let old = currentMatch
         let oldIndex = currentIndex
         matches = result.matches
         matchCount = result.matches.count
         isTruncated = result.truncated
         isSearching = false
-        if landOnNewest {
+        switch landing {
+        case .newest:
             currentIndex = ChatSearchNavigation.initialIndex(count: matches.count)
-        } else {
+        case .first:
+            currentIndex = ChatSearchNavigation.firstIndex(count: matches.count)
+        case .preserve:
             currentIndex = ChatSearchNavigation.relocate(previous: old, previousIndex: oldIndex, in: matches)
         }
         highlights.apply(result: result, query: query, current: currentMatch)
-        if landOnNewest {
+        if landing != .preserve {
             navigateToCurrent()
         }
     }
@@ -258,7 +352,7 @@ final class ChatSearchController: ObservableObject {
             // like; only a change to what is shown is worth a search.
             let signature = self.contentSignature()
             guard signature != self.searchedSignature else { return }
-            self.runSearch(landOnNewest: false)
+            self.runSearch(landing: .preserve)
         }
     }
 
