@@ -13,7 +13,8 @@ struct MenuKey: Equatable {
     var autoFiled: Bool = false
 }
 final class SessionMenuActionChannel {
-    enum Action { case open(String) }
+    // Keep the fixture in sync with the actions used by the shipping row.
+    enum Action { case open(String), delete(String) }
     func send(_ action: Action) {}
 }
 struct SessionContextMenu: View, Equatable {
