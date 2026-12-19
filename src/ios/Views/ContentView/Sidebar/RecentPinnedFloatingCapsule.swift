@@ -62,8 +62,13 @@ enum RecentPinnedCapsuleTab: String, Hashable, Codable, CaseIterable {
 }
 
 struct RecentPinnedListRoute: Hashable, Codable, Identifiable {
+    let id: UUID
     let initialTab: RecentPinnedCapsuleTab
-    var id: String { initialTab.rawValue }
+
+    init(initialTab: RecentPinnedCapsuleTab) {
+        self.id = UUID()
+        self.initialTab = initialTab
+    }
 }
 
 struct RecentPinnedCapsuleItem: Equatable, Identifiable {

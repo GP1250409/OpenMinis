@@ -79,12 +79,12 @@ extension ContentView {
         }
     }
 
-    var recentPinnedFullListSheet: some View {
+    func recentPinnedFullListSheet(route: RecentPinnedListRoute) -> some View {
         let data = recentPinnedCapsuleData
         configureCapsuleMenuActions()
         return NavigationStack {
             RecentPinnedFullListView(
-                initialTab: recentPinnedListRoute?.initialTab ?? .recent,
+                initialTab: route.initialTab,
                 recentItems: data.recentItems, pinnedItems: data.pinnedItems,
                 recentUnreadCount: data.recentUnreadCount,
                 resolveSession: { sessionForRow($0) },

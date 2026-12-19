@@ -768,17 +768,16 @@ struct ToolGroupRowView: View {
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 summaryText
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.92)
                     .allowsTightening(true)
             }
             .font(.system(size: 13))
             .padding(.horizontal, 4)
             .frame(height: Self.rowHeight)
-            // [FIX-261026-03] Measurable as the list's last line, for the
-            // tool preview tuck.
+            // Measure the actual summary before deciding if the preview fits.
+            // Only individual tool capsules reserve the thumbnail column.
             .background(TailLineMarker())
-            // [FIX-261026-08] Ends short of a trailing preview thumbnail.
-            .toolCapsuleWidthCap()
+            .layoutPriority(1)
             .contentShape(Rectangle())
             .onTapGesture {
                 NotificationCenter.default.post(name: .toolGroupToggled, object: firstBlockId)

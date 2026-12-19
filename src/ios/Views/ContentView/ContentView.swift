@@ -962,7 +962,7 @@ struct ContentView: View {
             if activeToolSheet != nil { activeToolSheet = nil }
         }
         .sheet(item: $recentPinnedListRoute, onDismiss: { finishRecentPinnedListDismissal() }) {
-            _ in recentPinnedFullListSheet
+            route in recentPinnedFullListSheet(route: route)
         }
         .sheet(item: $sessionToDelete) { session in
             DeleteConfirmSheet(info: $singleDeleteInfo, isLoading: false) {

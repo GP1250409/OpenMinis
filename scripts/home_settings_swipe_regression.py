@@ -37,6 +37,14 @@ struct TransitionContext: UIViewControllerContextTransitioning {}
     func simulateStart() { startInteractiveTransition(TransitionContext()) }
 }
 @MainActor enum UIAccessibility { static var isReduceMotionEnabled = false }
+@MainActor final class UIImpactFeedbackGenerator {
+    enum Style { case light }
+    static var impacts = 0
+    private var prepared = false
+    init(style: Style) {}
+    func prepare() { prepared = true }
+    func impactOccurred() { precondition(prepared); Self.impacts += 1 }
+}
 @MainActor func CACurrentMediaTime() -> CFTimeInterval { 10 }
 struct CAFrameRateRange: Equatable {
     var minimum: Float
@@ -82,7 +90,9 @@ struct CAFrameRateRange: Equatable {
     late.update(translation: 160)
     late.settle(commit: true, velocity: 900)
     precondition(late.driver.endings.isEmpty)
+    precondition(UIImpactFeedbackGenerator.impacts == 0)
     late.driver.simulateStart()
+    precondition(UIImpactFeedbackGenerator.impacts == 1)
     precondition(late.driver.updates == [0.4] && late.driver.endings.isEmpty)
     CADisplayLink.last!.fire(elapsed: 0.6)
     precondition(late.driver.updates.last == 1 && late.driver.endings == [true])
@@ -109,7 +119,8 @@ struct CAFrameRateRange: Equatable {
     UIAccessibility.isReduceMotionEnabled = true
     direct.settlePage(commit: true, velocityX: 300, width: 400, fallbackSpeed: 1.2)
     precondition(direct.endings == [true] && direct.completionSpeed == 1.2 && !direct.isSpringSettling)
-    print("HOME_SETTINGS_DRAG_LIFECYCLE_PASS checks=17")
+    precondition(UIImpactFeedbackGenerator.impacts == 2)
+    print("HOME_SETTINGS_DRAG_LIFECYCLE_PASS checks=20")
 }
 MainActor.assumeIsolated { run() }
 '''
