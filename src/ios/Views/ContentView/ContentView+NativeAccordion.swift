@@ -54,7 +54,9 @@ extension ContentView {
                     render: { group, index, role in
                         nativeAccordionCell(group, index: index, role: role)
                     },
-                    onDelete: { sid in menuActions.send(.delete(sid)) }
+                    onDelete: { sid in menuActions.send(.delete(sid)) },
+                    dismissDeleteSwipe: !navigationPath.isEmpty || activeToolSheet != nil || showTerminal
+                        || recentPinnedListRoute != nil || sessionToDelete != nil || showSearchBar
                 )
                 .opacity(didInitialLoad ? 1 : 0)
                 .overlay { if didInitialLoad, filteredSessions.isEmpty { emptyState } }

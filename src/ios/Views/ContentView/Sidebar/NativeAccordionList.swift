@@ -53,6 +53,7 @@ struct NativeAccordionList: UIViewControllerRepresentable {
     }
     var render: (SidebarGroup, Int, AccordionCellRole) -> AnyView
     var onDelete: ((String) -> Void)? = nil
+    var dismissDeleteSwipe = false
     func makeUIViewController(context: Context) -> NativeAccordionController {
         let controller = NativeAccordionController(viewport: viewport, bottomInset: bottomInset)
         controller.topSearchBarEnabled = topSearchBarEnabled
@@ -65,6 +66,7 @@ struct NativeAccordionList: UIViewControllerRepresentable {
         return controller
     }
     func updateUIViewController(_ controller: NativeAccordionController, context: Context) {
+        if dismissDeleteSwipe { controller.closeDeleteSwipes() }
         controller.bottomInset = bottomInset
         controller.updateTopSearchConfig(
             enabled: topSearchBarEnabled,
@@ -183,8 +185,11 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
         }
     }
 
+    private var swipeRevision = 0
+    private var trackingSwipe = false
+
     func closeSwipe(animated: Bool) {
-        guard swipeIsOpen || swipeOffset != 0 else { return }
+        guard trackingSwipe || swipeIsOpen || swipeOffset != 0 || !swipeDeleteButton.isHidden else { return }
         if animated {
             animateSwipe(to: 0, open: false)
         } else {
@@ -193,30 +198,31 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
     }
 
     private func resetSwipe(animated: Bool) {
-        swipeIsOpen = false
+        swipeRevision &+= 1
+        if trackingSwipe {
+            trackingSwipe = false
+            swipePan.isEnabled = false
+            swipePan.isEnabled = swipeHasAction
+        }
         swipeWasOpenAtPanBegan = false
         swipePanStartOffset = 0
+        if animated {
+            animateSwipe(to: 0, open: false)
+            return
+        }
+        swipeIsOpen = false
         swipeDidCrossOpenThreshold = false
         swipeTap.isEnabled = false
         swipeDeleteButton.isUserInteractionEnabled = false
-        guard animated else {
-            host?.view.layer.removeAllAnimations()
-            swipeOffset = 0
-            host?.view.transform = .identity
-            swipeDeleteButton.isHidden = true
-            return
-        }
-        UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0,
-                       options: [.beginFromCurrentState, .allowUserInteraction]) {
-            self.swipeOffset = 0
-            self.swipeDeleteButton.frame = self.swipeDeleteFrame()
-            self.host?.view.transform = .identity
-        } completion: { _ in
-            self.swipeDeleteButton.isHidden = true
-        }
+        host?.view.layer.removeAnimation(forKey: "transform")
+        swipeOffset = 0
+        host?.view.transform = .identity
+        swipeDeleteButton.isHidden = true
     }
 
     private func animateSwipe(to target: CGFloat, open: Bool) {
+        swipeRevision &+= 1
+        let revision = swipeRevision
         swipeIsOpen = open
         swipeDidCrossOpenThreshold = open
         swipeTap.isEnabled = open && swipeHasAction
@@ -229,6 +235,7 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
             self.swipeDeleteButton.frame = self.swipeDeleteFrame()
             self.host?.view.transform = target == 0 ? .identity : CGAffineTransform(translationX: target, y: 0)
         } completion: { _ in
+            guard self.swipeRevision == revision else { return }
             if !open {
                 self.swipeOffset = 0
                 self.host?.view.transform = .identity
@@ -264,21 +271,28 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
         case .began:
             onSwipeBegan?()
             swipeWasOpenAtPanBegan = swipeIsOpen
-            swipePanStartOffset = swipeIsOpen ? -Self.swipeActionWidth : 0
+            trackingSwipe = true
+            swipeRevision &+= 1
+            swipePanStartOffset = host?.view.layer.presentation()?.transform.m41 ?? swipeOffset
             swipeDidCrossOpenThreshold = swipeIsOpen
             swipeTap.isEnabled = false
             swipeRevealHaptic.prepare()
             swipeCommitHaptic.prepare()
-            host?.view.layer.removeAllAnimations()
+            host?.view.layer.removeAnimation(forKey: "transform")
             swipeDeleteButton.isHidden = false
             updateSwipeOffset(swipePanStartOffset + translation)
         case .changed:
+            guard trackingSwipe else { return }
             updateSwipeOffset(swipePanStartOffset + translation)
         case .ended, .cancelled, .failed:
+            guard trackingSwipe else { return }
+            trackingSwipe = false
             let raw = swipePanStartOffset + translation
+            let reversing = velocity > 300 && translation < 0
             if pan.state == .ended {
-                let commitDistance = max(Self.swipeActionWidth * 1.75, bounds.width * 0.45)
-                if raw <= -commitDistance || (velocity <= -900 && raw <= -Self.swipeActionWidth * 0.5) {
+                // A flick reveals only. Count travel in this gesture, not the already open button.
+                let commitDistance = max(Self.swipeActionWidth * 1.75, bounds.width * 0.50)
+                if !reversing && translation <= -commitDistance {
                     swipeCommitHaptic.impactOccurred()
                     let handler = swipeDeleteHandler
                     resetSwipe(animated: true)
@@ -290,7 +304,9 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
                 animateSwipe(to: swipeWasOpenAtPanBegan ? -Self.swipeActionWidth : 0,
                              open: swipeWasOpenAtPanBegan)
             } else {
-                let shouldOpen = raw <= -Self.swipeActionWidth * 0.5 || (velocity <= -550 && raw < -12)
+                let closing = velocity > 300 && (translation >= 12 || reversing)
+                let shouldOpen = !closing && (raw <= -Self.swipeActionWidth * 0.5
+                    || (velocity <= -550 && translation <= -24))
                 if shouldOpen && !swipeDidCrossOpenThreshold {
                     swipeRevealHaptic.selectionChanged()
                 }
@@ -329,11 +345,10 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
             let pan = gestureRecognizer as? UIPanGestureRecognizer
             let t = pan?.translation(in: contentView) ?? .zero
             let v = pan?.velocity(in: contentView) ?? .zero
-            let ax = abs(t.x) > 4 ? abs(t.x) : abs(v.x)
-            let ay = abs(t.y) > 4 ? abs(t.y) : abs(v.y)
-            guard ax > ay * 1.25 else { return false }
-            if !swipeIsOpen && t.x > 0 && v.x > 0 { return false }
-            return true
+            // Never compare displacement on one axis to points/sec on the other.
+            let direction = max(abs(t.x), abs(t.y)) >= 4 ? t : v
+            guard abs(direction.x) > abs(direction.y) * 1.4 else { return false }
+            return swipeIsOpen || direction.x < 0
         }
         if gestureRecognizer === swipeTap {
             return swipeHasAction && swipeIsOpen
@@ -351,12 +366,10 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === swipePan || otherGestureRecognizer === swipePan else { return false }
-        if let scrollView = enclosingScrollView(), otherGestureRecognizer === scrollView.panGestureRecognizer {
-            return true
-        }
-        return false
+                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        // The row gets first refusal. Vertical intent fails shouldBegin immediately.
+        guard gestureRecognizer === swipePan, let scroll = enclosingScrollView() else { return false }
+        return otherGestureRecognizer === scroll.panGestureRecognizer
     }
     static func liveCardClipPath(for card: CGRect, radius r: CGFloat = CompactSidebarRowMetrics.folderCardCornerRadius, bleed: CGFloat = 1.0) -> CGPath {
         let cr = min(r, card.width / 2, card.height / 2)
@@ -982,7 +995,14 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         updateTopSearchBarProgress()
         updateMiniBar()
     }
+    func closeDeleteSwipes() {
+        guard isViewLoaded else { return }
+        for cell in collection.visibleCells {
+            (cell as? AccordionHostingCell)?.closeSwipe(animated: false)
+        }
+    }
     override func viewWillDisappear(_ animated: Bool) {
+        closeDeleteSwipes()
         finishMotion()
         if restored {
             let restTop = resolvedRestTopInset()
@@ -1020,6 +1040,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        closeDeleteSwipes()
         flushPendingOffWindowReloadIfNeeded()
     }
     override func viewDidAppear(_ animated: Bool) {
@@ -1406,6 +1427,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         return cell
     }
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        (cell as? AccordionHostingCell)?.closeSwipe(animated: false)
         if collectionView.indexPath(for: cell) == nil {
             (cell as? AccordionHostingCell)?.clear()
         }
