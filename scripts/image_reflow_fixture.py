@@ -78,7 +78,7 @@ enum ImageReflowFixture {
                 // fractional half-heights need not reproduce the literal 6 bitwise.
                 // Assert the exact position that init(frame:) must store instead.
                 let expectedCenter = CGPoint(x:6+shadow.bounds.midX,y:6+shadow.bounds.midY)
-                let expectedPath = UIBezierPath(roundedRect:shadow.bounds,cornerRadius:8).cgPath
+                let expectedPath = UIBezierPath(roundedRect:shadow.bounds,cornerRadius:ImageAttachmentGeometry.cornerRadius(for: shadow.bounds.size)).cgPath
                 let pathBox = shadow.layer.shadowPath!.boundingBoxOfPath
                 func rectText(_ r: CGRect) -> String {
                     String(format:"[%.17g,%.17g,%.17g,%.17g]",Double(r.origin.x),Double(r.origin.y),Double(r.width),Double(r.height))

@@ -26,6 +26,10 @@ import UIKit
 /// below 40pt for a panorama rotated into a very tall image. Never distort it.
 enum ImageAttachmentGeometry {
     static let shadowInset: CGFloat = 6
+    static let maxCornerRadius: CGFloat = 20
+    static func cornerRadius(for size: CGSize) -> CGFloat {
+        min(maxCornerRadius, min(size.width, size.height) * 0.5)
+    }
     static func imageSize(_ source: CGSize, availableWidth: CGFloat, maxHeight: CGFloat) -> CGSize {
         let valid = source.width.isFinite && source.height.isFinite && source.width > 0 && source.height > 0
         let size = valid ? source : CGSize(width: 40, height: 40)
@@ -578,7 +582,7 @@ final class ImageAttachment: NSTextAttachment {
         container.backgroundColor = .clear
         container.clipsToBounds = false
 
-        let mediaRadius = min(LiquidGlassPopupMetrics.cornerRadius, min(imgWidth, h) * 0.5)
+        let mediaRadius = ImageAttachmentGeometry.cornerRadius(for: CGSize(width: imgWidth, height: h))
         // Shadow wrapper — positioned at the inset so the shadow's spill stays
         // inside the container/attachment box.
         let shadowView = UIView(frame: CGRect(x: shadowInset, y: shadowInset, width: imgWidth, height: h))
@@ -617,7 +621,7 @@ final class ImageAttachment: NSTextAttachment {
 
         let bg = UIView(frame: CGRect(x: 0, y: 0, width: min(width, 400), height: h))
         bg.backgroundColor = .secondarySystemBackground
-        bg.layer.cornerRadius = LiquidGlassPopupMetrics.cornerRadius
+        bg.layer.cornerRadius = ImageAttachmentGeometry.maxCornerRadius
         bg.layer.cornerCurve = .continuous
         bg.clipsToBounds = true
         container.addSubview(bg)
