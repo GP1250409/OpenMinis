@@ -1068,6 +1068,13 @@ private final class MinisPreviewTextView: UITextView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         syncOverlayInsetsIfNeeded()
+        // A sheet's navigation bar is installed/laid out during the
+        // presentation transition; re-measure once the first layout settles
+        // so the glass navigation bar's bottom is counted from frame 0.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.syncOverlayInsetsIfNeeded()
+        }
     }
 
     override func safeAreaInsetsDidChange() {
@@ -1092,14 +1099,30 @@ private final class MinisPreviewTextView: UITextView {
 
     private func syncOverlayInsetsIfNeeded() {
         guard let window else { return }
+        // The text view ignores the container safe area so it can fill the
+        // sheet. Its top inset must therefore be measured, not assumed:
+        // under transparent Liquid Glass the navigation bar overlays the
+        // scroll view and the automatic safe-area inset is not enough.
+        //
+        // Compare WINDOW-space positions (bar bottom vs. this scroll view's
+        // visible viewport top), never scroll-view content coordinates: a
+        // UIScrollView's bounds.origin is contentOffset, so converting the bar
+        // straight into it would feed the current inset back into the result.
+        // Overlap > 0 is exactly how far the content must move down; when the
+        // bar already sits above the viewport nothing is added.
         var neededTop: CGFloat = 0
         if let nav = findEnclosingNavigationController(),
            !nav.isNavigationBarHidden,
-           nav.navigationBar.frame.maxY > 1 {
-            let barBottomInSelf = convert(CGPoint(x: 0, y: nav.navigationBar.frame.maxY), from: nav.view).y
-            neededTop = max(0, barBottomInSelf - safeAreaInsets.top)
+           !nav.navigationBar.isHidden,
+           nav.navigationBar.alpha > 0.01,
+           nav.navigationBar.bounds.height > 1 {
+            let barBottomInWindow = nav.navigationBar.convert(
+                CGPoint(x: 0, y: nav.navigationBar.bounds.maxY), to: nil).y
+            let viewportTopInWindow = convert(
+                CGPoint(x: bounds.minX, y: bounds.minY), to: nil).y
+            neededTop = max(0, barBottomInWindow - viewportTopInWindow)
         }
-        let neededBottom = max(0, window.safeAreaInsets.bottom - safeAreaInsets.bottom)
+        let neededBottom = max(0, window.safeAreaInsets.bottom)
         let wasAtTop = !hasAlignedInitialOffset || contentOffset.y <= -adjustedContentInset.top + 1.0
         if abs(contentInset.top - neededTop) > 0.5 || abs(contentInset.bottom - neededBottom) > 0.5 {
             contentInset.top = neededTop
@@ -1108,7 +1131,7 @@ private final class MinisPreviewTextView: UITextView {
             verticalScrollIndicatorInsets.bottom = neededBottom
         }
         if wasAtTop, bounds.height > 1 {
-            let targetOffsetY = -adjustedContentInset.top
+            let targetOffsetY = -neededTop
             if abs(contentOffset.y - targetOffsetY) > 0.5 {
                 contentOffset = CGPoint(x: contentOffset.x, y: targetOffsetY)
             }
@@ -1125,7 +1148,11 @@ private struct MinisTextView: UIViewRepresentable {
         textView.isEditable = false
         textView.isSelectable = true
         textView.backgroundColor = .clear
-        textView.contentInsetAdjustmentBehavior = .automatic
+        // Insets are driven explicitly in syncOverlayInsetsIfNeeded() from
+        // the measured navigation bar bottom; automatic adjustment differs
+        // between opaque and transparent (Liquid Glass) bars and left the top
+        // lines underneath the bar in glass mode.
+        textView.contentInsetAdjustmentBehavior = .never
         textView.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .regular)
         textView.textColor = .label
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
