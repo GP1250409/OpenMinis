@@ -518,6 +518,9 @@ struct MinisApp: App {
     private func handleScenePhaseChange(_ phase: ScenePhase) {
         switch phase {
         case .active:
+            // The share extension may be suspended after completion, before
+            // its redirect. A warm return does not re-run root onAppear.
+            shareCoordinator.checkForPendingShare()
             // [T-soul-diag] Cache against SOUL.md each time the app comes to
             // the front; logged when it differs from last time.
             // [FIX-261019-19] …and refreshed when the disk names someone else.

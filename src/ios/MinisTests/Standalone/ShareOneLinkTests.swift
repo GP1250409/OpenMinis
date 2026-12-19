@@ -174,7 +174,7 @@ check("PendingShare's stored format is unchanged",
 
 print("\n3. How the request ends")
 check("nothing saved -> cancel (the app is not opened)", r["finish.none"] == "cancel")
-check("something saved -> open the app, then complete", r["finish.some"] == "openAppThenComplete")
+check("something saved -> complete, then attempt redirect", r["finish.some"] == "completeThenOpenApp")
 
 print("\n4. Wiring")
 check("the extension collects candidates and lets the rules decide",
@@ -192,15 +192,16 @@ check("completeRequest / cancelRequest are called from ONE function only",
       controller.components(separatedBy: "completeRequest(").count - 1 == 1 && controller.components(separatedBy: "cancelRequest(").count - 1 == 1
       && finishFn.contains("completeRequest(") && finishFn.contains("cancelRequest("))
 check("that function runs once", finishFn.contains("guard !finished else { return }\n        finished = true"))
-check("viewDidAppear no longer ends the request", !controller.contains("override func viewDidAppear"))
+check("only start once after presentation", controller.contains("override func viewDidAppear")
+      && controller.contains("guard !started, !finished else { return }")
+      && controller.contains("started = true") && controller.components(separatedBy: "override func viewDidAppear")[0].contains("vm.save()") == false)
 check("processing is bounded", controller.contains("private static let processingLimit: TimeInterval = 8")
       && controller.contains("let timedOut = await processWithLimit(vm, items)") && controller.contains("vm.finalizeItems()"))
-check("nothing saved -> cancel without opening the app",
-      controller.contains("case .cancel:\n                finish(.cancel)\n            case .openAppThenComplete:"))
-check("the request completes when the open reports back, or after a grace period",
-      controller.contains("openHostApp { [weak self] in self?.finish(.openAppThenComplete) }")
-      && controller.contains("try? await Task.sleep(nanoseconds: UInt64(Self.openGrace * 1_000_000_000))\n                finish(.openAppThenComplete)"))
-check("every exit of openHostApp reports back", (between(controller, "private func openHostApp(", "\n}\n") ?? "").components(separatedBy: "done()").count - 1 >= 4)
+check("the save result selects one terminal action", controller.contains("finish(ShareItemRules.finish(savedItemCount: saved ? vm.itemCount : 0))"))
+check("cancel does not open", !(between(finishFn, "case .cancel:", "case .completeThenOpenApp:") ?? "").contains("redirect"))
+check("only attempt redirect from a live completion", finishFn.contains("completeRequest(returningItems: []) { expired in")
+      && finishFn.contains("guard !expired, let application else { return }") && finishFn.contains("Self.redirect(application)")
+      && !controller.contains("openHostApp"))
 check("the activation rule still allows at most one web URL per share",
       plist.contains("<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>\n\t\t\t\t<integer>1</integer>"))
 
