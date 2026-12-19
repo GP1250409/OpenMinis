@@ -124,7 +124,7 @@ extension SelectableMarkdownTextView {
                 .removeDuplicates()
                 .sink { [weak self] state in self?.refreshSearchHighlight(state) }
             refreshSearchHighlight()
-        } else if dimmedChanged {
+        } else if dimmedChanged || (token?.state != nil && searchHits.isEmpty && textStorage.length > 0) {
             refreshSearchHighlight()
         }
     }
@@ -160,7 +160,7 @@ extension SelectableMarkdownTextView {
             lm.searchHighlightRanges = []
             lm.searchHighlightCurrent = nil
             if hadAny { lm.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: textStorage.length)) }
-            updateSearchAttachmentOutlines()
+            updateSearchAttachmentOutlines(scrollTableToCurrent: false, activeQuery: .some(nil))
             return
         }
         let composite = ChatSearchComposite.build(textStorage)
@@ -180,14 +180,67 @@ extension SelectableMarkdownTextView {
         lm.searchHighlightRanges = hits.compactMap(\.textRange)
         lm.searchHighlightCurrent = state.current.flatMap { hits.indices.contains($0) ? hits[$0].textRange : nil }
         lm.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: textStorage.length))
-        updateSearchAttachmentOutlines()
+        updateSearchAttachmentOutlines(scrollTableToCurrent: true, activeQuery: .some(state.query))
     }
 
-    /// Outlines around code blocks / tables holding a match. Re-run on
-    /// layout, since the attachment's position moves with the text.
-    func updateSearchAttachmentOutlines() {
-        let attachmentHits = searchHits.enumerated().compactMap { i, hit in
-            hit.attachmentIndex.map { (index: $0, isCurrent: i == searchHighlightCurrentOrdinal) }
+    /// Pushes in-cell search highlights into every mounted `TableScrollView`.
+    /// Returns the attachment storage indices that rendered in-cell highlights
+    /// (so they do not also get an outer table border) and the current match's
+    /// rect in this view's coordinates when the current hit is inside a table.
+    @discardableResult
+    private func applyTableSearchHighlights(scrollToCurrent: Bool,
+                                            activeQuery: String?? = nil) -> (handledAttachments: Set<Int>, currentTableRect: CGRect?) {
+        var handled = Set<Int>()
+        var currentRect: CGRect?
+        guard textStorage.length > 0 else { return (handled, nil) }
+        let resolvedQuery: String? = activeQuery ?? searchHighlightToken?.state?.query
+        let full = NSRange(location: 0, length: textStorage.length)
+        textStorage.enumerateAttribute(.attachment, in: full, options: []) { value, range, _ in
+            guard let table = value as? TableAttachment,
+                  let wrapper = attachmentViewMap[ObjectIdentifier(table)],
+                  let tsv = TableAttachment.tableScrollView(in: wrapper) else { return }
+            let loc = range.location
+            guard let query = resolvedQuery, !query.isEmpty else {
+                tsv.applySearchHighlight(query: nil, currentOccurrenceInTable: nil, dimmed: false, scrollToCurrent: false)
+                return
+            }
+            var currentInTable: Int?
+            var localIndex = 0
+            for (i, hit) in searchHits.enumerated() where hit.attachmentIndex == loc {
+                if i == searchHighlightCurrentOrdinal {
+                    currentInTable = localIndex
+                }
+                localIndex += 1
+            }
+            guard localIndex > 0 else {
+                tsv.applySearchHighlight(query: nil, currentOccurrenceInTable: nil, dimmed: false, scrollToCurrent: false)
+                return
+            }
+            let res = tsv.applySearchHighlight(
+                query: query,
+                currentOccurrenceInTable: currentInTable,
+                dimmed: searchHighlightDimmed,
+                scrollToCurrent: scrollToCurrent && currentInTable != nil
+            )
+            if res.matchedAny {
+                handled.insert(loc)
+            }
+            if let r = res.currentRect {
+                currentRect = tsv.convert(r, to: self)
+            }
+        }
+        return (handled, currentRect)
+    }
+
+    /// Outlines around code blocks (and any table whose match could not be
+    /// highlighted in-cell) holding a match. Tables with mounted cell views
+    /// highlight the keyword directly inside the cell and scroll horizontally
+    /// to reveal it instead of outlining the whole table.
+    func updateSearchAttachmentOutlines(scrollTableToCurrent: Bool = false, activeQuery: String?? = nil) {
+        let tableResult = applyTableSearchHighlights(scrollToCurrent: scrollTableToCurrent, activeQuery: activeQuery)
+        let attachmentHits = searchHits.enumerated().compactMap { i, hit -> (index: Int, isCurrent: Bool)? in
+            guard let idx = hit.attachmentIndex, !tableResult.handledAttachments.contains(idx) else { return nil }
+            return (index: idx, isCurrent: i == searchHighlightCurrentOrdinal)
         }
         guard !attachmentHits.isEmpty else {
             searchHighlightLayer?.removeFromSuperlayer()
@@ -232,15 +285,49 @@ extension SelectableMarkdownTextView {
     /// Rect of `ordinal`'s occurrence in this view's coordinates, for
     /// scrolling a result into view.
     func searchMatchRect(ordinal: Int) -> CGRect? {
+        if !searchHits.indices.contains(ordinal), searchHighlightToken?.state != nil, textStorage.length > 0 {
+            refreshSearchHighlight()
+        }
         guard searchHits.indices.contains(ordinal) else { return nil }
         let hit = searchHits[ordinal]
         if let r = hit.textRange { return searchRect(forStorageRange: r) }
-        if let a = hit.attachmentIndex { return searchRect(forStorageRange: NSRange(location: a, length: 1)) }
+        if let a = hit.attachmentIndex {
+            if a < textStorage.length,
+               let table = textStorage.attribute(.attachment, at: a, effectiveRange: nil) as? TableAttachment,
+               let wrapper = attachmentViewMap[ObjectIdentifier(table)],
+               let tsv = TableAttachment.tableScrollView(in: wrapper),
+               let query = searchHighlightToken?.state?.query, !query.isEmpty {
+                var localIndex = 0
+                var targetInTable: Int?
+                for (i, h) in searchHits.enumerated() where h.attachmentIndex == a {
+                    if i == ordinal { targetInTable = localIndex; break }
+                    localIndex += 1
+                }
+                if let targetInTable {
+                    let res = tsv.applySearchHighlight(
+                        query: query,
+                        currentOccurrenceInTable: targetInTable,
+                        dimmed: searchHighlightDimmed,
+                        scrollToCurrent: ordinal == searchHighlightCurrentOrdinal
+                    )
+                    if let r = res.currentRect {
+                        return tsv.convert(r, to: self)
+                    }
+                }
+            }
+            return searchRect(forStorageRange: NSRange(location: a, length: 1))
+        }
         return nil
     }
 
     private func searchRect(forStorageRange range: NSRange) -> CGRect? {
         guard NSMaxRange(range) <= textStorage.length, range.length > 0 else { return nil }
+        if textContainer.size.width > 1 {
+            if textContainer.size.height < CGFloat.greatestFiniteMagnitude {
+                textContainer.size.height = CGFloat.greatestFiniteMagnitude
+            }
+            layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: NSMaxRange(range)))
+        }
         let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
         guard glyphs.length > 0 else { return nil }
         var rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)

@@ -520,6 +520,11 @@ extension SelectableMarkdownTextView {
 
         attachmentViews = newViews
         attachmentViewMap = newViewMap
+        // [T-in-chat-search] Freshly created/rebuilt table views need active
+        // in-cell search highlights and horizontal scroll applied right away.
+        if searchHighlightToken?.state != nil {
+            updateSearchAttachmentOutlines(scrollTableToCurrent: true)
+        }
         // [AttachHotPath] Refresh dedupe fingerprint so the next UAV call
         // can short-circuit when storage / width / view count are unchanged.
         if let storage = self.textStorage as? NSTextStorage {

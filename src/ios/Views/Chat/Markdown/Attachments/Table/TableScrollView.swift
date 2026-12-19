@@ -48,6 +48,92 @@ final class TableScrollView: UIScrollView, UIScrollViewDelegate, ChatSwipeBackEx
     /// clamped restore can never overwrite the user's real position.
     var onUserScroll: ((CGPoint) -> Void)?
 
+    /// [T-in-chat-search] Cell views in row-major `(row, col)` display order
+    /// matching `ChatSearchMarkdownText.tableText`. Populated by
+    /// `TableAttachment.makeView(width:)` so search can highlight keywords
+    /// inside individual cells and scroll wide tables horizontally to them.
+    var searchCellViews: [UIView] = []
+
+    /// Applies in-cell search highlights across this table and optionally
+    /// scrolls horizontally so `currentOccurrenceInTable` is visible.
+    /// Returns whether any cell matched and, if the current match landed in a
+    /// cell, that match's rect in this scroll view's coordinate space.
+    @discardableResult
+    func applySearchHighlight(query: String?,
+                              currentOccurrenceInTable: Int?,
+                              dimmed: Bool,
+                              scrollToCurrent: Bool) -> (matchedAny: Bool, currentRect: CGRect?) {
+        guard let query, !query.isEmpty else {
+            for cell in searchCellViews {
+                if let label = cell as? TableCellLabel {
+                    label.setSearchHighlight(ranges: [], current: nil, dimmed: false)
+                } else if let tv = cell as? TableCellTextView {
+                    tv.setSearchHighlight(ranges: [], current: nil, dimmed: false)
+                }
+            }
+            return (false, nil)
+        }
+        var occurrence = 0
+        var matchedAny = false
+        var currentRect: CGRect?
+        for cell in searchCellViews {
+            let attr: NSAttributedString?
+            if let label = cell as? TableCellLabel {
+                attr = label.attributedText
+            } else if let tv = cell as? TableCellTextView {
+                attr = tv.attributedText
+            } else {
+                continue
+            }
+            guard let attr, attr.length > 0 else {
+                if let label = cell as? TableCellLabel {
+                    label.setSearchHighlight(ranges: [], current: nil, dimmed: dimmed)
+                } else if let tv = cell as? TableCellTextView {
+                    tv.setSearchHighlight(ranges: [], current: nil, dimmed: dimmed)
+                }
+                continue
+            }
+            let composite = ChatSearchComposite.build(attr)
+            let rawRanges = ChatSearchMatcher.nsRanges(of: query, in: composite.text)
+            var cellRanges: [NSRange] = []
+            var cellCurrent: NSRange?
+            cellRanges.reserveCapacity(rawRanges.count)
+            for rawRange in rawRanges {
+                guard let storageRange = composite.locate(rawRange).textRange else { continue }
+                cellRanges.append(storageRange)
+                if occurrence == currentOccurrenceInTable {
+                    cellCurrent = storageRange
+                }
+                occurrence += 1
+            }
+            if !cellRanges.isEmpty { matchedAny = true }
+            if let label = cell as? TableCellLabel {
+                label.setSearchHighlight(ranges: cellRanges, current: cellCurrent, dimmed: dimmed)
+                if let cellCurrent {
+                    let localRect = label.searchHighlightRect(for: cellCurrent) ?? label.bounds
+                    currentRect = label.convert(localRect, to: self)
+                }
+            } else if let tv = cell as? TableCellTextView {
+                tv.setSearchHighlight(ranges: cellRanges, current: cellCurrent, dimmed: dimmed)
+                if let cellCurrent {
+                    let localRect = tv.searchHighlightRect(for: cellCurrent) ?? tv.bounds
+                    currentRect = tv.convert(localRect, to: self)
+                }
+            }
+        }
+        if scrollToCurrent, let rect = currentRect {
+            let maxX = max(0, contentSize.width - bounds.width)
+            if maxX > 0.5 {
+                let targetX = min(max(0, rect.midX - bounds.width / 2), maxX)
+                if abs(targetX - contentOffset.x) > 1 {
+                    setContentOffset(CGPoint(x: targetX, y: 0), animated: false)
+                    onUserScroll?(contentOffset)
+                }
+            }
+        }
+        return (matchedAny, currentRect)
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         delegate = self

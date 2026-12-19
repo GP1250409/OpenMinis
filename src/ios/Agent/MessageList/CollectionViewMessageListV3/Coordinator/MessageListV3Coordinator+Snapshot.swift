@@ -188,6 +188,14 @@ extension CollectionViewMessageListV3.Coordinator {
         /// that budget is applied whole and not held at all.
         private func holdFirstFillForPush(_ messages: [ChatMessage]) -> Bool {
             if pushPreviewApplying { return false }
+            // [T-in-chat-search] Never truncate to the bottom tail preview when
+            // jumping in from Home search (or while chat search is active): the
+            // target match can live at the top of the conversation, and cutting
+            // earlier rows out of the snapshot makes the initial jump miss its
+            // row and leave the viewport stranded mid-conversation.
+            if vm?.chatSearch.hasPendingInitialSearch == true || vm?.chatSearch.isActive == true {
+                return false
+            }
             if firstFillHeld { return true }
             guard !messages.isEmpty, dataSource?.snapshot().itemIdentifiers.isEmpty == true,
                   let transition = viewController?.transitionCoordinator, transition.isAnimated else { return false }
@@ -199,6 +207,15 @@ extension CollectionViewMessageListV3.Coordinator {
                 self.firstFillHeld = false
                 guard let latest = self.vm?.messages else { return }
                 self.applySnapshot(messages: latest, caller: "after-push")
+                if let vm = self.vm {
+                    if vm.chatSearch.hasPendingInitialSearch {
+                        self.scrollMode = .userBrowsing
+                        self.clampAfterSessionLoad = false
+                        vm.chatSearch.runPendingInitialSearchIfNeeded()
+                    } else if let match = vm.chatSearch.currentMatch {
+                        self.scrollToSearchMatch(match)
+                    }
+                }
             }
             guard registered else { firstFillHeld = false; return false }
             pushPreviewApplying = true
@@ -1697,7 +1714,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     // and would leave a permanent blank gap at the bottom.
                     // forceRelax bypasses the monotonic guard.
                     applySubViewportCompensation(caller: "snapshot-shrink", forceRelax: true)
-                } else if scrollMode == .autoScrolling && maxOff > 0 {
+                } else if scrollMode == .autoScrolling && maxOff > 0 && !vm.chatSearch.hasPendingInitialSearch {
                     // [T-scroll-bottom-native-animation] While the manual
                     // jump-to-bottom animation is in flight a snapshot can land
                     // (streaming): a direct write here would cut the glide
@@ -1733,6 +1750,18 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
                 }
                 syncScrollFlags()
+                if !newItems.isEmpty, let vm = self.vm {
+                    if let pending = pendingSearchMatchToScroll {
+                        pendingSearchMatchToScroll = nil
+                        if vm.chatSearch.currentMatch == pending {
+                            scrollToSearchMatch(pending)
+                        }
+                    } else if vm.chatSearch.hasPendingInitialSearch {
+                        scrollMode = .userBrowsing
+                        clampAfterSessionLoad = false
+                        vm.chatSearch.runPendingInitialSearchIfNeeded()
+                    }
+                }
                 if let usageMotionSnapshot {
                     let insertedFooters = inserted.filter {
                         if case .assistantFooter = $0 { return true }

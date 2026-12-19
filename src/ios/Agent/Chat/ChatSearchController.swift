@@ -138,6 +138,28 @@ final class ChatSearchController: ObservableObject {
         logger.info("[ChatSearch] queued home-search jump chars=\(trimmed.count)")
     }
 
+    /// Drops an unexecuted home-search jump without closing an active manual
+    /// search. Called when opening a session without a home-search query so a
+    /// query left over from an aborted mid-load entry never leaks in.
+    func clearPendingInitialSearch() {
+        guard pendingInitialSearchQuery != nil || pendingInitialSearchInFlight else { return }
+        pendingInitialSearchQuery = nil
+        pendingInitialSearchInFlight = false
+        cancelSearch()
+    }
+
+    /// Called by `ChatSearchHostModifier.onDisappear`. Preserves a queued
+    /// home-search jump while `loadSession()` is still running so an iOS 16
+    /// `NavigationStack` transient view recreate mid-load cannot wipe the jump
+    /// before the session finishes loading.
+    func deactivateForHostDisappear() {
+        if !isActive, hasPendingInitialSearch, viewModel?.isLoadingSession == true {
+            logger.info("[ChatSearch] host disappeared during session load — keeping pending home-search jump")
+            return
+        }
+        deactivate()
+    }
+
     /// Executes a queued home-search query against the currently loaded
     /// messages. No-op when nothing is queued or messages are not yet loaded.
     func runPendingInitialSearchIfNeeded() {

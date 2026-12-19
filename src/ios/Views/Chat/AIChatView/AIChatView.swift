@@ -1057,6 +1057,10 @@ struct AIChatView: View {
                         composerVoiceOverFocusPending = false
                         ComposerVoiceOverFocus.request(sessionId: vm.sessionId)
                     }
+                    if !newValue, !vm.messages.isEmpty, vm.chatSearch.hasPendingInitialSearch,
+                       vm.chatSearch.onNavigate != nil {
+                        vm.chatSearch.runPendingInitialSearchIfNeeded()
+                    }
                     // [SpinnerTrace] Every transition of the
                     // session-loading overlay logged, so we can confirm
                     // whether a center-spinner report corresponds to
@@ -1881,9 +1885,14 @@ struct AIChatView: View {
             // and steal resolution out from under the visible session.
             if let sessionId { AIChatViewModel.activeSessionId = sessionId }
             if let q = initialSearchQuery?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !q.isEmpty, consumedInitialSearchQuery != q {
-                consumedInitialSearchQuery = q
-                vm.chatSearch.prepareInitialSearch(query: q)
+               !q.isEmpty {
+                if consumedInitialSearchQuery != q || (!vm.chatSearch.isActive && !vm.chatSearch.hasPendingInitialSearch) {
+                    consumedInitialSearchQuery = q
+                    vm.chatSearch.prepareInitialSearch(query: q)
+                }
+            } else {
+                consumedInitialSearchQuery = nil
+                vm.chatSearch.clearPendingInitialSearch()
             }
             vm.ensureKernelBooted()
             // [FIX-261030-10] A chat just entered (fresh view model) or a new
@@ -2048,6 +2057,7 @@ struct AIChatView: View {
         .background(ChatSwipeBackScopeMarker())
         .onDisappear {
             isChatViewVisible = false
+            consumedInitialSearchQuery = nil
             vm.chatOnScreenCount = max(0, vm.chatOnScreenCount - 1)   // [T-unread-dot-while-viewing]
             CrashBreadcrumbs.record("page.hide",
                                     detail: "chat:" + CrashBreadcrumbs.hash8(vm.sessionId ?? vm.draftId ?? "draft"))

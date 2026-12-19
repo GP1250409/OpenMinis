@@ -1262,6 +1262,17 @@ def check_wiring_contracts():
          and 'vm.chatSearch.runPendingInitialSearchIfNeeded()' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Bindings.swift')
          and 'scrollMode = .autoScrolling' not in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Search.swift'),
          'Home search session open forwards initialSearchQuery to AIChatView, runs first-match search with multi-keyword fallback without keyboard auto-focus, and suppresses initial scroll-to-bottom'),
+        # 67. Home search cold-load / push-preview safety & in-cell Markdown table keyword highlight + horizontal auto-scroll.
+        ('func deactivateForHostDisappear()' in read('Agent/Chat/ChatSearchController.swift')
+         and 'search.deactivateForHostDisappear()' in read('Views/Chat/AIChatView/Overlays/ChatSearchBar.swift')
+         and 'if vm?.chatSearch.hasPendingInitialSearch == true || vm?.chatSearch.isActive == true {' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Snapshot.swift')
+         and 'var pendingSearchMatchToScroll: ChatSearchMatch?' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator.swift')
+         and 'func applySearchHighlight(' in read('Views/Chat/Markdown/Attachments/Table/TableScrollView.swift')
+         and 'paintSearchHighlights()' in table_cell_views
+         and 'scrollView.searchCellViews = cellViews' in table_att
+         and 'applyTableSearchHighlights(scrollToCurrent:' in read('Views/Chat/Markdown/TextKit/SelectableMarkdownTextView+SearchHighlight.swift')
+         and 'addAttribute' not in read('Views/Chat/Markdown/TextKit/SelectableMarkdownTextView+SearchHighlight.swift'),
+         'Home search survives cold-load host teardown and push-preview truncation, and Markdown table matches highlight keywords in-cell with horizontal auto-scroll without mutating attributedText'),
     ]
 
     for ok, msg in checks:

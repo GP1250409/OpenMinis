@@ -214,7 +214,7 @@ struct ChatSearchHostModifier: ViewModifier {
                 // A page re-created for the same conversation may already have
                 // taken over (its onAppear can run before this onDisappear).
                 guard search.highlights.openSearchOwner == ownerId else { return }
-                search.deactivate()
+                search.deactivateForHostDisappear()
                 search.highlights.openSearch = nil
                 search.highlights.openSearchOwner = nil
             }

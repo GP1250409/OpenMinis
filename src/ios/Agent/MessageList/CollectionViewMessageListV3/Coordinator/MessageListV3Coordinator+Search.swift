@@ -113,16 +113,22 @@ extension CollectionViewMessageListV3.Coordinator {
                 expandToolGroupForSearch(messageId: match.key.messageId, blockId: blockId)
             }
             let snapshot = ds.snapshot()
+            if snapshot.itemIdentifiers.isEmpty || firstFillHeld {
+                pendingSearchMatchToScroll = match
+                return
+            }
             var item = Self.searchItem(for: match)
             if snapshot.indexOfItem(item) == nil {
                 // Not a row of its own right now (e.g. the footer was not
                 // emitted): fall back to the message's first row.
                 guard let first = snapshot.itemIdentifiers.first(where: { Self.messageId(of: $0) == match.key.messageId }) else {
-                    AppLogger(category: "ChatSearch").warning("[ChatSearch] no row for message \(match.key.messageId.uuidString.prefix(8))")
+                    pendingSearchMatchToScroll = match
+                    AppLogger(category: "ChatSearch").warning("[ChatSearch] no row yet for message \(match.key.messageId.uuidString.prefix(8)) — deferred to next snapshot")
                     return
                 }
                 item = first
             }
+            pendingSearchMatchToScroll = nil
             guard let idx = ds.snapshot().indexOfItem(item) else { return }
             let ip = IndexPath(item: idx, section: 0)
 
@@ -137,23 +143,28 @@ extension CollectionViewMessageListV3.Coordinator {
                 cv.scrollToItem(at: ip, at: .centeredVertically, animated: false)
                 cv.layoutIfNeeded()
             }
-            placeSearchMatch(match, at: ip)
+            placeSearchMatch(match, at: ip, item: item)
             syncScrollFlags()
             // Rows that just came on screen measure on the next passes and can
-            // push the result off its spot; correct twice (estimate drift is
-            // largest right after a long jump). A finger on the list wins.
+            // push the result off its spot; correct across settle passes (estimate
+            // drift is largest right after a long jump from bottom to top, and
+            // ChatSearchBar adds topBannersHeight asynchronously). A finger wins.
             DispatchQueue.main.async { [weak self] in
                 guard let self, vm.chatSearch.currentMatch == match, !cv.isTracking else { return }
                 self.placeSearchMatch(match, at: ip, item: item)
                 self.syncScrollFlags()
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
                 guard let self, vm.chatSearch.currentMatch == match, !cv.isTracking, !cv.isDecelerating else { return }
                 self.placeSearchMatch(match, at: ip, item: item)
                 self.syncScrollFlags()
             }
-            // Extra settle pass after ChatSearchBar finishes updating topBannersHeight / extraTopInset.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
+                guard let self, vm.chatSearch.currentMatch == match, !cv.isTracking, !cv.isDecelerating else { return }
+                self.placeSearchMatch(match, at: ip, item: item)
+                self.syncScrollFlags()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.50) { [weak self] in
                 guard let self, vm.chatSearch.currentMatch == match, !cv.isTracking, !cv.isDecelerating else { return }
                 self.placeSearchMatch(match, at: ip, item: item)
                 self.syncScrollFlags()
@@ -180,31 +191,51 @@ extension CollectionViewMessageListV3.Coordinator {
             return height > 40 ? (top, height) : nil
         }
 
-        /// Where the match is, in content coordinates: the exact line for an
-        /// assistant text block, otherwise the row (or, for a row taller than
-        /// the screen, an estimate of the line from the match's position in
-        /// the text).
-        private func searchMatchContentRect(_ match: ChatSearchMatch, at ip: IndexPath) -> CGRect? {
+        /// Where the match is, in content coordinates: the exact line (or table
+        /// row) for an assistant text block, otherwise the row (or, for a row
+        /// taller than the screen, an estimate of the line from the match's
+        /// position in the text). `isExact` is true when the location came from
+        /// the realized text view (or a row small enough not to need line-level
+        /// placement).
+        private func searchMatchContentLocation(_ match: ChatSearchMatch, at ip: IndexPath) -> (rect: CGRect, isExact: Bool)? {
             guard let cv = viewController?.collectionView,
                   let frame = cv.layoutAttributesForItem(at: ip)?.frame else { return nil }
             if let cell = cv.cellForItem(at: ip), match.key.blockId != nil, match.key.field == .body,
                let tv = Self.firstMarkdownTextView(in: cell.contentView),
                let r = tv.searchMatchRect(ordinal: match.ordinal) {
-                return tv.convert(r, to: cv)
+                return (tv.convert(r, to: cv), true)
             }
-            guard let band = visibleContentBand(), frame.height > band.height * 0.8,
-                  let fraction = searchMatchFraction(match) else { return frame }
+            guard let band = visibleContentBand(), frame.height > band.height * 0.8 else {
+                let needsExactText = match.key.blockId != nil && match.key.field == .body
+                return (frame, !needsExactText)
+            }
+            guard let fraction = searchMatchFraction(match) else {
+                return (frame, false)
+            }
             let y = frame.minY + frame.height * fraction
-            return CGRect(x: frame.minX, y: y - 12, width: frame.width, height: 24)
+            return (CGRect(x: frame.minX, y: y - 12, width: frame.width, height: 24), false)
         }
 
         /// How far into its text the match starts (0...1), for tall rows the
-        /// list cannot locate exactly (a long pasted user message).
+        /// list cannot locate exactly yet (a long pasted user message, or a
+        /// tall assistant text block before its cell mounts).
         private func searchMatchFraction(_ match: ChatSearchMatch) -> CGFloat? {
-            guard let vm, match.key.blockId == nil, match.key.field == .body,
-                  let message = vm.messages.first(where: { $0.id == match.key.messageId }),
-                  message.role == .user else { return nil }
-            let text = ChatSearchDisplayText.userBubble(message.content)
+            guard let vm, match.key.field == .body,
+                  let message = vm.messages.first(where: { $0.id == match.key.messageId }) else { return nil }
+            let text: String
+            if match.key.blockId == nil, message.role == .user {
+                text = ChatSearchDisplayText.userBubble(message.content)
+            } else if let blockId = match.key.blockId,
+                      let block = message.blocks.first(where: { $0.id == blockId }),
+                      case .text = block.kind {
+                text = ChatSearchUnitBuilder.resolveMarkdown(
+                    raw: block.content,
+                    blocks: block.cachedMarkdown?.blocks,
+                    finalised: block.cachedAttributedString != nil || block.cachedMarkdown != nil
+                )
+            } else {
+                return nil
+            }
             let ranges = ChatSearchMatcher.ranges(of: vm.chatSearch.normalizedQuery, in: text,
                                                   limit: match.ordinal + 1)
             guard ranges.count > match.ordinal, !text.isEmpty else { return nil }
@@ -213,8 +244,11 @@ extension CollectionViewMessageListV3.Coordinator {
         }
 
         private func isSearchMatchComfortablyVisible(_ match: ChatSearchMatch, at ip: IndexPath) -> Bool {
-            guard let rect = searchMatchContentRect(match, at: ip), let band = visibleContentBand(),
+            guard let loc = searchMatchContentLocation(match, at: ip),
+                  loc.isExact,
+                  let band = visibleContentBand(),
                   viewController?.collectionView.cellForItem(at: ip) != nil else { return false }
+            let rect = loc.rect
             let margin: CGFloat = 40
             return rect.minY >= band.top + margin && rect.maxY <= band.top + band.height - margin
         }
@@ -226,8 +260,14 @@ extension CollectionViewMessageListV3.Coordinator {
             // Indices move when rows are inserted above; re-resolve.
             var ip = ipHint
             if let item, let idx = ds.snapshot().indexOfItem(item) { ip = IndexPath(item: idx, section: 0) }
-            guard let rect = searchMatchContentRect(match, at: ip), let band = visibleContentBand() else { return }
-            if isSearchMatchComfortablyVisible(match, at: ip) { return }
+            guard ip.item < ds.snapshot().itemIdentifiers.count else { return }
+            if cv.cellForItem(at: ip) == nil {
+                cv.scrollToItem(at: ip, at: .centeredVertically, animated: false)
+                cv.layoutIfNeeded()
+            }
+            guard let loc = searchMatchContentLocation(match, at: ip), let band = visibleContentBand() else { return }
+            if loc.isExact && isSearchMatchComfortablyVisible(match, at: ip) { return }
+            let rect = loc.rect
             let targetTop = rect.height > band.height * 0.6
                 ? rect.minY - 24
                 : rect.midY - band.height / 3

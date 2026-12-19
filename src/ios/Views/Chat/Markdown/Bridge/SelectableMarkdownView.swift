@@ -741,6 +741,12 @@ struct SelectableMarkdownView: UIViewRepresentable {
             context.coordinator.fadeAnimator.cancelAll()
             textView.attributedText = attributed
         }
+        // [T-in-chat-search] `bindSearchHighlight` ran above before the cell
+        // had text; recompute synchronously now that `textStorage` is populated
+        // so an immediate `searchMatchRect(ordinal:)` finds the exact line.
+        if textView.searchHighlightToken?.state != nil {
+            textView.refreshSearchHighlight()
+        }
 
         // [WordFade] Now that storage holds the final text (via either path),
         // fade the revealed range in word-by-word. Decoupled from fastPathTaken
