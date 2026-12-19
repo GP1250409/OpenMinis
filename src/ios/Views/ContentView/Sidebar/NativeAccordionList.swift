@@ -323,7 +323,7 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
         return nil
     }
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === swipePan {
             guard swipeHasAction, bounds.width > 0 else { return false }
             let pan = gestureRecognizer as? UIPanGestureRecognizer
