@@ -53,7 +53,8 @@ extension ContentView {
                     toggle: { id in toggleFolderCollapsed(id) },
                     render: { group, index, role in
                         nativeAccordionCell(group, index: index, role: role)
-                    }
+                    },
+                    onDelete: { sid in menuActions.send(.delete(sid)) }
                 )
                 .opacity(didInitialLoad ? 1 : 0)
                 .overlay { if didInitialLoad, filteredSessions.isEmpty { emptyState } }

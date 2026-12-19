@@ -606,9 +606,11 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
         private weak var panRecognizer: UIPanGestureRecognizer?
         private weak var tapRecognizer: UITapGestureRecognizer?
 
-        // Pre-warmed `UISelectionFeedbackGenerator` on tap / mid-drag detent
-        // (mirrors Nagram HapticFeedback.tap()).
+        // Pre-warmed `UISelectionFeedbackGenerator` on tap
+        // (mirrors Nagram HapticFeedback.tap()), plus a soft impact for the
+        // horizontal/vertical swipe detents so each swipe step feels the same.
         private let selectionGenerator = UISelectionFeedbackGenerator()
+        private let swipeGenerator = UIImpactFeedbackGenerator(style: .soft)
 
         private var hasSwitchedThisDrag: Bool = false
         private var activeAxis: DragAxis?
@@ -643,6 +645,7 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
 
             // Pre-warm Taptic Engine for zero-latency response.
             selectionGenerator.prepare()
+            swipeGenerator.prepare()
 
             if touchStartedInTrailing {
                 onTrailingPressChanged?(true)
@@ -712,6 +715,7 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
                 onBodyPressChanged?(false)
                 onTrailingPressChanged?(false)
                 selectionGenerator.prepare()
+                swipeGenerator.prepare()
                 activeAxis = resolvedAxis(dx: translation.x, dy: translation.y,
                                           vx: velocity.x, vy: velocity.y)
                 evaluateMidDragSwitch(dx: translation.x, dy: translation.y,
@@ -748,7 +752,7 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
                 // clear of leading/trailing circular nav buttons.
                 if abs(dx) >= 24 || (abs(vx) >= 340 && abs(dx) >= 10) {
                     hasSwitchedThisDrag = true
-                    selectionGenerator.selectionChanged()
+                    swipeGenerator.impactOccurred()
                     onDragOffsetChanged?(.zero)
                     onSwipeSwitch?(dx < 0 ? 1 : -1)
                 } else {
@@ -763,7 +767,7 @@ private struct RecentCapsuleGestureOverlay: UIViewRepresentable {
                 // Same mid-drag threshold as the horizontal tab detent.
                 if abs(dy) >= 24 || (abs(vy) >= 340 && abs(dy) >= 10) {
                     hasSwitchedThisDrag = true
-                    selectionGenerator.selectionChanged()
+                    swipeGenerator.impactOccurred()
                     onDragOffsetChanged?(.zero)
                     onMessageStep?(dy < 0 ? 1 : -1)
                 } else {
@@ -1187,7 +1191,6 @@ struct RecentPinnedFloatingCapsule: View {
         let target: RecentPinnedCapsuleTab = (resolvedTab == .recent) ? .pinned : .recent
         isCategoryTransition = true
         slideDirection = direction >= 0 ? 1 : -1
-        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.90)) {
             activeTab = target
             transitionRevision &+= 1
@@ -1392,6 +1395,16 @@ struct RecentPinnedFullListView: View {
                             isUnread: item.isUnread,
                             menuActions: menuActions
                         ))
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            if let menuActions {
+                                Button(role: .destructive) {
+                                    Haptics.impact(.medium)
+                                    menuActions.send(.delete(session.id))
+                                } label: {
+                                    Label(AppLocalized("Delete"), systemImage: "trash")
+                                }
+                            }
+                        }
                     }
                 }
             }

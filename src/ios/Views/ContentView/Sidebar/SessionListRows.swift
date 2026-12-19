@@ -120,6 +120,17 @@ struct SessionStackRow: View {
                         .allowsHitTesting(false)
                 }
             }
+        // Swipe left to delete. Also active inside folder member rows in the
+        // search/selection fallback List (the idle Home list is the native
+        // accordion collection, which implements the same reveal in UIKit).
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                menuActions.send(.delete(session.id))
+            } label: {
+                Label(AppLocalized("Delete"), systemImage: "trash")
+            }
+        }
     }
 }
 
@@ -296,6 +307,16 @@ struct SessionSplitRow: View {
                 }
             }
         )
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if let menuSid {
+                Button(role: .destructive) {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    menuActions.send(.delete(menuSid))
+                } label: {
+                    Label(AppLocalized("Delete"), systemImage: "trash")
+                }
+            }
+        }
     }
 }
 
