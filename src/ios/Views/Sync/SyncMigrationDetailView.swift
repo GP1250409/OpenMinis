@@ -919,7 +919,7 @@ struct SyncMigrationDetailView: View {
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
                 .fill(Color.yellow.opacity(0.18))
         )
     }

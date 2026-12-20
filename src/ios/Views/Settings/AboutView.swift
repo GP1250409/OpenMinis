@@ -6,7 +6,11 @@ import UIKit
 struct AboutView: View {
     private let appVersion: String = {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        let commit = (Bundle.main.infoDictionary?["MinisBuildCommit"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let build = (commit?.isEmpty == false)
+            ? commit!
+            : (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1")
         return "\(version) (\(build))"
     }()
 
@@ -84,9 +88,9 @@ struct AboutView: View {
                         Image(platformImage: icon)
                             .resizable()
                             .frame(width: 80, height: 80)
-                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 18)
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
                                     .stroke(Color(UIColor.separator), lineWidth: 0.5)
                             )
                     }
@@ -95,6 +99,7 @@ struct AboutView: View {
                     Text("Version \(appVersion)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                     Text("Built \(buildDate)")
                         .font(.caption)
                         .foregroundStyle(.tertiary)

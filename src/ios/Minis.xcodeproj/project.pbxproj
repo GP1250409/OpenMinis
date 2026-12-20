@@ -505,15 +505,15 @@
 		E5T00000A /* RetryRunIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5T00001A /* RetryRunIntent.swift */; };
 		E5T00000B /* UserMessageEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5T00001B /* UserMessageEntity.swift */; };
 		E5T0000A1 /* AskMinisIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5T0000A2 /* AskMinisIntent.swift */; };
-		E5TH0F000 /* Minis.debug.dylib in Embed Minis.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E000 /* Minis.debug.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		E5TH0F001 /* FFmpeg.framework in Embed Minis.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E001 /* FFmpeg.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		E5TH0F002 /* libavcodec.framework in Embed Minis.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E002 /* libavcodec.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		E5TH0F003 /* libavformat.framework in Embed Minis.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E003 /* libavformat.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		E5TH0F004 /* libavutil.framework in Embed Minis.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E004 /* libavutil.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		E5TH0F005 /* libavfilter.framework in Embed Minis.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E005 /* libavfilter.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		E5TH0F006 /* libswresample.framework in Embed Minis.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E006 /* libswresample.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		E5TH0F007 /* libswscale.framework in Embed Minis.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E007 /* libswscale.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		E5TH0F008 /* RealTimeCutVADCXXLibrary.framework in Embed Minis.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E008 /* RealTimeCutVADCXXLibrary.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		E5TH0F000 /* MinisMod.debug.dylib in Embed MinisMod.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E000 /* MinisMod.debug.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		E5TH0F001 /* FFmpeg.framework in Embed MinisMod.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E001 /* FFmpeg.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		E5TH0F002 /* libavcodec.framework in Embed MinisMod.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E002 /* libavcodec.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		E5TH0F003 /* libavformat.framework in Embed MinisMod.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E003 /* libavformat.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		E5TH0F004 /* libavutil.framework in Embed MinisMod.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E004 /* libavutil.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		E5TH0F005 /* libavfilter.framework in Embed MinisMod.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E005 /* libavfilter.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		E5TH0F006 /* libswresample.framework in Embed MinisMod.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E006 /* libswresample.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		E5TH0F007 /* libswscale.framework in Embed MinisMod.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E007 /* libswscale.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		E5TH0F008 /* RealTimeCutVADCXXLibrary.framework in Embed MinisMod.debug.dylib */ = {isa = PBXBuildFile; fileRef = E5TH0E008 /* RealTimeCutVADCXXLibrary.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		E5TH0R001 /* jieba.dict.utf8 in Resources */ = {isa = PBXBuildFile; fileRef = E5JB00014 /* jieba.dict.utf8 */; };
 		E5TH0R002 /* hmm_model.utf8 in Resources */ = {isa = PBXBuildFile; fileRef = E5JB00015 /* hmm_model.utf8 */; };
 		E5TLC0001 /* ThinkingLevelCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5TLC0002 /* ThinkingLevelCatalog.swift */; };
@@ -754,23 +754,23 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		E5TH0H000 /* Embed Minis.debug.dylib */ = {
+		E5TH0H000 /* Embed MinisMod.debug.dylib */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				E5TH0F000 /* Minis.debug.dylib in Embed Minis.debug.dylib */,
-				E5TH0F001 /* FFmpeg.framework in Embed Minis.debug.dylib */,
-				E5TH0F002 /* libavcodec.framework in Embed Minis.debug.dylib */,
-				E5TH0F003 /* libavformat.framework in Embed Minis.debug.dylib */,
-				E5TH0F004 /* libavutil.framework in Embed Minis.debug.dylib */,
-				E5TH0F005 /* libavfilter.framework in Embed Minis.debug.dylib */,
-				E5TH0F006 /* libswresample.framework in Embed Minis.debug.dylib */,
-				E5TH0F007 /* libswscale.framework in Embed Minis.debug.dylib */,
-				E5TH0F008 /* RealTimeCutVADCXXLibrary.framework in Embed Minis.debug.dylib */,
+				E5TH0F000 /* MinisMod.debug.dylib in Embed MinisMod.debug.dylib */,
+				E5TH0F001 /* FFmpeg.framework in Embed MinisMod.debug.dylib */,
+				E5TH0F002 /* libavcodec.framework in Embed MinisMod.debug.dylib */,
+				E5TH0F003 /* libavformat.framework in Embed MinisMod.debug.dylib */,
+				E5TH0F004 /* libavutil.framework in Embed MinisMod.debug.dylib */,
+				E5TH0F005 /* libavfilter.framework in Embed MinisMod.debug.dylib */,
+				E5TH0F006 /* libswresample.framework in Embed MinisMod.debug.dylib */,
+				E5TH0F007 /* libswscale.framework in Embed MinisMod.debug.dylib */,
+				E5TH0F008 /* RealTimeCutVADCXXLibrary.framework in Embed MinisMod.debug.dylib */,
 			);
-			name = "Embed Minis.debug.dylib";
+			name = "Embed MinisMod.debug.dylib";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -959,7 +959,7 @@
 		D7656F4130247E4002A3AC0C /* VoiceTextSanitizer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceTextSanitizer.swift; sourceTree = "<group>"; };
 		D7F4078E062F701034D36265 /* UserAskSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserAskSettings.swift; sourceTree = "<group>"; };
 		DE154CF628D8699BD99CF9CB /* AudioSessionCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudioSessionCoordinator.swift; sourceTree = "<group>"; };
-		E51000010 /* Minis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Minis.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E51000010 /* MinisMod.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MinisMod.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E51000011 /* MinisApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinisApp.swift; sourceTree = "<group>"; };
 		E51000013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E51000014 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
@@ -1390,15 +1390,15 @@
 		E5T00001B /* UserMessageEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserMessageEntity.swift; sourceTree = "<group>"; };
 		E5T0000A2 /* AskMinisIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskMinisIntent.swift; sourceTree = "<group>"; };
 		E5TH00010 /* MinisTestHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MinisTestHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		E5TH0E000 /* Minis.debug.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = Minis.debug.dylib; path = Minis.app/Minis.debug.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
-		E5TH0E001 /* FFmpeg.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = FFmpeg.framework; path = Minis.app/Frameworks/FFmpeg.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		E5TH0E002 /* libavcodec.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libavcodec.framework; path = Minis.app/Frameworks/libavcodec.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		E5TH0E003 /* libavformat.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libavformat.framework; path = Minis.app/Frameworks/libavformat.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		E5TH0E004 /* libavutil.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libavutil.framework; path = Minis.app/Frameworks/libavutil.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		E5TH0E005 /* libavfilter.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libavfilter.framework; path = Minis.app/Frameworks/libavfilter.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		E5TH0E006 /* libswresample.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libswresample.framework; path = Minis.app/Frameworks/libswresample.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		E5TH0E007 /* libswscale.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libswscale.framework; path = Minis.app/Frameworks/libswscale.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		E5TH0E008 /* RealTimeCutVADCXXLibrary.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = RealTimeCutVADCXXLibrary.framework; path = Minis.app/Frameworks/RealTimeCutVADCXXLibrary.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		E5TH0E000 /* MinisMod.debug.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = MinisMod.debug.dylib; path = MinisMod.app/MinisMod.debug.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
+		E5TH0E001 /* FFmpeg.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = FFmpeg.framework; path = MinisMod.app/Frameworks/FFmpeg.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		E5TH0E002 /* libavcodec.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libavcodec.framework; path = MinisMod.app/Frameworks/libavcodec.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		E5TH0E003 /* libavformat.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libavformat.framework; path = MinisMod.app/Frameworks/libavformat.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		E5TH0E004 /* libavutil.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libavutil.framework; path = MinisMod.app/Frameworks/libavutil.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		E5TH0E005 /* libavfilter.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libavfilter.framework; path = MinisMod.app/Frameworks/libavfilter.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		E5TH0E006 /* libswresample.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libswresample.framework; path = MinisMod.app/Frameworks/libswresample.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		E5TH0E007 /* libswscale.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = libswscale.framework; path = MinisMod.app/Frameworks/libswscale.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		E5TH0E008 /* RealTimeCutVADCXXLibrary.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = RealTimeCutVADCXXLibrary.framework; path = MinisMod.app/Frameworks/RealTimeCutVADCXXLibrary.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5TLC0002 /* ThinkingLevelCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThinkingLevelCatalog.swift; sourceTree = "<group>"; };
 		E5TLS0011 /* ToolsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolsSettingsView.swift; sourceTree = "<group>"; };
 		E5TRC002 /* ThinkingRuleCoding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ThinkingRuleCoding.swift; path = Thinking/ThinkingRuleCoding.swift; sourceTree = "<group>"; };
@@ -1851,7 +1851,7 @@
 		E51000032 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				E51000010 /* Minis.app */,
+				E51000010 /* MinisMod.app */,
 				E5E000010 /* MinisShare.appex */,
 				E5H000010 /* AgentWidgetExtension.appex */,
 				E5FP00010 /* MinisFileProvider.appex */,
@@ -2382,7 +2382,7 @@
 		E5TH0G000 /* MinisTests Embedded */ = {
 			isa = PBXGroup;
 			children = (
-				E5TH0E000 /* Minis.debug.dylib */,
+				E5TH0E000 /* MinisMod.debug.dylib */,
 				E5TH0E001 /* FFmpeg.framework */,
 				E5TH0E002 /* libavcodec.framework */,
 				E5TH0E003 /* libavformat.framework */,
@@ -2915,7 +2915,7 @@
 				BB1000030F700000000000AA /* Sources */,
 				BB1000020F700000000000AA /* Frameworks */,
 				BB1000040F700000000000AA /* Resources */,
-				E5TH0H000 /* Embed Minis.debug.dylib */,
+				E5TH0H000 /* Embed MinisMod.debug.dylib */,
 			);
 			buildRules = (
 			);
@@ -2969,8 +2969,8 @@
 				E5X000021 /* SwiftMath */,
 				C42120806C66A2C804F89620 /* RealTimeCutVADLibrary */,
 			);
-			productName = Minis;
-			productReference = E51000010 /* Minis.app */;
+			productName = MinisMod;
+			productReference = E51000010 /* MinisMod.app */;
 			productType = "com.apple.product-type.application";
 		};
 		E5E000040 /* MinisShare */ = {
@@ -4140,7 +4140,8 @@
 				);
 				OTHER_SWIFT_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = com.minismod;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Minis;
+				PRODUCT_NAME = MinisMod;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/MinisApp-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
@@ -4197,14 +4198,14 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
-					"$(BUILT_PRODUCTS_DIR)/Minis.app",
-					"$(BUILT_PRODUCTS_DIR)/Minis.app/Frameworks",
+					"$(BUILT_PRODUCTS_DIR)/MinisMod.app",
+					"$(BUILT_PRODUCTS_DIR)/MinisMod.app/Frameworks",
 					"$(BUILT_PRODUCTS_DIR)/PackageFrameworks",
 				);
 				MARKETING_VERSION = 1.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
-					"$(BUILT_PRODUCTS_DIR)/Minis.app/Minis.debug.dylib",
+					"$(BUILT_PRODUCTS_DIR)/MinisMod.app/MinisMod.debug.dylib",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.MinisTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -4343,14 +4344,14 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
-					"$(BUILT_PRODUCTS_DIR)/Minis.app",
-					"$(BUILT_PRODUCTS_DIR)/Minis.app/Frameworks",
+					"$(BUILT_PRODUCTS_DIR)/MinisMod.app",
+					"$(BUILT_PRODUCTS_DIR)/MinisMod.app/Frameworks",
 					"$(BUILT_PRODUCTS_DIR)/PackageFrameworks",
 				);
 				MARKETING_VERSION = 1.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
-					"$(BUILT_PRODUCTS_DIR)/Minis.app/Minis.debug.dylib",
+					"$(BUILT_PRODUCTS_DIR)/MinisMod.app/MinisMod.debug.dylib",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.MinisTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -4387,14 +4388,14 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
-					"$(BUILT_PRODUCTS_DIR)/Minis.app",
-					"$(BUILT_PRODUCTS_DIR)/Minis.app/Frameworks",
+					"$(BUILT_PRODUCTS_DIR)/MinisMod.app",
+					"$(BUILT_PRODUCTS_DIR)/MinisMod.app/Frameworks",
 					"$(BUILT_PRODUCTS_DIR)/PackageFrameworks",
 				);
 				MARKETING_VERSION = 1.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
-					"$(BUILT_PRODUCTS_DIR)/Minis.app/Minis.debug.dylib",
+					"$(BUILT_PRODUCTS_DIR)/MinisMod.app/MinisMod.debug.dylib",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.openminis.MinisTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -4586,7 +4587,8 @@
 				);
 				OTHER_SWIFT_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = com.minismod;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Minis;
+				PRODUCT_NAME = MinisMod;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/MinisApp-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
@@ -4646,7 +4648,8 @@
 				);
 				OTHER_SWIFT_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = com.minismod;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Minis;
+				PRODUCT_NAME = MinisMod;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/MinisApp-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;

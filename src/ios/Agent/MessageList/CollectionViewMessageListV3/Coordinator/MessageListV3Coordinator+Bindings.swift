@@ -24,6 +24,17 @@ extension CollectionViewMessageListV3.Coordinator {
 
         // MARK: - Bindings
 
+        private func traceJump(_ id: String?, direction: String) {
+            guard let id else { return }
+            let cv = viewController?.collectionView
+            let vmTag = vm.map { ObjectIdentifier($0).hashValue } ?? 0
+            let prefix = "[JumpTrace] id=\(id) dir=\(direction) vm=\(vmTag) list=\(ObjectIdentifier(self).hashValue)"
+            AppLogger(category: "ScrollDiag").info("\(prefix) stage=received window=\(cv?.window != nil) \(Self.nbDump(cv))")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak cv] in
+                AppLogger(category: "ScrollDiag").info("\(prefix) stage=settled window=\(cv?.window != nil) \(Self.nbDump(cv))")
+            }
+        }
+
         /// [T-ios-scrollbtn-vm-split] Re-point the coordinator at a NEW view
         /// model instance when SwiftUI hands the (reused) representable a
         /// different AIChatViewModel for the same mounted chat view. All
@@ -64,7 +75,16 @@ extension CollectionViewMessageListV3.Coordinator {
             // be equal content-wise; applySnapshot no-ops on identical ids)
             // and push the CURRENT geometry into the new VM's published flags.
             if !newVM.isLoadingSession {
+                if !newVM.messages.isEmpty, newVM.chatSearch.hasPendingInitialSearch {
+                    scrollMode = .userBrowsing
+                    clampAfterSessionLoad = false
+                }
                 applySnapshot(messages: newVM.messages, caller: "rebind")
+                if !newVM.messages.isEmpty, newVM.chatSearch.hasPendingInitialSearch {
+                    scrollMode = .userBrowsing
+                    clampAfterSessionLoad = false
+                    newVM.chatSearch.runPendingInitialSearchIfNeeded()
+                }
             }
             syncScrollFlags()
         }
@@ -72,6 +92,13 @@ extension CollectionViewMessageListV3.Coordinator {
         func bindViewModel(_ vm: AIChatViewModel) {
             // [T-in-chat-search] Search results scroll this list.
             bindChatSearch(vm)
+            vm.chatSearch.onInitialSearchNoMatches = { [weak self] in
+                guard let self else { return }
+                self.scrollMode = .autoScrolling
+                self.clampAfterSessionLoad = true
+                self.clampDeadline = Date().addingTimeInterval(8.0)
+                self.scrollToLastItem()
+            }
 
             // 1. Messages → snapshot
             //    Skip while isLoadingSession — binding 3 handles the post-load apply.
@@ -91,12 +118,21 @@ extension CollectionViewMessageListV3.Coordinator {
                     // flipped false in the same cycle), nothing ever re-applied —
                     // the list stayed on its stale/empty snapshot while the VM
                     // (and toolbar) had the full messages.
-                    if self.vm?.isLoadingSession == true {
+                    if self.vm?.isLoadingSession == true || self.isStreamingUIDeferred {
                         self.hasPendingSnapshot = true
                         return
                     }
+                    if !msgs.isEmpty, self.vm?.chatSearch.hasPendingInitialSearch == true {
+                        self.scrollMode = .userBrowsing
+                        self.clampAfterSessionLoad = false
+                    }
                     self.flushPendingSnapshotIfNeeded(caller: "bind1-messages")
                     self.applySnapshot(messages: msgs, caller: "bind1-messages")
+                    if !msgs.isEmpty, let vm = self.vm, vm.chatSearch.hasPendingInitialSearch {
+                        self.scrollMode = .userBrowsing
+                        self.clampAfterSessionLoad = false
+                        vm.chatSearch.runPendingInitialSearchIfNeeded()
+                    }
                 }
                 .store(in: &subscriptions)
 
@@ -210,9 +246,11 @@ extension CollectionViewMessageListV3.Coordinator {
 
             // 2b. Force scroll
             vm.forceScrollToBottom
+                .map { JumpTrace.id }
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] in
+                .sink { [weak self] traceID in
                     guard let self else { return }
+                    self.traceJump(traceID, direction: "down")
                     let cv = self.viewController?.collectionView
                     let layout = self.viewController?.messageListLayout
                     let cachedCount = layout?.debugCachedHeightCount ?? 0
@@ -236,8 +274,10 @@ extension CollectionViewMessageListV3.Coordinator {
             // do NOT re-enable auto-scroll (leave scrollMode as-is so streaming
             // doesn't yank the user back down after they jump up).
             vm.forceScrollToTop
+                .map { JumpTrace.id }
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] in
+                .sink { [weak self] traceID in
+                    self?.traceJump(traceID, direction: "up")
                     self?.scrollToPreviousUserTurn(animated: true)
                 }
                 .store(in: &subscriptions)
@@ -307,9 +347,17 @@ extension CollectionViewMessageListV3.Coordinator {
                         // window (bind1 set hasPendingSnapshot) is now satisfied.
                         // [T-message-list-empty-on-foreground]
                         self.hasPendingSnapshot = false
+                        if self.vm?.chatSearch.hasPendingInitialSearch == true {
+                            self.scrollMode = .userBrowsing
+                            self.clampAfterSessionLoad = false
+                        }
                         self.applySnapshot(messages: msgs, caller: "bind3-sessionLoad")
                     }
-                    if isFirstLoad {
+                    if let vm = self.vm, vm.chatSearch.hasPendingInitialSearch {
+                        self.scrollMode = .userBrowsing
+                        self.clampAfterSessionLoad = false
+                        vm.chatSearch.runPendingInitialSearchIfNeeded()
+                    } else if isFirstLoad && self.vm?.chatSearch.isActive != true {
                         // First load: scroll to bottom and clamp.
                         // 8s window (was 2s) so async video thumbnail
                         // generation can complete and the cell-height
@@ -426,6 +474,10 @@ extension CollectionViewMessageListV3.Coordinator {
                     // then reconfigure visible cells so opacity updates. Do NOT clear height
                     // cache — compacted messages retain their measured heights to prevent
                     // scroll jitter when scrolling back into the compacted zone.
+                    if self.isStreamingUIDeferred {
+                        self.hasPendingSnapshot = true
+                        return
+                    }
                     if let msgs = self.vm?.messages { self.applySnapshot(messages: msgs, caller: "bind6-compact") }
                     self.reconfigureVisibleCells()
                 }
@@ -611,6 +663,14 @@ extension CollectionViewMessageListV3.Coordinator {
             NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
+                    // Flush any snapshot deferred solely by background state
+                    // (e.g. a cached VM woken by a scheduled task or sub-agent
+                    // callback while the app was in background). Hop one turn
+                    // off the notification to stay outside the transition tick.
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !self.isStreamingUIDeferred else { return }
+                        self.flushPendingSnapshotIfNeeded(caller: "didBecomeActive")
+                    }
                     // Off the notification ([T-ios-scenephase-active-sigkill]) and
                     // after the post-resume layout and re-measure have landed.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -626,6 +686,10 @@ extension CollectionViewMessageListV3.Coordinator {
                 .sink { [weak self] (messageId, blockId) in
                     guard let self,
                           let ds = self.dataSource else { return }
+                    if self.isStreamingUIDeferred {
+                        self.hasPendingSnapshot = true
+                        return
+                    }
                     // [T-fold-at-request-end] Deliberately no fold trigger here:
                     // a reply starting to stream no longer folds the tool runs
                     // above it; the end of its request does (see 4d).

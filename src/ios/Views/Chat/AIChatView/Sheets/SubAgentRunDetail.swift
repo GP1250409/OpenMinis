@@ -525,8 +525,19 @@ struct SubAgentActionsCard: View {
     @State private var sentCount = 0
     @State private var confirmStop = false
     @FocusState private var focused: Bool
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+
+    private var innerControlRadius: CGFloat {
+        let _ = compact40ptEnabled
+        if #available(iOS 26.0, *) {
+            return LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 24, minimum: 12)
+        }
+        return liquidGlassEnabled ? LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 24, minimum: 12) : 8
+    }
 
     var body: some View {
+        let controlShape = RoundedRectangle(cornerRadius: innerControlRadius, style: .continuous)
         AgentDetailCard(title: AppLocalized("Actions"), icon: "slider.horizontal.3") {
             VStack(alignment: .leading, spacing: 10) {
                 if canSteer {
@@ -536,7 +547,7 @@ struct SubAgentActionsCard: View {
                             .lineLimit(1...4)
                             .focused($focused)
                             .padding(.horizontal, 10).padding(.vertical, 7)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(ChatColors.fieldBg(.tertiarySystemFill)))
+                            .background(controlShape.fill(ChatColors.fieldBg(.tertiarySystemFill)))
                         Button {
                             if SubAgentUserSteer.send(draft, childSessionId: childSessionId) {
                                 draft = ""
@@ -567,7 +578,7 @@ struct SubAgentActionsCard: View {
                     .font(.system(size: 13, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(ChatColors.danger.opacity(0.12)))
+                    .background(controlShape.fill(ChatColors.danger.opacity(0.12)))
                     .foregroundStyle(ChatColors.danger)
                 }
                 .buttonStyle(.plain)

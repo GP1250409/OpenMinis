@@ -188,6 +188,14 @@ extension CollectionViewMessageListV3.Coordinator {
         /// that budget is applied whole and not held at all.
         private func holdFirstFillForPush(_ messages: [ChatMessage]) -> Bool {
             if pushPreviewApplying { return false }
+            // [T-in-chat-search] Never truncate to the bottom tail preview when
+            // jumping in from Home search (or while chat search is active): the
+            // target match can live at the top of the conversation, and cutting
+            // earlier rows out of the snapshot makes the initial jump miss its
+            // row and leave the viewport stranded mid-conversation.
+            if vm?.chatSearch.hasPendingInitialSearch == true || vm?.chatSearch.isActive == true {
+                return false
+            }
             if firstFillHeld { return true }
             guard !messages.isEmpty, dataSource?.snapshot().itemIdentifiers.isEmpty == true,
                   let transition = viewController?.transitionCoordinator, transition.isAnimated else { return false }
@@ -199,6 +207,15 @@ extension CollectionViewMessageListV3.Coordinator {
                 self.firstFillHeld = false
                 guard let latest = self.vm?.messages else { return }
                 self.applySnapshot(messages: latest, caller: "after-push")
+                if let vm = self.vm {
+                    if vm.chatSearch.hasPendingInitialSearch {
+                        self.scrollMode = .userBrowsing
+                        self.clampAfterSessionLoad = false
+                        vm.chatSearch.runPendingInitialSearchIfNeeded()
+                    } else if let match = vm.chatSearch.currentMatch {
+                        self.scrollToSearchMatch(match)
+                    }
+                }
             }
             guard registered else { firstFillHeld = false; return false }
             pushPreviewApplying = true
@@ -429,12 +446,34 @@ extension CollectionViewMessageListV3.Coordinator {
                                 matched = true
                                 if manualThinking {
                                     let request = notification.userInfo?[ToggleAnchorMath.toggleRequestKey] as? ToggleRequest
+                                    let motionSnapshot = NagramCardFoldMotion.capture(
+                                        in: cv,
+                                        items: snapshot.itemIdentifiers,
+                                        targetItem: item,
+                                        captureCollapseGhost: true)
                                     self.thinkingToggleAnchored(blockId: blockId, item: item, index: i, request: request)
+                                    NagramCardFoldMotion.animate(
+                                        in: cv,
+                                        items: self.dataSource?.snapshot().itemIdentifiers ?? snapshot.itemIdentifiers,
+                                        targetItem: item,
+                                        maxContentWidth: self.maxContentWidth,
+                                        snapshot: motionSnapshot)
                                     break
                                 }
                                 if anchorTop {
                                     let request = notification.userInfo?[ToggleAnchorMath.toggleRequestKey] as? ToggleRequest
+                                    let motionSnapshot = NagramCardFoldMotion.capture(
+                                        in: cv,
+                                        items: snapshot.itemIdentifiers,
+                                        targetItem: item,
+                                        captureCollapseGhost: true)
                                     self.remeasureKeepingTop(item: item, index: i, blockId: blockId, request: request)
+                                    NagramCardFoldMotion.animate(
+                                        in: cv,
+                                        items: self.dataSource?.snapshot().itemIdentifiers ?? snapshot.itemIdentifiers,
+                                        targetItem: item,
+                                        maxContentWidth: self.maxContentWidth,
+                                        snapshot: motionSnapshot)
                                     break
                                 }
                                 let beforeLayout = layout.cachedHeight(at: i)
@@ -467,7 +506,18 @@ extension CollectionViewMessageListV3.Coordinator {
                                     // [FIX-261025-26] On screen: measure in place
                                     // rather than through the estimate (below).
                                     if let cell = cellOpt {
+                                        let motionSnapshot = NagramCardFoldMotion.capture(
+                                            in: cv,
+                                            items: snapshot.itemIdentifiers,
+                                            targetItem: item,
+                                            captureCollapseGhost: false)
                                         self.remeasureInPlace(cell: cell, index: i)
+                                        NagramCardFoldMotion.animate(
+                                            in: cv,
+                                            items: self.dataSource?.snapshot().itemIdentifiers ?? snapshot.itemIdentifiers,
+                                            targetItem: item,
+                                            maxContentWidth: self.maxContentWidth,
+                                            snapshot: motionSnapshot)
                                         break
                                     }
                                 }
@@ -518,6 +568,10 @@ extension CollectionViewMessageListV3.Coordinator {
             // reads them for every `.toolGroup` cell it builds.
             if toolFoldSessionId != vm.sessionId {
                 toolFoldSessionId = vm.sessionId
+                if let cv = viewController?.collectionView {
+                    NagramCardFoldMotion.clearTransientOverlays(in: cv)
+                    NagramToolGroupMotion.clearTransientOverlays(in: cv)
+                }
                 expandedToolGroups.removeAll()
                 // [T-toolgroup-accordion] A deferred close belongs to the list
                 // that recorded it; the reset rebuilds the structure from the
@@ -966,7 +1020,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         // Now: the learned real height, else the layout formula.
                         layout.setEstimatedHeight(layout.headerEstimate(width: cvWidth), at: i)
 
-                    case .assistantFooter:
+                    case .assistantFooter(let footerMsgId):
                         // Prominent banners (error/resume/typing) measure
                         // ~44-56pt; the quiet meta footer is ~0-4pt. Seeding
                         // closer to the real height keeps the first-display
@@ -986,6 +1040,12 @@ extension CollectionViewMessageListV3.Coordinator {
                         let quietSeed: CGFloat? = (preserveVisibleAnchor && !footerProminent)
                             ? layout.quietFooterEstimate(width: cvWidth) : nil
                         layout.setEstimatedHeight(footerProminent ? 48 : (quietSeed ?? 4), at: i)
+                        // If a non-toggle snapshot runs while a revealed usage
+                        // footer is still unmeasured, keep its quiet estimate
+                        // instead of downgrading it back to 4pt.
+                        if !footerProminent, quietSeed == nil, cellBridges[footerMsgId]?.showUsage == true {
+                            layout.setEstimatedHeight(layout.quietFooterEstimate(width: cvWidth), at: i)
+                        }
                         if preserveVisibleAnchor {
                             CrashBreadcrumbs.record("usage.seed",
                                                     detail: "idx=\(i) seed=\(Int(quietSeed ?? 4)) learned=\(quietLearned != nil ? Int(quietLearned!) : 0) formula=\(Int(QuietFooterMetrics.formulaHeight()))")
@@ -1396,7 +1456,8 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 return
             }
-            let oldSet = Set(previousSnapshotIds)
+            let oldItems = previousSnapshotIds
+            let oldSet = Set(oldItems)
             let inserted = newItems.filter { !oldSet.contains($0) }
             previousSnapshotIds = newItems
 
@@ -1440,6 +1501,18 @@ extension CollectionViewMessageListV3.Coordinator {
             // back, so the reader's position survives both directions.
             snapshotApplyGeneration &+= 1
             let anchorBefore = (preserveVisibleAnchor && !clampAfterSessionLoad) ? captureVisibleAnchor() : nil
+            let usageMotionSnapshot: NagramCardFoldMotion.RowShiftSnapshot? =
+                (caller == "usageToggle" && !clampAfterSessionLoad)
+                ? viewController.map { NagramCardFoldMotion.captureVisibleRowPositions(in: $0.collectionView, items: oldItems) }
+                : nil
+            let wrapsUsageMotionTxn = usageMotionSnapshot != nil
+            if wrapsUsageMotionTxn {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+            }
+            defer {
+                if wrapsUsageMotionTxn { CATransaction.commit() }
+            }
             // [MOD usage-ghost-diag] Numbers only, usage-toggle applies only:
             // contentOffset / contentSize and how many cell VIEWS UIKit holds
             // against how many it reports visible, before the apply, right after
@@ -1641,7 +1714,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     // and would leave a permanent blank gap at the bottom.
                     // forceRelax bypasses the monotonic guard.
                     applySubViewportCompensation(caller: "snapshot-shrink", forceRelax: true)
-                } else if scrollMode == .autoScrolling && maxOff > 0 {
+                } else if scrollMode == .autoScrolling && maxOff > 0 && !vm.chatSearch.hasPendingInitialSearch {
                     // [T-scroll-bottom-native-animation] While the manual
                     // jump-to-bottom animation is in flight a snapshot can land
                     // (streaming): a direct write here would cut the glide
@@ -1677,6 +1750,30 @@ extension CollectionViewMessageListV3.Coordinator {
                     }
                 }
                 syncScrollFlags()
+                if !newItems.isEmpty, let vm = self.vm {
+                    if let pending = pendingSearchMatchToScroll {
+                        pendingSearchMatchToScroll = nil
+                        if vm.chatSearch.currentMatch == pending {
+                            scrollToSearchMatch(pending)
+                        }
+                    } else if vm.chatSearch.hasPendingInitialSearch {
+                        scrollMode = .userBrowsing
+                        clampAfterSessionLoad = false
+                        vm.chatSearch.runPendingInitialSearchIfNeeded()
+                    }
+                }
+                if let usageMotionSnapshot {
+                    let insertedFooters = inserted.filter {
+                        if case .assistantFooter = $0 { return true }
+                        return false
+                    }
+                    NagramCardFoldMotion.animateRowShift(
+                        in: cv,
+                        items: newItems,
+                        snapshot: usageMotionSnapshot,
+                        insertedItems: insertedFooters
+                    )
+                }
                 NagramSendFlightAnimator.shared.animateInsertedSendRowsIfNeeded(
                     in: cv,
                     inserted: inserted,

@@ -16,6 +16,7 @@ import UIKit
 struct MinisAudioPreviewView: View {
     let fileURL: URL
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var player = GlobalAudioPlayer.shared
     @State private var showShareSheet = false
     @State private var showSavePicker = false
@@ -88,13 +89,14 @@ struct MinisAudioPreviewView: View {
     // MARK: - Top Bar
 
     private var topBar: some View {
-        HStack {
+        let iconColor: Color = artworkImage != nil ? .white : ChatColors.primaryText
+        return HStack {
             Button {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(ChatColors.primaryText)
+                    .foregroundStyle(iconColor)
                     .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                     .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
@@ -111,10 +113,9 @@ struct MinisAudioPreviewView: View {
                 } label: {
                     Image(systemName: "pip.enter")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(ChatColors.primaryText)
+                        .foregroundStyle(iconColor)
                         .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
-                        .contentShape(Circle())
-                        .background(.ultraThinMaterial, in: Circle())
+                        .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(AppLocalized("Floating Window"))
@@ -126,7 +127,7 @@ struct MinisAudioPreviewView: View {
                 Image(systemName: "square.and.arrow.down")
                     .offset(y: -1)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(ChatColors.primaryText)
+                    .foregroundStyle(iconColor)
                     .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                     .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
@@ -138,12 +139,13 @@ struct MinisAudioPreviewView: View {
                 Image(systemName: "square.and.arrow.up")
                     .offset(y: -1)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(ChatColors.primaryText)
+                    .foregroundStyle(iconColor)
                     .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                     .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
             .buttonStyle(.plain)
         }
+        .environment(\.colorScheme, artworkImage != nil ? .dark : colorScheme)
         .padding(.horizontal, 12)
         .padding(.top, 13)
         .padding(.bottom, 4)
@@ -274,8 +276,14 @@ struct MinisAudioPreviewView: View {
     private var bottomBar: some View {
         HStack {
             // Playback speed menu
-            Menu {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0] as [Float], id: \.self) { r in
+            let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+            DirectGlassToolbarMenu(horizontalAnchor: .auto, preferAboveAnchor: true) {
+                [LiquidGlassMenuSection(items: rates.map { r in
+                    LiquidGlassMenuItem(title: rateDisplayLabel(r), isSelected: player.rate == r,
+                                        action: { player.setRate(r) })
+                })]
+            } content: {
+                ForEach(rates, id: \.self) { r in
                     Button {
                         player.setRate(r)
                     } label: {

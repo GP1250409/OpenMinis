@@ -210,8 +210,10 @@ enum LiquidGlassPopoverMenu {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
-        return scenes.flatMap(\.windows).first(where: \.isKeyWindow)
-            ?? scenes.flatMap(\.windows).first
+        let windows = scenes.flatMap(\.windows)
+        return windows.first(where: { $0.isKeyWindow && !$0.isHidden })
+            ?? windows.first(where: { !$0.isHidden && $0.windowLevel == .normal })
+            ?? windows.first
     }
 }
 
@@ -219,6 +221,15 @@ enum LiquidGlassPopoverMenu {
 
 @MainActor
 private final class NagramContextMenuOverlayView: UIView {
+    private final class DismissScrimView: UIView {
+        var onActivate: (() -> Void)?
+
+        override func accessibilityActivate() -> Bool {
+            onActivate?()
+            return true
+        }
+    }
+
     private final class DisplayLinkProxy: NSObject {
         weak var target: NagramContextMenuOverlayView?
         init(target: NagramContextMenuOverlayView) { self.target = target }
@@ -242,7 +253,7 @@ private final class NagramContextMenuOverlayView: UIView {
     private let previewCornerRadius: CGFloat
 
     private var blurScrimView: UIVisualEffectView?
-    private let dimScrimView = UIView()
+    private let dimScrimView = DismissScrimView()
     private var previewContainer: UIView?
     private var previewImageView: UIImageView?
 
@@ -314,6 +325,12 @@ private final class NagramContextMenuOverlayView: UIView {
             dimScrimView.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.14 : 0.04)
         }
         dimScrimView.alpha = 0
+        dimScrimView.isAccessibilityElement = true
+        dimScrimView.accessibilityLabel = NSLocalizedString("Cancel", comment: "")
+        dimScrimView.accessibilityTraits = .button
+        dimScrimView.onActivate = { [weak self] in
+            self?.handleScrimTap()
+        }
         let tapScrim = UITapGestureRecognizer(target: self, action: #selector(handleScrimTap))
         dimScrimView.addGestureRecognizer(tapScrim)
         addSubview(dimScrimView)
@@ -322,6 +339,7 @@ private final class NagramContextMenuOverlayView: UIView {
         if let snapshot = previewSnapshot, let rect = anchorRect {
             let container = UIView(frame: rect)
             container.isUserInteractionEnabled = false
+            container.accessibilityElementsHidden = true
             container.layer.shadowColor = UIColor.black.cgColor
             container.layer.shadowOpacity = isDark ? 0.42 : 0.18
             container.layer.shadowRadius = 18
@@ -342,9 +360,18 @@ private final class NagramContextMenuOverlayView: UIView {
         }
 
         // 3. Glass menu host (unified 20pt continuous corner radius)
+        // Disable offscreen group opacity so fade-in/out never isolates
+        // `glassView`'s live `CABackdropLayer` into an opaque gray fill.
         menuShadowHost.backgroundColor = .clear
+        menuShadowHost.layer.allowsGroupOpacity = false
         glassView.cornerMode = .fixed(20)
         glassView.showsShadow = true
+        glassView.layer.allowsGroupOpacity = false
+        glassView.highlightClipContainer.layer.allowsGroupOpacity = false
+        glassView.accessibilityElementsHidden = true
+        if hostWindow.traitCollection.userInterfaceStyle != .unspecified {
+            glassView.overrideUserInterfaceStyle = hostWindow.traitCollection.userInterfaceStyle
+        }
         glassView.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(hostWindow)
         menuShadowHost.addSubview(glassView)
 
@@ -354,6 +381,9 @@ private final class NagramContextMenuOverlayView: UIView {
         menuShadowHost.addSubview(pageClipView)
         addSubview(menuShadowHost)
 
+        accessibilityViewIsModal = true
+        accessibilityElements = [menuShadowHost, dimScrimView]
+
         selectionHaptic.prepare()
         installRootPage(sections: sections, safeInsets: hostWindow.safeAreaInsets)
         installLiveTracking()
@@ -361,6 +391,44 @@ private final class NagramContextMenuOverlayView: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let window else { return }
+        syncAppearance(for: window)
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle,
+           let window {
+            syncAppearance(for: window)
+        }
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        animateOut(completion: nil)
+        return true
+    }
+
+    private func syncAppearance(for window: UIWindow) {
+        let style = window.traitCollection.userInterfaceStyle
+        let isDark = style == .dark
+        if previewSnapshot != nil {
+            dimScrimView.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.24 : 0.08)
+        } else {
+            dimScrimView.backgroundColor = UIColor.black.withAlphaComponent(isDark ? 0.14 : 0.04)
+        }
+        previewImageView?.layer.borderColor = (isDark
+            ? UIColor.white.withAlphaComponent(0.28)
+            : UIColor.black.withAlphaComponent(0.10)).cgColor
+        if style != .unspecified, glassView.overrideUserInterfaceStyle != style {
+            glassView.overrideUserInterfaceStyle = style
+        }
+        glassView.usesWallpaperTint = NagramOpticsThemeBridge.isChatWallpaperVisibleInWindow(window)
+        glassView.refreshTheme()
+        glassView.layoutIfNeeded()
+    }
 
     override func willMove(toSuperview newSuperview: UIView?) {
         super.willMove(toSuperview: newSuperview)
@@ -410,7 +478,17 @@ private final class NagramContextMenuOverlayView: UIView {
                 self?.handleKeyboardNotification(note, hiding: true)
             }
         }
-        keyboardObservers = [kbChange, kbHide]
+        let reduceTransparencyObs = nc.addObserver(
+            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window else { return }
+                self.syncAppearance(for: window)
+            }
+        }
+        keyboardObservers = [kbChange, kbHide, reduceTransparencyObs]
 
         if liveAnchorView != nil && previewSnapshot == nil {
             let proxy = DisplayLinkProxy(target: self)
@@ -608,20 +686,23 @@ private final class NagramContextMenuOverlayView: UIView {
         setAnchorPoint(CGPoint(x: ax, y: ay), for: menuShadowHost)
 
         menuShadowHost.alpha = 0
-        menuShadowHost.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        menuShadowHost.transform = reduceMotion ? .identity : CGAffineTransform(scaleX: 0.90, y: 0.90)
 
-        let animator = UIViewPropertyAnimator(duration: 0.28, dampingRatio: 0.82) {
+        let animator = UIViewPropertyAnimator(duration: reduceMotion ? 0.16 : 0.29, dampingRatio: 0.94) {
             self.dimScrimView.alpha = 1.0
             self.blurScrimView?.effect = UIBlurEffect(style: .systemUltraThinMaterial)
             self.menuShadowHost.alpha = 1.0
             self.menuShadowHost.transform = .identity
             if let pc = self.previewContainer {
                 pc.frame = self.settledPreviewFrame
-                pc.transform = CGAffineTransform(scaleX: 1.015, y: 1.015)
+                pc.transform = reduceMotion ? .identity : CGAffineTransform(scaleX: 1.015, y: 1.015)
             }
         }
         animator.addCompletion { [weak self] _ in
-            self?.pageView?.flashScrollIndicatorIfScrollable()
+            guard let self, !self.isDismissing else { return }
+            self.pageView?.flashScrollIndicatorIfScrollable()
+            UIAccessibility.post(notification: .layoutChanged, argument: self.menuShadowHost)
         }
         animator.startAnimation()
     }
@@ -631,12 +712,14 @@ private final class NagramContextMenuOverlayView: UIView {
         isDismissing = true
         isUserInteractionEnabled = false
         stopLiveTracking()
+        let restoreAnchor = self.liveAnchorView
 
-        let animator = UIViewPropertyAnimator(duration: 0.13, curve: .easeOut) {
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let animator = UIViewPropertyAnimator(duration: reduceMotion ? 0.12 : 0.19, curve: .easeInOut) {
             self.dimScrimView.alpha = 0.0
             self.blurScrimView?.effect = nil
             self.menuShadowHost.alpha = 0.0
-            self.menuShadowHost.transform = CGAffineTransform(scaleX: 0.84, y: 0.84)
+            self.menuShadowHost.transform = reduceMotion ? .identity : CGAffineTransform(scaleX: 0.94, y: 0.94)
             if let pc = self.previewContainer, let orig = self.initialAnchorRect {
                 pc.transform = .identity
                 pc.frame = orig
@@ -646,6 +729,9 @@ private final class NagramContextMenuOverlayView: UIView {
         animator.addCompletion { _ in
             self.removeFromSuperview()
             self.onRemoved?()
+            if let restoreAnchor, restoreAnchor.window != nil {
+                UIAccessibility.post(notification: .layoutChanged, argument: restoreAnchor)
+            }
             completion?()
         }
         animator.startAnimation()
@@ -664,22 +750,35 @@ private final class NagramContextMenuOverlayView: UIView {
 
 @MainActor
 private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
+    private final class AccessibleMenuRowView: UIView {
+        var onAccessibilityActivate: (() -> Void)?
+
+        override func accessibilityActivate() -> Bool {
+            guard !accessibilityTraits.contains(.notEnabled),
+                  let onAccessibilityActivate else {
+                return false
+            }
+            onAccessibilityActivate()
+            return true
+        }
+    }
+
     private struct BuiltRow {
-        let view: UIView
+        let view: AccessibleMenuRowView
         let titleLabel: UILabel
         let leadingIndicator: UIImageView?
     }
 
     private struct ChildRowEntry {
         let item: LiquidGlassMenuItem
-        let view: UIView
+        let view: AccessibleMenuRowView
         let height: CGFloat
         let dividerAbove: UIView?
     }
 
     private struct TopRowEntry {
         let item: LiquidGlassMenuItem
-        let view: UIView
+        let view: AccessibleMenuRowView
         let titleLabel: UILabel
         let leadingIndicator: UIImageView?
         let height: CGFloat
@@ -772,6 +871,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
                 lbl.text = header
                 lbl.font = .systemFont(ofSize: 12, weight: .medium)
                 lbl.textColor = NagramOpticsThemeBridge.secondaryTextColor()
+                lbl.accessibilityTraits = .header
                 lbl.frame = CGRect(x: leadX, y: 0, width: maxWidth - leadX - 16, height: 18)
                 lbl.autoresizingMask = [.flexibleWidth]
                 contentHost.addSubview(lbl)
@@ -937,20 +1037,22 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
                 let rowRect = entry.view.frame
                 let rowItem = entry.item
                 let hasChildren = !entry.childEntries.isEmpty
+                let triggerRow: () -> Void = { [weak self] in
+                    guard let self else { return }
+                    if isDimmed {
+                        self.toggleSubmenu(for: nil)
+                    } else if hasChildren {
+                        self.toggleSubmenu(for: isExpanded ? nil : rowItem.id)
+                    } else {
+                        self.onSelectItem(rowItem)
+                    }
+                }
+                entry.view.onAccessibilityActivate = rowItem.isDisabled ? nil : triggerRow
                 targets.append(HitTarget(
                     frameInContent: rowRect,
                     isEnabled: !rowItem.isDisabled,
                     isDimmedSibling: isDimmed,
-                    onTrigger: { [weak self] in
-                        guard let self else { return }
-                        if isDimmed {
-                            self.toggleSubmenu(for: nil)
-                        } else if hasChildren {
-                            self.toggleSubmenu(for: isExpanded ? nil : rowItem.id)
-                        } else {
-                            self.onSelectItem(rowItem)
-                        }
-                    }
+                    onTrigger: triggerRow
                 ))
                 y += entry.height
 
@@ -958,6 +1060,8 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
                     let ch = isExpanded ? entry.childrenTotalHeight : 0
                     container.frame = CGRect(x: 0, y: y, width: width, height: ch)
                     container.alpha = isExpanded ? 1.0 : 0.0
+                    container.isUserInteractionEnabled = isExpanded
+                    container.accessibilityElementsHidden = !isExpanded
 
                     var cy: CGFloat = 0
                     for child in entry.childEntries {
@@ -969,15 +1073,19 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
                         child.view.frame = CGRect(x: 0, y: cy, width: width, height: child.height)
                         if isExpanded {
                             let childItem = child.item
+                            let triggerChild: () -> Void = { [weak self] in
+                                self?.onSelectItem(childItem)
+                            }
+                            child.view.onAccessibilityActivate = childItem.isDisabled ? nil : triggerChild
                             let rectInContent = CGRect(x: 0, y: y + cy, width: width, height: child.height)
                             targets.append(HitTarget(
                                 frameInContent: rectInContent,
                                 isEnabled: !childItem.isDisabled,
                                 isDimmedSibling: false,
-                                onTrigger: { [weak self] in
-                                    self?.onSelectItem(childItem)
-                                }
+                                onTrigger: triggerChild
                             ))
+                        } else {
+                            child.view.onAccessibilityActivate = nil
                         }
                         cy += child.height
                     }
@@ -1200,9 +1308,23 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
         height: CGFloat,
         widthOut: inout CGFloat
     ) -> BuiltRow {
-        let row = UIView(frame: CGRect(x: 0, y: 0, width: maxWidth, height: height))
+        let row = AccessibleMenuRowView(frame: CGRect(x: 0, y: 0, width: maxWidth, height: height))
         row.isUserInteractionEnabled = false
         row.alpha = item.isDisabled ? 0.42 : 1.0
+        row.isAccessibilityElement = true
+        if let sub = item.subtitle, !sub.isEmpty {
+            row.accessibilityLabel = "\(item.title), \(sub)"
+        } else {
+            row.accessibilityLabel = item.title
+        }
+        var rowTraits: UIAccessibilityTraits = [.button]
+        if item.isSelected {
+            rowTraits.insert(.selected)
+        }
+        if item.isDisabled {
+            rowTraits.insert(.notEnabled)
+        }
+        row.accessibilityTraits = rowTraits
 
         let primaryColor: UIColor = item.isDestructive
             ? NagramOpticsThemeBridge.dangerColor()
@@ -1642,6 +1764,27 @@ struct LiquidGlassAnchorMenuButton<Label: View>: View {
                     LiquidGlassAnchorProbeView(probe: selfProbe)
                         .allowsHitTesting(false)
                 )
+        }
+    }
+}
+
+/// Build the glass menu at tap time, without depending on UIKit materializing
+/// SwiftUI Menu's deferred children on its first presentation.
+struct DirectGlassToolbarMenu<Items: View, Label: View>: View {
+    var horizontalAnchor: NagramContextMenuPlacement.HorizontalAnchor = .trailing
+    var preferAboveAnchor = false
+    let buildSections: () -> [LiquidGlassMenuSection]
+    @ViewBuilder let content: () -> Items
+    @ViewBuilder let label: () -> Label
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var enabled = true
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Menu(content: content, label: label)
+        } else if enabled {
+            LiquidGlassAnchorMenuButton(preferAboveAnchor: preferAboveAnchor, horizontalAnchor: horizontalAnchor, buildSections: buildSections, label: label)
+        } else {
+            Menu(content: content, label: label)
         }
     }
 }

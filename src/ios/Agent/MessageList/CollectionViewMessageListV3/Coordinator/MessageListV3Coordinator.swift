@@ -493,6 +493,10 @@ extension CollectionViewMessageListV3 {
         // keyboard up that space is most of what is left on screen.
         var searchHidesComposer = false
         var searchActiveSub: AnyCancellable?
+        /// [T-in-chat-search] Match requested before the list's first snapshot
+        /// had rows (e.g. home-search jump racing the initial fill); replayed
+        /// right after `applySnapshot` lands.
+        var pendingSearchMatchToScroll: ChatSearchMatch?
 
         // MARK: Stored state of +PreviewTuck  [split seam]
         // [FEAT-261025-03] See PreviewTuckState. `baseBottomInset` already

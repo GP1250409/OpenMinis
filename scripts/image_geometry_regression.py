@@ -13,7 +13,8 @@ assert 'ImageAttachmentGeometry.imageSize(img.size, availableWidth: width' in s
 assert 'imageView.frame = shadowView.bounds' in s
 assert 'imageView.backgroundColor = .black' not in s
 assert 'imageView.contentMode = .scaleAspectFit' in s
-assert 'width: imgWidth, height: h), cornerRadius: 8' in s
+assert 'width: imgWidth, height: h), cornerRadius: mediaRadius' in s
+assert 'imageView.layer.cornerCurve = .continuous' in s
 assert 'makeView(width: boundingRect.width)' in (ROOT/'src/ios/Views/Chat/Markdown/TextKit/SelectableMarkdownTextView+AttachmentViews.swift').read_text()
 swift=r'''
 var checks = 0

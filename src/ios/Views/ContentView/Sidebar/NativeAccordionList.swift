@@ -40,6 +40,8 @@ struct NativeAccordionList: UIViewControllerRepresentable {
     var topSearchBarEnabled: Bool = false
     var topSearchActive: Bool = false
     var topSearchBridge: SidebarTopSearchScrollBridge? = nil
+    var topAccessoryInset: CGFloat = 0
+    var topContentPadding: CGFloat = 0
     var ownsLegacyTopFeather: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var legacyGlassEnabled = true
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -50,23 +52,32 @@ struct NativeAccordionList: UIViewControllerRepresentable {
         return ownsLegacyTopFeather && legacyGlassEnabled
     }
     var render: (SidebarGroup, Int, AccordionCellRole) -> AnyView
+    var onDelete: ((String) -> Void)? = nil
+    var dismissDeleteSwipe = false
     func makeUIViewController(context: Context) -> NativeAccordionController {
         let controller = NativeAccordionController(viewport: viewport, bottomInset: bottomInset)
         controller.topSearchBarEnabled = topSearchBarEnabled
         controller.topSearchActive = topSearchActive
         controller.topSearchBridge = topSearchBridge
+        controller.topAccessoryInset = max(0, topAccessoryInset)
+        controller.topContentPadding = max(0, topContentPadding)
         controller.setNativeTopFeatherEnabled(showsNativeTopFeather, reduceTransparency: reduceTransparency)
+        controller.onDelete = onDelete
         return controller
     }
     func updateUIViewController(_ controller: NativeAccordionController, context: Context) {
+        if dismissDeleteSwipe { controller.closeDeleteSwipes() }
         controller.bottomInset = bottomInset
         controller.updateTopSearchConfig(
             enabled: topSearchBarEnabled,
             active: topSearchActive,
-            bridge: topSearchBridge
+            bridge: topSearchBridge,
+            topAccessoryInset: topAccessoryInset,
+            topContentPadding: topContentPadding
         )
         controller.setNativeTopFeatherEnabled(showsNativeTopFeather, reduceTransparency: reduceTransparency)
         controller.onToggle = toggle
+        controller.onDelete = onDelete
         controller.receive(sections, render: render)
     }
     static func dismantleUIViewController(_ controller: NativeAccordionController, coordinator: ()) {
@@ -84,17 +95,58 @@ final class AccordionRowHostingController: UIHostingController<AnyView> {
     override var navigationController: UINavigationController? { nil }
 }
 
-final class AccordionHostingCell: UICollectionViewCell {
+final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDelegate {
+    private static let swipeActionWidth: CGFloat = 74
+    private var swipeInset: CGFloat = 0
+    private var swipeLastMember = false
+    private let swipeClip = CAShapeLayer()
     private var host: AccordionRowHostingController?
     private var fullHeight: CGFloat = 0
     private var slidesDuringReveal = false
     private var cardClipMask: CAShapeLayer?
     private var contentIdentity: String?
+
+    // MARK: Swipe-to-delete (session rows; also folder members)
+    private let swipeDeleteButton = UIButton(type: .custom)
+    private lazy var swipePan = UIPanGestureRecognizer(target: self, action: #selector(handleSwipePan(_:)))
+    private lazy var swipeTap = UITapGestureRecognizer(target: self, action: #selector(handleSwipeTap(_:)))
+    private let swipeRevealHaptic = UISelectionFeedbackGenerator()
+    private let swipeCommitHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private var swipeSessionId: String?
+    private var swipeDeleteHandler: (() -> Void)?
+    private var swipeHasAction = false
+    private var swipeOffset: CGFloat = 0
+    private var swipePanStartOffset: CGFloat = 0
+    private var swipeWasOpenAtPanBegan = false
+    private var swipeIsOpen = false
+    private var swipeDidCrossOpenThreshold = false
+    var onSwipeBegan: (() -> Void)?
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
         contentView.clipsToBounds = true
         clipsToBounds = true
+        swipeDeleteButton.backgroundColor = .systemRed
+        swipeDeleteButton.tintColor = .white
+        let iconConfig = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+        swipeDeleteButton.setImage(UIImage(systemName: "trash", withConfiguration: iconConfig), for: .normal)
+        swipeDeleteButton.isHidden = true
+        swipeDeleteButton.isUserInteractionEnabled = false
+        swipeDeleteButton.addTarget(self, action: #selector(handleSwipeDeleteButton), for: .touchUpInside)
+        swipeDeleteButton.accessibilityLabel = AppLocalized("Delete")
+        contentView.addSubview(swipeDeleteButton)
+
+        swipePan.delegate = self
+        swipePan.maximumNumberOfTouches = 1
+        swipePan.cancelsTouchesInView = true
+        swipePan.isEnabled = false
+        contentView.addGestureRecognizer(swipePan)
+
+        swipeTap.delegate = self
+        swipeTap.cancelsTouchesInView = true
+        swipeTap.isEnabled = false
+        contentView.addGestureRecognizer(swipeTap)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func prepareForReuse() {
@@ -102,6 +154,260 @@ final class AccordionHostingCell: UICollectionViewCell {
         slidesDuringReveal = false
         contentIdentity = nil
         applyCardClip(nil)
+        resetSwipe(animated: false)
+        swipeSessionId = nil
+        swipeDeleteHandler = nil
+        swipeHasAction = false
+        swipePan.isEnabled = false
+        swipeTap.isEnabled = false
+        onSwipeBegan = nil
+    }
+
+    // The native action travels with the row, rather than sitting behind it.
+    private func swipeDeleteFrame() -> CGRect {
+        CGRect(x: bounds.width - swipeInset + swipeOffset, y: 0,
+               width: max(Self.swipeActionWidth, -swipeOffset), height: bounds.height)
+    }
+
+    private func updateSwipeClip() {
+        guard swipeInset > 0, !swipeDeleteButton.isHidden else {
+            if contentView.layer.mask === swipeClip { contentView.layer.mask = nil }
+            return
+        }
+        guard contentView.layer.mask == nil || contentView.layer.mask === swipeClip else { return }
+        let rect = contentView.bounds.insetBy(dx: swipeInset, dy: 0)
+        let radius = swipeLastMember ? CompactSidebarRowMetrics.folderCardCornerRadius : 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        swipeClip.frame = contentView.bounds
+        swipeClip.path = UIBezierPath(roundedRect: rect, byRoundingCorners: [.bottomLeft, .bottomRight],
+            cornerRadii: CGSize(width: radius, height: radius)).cgPath
+        contentView.layer.mask = swipeClip
+        CATransaction.commit()
+    }
+
+    // Never deliver an open-row tap to the underlying SwiftUI session Button.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        guard swipeIsOpen && swipeHasAction else { return hit }
+        let p = convert(point, to: contentView)
+        if p.x < bounds.width - swipeInset && swipeDeleteButton.frame.contains(p) && !trackingSwipe {
+            return swipeDeleteButton
+        }
+        return contentView
+    }
+
+    func configureSwipeDelete(sessionId: String?, onDelete: (() -> Void)?, inset: CGFloat = 0, lastMember: Bool = false) {
+        let enabled = sessionId != nil && onDelete != nil
+        if swipeSessionId != sessionId || !enabled {
+            resetSwipe(animated: false)
+        }
+        swipeInset = inset
+        swipeLastMember = lastMember
+        swipeSessionId = sessionId
+        swipeDeleteHandler = onDelete
+        swipeHasAction = enabled
+        swipePan.isEnabled = enabled
+        if enabled {
+            swipeDeleteButton.frame = swipeDeleteFrame()
+            swipeDeleteButton.isUserInteractionEnabled = swipeIsOpen
+            swipeTap.isEnabled = swipeIsOpen
+        } else {
+            swipeTap.isEnabled = false
+            swipeDeleteButton.isUserInteractionEnabled = false
+            swipeDeleteButton.isHidden = true
+        }
+    }
+
+    private var swipeRevision = 0
+    private var trackingSwipe = false
+
+    func closeSwipe(animated: Bool) {
+        guard trackingSwipe || swipeIsOpen || swipeOffset != 0 || !swipeDeleteButton.isHidden else { return }
+        if animated {
+            animateSwipe(to: 0, open: false)
+        } else {
+            resetSwipe(animated: false)
+        }
+    }
+
+    private func resetSwipe(animated: Bool) {
+        swipeRevision &+= 1
+        if trackingSwipe {
+            trackingSwipe = false
+            swipePan.isEnabled = false
+            swipePan.isEnabled = swipeHasAction
+        }
+        swipeWasOpenAtPanBegan = false
+        swipePanStartOffset = 0
+        if animated {
+            animateSwipe(to: 0, open: false)
+            return
+        }
+        swipeIsOpen = false
+        swipeDidCrossOpenThreshold = false
+        swipeTap.isEnabled = false
+        swipeDeleteButton.isUserInteractionEnabled = false
+        host?.view.layer.removeAnimation(forKey: "transform")
+        swipeDeleteButton.layer.removeAllAnimations()
+        swipeOffset = 0
+        host?.view.transform = .identity
+        swipeDeleteButton.isHidden = true
+        updateSwipeClip()
+    }
+
+    private func animateSwipe(to target: CGFloat, open: Bool, velocity: CGFloat = 0) {
+        swipeRevision &+= 1
+        let revision = swipeRevision
+        swipeIsOpen = open
+        swipeDidCrossOpenThreshold = open
+        swipeTap.isEnabled = open && swipeHasAction
+        swipeDeleteButton.isUserInteractionEnabled = open
+        swipeDeleteButton.frame = swipeDeleteFrame()
+        swipeDeleteButton.isHidden = false
+        updateSwipeClip()
+        let distance = target - swipeOffset
+        let speed = abs(distance) > 1 ? min(20, max(0, velocity / distance)) : 0
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.16 : 0.59,
+                       delay: 0, usingSpringWithDamping: open ? 0.84 : 1.0, initialSpringVelocity: speed,
+                       options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.swipeOffset = target
+            self.swipeDeleteButton.frame = self.swipeDeleteFrame()
+            self.host?.view.transform = target == 0 ? .identity : CGAffineTransform(translationX: target, y: 0)
+        } completion: { _ in
+            guard self.swipeRevision == revision else { return }
+            if !open {
+                self.swipeOffset = 0
+                self.host?.view.transform = .identity
+                self.swipeDeleteButton.isHidden = true
+                self.updateSwipeClip()
+            }
+        }
+    }
+
+    private func updateSwipeOffset(_ raw: CGFloat) {
+        let offset = min(0, max(raw, -(bounds.width - 2 * swipeInset)))
+        swipeOffset = offset
+        swipeDeleteButton.isUserInteractionEnabled = false
+        swipeDeleteButton.frame = swipeDeleteFrame()
+        swipeDeleteButton.isHidden = false
+        host?.view.transform = offset == 0 ? .identity : CGAffineTransform(translationX: offset, y: 0)
+        let crossed = offset <= -Self.swipeActionWidth * 0.5
+        if crossed != swipeDidCrossOpenThreshold {
+            swipeDidCrossOpenThreshold = crossed
+            swipeRevealHaptic.selectionChanged()
+        }
+    }
+
+    @objc private func handleSwipePan(_ pan: UIPanGestureRecognizer) {
+        guard swipeHasAction, bounds.width > 0 else { return }
+        let translation = pan.translation(in: contentView).x
+        let velocity = pan.velocity(in: contentView).x
+        switch pan.state {
+        case .began:
+            onSwipeBegan?()
+            swipeWasOpenAtPanBegan = swipeIsOpen
+            trackingSwipe = true
+            swipeRevision &+= 1
+            swipePanStartOffset = host?.view.layer.presentation()?.transform.m41 ?? swipeOffset
+            swipeDidCrossOpenThreshold = swipeIsOpen
+            swipeTap.isEnabled = false
+            swipeRevealHaptic.prepare()
+            swipeCommitHaptic.prepare()
+            host?.view.layer.removeAnimation(forKey: "transform")
+            swipeDeleteButton.layer.removeAllAnimations()
+            swipeDeleteButton.isHidden = false
+            updateSwipeClip()
+            updateSwipeOffset(swipePanStartOffset + translation)
+        case .changed:
+            guard trackingSwipe else { return }
+            updateSwipeOffset(swipePanStartOffset + translation)
+        case .ended, .cancelled, .failed:
+            guard trackingSwipe else { return }
+            trackingSwipe = false
+            let raw = swipePanStartOffset + translation
+            let reversing = velocity > 300 && translation < 0
+            if pan.state == .ended {
+                // A flick reveals only. Count travel in this gesture, not the already open button.
+                let commitDistance = max(Self.swipeActionWidth * 1.75, bounds.width * 0.50)
+                if !reversing && translation <= -commitDistance {
+                    swipeCommitHaptic.impactOccurred()
+                    let handler = swipeDeleteHandler
+                    resetSwipe(animated: true)
+                    handler?()
+                    return
+                }
+            }
+            if pan.state == .cancelled || pan.state == .failed {
+                animateSwipe(to: swipeWasOpenAtPanBegan ? -Self.swipeActionWidth : 0,
+                             open: swipeWasOpenAtPanBegan)
+            } else {
+                let closing = velocity > 300 && (translation >= 12 || reversing)
+                let shouldOpen = !closing && (raw <= -Self.swipeActionWidth * 0.5
+                    || (velocity <= -550 && translation <= -24))
+                if shouldOpen && !swipeDidCrossOpenThreshold {
+                    swipeRevealHaptic.selectionChanged()
+                }
+                animateSwipe(to: shouldOpen ? -Self.swipeActionWidth : 0, open: shouldOpen, velocity: velocity)
+            }
+        default:
+            break
+        }
+    }
+
+    @objc private func handleSwipeTap(_ tap: UITapGestureRecognizer) {
+        guard swipeIsOpen else { return }
+        animateSwipe(to: 0, open: false)
+    }
+
+    @objc private func handleSwipeDeleteButton() {
+        guard swipeHasAction else { return }
+        swipeCommitHaptic.impactOccurred()
+        let handler = swipeDeleteHandler
+        resetSwipe(animated: true)
+        handler?()
+    }
+
+    private func enclosingScrollView() -> UIScrollView? {
+        var view = superview
+        while let current = view {
+            if let scroll = current as? UIScrollView { return scroll }
+            view = current.superview
+        }
+        return nil
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === swipePan {
+            guard swipeHasAction, bounds.width > 0 else { return false }
+            let pan = gestureRecognizer as? UIPanGestureRecognizer
+            let t = pan?.translation(in: contentView) ?? .zero
+            let v = pan?.velocity(in: contentView) ?? .zero
+            // Never compare displacement on one axis to points/sec on the other.
+            let direction = max(abs(t.x), abs(t.y)) >= 4 ? t : v
+            guard abs(direction.x) > abs(direction.y) * 1.4 else { return false }
+            return swipeIsOpen || direction.x < 0
+        }
+        if gestureRecognizer === swipeTap {
+            return swipeHasAction && swipeIsOpen
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === swipePan || gestureRecognizer === swipeTap {
+            if let view = touch.view, view === swipeDeleteButton || view.isDescendant(of: swipeDeleteButton) {
+                return false
+            }
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        // The row gets first refusal. Vertical intent fails shouldBegin immediately.
+        guard gestureRecognizer === swipePan, let scroll = enclosingScrollView() else { return false }
+        return otherGestureRecognizer === scroll.panGestureRecognizer
     }
     static func liveCardClipPath(for card: CGRect, radius r: CGFloat = CompactSidebarRowMetrics.folderCardCornerRadius, bleed: CGFloat = 1.0) -> CGPath {
         let cr = min(r, card.width / 2, card.height / 2)
@@ -133,7 +439,8 @@ final class AccordionHostingCell: UICollectionViewCell {
     }
     func applyCardClip(_ localCardRect: CGRect?) {
         guard let localCardRect, localCardRect.width > 0, localCardRect.height > 0 else {
-            if contentView.layer.mask != nil { contentView.layer.mask = nil }
+            if contentView.layer.mask === cardClipMask { contentView.layer.mask = nil }
+            if swipeHasAction && !swipeDeleteButton.isHidden { updateSwipeClip() }
             return
         }
         let mask = cardClipMask ?? {
@@ -230,7 +537,17 @@ final class AccordionHostingCell: UICollectionViewCell {
         let slideY: CGFloat = (slidesDuringReveal && bounds.height < fullHeight - 0.5)
             ? -min(14, (fullHeight - bounds.height) * 0.25)
             : 0
-        host?.view.frame = CGRect(x: 0, y: slideY, width: bounds.width, height: fullHeight)
+        if let hostView = host?.view {
+            if hostView.transform != .identity { hostView.transform = .identity }
+            hostView.frame = CGRect(x: 0, y: slideY, width: bounds.width, height: fullHeight)
+            if swipeOffset != 0 {
+                hostView.transform = CGAffineTransform(translationX: swipeOffset, y: 0)
+            }
+        }
+        if swipeHasAction {
+            swipeDeleteButton.frame = swipeDeleteFrame()
+            updateSwipeClip()
+        }
     }
 }
 
@@ -246,7 +563,10 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     var topSearchBarEnabled: Bool = false
     var topSearchActive: Bool = false
     weak var topSearchBridge: SidebarTopSearchScrollBridge?
+    var topAccessoryInset: CGFloat = 0
+    var topContentPadding: CGFloat = 0
     var onToggle: ((String) -> Void)?
+    var onDelete: ((String) -> Void)?
     private(set) var nativeTopFeather: NagramEdgeEffectUIView?
     private var nativeTopFeatherEnabled = false
     private var nativeTopFeatherReducedTransparency = false
@@ -287,6 +607,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     override func viewDidLoad() {
         super.viewDidLoad()
         applyThemeBackground()
+        accordionLayout.topContentPadding = max(0, topContentPadding)
         collection.dataSource = self
         collection.delegate = self
         collection.alwaysBounceVertical = true
@@ -351,18 +672,32 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
                     self?.applyThemeBackground()
                 }
             })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.wallpaperDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyThemeBackground()
+                    self?.nativeTopFeather?.refresh()
+                }
+            })
     }
 
     private func applyThemeBackground() {
-        let bg = NagramOpticsThemeBridge.fallbackPageBackground()
+        let usesHomeWallpaper = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
+        let bg: UIColor = usesHomeWallpaper ? .clear : NagramOpticsThemeBridge.fallbackPageBackground()
         if view.backgroundColor != bg {
             view.backgroundColor = bg
         }
         if collection.backgroundColor != bg {
             collection.backgroundColor = bg
         }
-        let edge = NagramOpticsThemeBridge.sidebarCardEdgeColor()
-            .resolvedColor(with: collection.traitCollection)
+        let edge: UIColor = {
+            if usesHomeWallpaper {
+                let isDark = collection.traitCollection.userInterfaceStyle == .dark
+                return isDark ? UIColor(white: 1, alpha: 0.24) : UIColor(white: 0, alpha: 0.14)
+            }
+            return NagramOpticsThemeBridge.sidebarCardEdgeColor()
+                .resolvedColor(with: collection.traitCollection)
+        }()
         liveBottomCapLayer.strokeColor = edge.cgColor
         miniBarCache = nil
         updateMiniBar()
@@ -416,50 +751,64 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         return nil
     }
 
-    func updateTopSearchConfig(enabled: Bool, active: Bool, bridge: SidebarTopSearchScrollBridge?) {
+    func updateTopSearchConfig(enabled: Bool, active: Bool, bridge: SidebarTopSearchScrollBridge?, topAccessoryInset: CGFloat = 0, topContentPadding: CGFloat = 0) {
         let wasEnabled = topSearchBarEnabled
         let wasActive = topSearchActive
+        let clampedAccessory = max(0, topAccessoryInset)
+        let clampedTopContent = max(0, topContentPadding)
         let enabledChanged = (wasEnabled != enabled)
         let activeChanged = (wasActive != active)
+        let accessoryChanged = abs(self.topAccessoryInset - clampedAccessory) > 0.5
+        let topContentChanged = abs(self.topContentPadding - clampedTopContent) > 0.25
         topSearchBarEnabled = enabled
         topSearchActive = active
         topSearchBridge = bridge
+        self.topAccessoryInset = clampedAccessory
+        self.topContentPadding = clampedTopContent
         guard isViewLoaded else { return }
-        if enabledChanged {
+        if topContentChanged {
+            accordionLayout.topContentPadding = clampedTopContent
+            accordionLayout.invalidateLayout()
+        }
+        if enabledChanged || accessoryChanged {
             let oldTop = collection.contentInset.top
-            let oldNavTop = oldTop - (wasEnabled ? SidebarTopSearchMetrics.slotHeight : 0)
-            let wasAtRestTop = abs(collection.contentOffset.y + oldNavTop) <= 1.5
+            let oldRestTop = oldTop - (wasEnabled ? SidebarTopSearchMetrics.slotHeight : 0)
+            let wasAtRestTop = abs(collection.contentOffset.y + oldRestTop) <= 1.5
             let wasAtExpandedTop = abs(collection.contentOffset.y + oldTop) <= 1.5
             let navTop = resolvedNavBarInset()
+            let restTop = resolvedRestTopInset()
             let newTop = resolvedTopInset()
             let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
             collection.contentInset.top = newTop
             collection.contentInset.bottom = bottom
-            updateSearchClearanceMinHeight(navTop: navTop, bottom: bottom)
+            updateSearchClearanceMinHeight(navTop: restTop, bottom: bottom)
             if wasAtRestTop || wasAtExpandedTop {
-                // Nagram-style default-hidden top search bar: rest at `-navTop`
-                // so the bar starts hidden above the list and reveals on pull-down.
-                collection.setContentOffset(CGPoint(x: 0, y: -navTop), animated: false)
+                // Nagram-style default-hidden top search bar: rest at `-restTop`
+                // so the bar starts hidden above the list (and capsule) and reveals on pull-down.
+                collection.setContentOffset(CGPoint(x: 0, y: -restTop), animated: false)
             }
-            if !enabled {
-                accordionLayout.stickyTopOffset = 0
-                accordionLayout.invalidateLayout()
-                bridge?.resetCollapsed()
-            } else {
-                accordionLayout.stickyTopOffset = SidebarTopSearchMetrics.slotHeight
-                accordionLayout.invalidateLayout()
-                bridge?.resetCollapsed()
+            if enabledChanged {
+                if !enabled {
+                    accordionLayout.stickyTopOffset = 0
+                    accordionLayout.invalidateLayout()
+                    bridge?.resetCollapsed()
+                } else {
+                    accordionLayout.stickyTopOffset = SidebarTopSearchMetrics.slotHeight
+                    accordionLayout.invalidateLayout()
+                    bridge?.resetCollapsed()
+                }
             }
+            updateNativeTopFeatherBaseFrame(navTop: navTop)
             view.setNeedsLayout()
         }
         if activeChanged, !active, enabled {
-            let navTop = resolvedNavBarInset()
-            if collection.contentOffset.y < -navTop - 0.5,
+            let restTop = resolvedRestTopInset()
+            if collection.contentOffset.y < -restTop - 0.5,
                !collection.isTracking, !collection.isDragging {
-                collection.setContentOffset(CGPoint(x: 0, y: -navTop), animated: true)
+                collection.setContentOffset(CGPoint(x: 0, y: -restTop), animated: true)
             }
         }
-        if enabledChanged || activeChanged {
+        if enabledChanged || activeChanged || accessoryChanged {
             updateTopSearchBarProgress()
             updateMiniBar()
         }
@@ -502,7 +851,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         let startY = view.bounds.minY - max(0, pageTop)
         nativeTopFeatherBaseFrame = CGRect(
             x: view.bounds.minX, y: startY, width: view.bounds.width,
-            height: view.bounds.minY + navTop - startY + 24
+            height: view.bounds.minY + navTop + topAccessoryInset - startY + 24
         )
         layoutNativeTopFeather()
     }
@@ -525,14 +874,15 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         guard !restored, !sections.isEmpty, collection.bounds.height > 0 else { return }
         let navTop = resolvedNavBarInset()
         guard navTop > 1.0 || view.window != nil else { return }
+        let restTop = resolvedRestTopInset()
         restored = true
         let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
-        updateSearchClearanceMinHeight(navTop: navTop, bottom: bottom)
+        updateSearchClearanceMinHeight(navTop: restTop, bottom: bottom)
         collection.layoutIfNeeded()
         let effectiveContentHeight = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
         var initialTarget = viewport.offset ?? defaultRestOffsetY()
-        if topSearchBarEnabled, !topSearchActive, initialTarget < -navTop - 0.5 {
-            initialTarget = -navTop
+        if topSearchBarEnabled, !topSearchActive, initialTarget < -restTop - 0.5 {
+            initialTarget = -restTop
         }
         let y = AccordionMotion.clampedOffset(
             initialTarget,
@@ -575,12 +925,16 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         return top
     }
 
+    private func resolvedRestTopInset() -> CGFloat {
+        resolvedNavBarInset() + topAccessoryInset
+    }
+
     private func resolvedTopInset() -> CGFloat {
-        resolvedNavBarInset() + (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)
+        resolvedRestTopInset() + (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)
     }
 
     private func defaultRestOffsetY() -> CGFloat {
-        -resolvedNavBarInset()
+        -resolvedRestTopInset()
     }
 
     private func updateSearchClearanceMinHeight(navTop: CGFloat, bottom: CGFloat) {
@@ -644,48 +998,56 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         // rows still draw through this region at intermediate scroll positions.
         let oldTop = collection.contentInset.top
         let hasOldInset = oldTop > 1.0
-        let oldNavTop = hasOldInset ? (oldTop - (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)) : 0
-        let wasAtRestTop = hasOldInset && abs(collection.contentOffset.y + oldNavTop) <= 1.5
+        let oldRestTop = hasOldInset ? (oldTop - (topSearchBarEnabled ? SidebarTopSearchMetrics.slotHeight : 0)) : 0
+        let wasAtRestTop = hasOldInset && abs(collection.contentOffset.y + oldRestTop) <= 1.5
         let wasAtExpandedTop = hasOldInset && topSearchBarEnabled && abs(collection.contentOffset.y + oldTop) <= 1.5
         let navTop = resolvedNavBarInset()
+        let restTop = resolvedRestTopInset()
         updateNativeTopFeatherBaseFrame(navTop: navTop)
-        if topSearchBarEnabled, !topSearchActive, lastKnownNavBarBottom > 0 {
+        if (topSearchBarEnabled || topAccessoryInset > 0), !topSearchActive, lastKnownNavBarBottom > 0 {
             topSearchBridge?.barModel.rememberHomeBarBottom(lastKnownNavBarBottom)
         }
         let top = resolvedTopInset()
         let bottom = max(0, view.safeAreaInsets.bottom) + max(0, bottomInset)
-        updateSearchClearanceMinHeight(navTop: navTop, bottom: bottom)
+        updateSearchClearanceMinHeight(navTop: restTop, bottom: bottom)
         if abs(collection.contentInset.top - top) > 0.5 || abs(collection.contentInset.bottom - bottom) > 0.5 {
             collection.contentInset.top = top
             collection.contentInset.bottom = bottom
-            // Keep the initial top-rest position flush below the nav bar when
-            // `safeAreaInsets.top` / nav bar geometry settles across early passes.
+            // Keep the initial top-rest position flush below the nav bar (and
+            // floating top accessory capsule, if visible) when geometry settles.
             if restored, (wasAtRestTop || wasAtExpandedTop || !userHasInteractedWithScroll),
                viewport.offset == nil, abs(oldTop - top) > 0.5,
                !collection.isTracking, !collection.isDragging, !collection.isDecelerating {
-                let targetY = (wasAtExpandedTop && userHasInteractedWithScroll) ? -top : -navTop
+                let targetY = (wasAtExpandedTop && userHasInteractedWithScroll) ? -top : -restTop
                 collection.setContentOffset(CGPoint(x: 0, y: targetY), animated: false)
             }
         }
         if !restored {
             if !sections.isEmpty, collection.bounds.height > 0 {
                 restoreInitialOffsetIfNeeded()
-            } else if topSearchBarEnabled, !topSearchActive, navTop > 1.0, collection.bounds.height > 0 {
-                // Park at `-navTop` before sections finish loading so the pull-down
+            } else if (topSearchBarEnabled || topAccessoryInset > 0), !topSearchActive, restTop > 1.0, collection.bounds.height > 0 {
+                // Park at `-restTop` before sections finish loading so the pull-down
                 // search bar never flashes visible on initial launch frames.
-                collection.setContentOffset(CGPoint(x: 0, y: -navTop), animated: false)
+                collection.setContentOffset(CGPoint(x: 0, y: -restTop), animated: false)
                 topSearchBridge?.resetCollapsed()
             }
         }
         updateTopSearchBarProgress()
         updateMiniBar()
     }
+    func closeDeleteSwipes() {
+        guard isViewLoaded else { return }
+        for cell in collection.visibleCells {
+            (cell as? AccordionHostingCell)?.closeSwipe(animated: false)
+        }
+    }
     override func viewWillDisappear(_ animated: Bool) {
+        closeDeleteSwipes()
         finishMotion()
         if restored {
-            let navTop = resolvedNavBarInset()
-            let savedY = (topSearchBarEnabled && !topSearchActive && navTop > 1.0)
-                ? max(collection.contentOffset.y, -navTop)
+            let restTop = resolvedRestTopInset()
+            let savedY = (topSearchBarEnabled && !topSearchActive && restTop > 1.0)
+                ? max(collection.contentOffset.y, -restTop)
                 : collection.contentOffset.y
             viewport.offset = savedY
         }
@@ -697,6 +1059,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
     /// The bar going missing leaves no other trace; this lets the next
     /// occurrence be matched to the exact preceding page/sheet transition.
     private var lastNavProbe = ""
+    private var needsReloadOnAppear = false
     func probeNavigationBar(_ why: String) {
         guard let nav = parent?.navigationController ?? navigationController else {
             if lastNavProbe != "nonav" { lastNavProbe = "nonav"; CrashBreadcrumbs.record("navbar", detail: "\(why) no-nav") }
@@ -715,20 +1078,46 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         lastNavProbe = state
         CrashBreadcrumbs.record("navbar", detail: "\(why) \(state)")
     }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        closeDeleteSwipes()
+        flushPendingOffWindowReloadIfNeeded()
+    }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        flushPendingOffWindowReloadIfNeeded()
         view.setNeedsLayout()
         probeNavigationBar("appear")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.probeNavigationBar("appear+0.6") }
+    }
+    private func flushPendingOffWindowReloadIfNeeded() {
+        guard needsReloadOnAppear, isViewLoaded, view.window != nil else { return }
+        needsReloadOnAppear = false
+        accordionLayout.invalidateLayout()
+        collection.reloadData()
+        collection.layoutIfNeeded()
+        let effectiveContentHeight = max(accordionLayout.naturalHeight, accordionLayout.searchClearanceMinHeight)
+        let clampedY = AccordionMotion.clampedOffset(
+            collection.contentOffset.y,
+            contentHeight: effectiveContentHeight,
+            viewportHeight: collection.bounds.height,
+            inset: collection.adjustedContentInset
+        )
+        if abs(clampedY - collection.contentOffset.y) > 0.5 {
+            collection.setContentOffset(CGPoint(x: 0, y: clampedY), animated: false)
+        }
+        refreshVisible()
+        updateTopSearchBarProgress()
+        updateMiniBar()
     }
     func stop() {
         pending = nil
         pendingFoldTarget = nil
         finishMotion()
         if restored {
-            let navTop = resolvedNavBarInset()
-            let savedY = (topSearchBarEnabled && !topSearchActive && navTop > 1.0)
-                ? max(collection.contentOffset.y, -navTop)
+            let restTop = resolvedRestTopInset()
+            let savedY = (topSearchBarEnabled && !topSearchActive && restTop > 1.0)
+                ? max(collection.contentOffset.y, -restTop)
                 : collection.contentOffset.y
             viewport.offset = savedY
         }
@@ -774,6 +1163,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         if allowAnimation, sameMembers, old != target, canStartReveal(from: old, to: target) {
             beginMotion(from: old, to: target)
         } else {
+            if !sameMembers && view.window == nil {
+                needsReloadOnAppear = true
+            }
             accordionLayout.reveal = target
             accordionLayout.invalidateLayout()
             if !sameMembers { collection.reloadData() }
@@ -820,9 +1212,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         // search slot (which would reveal the search bar and displace the
         // section header downward by `slotHeight`).
         if topSearchBarEnabled, !topSearchActive {
-            let navTop = resolvedNavBarInset()
-            if startOffset >= -navTop - 0.5, clamped < -navTop {
-                clamped = -navTop
+            let restTop = resolvedRestTopInset()
+            if startOffset >= -restTop - 0.5, clamped < -restTop {
+                clamped = -restTop
             }
         }
         return clamped
@@ -1075,6 +1467,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         return cell
     }
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        (cell as? AccordionHostingCell)?.closeSwipe(animated: false)
         if collectionView.indexPath(for: cell) == nil {
             (cell as? AccordionHostingCell)?.clear()
         }
@@ -1100,11 +1493,14 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         } else {
             let index = path.item - s.geometry.prefixCount
             guard s.members.indices.contains(index) else { return }
-            role = .member(index); height = s.geometry.rowHeight
+            role = .member(index); height = s.geometry.memberSlotHeight(row: index)
             reuseIdentity = "member:\(s.group.id):\(s.members[index])"
         }
         var overflow: CGFloat = 0
-        if case .folder = role, group.isCollapsed || group.ids.isEmpty { overflow = s.geometry.footerHeight }
+        if case .folder = role, group.isCollapsed || group.ids.isEmpty {
+            // Preserve the symmetric context-menu preview; the extra footer is blank.
+            overflow = min(s.geometry.footerHeight, s.geometry.cardTopInset)
+        }
         let slidesDuringReveal: Bool = {
             if case .member = role { return !s.geometry.clipsMembersFromTop }
             return false
@@ -1120,6 +1516,34 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
             cell.accessibilityElementsHidden = false
         }
         if link == nil { cell.applyCardClip(nil) }
+        // Swipe-left delete on session rows, including expanded folder members.
+        if case .member(let memberIndex) = role, s.members.indices.contains(memberIndex) {
+            let memberRowId = s.members[memberIndex]
+            if memberRowId.hasPrefix("__mod_more__:") || link != nil {
+                cell.configureSwipeDelete(sessionId: nil, onDelete: nil)
+                cell.onSwipeBegan = nil
+            } else {
+                let sid = s.group.isUnreadSection
+                    ? UnreadPartition.sessionId(ofRow: memberRowId)
+                    : memberRowId
+                let deleteAction: (() -> Void)? = onDelete == nil ? nil : { [weak self] in
+                    self?.onDelete?(sid)
+                }
+                cell.configureSwipeDelete(sessionId: sid, onDelete: deleteAction,
+                    inset: group.folderId == nil ? 0 : s.geometry.cardSideInset,
+                    lastMember: group.folderId != nil && memberIndex == s.members.count - 1)
+                cell.onSwipeBegan = { [weak self, weak cell] in
+                    guard let self else { return }
+                    for visible in self.collection.visibleCells {
+                        guard let other = visible as? AccordionHostingCell, other !== cell else { continue }
+                        other.closeSwipe(animated: true)
+                    }
+                }
+            }
+        } else {
+            cell.configureSwipeDelete(sessionId: nil, onDelete: nil)
+            cell.onSwipeBegan = nil
+        }
         configuredCellCount += 1
     }
     private func refreshVisible(skippingLabels: Bool = false) {
@@ -1162,6 +1586,9 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         // continue an anchor correction loop against the user's finger.
         userHasInteractedWithScroll = true
         finishMotion()
+        for cell in collection.visibleCells {
+            (cell as? AccordionHostingCell)?.closeSwipe(animated: false)
+        }
     }
     private func updateMiniBar() {
         guard isViewLoaded, link == nil else { return }
@@ -1192,7 +1619,7 @@ final class NativeAccordionController: UIViewController, UICollectionViewDataSou
         let extraTop = topSearchBarEnabled
             ? SidebarTopSearchMetrics.slotHeight * (topSearchActive ? 1.0 : (topSearchBridge?.expansionProgress ?? 0.0))
             : 0
-        miniBarHost?.view.frame = CGRect(x: barX, y: resolvedNavBarInset() + extraTop + 8, width: barWidth, height: 48)
+        miniBarHost?.view.frame = CGRect(x: barX, y: resolvedRestTopInset() + extraTop + 8, width: barWidth, height: 48)
         miniBarHost?.view.isHidden = false
     }
     @objc private func revealHeader() {
@@ -1217,7 +1644,7 @@ private struct AccordionMiniBarView: View {
         HStack(spacing: 8) {
             Button(action: onReveal) {
                 HStack(spacing: 8) {
-                    FolderComposedIcon(glyphs: glyphs, diameter: 30)
+                    FolderComposedIcon(glyphs: glyphs, diameter: 30, usesHomeWallpaperSurface: true)
                     Text(title)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(appTheme.textPrimary)

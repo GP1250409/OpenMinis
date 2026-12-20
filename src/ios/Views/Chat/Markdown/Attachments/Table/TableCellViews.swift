@@ -276,6 +276,30 @@ final class TableCellTextView: UITextView, UITextViewDelegate {
         }
         return true
     }
+
+    // MARK: In-cell search highlight [T-in-chat-search]
+
+    func setSearchHighlight(ranges: [NSRange], current: NSRange?, dimmed: Bool) {
+        guard let lm = layoutManager as? MinisLayoutManager else { return }
+        guard lm.searchHighlightRanges != ranges
+            || lm.searchHighlightCurrent != current
+            || lm.searchHighlightDimmed != dimmed else { return }
+        lm.searchHighlightRanges = ranges
+        lm.searchHighlightCurrent = current
+        lm.searchHighlightDimmed = dimmed
+        lm.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: textStorage.length))
+    }
+
+    func searchHighlightRect(for range: NSRange) -> CGRect? {
+        guard NSMaxRange(range) <= textStorage.length, range.length > 0 else { return nil }
+        layoutManager.ensureLayout(for: textContainer)
+        let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        guard glyphs.length > 0 else { return nil }
+        var rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+        rect.origin.x += textContainerInset.left
+        rect.origin.y += textContainerInset.top
+        return rect
+    }
 }
 
 /// Lightweight UILabel used for table cells without links.
@@ -289,6 +313,10 @@ final class TableCellLabel: UILabel, UIGestureRecognizerDelegate, UIContextMenuI
     var copyTableAction: (() -> Void)?
     /// [T-ios-copy-table-image] Closure that copies the full table as a PNG image.
     var copyTableImageAction: (() -> Void)?
+    /// [T-in-chat-search] Character ranges painted under matched keywords.
+    private(set) var searchHighlightRanges: [NSRange] = []
+    private(set) var searchHighlightCurrent: NSRange?
+    private(set) var searchHighlightDimmed = false
     /// Currently promoted UITextView (if any). Kept to clean up on dealloc/reuse.
     private weak var activeTextView: TableCellTextView?
     /// Window-level tap gesture used to dismiss the promoted text view.
@@ -355,7 +383,72 @@ final class TableCellLabel: UILabel, UIGestureRecognizerDelegate, UIContextMenuI
 
     override func drawText(in rect: CGRect) {
         paintInlineCodeBackgrounds()
+        paintSearchHighlights()
         super.drawText(in: rect)
+    }
+
+    // MARK: In-cell search highlight [T-in-chat-search]
+
+    func setSearchHighlight(ranges: [NSRange], current: NSRange?, dimmed: Bool) {
+        guard searchHighlightRanges != ranges
+            || searchHighlightCurrent != current
+            || searchHighlightDimmed != dimmed else { return }
+        searchHighlightRanges = ranges
+        searchHighlightCurrent = current
+        searchHighlightDimmed = dimmed
+        setNeedsDisplay()
+    }
+
+    /// Transient TextKit1 stack matching this label's bounds and vertical
+    /// centering so painted pills and rect queries align with UILabel's glyphs.
+    private func makeTransientTextLayout(for attr: NSAttributedString) -> (storage: NSTextStorage, manager: NSLayoutManager, container: NSTextContainer, yOffset: CGFloat) {
+        let storage = NSTextStorage(attributedString: attr)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: max(bounds.width, 1), height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.maximumNumberOfLines = numberOfLines
+        container.lineBreakMode = lineBreakMode
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.ensureLayout(for: container)
+        let usedHeight = manager.usedRect(for: container).height
+        let yOffset = max(0, (bounds.height - usedHeight) / 2)
+        return (storage, manager, container, yOffset)
+    }
+
+    func searchHighlightRect(for range: NSRange) -> CGRect? {
+        guard let attr = super.attributedText, attr.length > 0,
+              NSMaxRange(range) <= attr.length, range.length > 0 else { return nil }
+        let layout = makeTransientTextLayout(for: attr)
+        let glyphs = layout.manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        guard glyphs.length > 0 else { return nil }
+        var rect = layout.manager.boundingRect(forGlyphRange: glyphs, in: layout.container)
+        rect.origin.y += layout.yOffset
+        return rect
+    }
+
+    private func paintSearchHighlights() {
+        guard !searchHighlightRanges.isEmpty,
+              let attr = super.attributedText, attr.length > 0,
+              let ctx = UIGraphicsGetCurrentContext() else { return }
+        let layout = makeTransientTextLayout(for: attr)
+        let matchColor = ChatSearchHighlightStyle.matchColor(dimmed: searchHighlightDimmed).resolvedColor(with: traitCollection)
+        let currentColor = ChatSearchHighlightStyle.currentColor(dimmed: searchHighlightDimmed).resolvedColor(with: traitCollection)
+        ctx.saveGState()
+        for range in searchHighlightRanges where NSMaxRange(range) <= attr.length && range.length > 0 {
+            let color = range == searchHighlightCurrent ? currentColor : matchColor
+            ctx.setFillColor(color.cgColor)
+            let glyphs = layout.manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            layout.manager.enumerateEnclosingRects(forGlyphRange: glyphs,
+                                                   withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                                                   in: layout.container) { rectPtr, _ in
+                let r = rectPtr.offsetBy(dx: 0, dy: layout.yOffset).insetBy(dx: -1, dy: 0)
+                guard r.width > 1 else { return }
+                ctx.addPath(UIBezierPath(roundedRect: r, cornerRadius: 3).cgPath)
+                ctx.fillPath()
+            }
+        }
+        ctx.restoreGState()
     }
 
     /// Lay the attributed text out in a transient TextKit1 stack matching the
@@ -370,30 +463,17 @@ final class TableCellLabel: UILabel, UIGestureRecognizerDelegate, UIContextMenuI
         }
         guard !codeRanges.isEmpty else { return }
 
-        let storage = NSTextStorage(attributedString: attr)
-        let manager = NSLayoutManager()
-        let container = NSTextContainer(size: CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        container.maximumNumberOfLines = numberOfLines
-        container.lineBreakMode = lineBreakMode
-        manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
-        manager.ensureLayout(for: container)
-
-        // Vertically center the laid-out text the same way UILabel does so the
-        // painted rects line up with the glyphs super draws.
-        let usedHeight = manager.usedRect(for: container).height
-        let yOffset = max(0, (bounds.height - usedHeight) / 2)
+        let layout = makeTransientTextLayout(for: attr)
 
         let bgColor = ChatMarkdownColors.resolvedInlineCodeBackground.resolvedColor(with: traitCollection)
         ctx.saveGState()
         ctx.setFillColor(bgColor.cgColor)
         for range in codeRanges {
-            let glyphRange = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            manager.enumerateEnclosingRects(forGlyphRange: glyphRange,
-                                            withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                                            in: container) { rectPtr, _ in
-                let r = rectPtr.offsetBy(dx: 0, dy: yOffset).insetBy(dx: -1, dy: -0.5)
+            let glyphRange = layout.manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            layout.manager.enumerateEnclosingRects(forGlyphRange: glyphRange,
+                                                   withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                                                   in: layout.container) { rectPtr, _ in
+                let r = rectPtr.offsetBy(dx: 0, dy: layout.yOffset).insetBy(dx: -1, dy: -0.5)
                 guard r.width > 2 else { return }
                 let path = UIBezierPath(roundedRect: r, cornerRadius: 5)
                 ctx.addPath(path.cgPath)

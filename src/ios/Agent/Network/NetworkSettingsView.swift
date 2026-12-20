@@ -93,12 +93,15 @@ struct NetworkSettingsView: View {
         }
         .sheet(item: $editingProxy) { proxy in
             NavigationStack { ProxyEditorView(proxy: proxy) }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .sheet(isPresented: $showAuthKey) {
             NavigationStack { AuthKeyView() }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .sheet(isPresented: $addingProviderRoutes) {
             NavigationStack { AddProviderRoutesView() }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .confirmationDialog("Sign out and remove this device from Tailscale?",
                             isPresented: $confirmClear, titleVisibility: .visible) {
@@ -572,13 +575,21 @@ private struct AddProviderRoutesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Cancel")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Add") {
+                Button {
                     let ids = selected, raw = route.raw
                     hub.update { s in ids.forEach { s.providerRoutes[$0] = raw } }
                     dismiss()
+                } label: {
+                    Text("Add")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
                 .disabled(selected.isEmpty)
             }
@@ -717,10 +728,21 @@ private struct ProxyEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Cancel")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }.disabled(!valid)
+                Button {
+                    save()
+                } label: {
+                    Text("Save")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
+                .disabled(!valid)
             }
         }
         .onAppear {
@@ -1025,12 +1047,20 @@ private struct AuthKeyView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Cancel")
+                        .modifier(LiquidGlassNavBarPillChrome())
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Log In") {
+                Button {
                     NetworkHub.shared.login(authKey: key)
                     dismiss()
+                } label: {
+                    Text("Log In")
+                        .modifier(LiquidGlassNavBarPillChrome())
                 }
                 .disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -1074,9 +1104,12 @@ private struct TailscaleControlServerView: View {
         .navigationTitle("Control Server")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { draft = hub.settings.controlURL }
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }
+        .nagramSettingsTrailingBar {
+            Button {
+                save()
+            } label: {
+                Text("Save")
+                    .modifier(LiquidGlassNavBarPillChrome())
             }
         }
         .confirmationDialog("Switch the control server?",
@@ -1166,6 +1199,7 @@ struct ProviderNetworkRouteSection: View {
 /// Runs NetworkDiagnostics and lists each check; Copy puts the redacted
 /// report on the pasteboard.
 struct NetworkDiagnoseView: View {
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassLegacyEnabled: Bool = true
     @State private var report: NetworkDiagnostics.Report?
     @State private var running = false
     @State private var copied = false
@@ -1199,24 +1233,68 @@ struct NetworkDiagnoseView: View {
         }
         .navigationTitle("Diagnose Network")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button {
-                        run()
-                    } label: { Label("Run Again", systemImage: "arrow.clockwise") }
-                    .disabled(running)
-                    Button {
-                        if let report {
-                            Pasteboard.string = report.text
-                            copied = true
-                        }
-                    } label: { Label(copied ? "Copied" : "Copy Report", systemImage: "doc.on.doc") }
-                    .disabled(report == nil)
-                } label: { Image(systemName: "ellipsis.circle") }
+        .nagramSettingsTrailingBar {
+            if #available(iOS 26.0, *) {
+                diagnoseActionsMenu
+            } else if liquidGlassLegacyEnabled {
+                LiquidGlassAnchorMenuButton(
+                    horizontalAnchor: .trailing,
+                    buildSections: {
+                        [
+                            LiquidGlassMenuSection(items: [
+                                LiquidGlassMenuItem(
+                                    title: AppLocalized("Run Again"),
+                                    systemImage: "arrow.clockwise",
+                                    isDisabled: running
+                                ) {
+                                    run()
+                                },
+                                LiquidGlassMenuItem(
+                                    title: copied ? AppLocalized("Copied") : AppLocalized("Copy Report"),
+                                    systemImage: "doc.on.doc",
+                                    isDisabled: report == nil
+                                ) {
+                                    if let report {
+                                        Pasteboard.string = report.text
+                                        copied = true
+                                    }
+                                }
+                            ])
+                        ]
+                    }
+                ) {
+                    diagnoseMenuIcon
+                }
+                .accessibilityLabel(Text(AppLocalized("More")))
+            } else {
+                diagnoseActionsMenu
             }
         }
         .onAppear { if report == nil { run() } }
+    }
+
+    private var diagnoseMenuIcon: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 15, weight: .medium))
+            .modifier(LiquidGlassNavBarIconChrome())
+    }
+
+    private var diagnoseActionsMenu: some View {
+        Menu {
+            Button {
+                run()
+            } label: { Label("Run Again", systemImage: "arrow.clockwise") }
+            .disabled(running)
+            Button {
+                if let report {
+                    Pasteboard.string = report.text
+                    copied = true
+                }
+            } label: { Label(copied ? "Copied" : "Copy Report", systemImage: "doc.on.doc") }
+            .disabled(report == nil)
+        } label: {
+            diagnoseMenuIcon
+        }
     }
 
     private func run() {

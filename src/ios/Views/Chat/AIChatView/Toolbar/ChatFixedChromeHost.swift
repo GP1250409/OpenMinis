@@ -295,21 +295,56 @@ enum NagramHomePlainTitleMetrics {
     }
 }
 
-/// A plain, non-interactive title surface for a Chat -> Home pop. `clipView`
-/// is the revealed part of Home in navigation-view coordinates; `label` is the
-/// title riding Home's screen inside it. Takes no touches, overrides no
-/// `hitTest`, and is never a sibling above the native bar: the fixed row and
-/// every reopened bar stay on top of it.
+/// A plain, non-interactive title/capsule surface for a Chat -> Home pop.
+/// `clipView` is the revealed part of Home in navigation-view coordinates;
+/// `contentView` is either Home's plain title `UILabel` or a snapshot
+/// `UIImageView` of Home's `.principal` capsule riding Home's screen inside it.
+/// Takes no touches, overrides no `hitTest`, and is never a sibling above the
+/// native bar: the fixed row and every reopened bar stay on top of it.
 @MainActor
 final class NagramHomePlainTitleRevealView: UIView {
-    /// The native title rect captured at rest, in navigation-view coordinates.
+    /// The native title/capsule rect captured at rest, in navigation-view coordinates.
     let restingTitleRect: CGRect
+    let isPrincipalCapsule: Bool
     private let clipView = UIView()
-    private let label = UILabel()
+    private let contentView: UIView
 
     init(snapshot: NagramHomePlainTitleSnapshot) {
+        self.isPrincipalCapsule = false
+        let label = UILabel()
+        label.text = snapshot.text
+        label.font = NagramHomePlainTitleMetrics.font
+        label.textColor = NagramOpticsThemeBridge.primaryTextColor()
+        label.textAlignment = .center
+        label.numberOfLines = 1
+        label.lineBreakMode = .byTruncatingTail
+        // Home's item is `.lineLimit(1).minimumScaleFactor(0.85)`: a long
+        // title shrinks before it ellipsizes there too.
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.85
+        label.backgroundColor = .clear
+        label.isOpaque = false
+        label.isUserInteractionEnabled = false
         self.restingTitleRect = snapshot.rectInNav
+        self.contentView = label
         super.init(frame: .zero)
+        configureChrome()
+    }
+
+    init(capsuleImage: UIImage, rectInNav: CGRect) {
+        self.isPrincipalCapsule = true
+        let imageView = UIImageView(image: capsuleImage)
+        imageView.contentMode = .scaleToFill
+        imageView.backgroundColor = .clear
+        imageView.isOpaque = false
+        imageView.isUserInteractionEnabled = false
+        self.restingTitleRect = rectInNav
+        self.contentView = imageView
+        super.init(frame: .zero)
+        configureChrome()
+    }
+
+    private func configureChrome() {
         backgroundColor = .clear
         isOpaque = false
         // Chrome only: the fixed Chat capsules and the pages own every touch.
@@ -325,21 +360,7 @@ final class NagramHomePlainTitleRevealView: UIView {
         clipView.clipsToBounds = true
         clipView.isUserInteractionEnabled = false
         addSubview(clipView)
-
-        label.text = snapshot.text
-        label.font = NagramHomePlainTitleMetrics.font
-        label.textColor = NagramOpticsThemeBridge.primaryTextColor()
-        label.textAlignment = .center
-        label.numberOfLines = 1
-        label.lineBreakMode = .byTruncatingTail
-        // Home's item is `.lineLimit(1).minimumScaleFactor(0.85)`: a long
-        // title shrinks before it ellipsizes there too.
-        label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.85
-        label.backgroundColor = .clear
-        label.isOpaque = false
-        label.isUserInteractionEnabled = false
-        clipView.addSubview(label)
+        clipView.addSubview(contentView)
 
         isHidden = true
     }
@@ -347,8 +368,8 @@ final class NagramHomePlainTitleRevealView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Places the clip over the revealed Home range and the title on Home's
-    /// screen inside it. Called from the display-link tick; actions are
+    /// Places the clip over the revealed Home range and the title/capsule on
+    /// Home's screen inside it. Called from the display-link tick; actions are
     /// disabled so the host's transaction can never animate these frames on
     /// top of the pages' own motion.
     func apply(clip: CGRect, titleRect: CGRect) {
@@ -356,7 +377,7 @@ final class NagramHomePlainTitleRevealView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         clipView.frame = clip
-        label.frame = NagramHomePlainTitleRevealGeometry.titleRect(titleRect, inClip: clip)
+        contentView.frame = NagramHomePlainTitleRevealGeometry.titleRect(titleRect, inClip: clip)
         isHidden = !shows
         CATransaction.commit()
     }
@@ -636,6 +657,7 @@ struct NagramChatFixedChromeBridge: UIViewRepresentable {
                 return
             }
             backLog.info("tap dispatched")
+            Haptics.impact(.light)
             onBack()
         }
 

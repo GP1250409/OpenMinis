@@ -509,6 +509,12 @@ enum LiquidGlassSheetMetrics {
     static let ctaHeight: CGFloat = 50.0
     static let actionCircleDiameter: CGFloat = 48.0
 
+    /// Concentric inner card corner radius for content inset by `inset` inside a
+    /// Liquid Glass modal sheet (`38 - 12 = 26pt` standard, `36 - 12 = 24pt` compact).
+    static func concentricCardCornerRadius(inset: CGFloat = 12.0, minimum: CGFloat = 12.0) -> CGFloat {
+        max(minimum, cornerRadius - inset)
+    }
+
     /// Concentric top safe-area inset added to a modal sheet's root hosting
     /// controller so top-corner navigation bar capsules sit at exact
     /// `cornerRadius - capsuleDiameter / 2 = 16pt` from the sheet's top edge.
@@ -689,10 +695,12 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
     let icon: Icon
     var leading: Bool = false
     var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
+    var showsGlass: Bool = true
     var suppressesShadowInLightMode: Bool = true
     var usesWallpaperTint: Bool = false
     var accessibilityId: String? = nil
     var accessibilityText: String? = nil
+    var nativeMenu: (() -> UIMenu)? = nil
     let onTap: (UIView) -> Void
 
     final class CapsuleButton: UIButton {
@@ -700,9 +708,22 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         private let iconView = UIImageView()
         private var highlightRecognizer: NagramHighlightGestureRecognizer?
         private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+        private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
         var diameter: CGFloat = LiquidGlassNavBarMetrics.toolbarCapsuleDiameter
         var leading: Bool = false
+        private var showsGlass: Bool = true
+        private var hasNativeMenu: Bool = false
         var onTap: ((UIView) -> Void)?
+
+        override var isHighlighted: Bool {
+            didSet {
+                if !showsGlass {
+                    iconView.alpha = isHighlighted ? 0.35 : 1.0
+                } else if iconView.alpha != 1.0 {
+                    iconView.alpha = 1.0
+                }
+            }
+        }
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -740,6 +761,15 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
                     self?.applyThemeColors()
                 }
             }
+            wallpaperObserver = NotificationCenter.default.addObserver(
+                forName: NagramOpticsThemeBridge.wallpaperDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyThemeColors()
+                }
+            }
         }
 
         @available(*, unavailable)
@@ -749,16 +779,21 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
             if let themeObserver {
                 NotificationCenter.default.removeObserver(themeObserver)
             }
+            if let wallpaperObserver {
+                NotificationCenter.default.removeObserver(wallpaperObserver)
+            }
         }
 
         func configure(
             icon: Icon,
             leading: Bool,
             diameter: CGFloat,
+            showsGlass: Bool,
             suppressesShadowInLightMode: Bool,
             usesWallpaperTint: Bool,
             accessibilityId: String?,
             accessibilityText: String?,
+            nativeMenu: (() -> UIMenu)?,
             onTap: @escaping (UIView) -> Void
         ) {
             if abs(self.diameter - diameter) > 0.25 {
@@ -766,8 +801,25 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
                 invalidateIntrinsicContentSize()
             }
             self.leading = leading
+            self.showsGlass = showsGlass
+            glassView.isHidden = !showsGlass
             glassView.suppressesShadowInLightMode = suppressesShadowInLightMode
             glassView.usesWallpaperTint = usesWallpaperTint
+            highlightRecognizer?.isEnabled = showsGlass
+            if showsGlass {
+                iconView.alpha = 1.0
+                hasNativeMenu = false
+                showsMenuAsPrimaryAction = false
+                menu = nil
+            } else if let nativeMenu {
+                menu = nativeMenu()
+                showsMenuAsPrimaryAction = true
+                hasNativeMenu = true
+            } else {
+                hasNativeMenu = false
+                showsMenuAsPrimaryAction = false
+                menu = nil
+            }
             switch icon {
             case .symbol(let name, let pointSize, let weight):
                 let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
@@ -783,8 +835,14 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         }
 
         private func applyThemeColors() {
-            iconView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
-            glassView.applyColors()
+            if showsGlass {
+                iconView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+                glassView.applyColors()
+            } else {
+                iconView.tintColor = NagramOpticsThemeBridge.isCustomThemeActive()
+                    ? NagramOpticsThemeBridge.controlTintColor()
+                    : nil
+            }
         }
 
         private func unclipNavBarAncestors() {
@@ -831,6 +889,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
         }
 
         @objc private func handleTap() {
+            guard !hasNativeMenu else { return }
             onTap?(self)
         }
     }
@@ -842,10 +901,12 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
             icon: icon,
             leading: leading,
             diameter: diameter,
+            showsGlass: showsGlass,
             suppressesShadowInLightMode: suppressesShadowInLightMode,
             usesWallpaperTint: usesWallpaperTint,
             accessibilityId: accessibilityId,
             accessibilityText: accessibilityText,
+            nativeMenu: nativeMenu,
             onTap: onTap
         )
         return button
@@ -856,10 +917,12 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
             icon: icon,
             leading: leading,
             diameter: diameter,
+            showsGlass: showsGlass,
             suppressesShadowInLightMode: suppressesShadowInLightMode,
             usesWallpaperTint: usesWallpaperTint,
             accessibilityId: accessibilityId,
             accessibilityText: accessibilityText,
+            nativeMenu: nativeMenu,
             onTap: onTap
         )
     }
@@ -1281,11 +1344,24 @@ struct LiquidGlassSheetListBackground: ViewModifier {
 struct LiquidGlassSheetChrome: ViewModifier {
     var installsTopFeather: Bool = false
     var usesPageBackgroundFeather: Bool = false
+    var usesHomeWallpaperFeather: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var glassEnabled: Bool = true
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
     @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
+
+    private var usesChatWallpaperTint: Bool {
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        return chatWallpaperTintEnabled
+            && !usesHomeWallpaperFeather
+            && NagramOpticsThemeBridge.hasActiveWallpaper()
+    }
 
     func body(content: Content) -> some View {
         // Erase the sheet's root `NavigationStack` generic tree ONCE before
@@ -1293,6 +1369,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
         // huge view hierarchies (e.g. `SettingsSheet`, `UnifiedModelPicker`)
         // across 5 conditional branches and stalls `swift-frontend`.
         let theme = themeStore.current
+        let chatWallpaperTint = usesChatWallpaperTint
         let erased = AnyView(
             content
                 .environment(\.appTheme, theme)
@@ -1301,12 +1378,22 @@ struct LiquidGlassSheetChrome: ViewModifier {
         if #available(iOS 26.0, *) {
             erased
         } else if glassEnabled {
+            let listAware = erased
+                .scrollContentBackground(chatWallpaperTint ? .hidden : .automatic)
+                .background(ChatSheetWallpaperSurfaceHelper(
+                    usesChatWallpaperTint: chatWallpaperTint,
+                    wallpaperId: wallpaperId,
+                    wallpaperDimPercent: wallpaperDimPercent,
+                    colorScheme: colorScheme
+                ))
             if #available(iOS 17.0, *) {
-                erased
+                listAware
                     .modifier(NagramSettingsChrome(
                         installsTopFeather: installsTopFeather,
                         enablesTrailingHost: false,
-                        usesPageBackgroundFeather: usesPageBackgroundFeather
+                        usesPageBackgroundFeather: usesPageBackgroundFeather,
+                        usesHomeWallpaperFeather: usesHomeWallpaperFeather,
+                        usesChatWallpaperTint: chatWallpaperTint
                     ))
                     .presentationBackground { sheetGlassBackdrop }
                     .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
@@ -1315,23 +1402,34 @@ struct LiquidGlassSheetChrome: ViewModifier {
                 // an opaque `systemBackground` on its inner hosting controller,
                 // hiding `.presentationBackground`. Clear the inner navigation
                 // stack host backgrounds so the frosted glass shines through.
-                erased
+                listAware
                     .modifier(NagramSettingsChrome(
                         installsTopFeather: installsTopFeather,
                         enablesTrailingHost: false,
-                        usesPageBackgroundFeather: usesPageBackgroundFeather
+                        usesPageBackgroundFeather: usesPageBackgroundFeather,
+                        usesHomeWallpaperFeather: usesHomeWallpaperFeather,
+                        usesChatWallpaperTint: chatWallpaperTint
                     ))
                     .presentationBackground { sheetGlassBackdrop }
                     .presentationCornerRadius(LiquidGlassSheetMetrics.cornerRadius)
-                    .background(LegacySheetGlassBackdropHelper(installsBlurView: false))
+                    .background(LegacySheetGlassBackdropHelper(
+                        installsBlurView: false,
+                        usesChatWallpaperTint: chatWallpaperTint
+                    ))
             } else {
-                erased
+                listAware
                     .modifier(NagramSettingsChrome(
                         installsTopFeather: installsTopFeather,
                         enablesTrailingHost: false,
-                        usesPageBackgroundFeather: usesPageBackgroundFeather
+                        usesPageBackgroundFeather: usesPageBackgroundFeather,
+                        usesHomeWallpaperFeather: usesHomeWallpaperFeather,
+                        usesChatWallpaperTint: chatWallpaperTint
                     ))
-                    .background(LegacySheetGlassBackdropHelper(installsBlurView: true, reduceTransparency: reduceTransparency))
+                    .background(LegacySheetGlassBackdropHelper(
+                        installsBlurView: true,
+                        reduceTransparency: reduceTransparency,
+                        usesChatWallpaperTint: chatWallpaperTint
+                    ))
             }
         } else {
             erased
@@ -1341,27 +1439,139 @@ struct LiquidGlassSheetChrome: ViewModifier {
     @ViewBuilder
     private var sheetGlassBackdrop: some View {
         let _ = chatThemeId
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
         let theme = themeStore.current
+        let isDark = (colorScheme == .dark)
+        let wallpaperTint: UIColor? = usesChatWallpaperTint
+            ? NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+            : nil
         ZStack {
-            if reduceTransparency {
+            if usesHomeWallpaperFeather && NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
+                Color.clear
+            } else if let wallpaperTint {
+                if reduceTransparency {
+                    Color(wallpaperTint.withAlphaComponent(1.0))
+                } else {
+                    Rectangle().fill(.ultraThinMaterial)
+                    Color(wallpaperTint)
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(isDark ? 0.05 : 0.14), location: 0.0),
+                            .init(color: .white.opacity(isDark ? 0.01 : 0.03), location: 0.45),
+                            .init(color: .white.opacity(isDark ? 0.03 : 0.07), location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+            } else if reduceTransparency {
                 Color(NagramOpticsThemeBridge.groupedPageBackground())
             } else {
                 Rectangle().fill(.ultraThinMaterial)
                 if !theme.isDefault {
                     theme.groupedPageBg
-                        .opacity(colorScheme == .dark ? 0.56 : 0.62)
+                        .opacity(isDark ? 0.56 : 0.62)
                 }
                 LinearGradient(
                     stops: [
-                        .init(color: .white.opacity(colorScheme == .dark ? 0.08 : 0.32), location: 0.0),
-                        .init(color: .white.opacity(colorScheme == .dark ? 0.01 : 0.08), location: 0.45),
-                        .init(color: .white.opacity(colorScheme == .dark ? 0.04 : 0.16), location: 1.0)
+                        .init(color: .white.opacity(isDark ? 0.08 : 0.32), location: 0.0),
+                        .init(color: .white.opacity(isDark ? 0.01 : 0.08), location: 0.45),
+                        .init(color: .white.opacity(isDark ? 0.04 : 0.16), location: 1.0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
             }
         }
+    }
+}
+
+/// Marks the presented sheet root view so `AppThemeGroupedSurfaceStyler`
+/// tints inset-grouped `List` / `Form` cards inside chat-scoped sheets with
+/// the active chat wallpaper family across iOS 16–25.
+private struct ChatSheetWallpaperSurfaceHelper: UIViewRepresentable {
+    var usesChatWallpaperTint: Bool
+    var wallpaperId: String
+    var wallpaperDimPercent: Int
+    var colorScheme: ColorScheme
+
+    final class ProbeView: UIView {
+        private weak var markedRoot: UIView?
+        private var refreshPending = false
+        private var dismantled = false
+        var usesChatWallpaperTint = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                clearMark()
+            } else {
+                scheduleRefresh()
+            }
+        }
+
+        func scheduleRefresh() {
+            guard window != nil, !refreshPending, !dismantled else { return }
+            refreshPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.refreshPending = false
+                self.applyMark()
+            }
+        }
+
+        private func applyMark() {
+            guard !dismantled, let window else { return }
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let vc = current as? UIViewController,
+                   vc.presentingViewController?.presentedViewController === vc,
+                   let root = vc.viewIfLoaded, root.window === window,
+                   isDescendant(of: root) {
+                    if markedRoot !== root {
+                        clearMark()
+                        markedRoot = root
+                    }
+                    AppThemeGroupedSurfaceStyler.setChatWallpaperTintedSheet(usesChatWallpaperTint, on: root)
+                    return
+                }
+                responder = current.next
+            }
+            clearMark()
+        }
+
+        func clearMark() {
+            if let root = markedRoot {
+                AppThemeGroupedSurfaceStyler.setChatWallpaperTintedSheet(false, on: root)
+            }
+            markedRoot = nil
+        }
+
+        func dismantle() {
+            dismantled = true
+            clearMark()
+        }
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.usesChatWallpaperTint = usesChatWallpaperTint
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        _ = colorScheme
+        view.usesChatWallpaperTint = usesChatWallpaperTint
+        view.scheduleRefresh()
+    }
+
+    static func dismantleUIView(_ view: ProbeView, coordinator: ()) {
+        view.dismantle()
     }
 }
 
@@ -1372,6 +1582,7 @@ struct LiquidGlassSheetChrome: ViewModifier {
 private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
     var installsBlurView: Bool
     var reduceTransparency = false
+    var usesChatWallpaperTint = false
 
     final class BackdropProbe: UIView {
         private struct SavedBackground {
@@ -1389,6 +1600,12 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         private var dismantled = false
         var installsBlurView = true
         var reduceTransparency = false
+        var usesChatWallpaperTint = false {
+            didSet {
+                guard oldValue != usesChatWallpaperTint else { return }
+                scheduleRefresh()
+            }
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -1459,13 +1676,22 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
                 root.insertSubview(backing, at: 0)
                 backdrop = backing
             }
+            let isDark = traitCollection.userInterfaceStyle == .dark
+            let wallpaperTint = usesChatWallpaperTint
+                ? NagramOpticsThemeBridge.activeWallpaperTintColor(isDark).map { $0.resolvedColor(with: traitCollection) }
+                : nil
             if reduceTransparency {
                 backing.effect = nil
-                backing.backgroundColor = NagramOpticsThemeBridge.groupedPageBackground()
+                backing.backgroundColor = wallpaperTint
+                    ?? NagramOpticsThemeBridge.groupedPageBackground().resolvedColor(with: traitCollection)
             } else {
-                backing.backgroundColor = NagramOpticsThemeBridge.isCustomThemeActive()
-                    ? NagramOpticsThemeBridge.groupedPageBackground().withAlphaComponent(0.55)
-                    : .clear
+                if let wallpaperTint {
+                    backing.backgroundColor = wallpaperTint.withAlphaComponent(isDark ? 0.82 : 0.80)
+                } else {
+                    backing.backgroundColor = NagramOpticsThemeBridge.isCustomThemeActive()
+                        ? NagramOpticsThemeBridge.groupedPageBackground().withAlphaComponent(0.55)
+                        : .clear
+                }
                 if backing.effect == nil {
                     backing.effect = UIBlurEffect(style: .systemUltraThinMaterial)
                 }
@@ -1511,6 +1737,7 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
         let view = BackdropProbe()
         view.installsBlurView = installsBlurView
         view.reduceTransparency = reduceTransparency
+        view.usesChatWallpaperTint = usesChatWallpaperTint
         view.isHidden = true
         view.isUserInteractionEnabled = false
         return view
@@ -1519,6 +1746,7 @@ private struct LegacySheetGlassBackdropHelper: UIViewRepresentable {
     func updateUIView(_ view: BackdropProbe, context: Context) {
         view.installsBlurView = installsBlurView
         view.reduceTransparency = reduceTransparency
+        view.usesChatWallpaperTint = usesChatWallpaperTint
         view.scheduleRefresh()
     }
 
@@ -1604,7 +1832,7 @@ struct LiquidGlassProminentPillButtonStyle: ButtonStyle {
             .nagramTouchEffect(sizeIncrease: 14, enabled: usesNagramLift)
             .scaleEffect(!usesNagramLift && configuration.isPressed ? 0.97 : 1.0)
             .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1.0) : 0.45)
-            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
+            .animation(.spring(response: 0.30, dampingFraction: 0.84), value: configuration.isPressed)
     }
 }
 
@@ -1636,7 +1864,7 @@ struct LiquidGlassSecondaryPillButtonStyle: ButtonStyle {
             .contentShape(Capsule())
             .scaleEffect(!usesNagramLift && configuration.isPressed ? 0.97 : 1.0)
             .opacity(isEnabled ? (configuration.isPressed ? 0.86 : 1.0) : 0.45)
-            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
+            .animation(.spring(response: 0.30, dampingFraction: 0.84), value: configuration.isPressed)
     }
 }
 
@@ -1712,6 +1940,9 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
     var size: Size = .pageHeader
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTheme) private var appTheme
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
     @StateObject private var thumbDriver = LiquidGlassSegmentedThumbDriver()
     @State private var optimisticIndex: Int? = nil
 
@@ -1727,32 +1958,58 @@ struct LiquidGlassSegmentedControl<Option: Hashable>: View {
     }
 
     var body: some View {
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
         let outerRadius = size.trackHeight * 0.5
         let innerRadius = max(8, outerRadius - size.trackPadding)
         let trackShape = RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
+        let isDark = colorScheme == .dark
+        let wallpaperTint: UIColor? = chatWallpaperTintEnabled
+            ? NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+            : nil
         // Use translucent glass surfaces in dark & custom themes so both the
         // outer capsule trough and the elevated sliding thumb keep clear
         // separation over `groupedPageBg` AND inside `groupedCardBg` cards
         // (mapping thumb to `groupedCardBg` made it disappear on non-default
         // dark cards such as Night Tinted, while `fieldBg` matched light
         // `groupedPageBg` almost identically).
-        let trackFill: Color = colorScheme == .dark
-            ? Color.white.opacity(0.10)
-            : (appTheme.isDefault
-                ? Color(uiColor: .secondarySystemFill).opacity(0.80)
-                : Color.black.opacity(0.08))
-        let trackStroke: Color = colorScheme == .dark
-            ? Color.white.opacity(0.15)
-            : Color.black.opacity(appTheme.isDefault ? 0.08 : 0.09)
-        let thumbFillUIColor: UIColor = colorScheme == .dark
-            ? UIColor(white: 1.0, alpha: 0.24)
-            : (appTheme.isDefault
-                ? UIColor.secondarySystemGroupedBackground
-                : UIColor(white: 1.0, alpha: 0.94))
-        let thumbStrokeUIColor: UIColor = colorScheme == .dark
-            ? UIColor(white: 1.0, alpha: 0.22)
-            : UIColor(white: 0.0, alpha: appTheme.isDefault ? 0.07 : 0.08)
-        let thumbShadowUIColor: UIColor = colorScheme == .dark
+        let trackFill: Color = {
+            if let wp = wallpaperTint {
+                return Color(wp).opacity(isDark ? 0.34 : 0.42)
+            }
+            return isDark
+                ? Color.white.opacity(0.10)
+                : (appTheme.isDefault
+                    ? Color(uiColor: .secondarySystemFill).opacity(0.80)
+                    : Color.black.opacity(0.08))
+        }()
+        let trackStroke: Color = {
+            if wallpaperTint != nil {
+                return isDark ? Color.white.opacity(0.18) : Color.white.opacity(0.42)
+            }
+            return isDark
+                ? Color.white.opacity(0.15)
+                : Color.black.opacity(appTheme.isDefault ? 0.08 : 0.09)
+        }()
+        let thumbFillUIColor: UIColor = {
+            if let wp = wallpaperTint {
+                return wp.withAlphaComponent(isDark ? 0.72 : 0.88)
+            }
+            return isDark
+                ? UIColor(white: 1.0, alpha: 0.24)
+                : (appTheme.isDefault
+                    ? UIColor.secondarySystemGroupedBackground
+                    : UIColor(white: 1.0, alpha: 0.94))
+        }()
+        let thumbStrokeUIColor: UIColor = {
+            if wallpaperTint != nil {
+                return isDark ? UIColor(white: 1.0, alpha: 0.24) : UIColor(white: 1.0, alpha: 0.55)
+            }
+            return isDark
+                ? UIColor(white: 1.0, alpha: 0.22)
+                : UIColor(white: 0.0, alpha: appTheme.isDefault ? 0.07 : 0.08)
+        }()
+        let thumbShadowUIColor: UIColor = isDark
             ? UIColor(white: 0.0, alpha: 0.34)
             : UIColor(white: 0.0, alpha: appTheme.isDefault ? 0.10 : 0.12)
 
@@ -2059,8 +2316,8 @@ private final class LiquidGlassSegmentedThumbUIView: UIView {
             anim.fromValue = NSValue(cgPoint: fromPos)
             anim.toValue = NSValue(cgPoint: targetPos)
             anim.mass = 1.0
-            anim.stiffness = 400.0
-            anim.damping = 30.0
+            anim.stiffness = 320.0
+            anim.damping = 32.0
             anim.initialVelocity = 0.0
             anim.duration = anim.settlingDuration
             anim.fillMode = .backwards

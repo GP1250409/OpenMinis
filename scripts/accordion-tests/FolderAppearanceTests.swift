@@ -85,8 +85,10 @@ extension AccordionTestApp {
         defer { UserDefaults.standard.removeObject(forKey: LiquidGlassChromeSizeSettings.defaultsKey) }
 
         // Default Standard (44pt) mode
-        check(m.icon == 44 && m.folderCardHeight == 52 && m.folderHeaderHeight + m.folderOuterGap == 60,
-              "default 44pt standard folder keeps a 52pt card plus 8pt separation")
+        check(m.icon == 44 && m.folderCardHeight == 52 && m.folderHeaderHeight + m.folderFooterGap == 62,
+              "default 44pt standard folder keeps a 52pt card plus 10pt separation")
+        check(m.folderMemberHeight(title: 19, subtitle: 16.5) == 60 && m.folderMemberSpacing == 4,
+              "standard folder member height stays 60pt with a separate 4pt spacing slot")
         check(m.folderSideInset + m.folderContentInset == 16 && m.folderContentInset == 4 && m.folderCardCornerRadius == 16,
               "default 44pt folder keeps icon x at 16pt with equal 12pt outer gutters and concentric 16pt corners")
         check(m.sessionHeight(title: 19, subtitle: 16.5) == 52 && m.sessionHeight(title: 30.5, subtitle: 24) == 67,
@@ -94,8 +96,8 @@ extension AccordionTestApp {
 
         // Compact (40pt) mode
         UserDefaults.standard.set(true, forKey: LiquidGlassChromeSizeSettings.defaultsKey)
-        check(m.icon == 40 && m.folderCardHeight == 48 && m.folderHeaderHeight + m.folderOuterGap == 56,
-              "compact folder keeps a 48pt card plus 8pt separation")
+        check(m.icon == 40 && m.folderCardHeight == 48 && m.folderHeaderHeight + m.folderFooterGap == 58,
+              "compact folder keeps a 48pt card plus 10pt separation")
         check(m.folderSideInset + m.folderContentInset == 16 && m.folderContentInset == 4 && m.folderCardCornerRadius == 15,
               "compact folder keeps icon x at 16pt with equal 12pt outer gutters and concentric 15pt corners")
         check(m.sessionHeight(title: 19, subtitle: 16.5) == 48 && m.sessionHeight(title: 30.5, subtitle: 24) == 67,
@@ -110,19 +112,24 @@ extension AccordionTestApp {
         layout.reveal = [1]
         layout.prepare()
         let rows = (0..<3).compactMap { layout.layoutAttributesForItem(at: IndexPath(item: $0, section: 0))?.frame }
-        check(collection.collectionViewLayout === layout && rows.map(\.minY) == [0, 56, 112]
-              && rows.allSatisfy { $0.height == 48 }, "48pt session frames have 8pt between them")
-        check(sessions.fullHeight == 160 && sessions.rowStride - m.icon == 2 * m.folderContentInset + 2 * m.folderOuterGap,
-              "no trailing gap; avatar separation matches the folder squares")
+        check(collection.collectionViewLayout === layout && rows.map(\.minY) == [0, 60, 120]
+              && rows.allSatisfy { $0.height == 48 }, "48pt session frames have 12pt between them")
+        check(sessions.fullHeight == 168 && sessions.rowStride - m.icon == 20,
+              "loose session avatars have 20pt clearance, with no trailing row spacing")
         let folderRowHeight = m.folderMemberHeight(title: 19, subtitle: 16.5)
         let folder = AccordionSectionGeometry(id: "folder", folderID: "folder", count: 2, rowHeight: folderRowHeight,
                                               labelHeight: 0, headerHeight: m.folderHeaderHeight,
-                                              footerHeight: m.folderOuterGap, cardSideInset: m.folderSideInset,
-                                              cardTopInset: m.folderOuterGap, lastMemberBottomInset: 0)
-        check(folder.rowStride == sessions.rowStride && folderRowHeight == 56,
-              "expanded folder member stride matches loose session row stride")
+                                              footerHeight: m.folderFooterGap, rowSpacing: m.folderMemberSpacing,
+                                              cardSideInset: m.folderSideInset, cardTopInset: m.folderOuterGap,
+                                              lastMemberBottomInset: 0)
+        check(folderRowHeight == 56 && folder.rowStride - m.icon == 20 && folder.rowStride == sessions.rowStride,
+              "expanded members keep 56pt rows and have 20pt between avatars")
+        check(folder.visibleMemberHeight(row: 0, reveal: 1) == 60
+              && folder.visibleMemberHeight(row: 1, reveal: 1) == 56
+              && folder.fullHeight == 116 && folder.visibleMemberHeight(row: 0, reveal: 0.5) == 58,
+              "card fill covers only the inter-row strip, including during a reveal")
         check(folder.liveCardRect(width: 390, headerY: 20, reveal: 0) == CGRect(x: 12, y: 24, width: 366, height: 48)
-              && folder.liveCardRect(width: 390, headerY: 20, reveal: 1) == CGRect(x: 12, y: 24, width: 366, height: 160),
+              && folder.liveCardRect(width: 390, headerY: 20, reveal: 1) == CGRect(x: 12, y: 24, width: 366, height: 164),
               "compact animation rect matches the outer border at both ends")
         let rect = CGRect(x: 0, y: 0, width: 390, height: 56)
         let lifted = FolderLiftPreviewShape(compactSidebar: true).path(in: rect).boundingRect

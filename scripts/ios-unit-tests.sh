@@ -10,7 +10,7 @@
 # How it stays away from real data:
 #   * MinisTests runs inside MinisTestHost (com.openminis.MinisTestHost): its own
 #     container, signed with no entitlements (no App Group, no iCloud, no keychain
-#     group). Minis.app is built (for Minis.debug.dylib, which the test bundle
+#     group). MinisMod.app is built (for MinisMod.debug.dylib, which the test bundle
 #     links) but never installed, launched or listed as a test product.
 #   * Before running, the build is checked: test host bundle id, its signed
 #     entitlements, and that the .xctestrun names nothing from com.openminis.app.
@@ -62,7 +62,7 @@ if [ "$XCTEST" = 1 ]; then
   [ -n "$MAC_ID" ] || fail "no 'My Mac (Designed for iPad)' destination for MinisUnitTests"
 
   if [ "$SKIP_BUILD" = 0 ]; then
-    step "build Minis (Debug) for Minis.debug.dylib - build only, never run"
+    step "build Minis (Debug) for MinisMod.debug.dylib - build only, never run"
     xcodebuild build -project "$PROJ" -scheme Minis -configuration Debug -destination 'generic/platform=iOS' \
       -derivedDataPath "$DD" > "$OUT/build-app.log" 2>&1 || { tail -30 "$OUT/build-app.log"; fail "app build ($OUT/build-app.log)"; }
     step "build MinisTestHost + MinisTests"

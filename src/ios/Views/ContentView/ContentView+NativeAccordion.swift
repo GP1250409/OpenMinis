@@ -4,7 +4,7 @@ import UIKit
 extension ContentView {
     var nativeAccordionSidebar: AnyView {
         let _ = compact40ptChromeEnabled
-        let groups = groupedSessionIDs(filteredSessions).filter { !$0.isUnreadSection || $0.showsUnreadHeader }
+        let groups = capsuleAdjustedGroups(groupedSessionIDs(filteredSessions)).filter { !$0.isUnreadSection || $0.showsUnreadHeader }
         // Normal (non-search) rows have exactly two single-line texts and a
         // 44pt icon. Calculate their invariant height without instantiating
         // thousands of SessionRow views. Search snippets retain the old List.
@@ -30,10 +30,10 @@ extension ContentView {
             return AccordionRenderSection(group: group, members: members,
                 geometry: AccordionSectionGeometry(id: group.id, folderID: group.folderId,
                     count: members.count, rowHeight: folder ? folderRowHeight : rowHeight,
-                    labelHeight: hasLabel ? 32 : 0,
+                    labelHeight: hasLabel ? CompactSidebarRowMetrics.sectionLabelHeight : 0,
                     headerHeight: folder ? CompactSidebarRowMetrics.folderHeaderHeight : 0,
-                    footerHeight: folder ? CompactSidebarRowMetrics.folderOuterGap : 0,
-                    rowSpacing: folder ? 0 : CompactSidebarRowMetrics.sessionRowSpacing,
+                    footerHeight: folder ? CompactSidebarRowMetrics.folderFooterGap : 0,
+                    rowSpacing: folder ? CompactSidebarRowMetrics.folderMemberSpacing : CompactSidebarRowMetrics.sessionRowSpacing,
                     cardSideInset: CompactSidebarRowMetrics.folderSideInset,
                     cardTopInset: CompactSidebarRowMetrics.folderOuterGap,
                     lastMemberBottomInset: CompactSidebarRowMetrics.memberPreviewInset(compact: true)))
@@ -43,35 +43,26 @@ extension ContentView {
                 NativeAccordionList(
                     sections: items,
                     viewport: accordionViewport,
-                    bottomInset: nativeFabInset,
+                    bottomInset: stackBottomClearance,
                     topSearchBarEnabled: sidebarTopSearchBarEnabled && !isSelecting,
                     topSearchActive: showSearchBar,
                     topSearchBridge: sidebarTopSearchBridge,
+                    topAccessoryInset: recentPinnedCapsuleInset,
+                    topContentPadding: recentPinnedCapsuleInset > 0 ? 0 : CompactSidebarRowMetrics.listTopPadding,
                     ownsLegacyTopFeather: usesIdleNativeSidebar,
                     toggle: { id in toggleFolderCollapsed(id) },
                     render: { group, index, role in
                         nativeAccordionCell(group, index: index, role: role)
-                    }
+                    },
+                    onDelete: { sid in menuActions.send(.delete(sid)) },
+                    dismissDeleteSwipe: !navigationPath.isEmpty || activeToolSheet != nil || showTerminal
+                        || recentPinnedListRoute != nil || sessionToDelete != nil || showSearchBar
                 )
                 .opacity(didInitialLoad ? 1 : 0)
                 .overlay { if didInitialLoad, filteredSessions.isEmpty { emptyState } }
             } controls: {
-                if homeUsesVerticalBar {
-                    homeSearchRow
-                        .onAppear { nativeFabInset = showSearchBar ? 76 : 0 }
-                        .onChange(of: showSearchBar) { nativeFabInset = $0 ? 76 : 0 }
-                } else if !hidesFABForOnboarding(listIsEmpty: filteredSessions.isEmpty) {
-                    fabRow
-                        .background {
-                            GeometryReader { geo in
-                                Color.clear
-                                    .onAppear { nativeFabInset = geo.size.height }
-                                    .onChange(of: geo.size.height) { nativeFabInset = $0 }
-                            }
-                        }
-                }
+                EmptyView()
             }
-            .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         )
     }
 
@@ -94,7 +85,8 @@ extension ContentView {
                 }
                 .padding(.leading, 22)
                 .padding(.trailing, 16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .padding(.bottom, CompactSidebarRowMetrics.sectionLabelBottomPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .background(StickySectionLabelBackdrop())
             )
         case .folder:
@@ -114,10 +106,18 @@ extension ContentView {
                 // [T-sidebar-recent-section] A read-but-recent Recent row is
                 // drawn dim; every other bucket's group has an EMPTY dimmedIds
                 // set, so this is opacity 1 there.
-                stackRow(id, group: group, compactSidebar: true)
+                accordionSessionRow(id, group: group, row: row)
                     .opacity(group.isDimmed(id) ? RecentSectionPlanner.dimOpacity : 1)
             )
         }
+    }
+
+    private func accordionSessionRow(_ id: String, group: SidebarGroup, row: Int) -> SessionStackRow {
+        var session = stackRow(id, group: group, compactSidebar: true)
+        if group.folderId != nil && row < group.ids.count - 1 {
+            session.folderSpacingAfter = CompactSidebarRowMetrics.folderMemberSpacing
+        }
+        return session
     }
 }
 
@@ -140,14 +140,10 @@ private struct StickySectionLabelBackdrop: View {
 
     var body: some View {
         let _ = colorScheme
-        if usesTransparentStickyLabel {
-            Color.clear
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        } else {
-            (appTheme.isDefault ? Color(NagramOpticsThemeBridge.fallbackPageBackground()) : appTheme.pageBg)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        (usesTransparentStickyLabel
+            ? Color.clear
+            : (appTheme.isDefault ? Color(NagramOpticsThemeBridge.fallbackPageBackground()) : appTheme.pageBg))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

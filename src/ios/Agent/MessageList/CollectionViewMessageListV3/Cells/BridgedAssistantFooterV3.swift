@@ -152,6 +152,7 @@ struct BridgedAssistantFooterV3: View {
                 // [T-retry-log-sheet] The retry details, on the same zero-size view.
                 .sheet(isPresented: $showRetryLog) {
                     RetryLogSheet(key: retryLogKey)
+                        .environment(\.chatWallpaperTintEnabled, true)
                 }
                 .contextMenu {
                     Button {
@@ -258,7 +259,7 @@ struct BridgedAssistantFooterV3: View {
             }
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(ChatColors.danger.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10))
+        .background(ChatColors.danger.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
     }
 
     private var resumeBanner: some View {
@@ -281,7 +282,7 @@ struct BridgedAssistantFooterV3: View {
             }
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(ChatColors.warning.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 10))
+        .background(ChatColors.warning.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
     }
 
     @ViewBuilder

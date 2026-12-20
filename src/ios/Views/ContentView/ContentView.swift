@@ -84,7 +84,7 @@ struct ContentView: View {
     @StateObject var stablePinnedTitle = StablePinnedTitle()
     @State var accordionViewport = AccordionViewportState()
     @ObservedObject var accordionFontSettings = FontSettings.shared
-    @State var nativeFabInset: CGFloat = 76
+    @State var stackBottomControlsHeight: CGFloat = 76
     /// Prefix for draft session IDs. Each new chat gets a unique suffix
     /// so SwiftUI's `.id()` correctly destroys old views and creates new ones.
     private static let newSessionPrefix = "__new__"
@@ -473,6 +473,14 @@ struct ContentView: View {
     @ObservedObject var speechPresence = SpeechControlPresence.shared
 
     // Search
+    @AppStorage(RecentPinnedCapsuleSettings.defaultsKey) var recentPinnedCapsuleEnabled: Bool = false
+    @State var recentPinnedListRoute: RecentPinnedListRoute?
+    @State var pendingCapsuleSessionId: String?
+    @State var pendingCapsuleMenuAction: SessionMenuAction?
+    @State var capsuleMenuActions = SessionMenuActionChannel()
+    /// Whether Tailscale or an active routed proxy currently needs a clickable
+    /// status pill directly below the Home nav-bar Recent/Pinned capsule.
+    @State var hasActiveNetworkStatusBadges: Bool = false
     @AppStorage(SidebarTopSearchMetrics.defaultsKey) var sidebarTopSearchBarEnabled: Bool = false
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) var compact40ptChromeEnabled: Bool = false
     @State var sidebarTopSearchBridge = SidebarTopSearchScrollBridge()
@@ -899,7 +907,9 @@ struct ContentView: View {
             AlarmListView()
         }
         .browserAwareSheet(item: $activeToolSheet, isBrowser: { $0 == .browser },
-                           isFullScreen: { $0 == .settings }, interactiveCover: homeSettingsSwipe, interactiveCoverItem: .settings) { sheet in
+                           isFullScreen: { $0 == .settings },
+                           isSlideFromTrailing: { $0 == .settings && SettingsSheet.hasDirectDeepLinkTarget() },
+                           interactiveCover: homeSettingsSwipe, interactiveCoverItem: .settings) { sheet in
             switch sheet {
             case .settings:
                 SettingsSheet(showTerminal: $showTerminal)
@@ -917,12 +927,14 @@ struct ContentView: View {
                             }
                         }
                 }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
             case .browser:
                 BrowserSheetView(pool: browserPool)
             case .browserManagement:
                 NavigationStack {
                     BrowserManagementView(pool: browserPool)
                 }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
             case .syncMigrationDetail:
                 NavigationStack {
                     SyncMigrationDetailView()
@@ -937,6 +949,7 @@ struct ContentView: View {
                             }
                         }
                 }
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
             }
         }
         // Something else is taking over the screen (an incoming share, a
@@ -947,6 +960,9 @@ struct ContentView: View {
         // nothing at all. Clearing it lets the incoming content surface.
         .onReceive(NotificationCenter.default.publisher(for: .dismissAllImmersivePresentations)) { _ in
             if activeToolSheet != nil { activeToolSheet = nil }
+        }
+        .sheet(item: $recentPinnedListRoute, onDismiss: { finishRecentPinnedListDismissal() }) {
+            route in recentPinnedFullListSheet(route: route)
         }
         .sheet(item: $sessionToDelete) { session in
             DeleteConfirmSheet(info: $singleDeleteInfo, isLoading: false) {
@@ -1518,12 +1534,16 @@ private struct ExportHUDCardSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: shape)
-        } else if liquidGlassEnabled {
+        } else {
             content
                 .clipShape(shape)
-                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 16))
-        } else {
-            content.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .background {
+                    if liquidGlassEnabled {
+                        Color.clear.modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 16))
+                    } else {
+                        shape.fill(.ultraThinMaterial)
+                    }
+                }
         }
     }
 }

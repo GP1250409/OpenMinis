@@ -87,7 +87,7 @@ check("name in body, details in caption / secondary", row.contains(".font(.body)
 check("separator lines up with the name", row.contains(".alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }"))
 check("row vertical padding", row.contains(".padding(.vertical, 4)"))
 check("folders: soft chevron", row.contains("Image(systemName: \"chevron.right\")") && row.contains(".foregroundStyle(.tertiary)"))
-check("files: More menu with the row's actions", row.contains("Menu { actions() } label: {") && row.contains("roundButtonLabel(\"ellipsis\")"))
+check("files: More menu with the row's actions", row.contains("DirectGlassToolbarMenu(buildSections: buildSections, content: actions)") && browser.contains("guard !item.isRemote else { return [LiquidGlassMenuSection(items: paths)] }") && row.contains("roundButtonLabel(\"ellipsis\")"))
 check("files: Export as a round button, not on network-disk files",
       row.contains("if !item.isRemote {\n                        Button(action: onExport) {\n                            roundButtonLabel(\"square.and.arrow.up\")"))
 check("round gray face on tertiary fill, 44pt hit", row.contains(".foregroundStyle(Color.secondary)") && row.contains(".background(Color(UIColor.tertiarySystemFill), in: Circle())")
@@ -97,7 +97,7 @@ check("row tap still opens / enters", row.contains(".onTapGesture {\n           
 
 print("[3] actions")
 let host = between(browser, "private struct FileBrowserRow: View {", "\n// MARK: - File Item Row") ?? ""
-check("one action list feeds long-press menu and More", host.contains("FileItemRow(item: item, onTap: onTap, onExport: onExport) { actions }")
+check("one action list feeds long-press menu and More", host.contains("FileItemRow(item: item, onTap: onTap, onExport: onExport, buildSections: rowMenuSections) { actions }")
       && host.contains(".contextMenu { actions }"))
 for (label, needle) in [("copy absolute path", "Copy Absolute Path"), ("copy to", "\"Copy to…\""), ("move to", "\"Move to…\""),
                         ("export", "Label(\"Export\""), ("add to home screen", "\"Add to Home Screen\""), ("delete", "Label(\"Delete\"")] {

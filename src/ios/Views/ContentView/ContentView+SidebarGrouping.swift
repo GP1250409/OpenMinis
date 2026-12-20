@@ -710,7 +710,7 @@ extension ContentView {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    FolderComposedIcon(glyphs: folderMiniBarGlyphs(folder.id), diameter: 30)
+                    FolderComposedIcon(glyphs: folderMiniBarGlyphs(folder.id), diameter: 30, usesHomeWallpaperSurface: true)
                     // Folder names are user data — verbatim.
                     Text(folder.name)
                         .font(.system(size: 14, weight: .semibold))
@@ -730,7 +730,7 @@ extension ContentView {
                 // there is no probe alive to do it, and the display guard
                 // alone would leave a stale entry pinning the NEXT
                 // expansion's bar on.
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(NagramMotion.smoothFold) {
                     _ = offscreenFolderHeaderIds.remove(folder.id)
                 }
                 toggleFolderCollapsed(folder.id)
@@ -1161,13 +1161,24 @@ private struct SidebarFloatingMiniBarSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: .capsule)
-        } else if liquidGlassEnabled {
-            content.modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
         } else {
             content
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
-                .shadow(color: Color.black.opacity(0.15), radius: 8, y: 2)
+                .background {
+                    if liquidGlassEnabled {
+                        Color.clear.modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
+                    } else {
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .shadow(color: Color.black.opacity(0.15), radius: 8, y: 2)
+                    }
+                }
+                .overlay {
+                    if !liquidGlassEnabled {
+                        Capsule()
+                            .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    }
+                }
         }
     }
 }

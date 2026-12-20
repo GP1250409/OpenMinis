@@ -74,7 +74,8 @@ final class AudioAttachment: NSTextAttachment {
 
         let bg = UIView(frame: CGRect(x: 0, y: 0, width: maxW, height: h))
         bg.backgroundColor = .secondarySystemBackground
-        bg.layer.cornerRadius = 10
+        bg.layer.cornerRadius = min(LiquidGlassPopupMetrics.cornerRadius, h * 0.5)
+        bg.layer.cornerCurve = .continuous
         bg.clipsToBounds = true
         container.addSubview(bg)
 

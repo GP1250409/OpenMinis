@@ -439,8 +439,8 @@ private struct MinisFileChipView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(ChatColors.toolBg)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolBorder, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous).stroke(ChatColors.toolBorder, lineWidth: 1))
         }
         .sheet(isPresented: $showShareSheet) {
             if let fileURL = resolveMinisFileURL(url: url) {
@@ -464,13 +464,18 @@ struct AsyncImageTile: View {
             onTap()
         } label: {
             if let img = thumbnail {
-                Image(uiImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
+                Color.clear
                     .frame(width: tileSize, height: tileSize)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay {
+                        Image(uiImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .allowsHitTesting(false)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(ChatColors.primaryText.opacity(0.15), lineWidth: 0.5)
                     )
                     .shadow(color: .black.opacity(0.08), radius: 2, x: 0, y: 1)
@@ -478,6 +483,7 @@ struct AsyncImageTile: View {
                 attachmentPlaceholderTile(icon: "photo", size: tileSize)
             }
         }
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .buttonStyle(.plain)
         // Fingerprint id (path + size + mtime) so an in-place rewrite of
         // the underlying minis:// file invalidates the displayed
@@ -522,13 +528,18 @@ struct AsyncVideoTile: View {
         } label: {
             ZStack(alignment: .bottomLeading) {
                 if let img = thumbnail {
-                    Image(uiImage: img)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                    Color.clear
                         .frame(width: tileSize, height: tileSize)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay {
+                            Image(uiImage: img)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .allowsHitTesting(false)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .strokeBorder(ChatColors.primaryText.opacity(0.15), lineWidth: 0.5)
                         )
                         .shadow(color: .black.opacity(0.08), radius: 2, x: 0, y: 1)
@@ -545,6 +556,7 @@ struct AsyncVideoTile: View {
                     .padding(4)
             }
         }
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .buttonStyle(.plain)
         // Fingerprint id (path + size + mtime) so an in-place rewrite of
         // the underlying minis:// file invalidates the displayed
@@ -583,7 +595,7 @@ private func attachmentPlaceholderTile(icon: String, size: CGFloat) -> some View
     }
     .frame(width: size, height: size)
     .background(ChatColors.toolPillBg)
-    .clipShape(RoundedRectangle(cornerRadius: 8))
+    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 }
 
 /// Shows attachment previews for queued messages using InputAttachment cache URLs.
@@ -595,11 +607,16 @@ struct AsyncCacheURLImageTile: View {
     var body: some View {
         Group {
             if let img = thumbnail {
-                Image(uiImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
+                Color.clear
                     .frame(width: tileSize, height: tileSize)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay {
+                        Image(uiImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .allowsHitTesting(false)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
                 attachmentPlaceholderTile(icon: "photo", size: tileSize)
             }
@@ -711,8 +728,8 @@ private struct MinisImageView: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: 400, maxHeight: maxH, alignment: .leading)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8)
+                        .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
                             .stroke(ChatColors.toolBorder, lineWidth: 0.5))
                         .shadow(color: .black.opacity(0.15), radius: 4, x: 0, y: 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -738,8 +755,8 @@ private struct MinisImageView: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(maxWidth: 400, maxHeight: maxH, alignment: .leading)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8)
+                .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
                     .stroke(ChatColors.toolBorder, lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.15), radius: 4, x: 0, y: 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -765,7 +782,7 @@ private struct MinisImageView: View {
             .frame(maxWidth: 400, minHeight: mediaPlaceholderHeight, maxHeight: mediaPlaceholderHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(ChatColors.secondaryBg)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
         }
     }
 
@@ -855,13 +872,14 @@ struct MinisImageFilePreviewView: View {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(ChatColors.primaryText)
+                        .foregroundStyle(.white)
                         .frame(
                             width: LiquidGlassChromeSizeSettings.controlDiameter,
                             height: LiquidGlassChromeSizeSettings.controlDiameter
                         )
                         .modifier(LiquidGlassFloatingSurface(shape: Circle()))
                 }
+                .environment(\.colorScheme, .dark)
                 .padding(.horizontal)
                 .padding(.top, 2)
             }
@@ -986,7 +1004,16 @@ struct MinisTextPreviewView: View {
                         FloatingDocumentButton(fileURL: fileURL, form: .text, sessionId: nil) { dismiss() }
                     }
                     PreviewCopyAllButton(text: isLoading ? "" : text)
-                    Menu {
+                    DirectGlassToolbarMenu {
+                        [LiquidGlassMenuSection(items: [
+                            LiquidGlassMenuItem(title: AppLocalized("Print"), systemImage: "printer",
+                                                isDisabled: text.isEmpty, action: {
+                                PrintHelper.printText(text, jobName: fileURL.lastPathComponent)
+                            }),
+                            LiquidGlassMenuItem(title: AppLocalized("Share"), systemImage: "square.and.arrow.up",
+                                                action: { showShareSheet = true })
+                        ])]
+                    } content: {
                         Button {
                             PrintHelper.printText(text, jobName: fileURL.lastPathComponent)
                         } label: {
@@ -1041,6 +1068,13 @@ private final class MinisPreviewTextView: UITextView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         syncOverlayInsetsIfNeeded()
+        // A sheet's navigation bar is installed/laid out during the
+        // presentation transition; re-measure once the first layout settles
+        // so the glass navigation bar's bottom is counted from frame 0.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.syncOverlayInsetsIfNeeded()
+        }
     }
 
     override func safeAreaInsetsDidChange() {
@@ -1065,14 +1099,32 @@ private final class MinisPreviewTextView: UITextView {
 
     private func syncOverlayInsetsIfNeeded() {
         guard let window else { return }
+        // The text view ignores the container safe area so it can fill the
+        // sheet. Its top inset must therefore be measured, not assumed:
+        // under transparent Liquid Glass the navigation bar overlays the
+        // scroll view and the automatic safe-area inset is not enough.
+        //
+        // Compare WINDOW-space positions (bar bottom vs. this scroll view's
+        // visible viewport top), never scroll-view content coordinates: a
+        // UIScrollView's bounds.origin is contentOffset, so converting the bar
+        // straight into it would feed the current inset back into the result.
+        // Overlap > 0 is exactly how far the content must move down; when the
+        // bar already sits above the viewport nothing is added.
         var neededTop: CGFloat = 0
         if let nav = findEnclosingNavigationController(),
            !nav.isNavigationBarHidden,
-           nav.navigationBar.frame.maxY > 1 {
-            let barBottomInSelf = convert(CGPoint(x: 0, y: nav.navigationBar.frame.maxY), from: nav.view).y
-            neededTop = max(0, barBottomInSelf - safeAreaInsets.top)
+           !nav.navigationBar.isHidden,
+           nav.navigationBar.alpha > 0.01,
+           nav.navigationBar.bounds.height > 1 {
+            let barBottomInWindow = nav.navigationBar.convert(
+                CGPoint(x: 0, y: nav.navigationBar.bounds.maxY), to: nil).y
+            let viewportTopInWindow = convert(
+                CGPoint(x: bounds.minX, y: bounds.minY), to: nil).y
+            neededTop = max(0, barBottomInWindow - viewportTopInWindow)
         }
-        let neededBottom = max(0, window.safeAreaInsets.bottom - safeAreaInsets.bottom)
+        // `.never` removes UIKit's automatic bottom safe-area inset, so add
+        // the home-indicator clearance explicitly (content still scrolls under it).
+        let neededBottom = max(0, window.safeAreaInsets.bottom)
         let wasAtTop = !hasAlignedInitialOffset || contentOffset.y <= -adjustedContentInset.top + 1.0
         if abs(contentInset.top - neededTop) > 0.5 || abs(contentInset.bottom - neededBottom) > 0.5 {
             contentInset.top = neededTop
@@ -1081,7 +1133,7 @@ private final class MinisPreviewTextView: UITextView {
             verticalScrollIndicatorInsets.bottom = neededBottom
         }
         if wasAtTop, bounds.height > 1 {
-            let targetOffsetY = -adjustedContentInset.top
+            let targetOffsetY = -neededTop
             if abs(contentOffset.y - targetOffsetY) > 0.5 {
                 contentOffset = CGPoint(x: contentOffset.x, y: targetOffsetY)
             }
@@ -1098,7 +1150,11 @@ private struct MinisTextView: UIViewRepresentable {
         textView.isEditable = false
         textView.isSelectable = true
         textView.backgroundColor = .clear
-        textView.contentInsetAdjustmentBehavior = .automatic
+        // Insets are driven explicitly in syncOverlayInsetsIfNeeded() from
+        // the measured navigation bar bottom; automatic adjustment differs
+        // between opaque and transparent (Liquid Glass) bars and left the top
+        // lines underneath the bar in glass mode.
+        textView.contentInsetAdjustmentBehavior = .never
         textView.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .regular)
         textView.textColor = .label
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
@@ -1269,7 +1325,21 @@ struct MinisMarkdownPreviewView: View {
                         FloatingDocumentButton(fileURL: fileURL, form: .markdown, sessionId: sessionId) { dismiss() }
                     }
                     PreviewCopyAllButton(text: isLoading ? "" : markdownContent)
-                    Menu {
+                    DirectGlassToolbarMenu {
+                        [LiquidGlassMenuSection(items: [
+                            LiquidGlassMenuItem(title: AppLocalized("Print"), systemImage: "printer",
+                                                isDisabled: markdownContent.isEmpty, action: {
+                                PrintHelper.printText(markdownContent, jobName: currentURL.lastPathComponent)
+                            }),
+                            LiquidGlassMenuItem(title: AppLocalized("Share"), systemImage: "square.and.arrow.up",
+                                                action: { showShareSheet = true }),
+                            LiquidGlassMenuItem(title: AppLocalized("Read Aloud"), systemImage: "speaker.wave.2",
+                                                isDisabled: markdownContent.isEmpty, action: {
+                                VoiceOutputPlayer.shared.stopAll()
+                                VoiceOutputPlayer.shared.enqueueSegmented(markdownContent, sessionId: VoiceOutputPlayer.manualOwnerId)
+                            })
+                        ])]
+                    } content: {
                         Button {
                             PrintHelper.printText(markdownContent, jobName: currentURL.lastPathComponent)
                         } label: {

@@ -459,13 +459,16 @@ private struct ImportSkillSheet: View {
                 if isImporting {
                     ProgressView("Importing…")
                         .padding()
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
                 }
             }
             .sheet(isPresented: $showFilePicker) {
                 SkillFileDocumentPicker(onImport: importPicked)
             }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
         .settingsSheetForm()
     }
 
@@ -1144,7 +1147,7 @@ private struct SkillFileDetailView: View {
                         .foregroundStyle(.red)
                         .font(.caption)
                         .padding(8)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .padding()
                 }
             }
@@ -1237,6 +1240,9 @@ struct MinisSkillsBrowserView: View {
                 Text(AppLocalized("\"\(coordinator.pendingOverwriteName)\" is already installed. Update to the latest version?"))
             }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
+        #endif
     }
 
     @ViewBuilder

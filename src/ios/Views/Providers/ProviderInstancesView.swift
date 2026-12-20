@@ -178,25 +178,28 @@ struct ProviderInstancesView: View {
                     Image(systemName: "plus")
                 }
             } else if liquidGlassEnabled {
-                Button {
-                    let primary: [LiquidGlassMenuItem] = [
-                        LiquidGlassMenuItem(title: AppLocalized("Add Provider"), systemImage: "plus") {
-                            showAddProvider = true
-                        },
-                        LiquidGlassMenuItem(title: AppLocalized("Import Provider"), systemImage: "square.and.arrow.down") {
-                            showImportFile = true
-                        },
-                    ]
-                    var sections = [LiquidGlassMenuSection(items: primary)]
-                    if #available(iOS 17.0, *), iCloudSyncEnabled {
-                        sections.append(LiquidGlassMenuSection(items: [
-                            LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
-                                Task { await forceSyncProviders() }
-                            }
-                        ]))
+                LiquidGlassAnchorMenuButton(
+                    horizontalAnchor: .trailing,
+                    buildSections: {
+                        let primary: [LiquidGlassMenuItem] = [
+                            LiquidGlassMenuItem(title: AppLocalized("Add Provider"), systemImage: "plus") {
+                                showAddProvider = true
+                            },
+                            LiquidGlassMenuItem(title: AppLocalized("Import Provider"), systemImage: "square.and.arrow.down") {
+                                showImportFile = true
+                            },
+                        ]
+                        var sections = [LiquidGlassMenuSection(items: primary)]
+                        if #available(iOS 17.0, *), iCloudSyncEnabled {
+                            sections.append(LiquidGlassMenuSection(items: [
+                                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
+                                    Task { await forceSyncProviders() }
+                                }
+                            ]))
+                        }
+                        return sections
                     }
-                    LiquidGlassPopoverMenu.present(sections: sections)
-                } label: {
+                ) {
                     Image(systemName: "plus")
                         .font(.system(size: 16, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
@@ -231,6 +234,9 @@ struct ProviderInstancesView: View {
             NavigationStack {
                 AddProviderView()
             }
+            #if os(iOS)
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+            #endif
             .macSheetFrame()
         }
         .fileImporter(isPresented: $showImportFile, allowedContentTypes: [.json]) { result in

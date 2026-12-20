@@ -864,7 +864,7 @@ extension FloatingToolBar {
                 // preview off. Mounted here, not inside ToolPreviewThumbnail,
                 // because that view renders itself again for a sub agent's
                 // inner tool and the menus would nest.
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .contextMenu {
                     // [UI-261025-08] Move to the other side - the same switch
                     // as the drag. Worded and drawn by the physical side it
@@ -1004,6 +1004,39 @@ struct ToolLiveSheet: View {
     var onTakeoverDone: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.chatSessionId) private var sessionId
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+
+    private var usesLegacyGlass: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
+
+    private var usesGlassChrome: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return liquidGlassEnabled
+    }
+
+    /// Concentric inner card corner radius for `12pt` horizontal sheet margins
+    /// (`38 - 12 = 26pt` standard, `36 - 12 = 24pt` compact) when Liquid Glass
+    /// is active; falls back to `10pt` when legacy glass is disabled.
+    private var cardCornerRadius: CGFloat {
+        let _ = compact40ptEnabled
+        return usesGlassChrome ? LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 12) : 10
+    }
+
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
+    }
+
+    private var footerCardCornerRadius: CGFloat {
+        let _ = compact40ptEnabled
+        return usesGlassChrome ? LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 12) : 8
+    }
+
+    private var footerCardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: footerCardCornerRadius, style: .continuous)
+    }
 
     /// [T-sub-agents-resume] True for an agent block whose run the app lost —
     /// the payload still says "running" but no job is alive to back it.
@@ -1020,6 +1053,10 @@ struct ToolLiveSheet: View {
     @State private var showTerminal = false
 
     @State private var navCopyDone = false
+    /// Measured sheet width so `snapshotTextContent` / `fileDiffContent` / `textContent`
+    /// can size `cardMinHeight` without wrapping `ScrollView` in a `GeometryReader`
+    /// (which would clip scroll-under beneath the top feathered nav bar and bottom glass dock).
+    @State private var contentWidth: CGFloat = UIScreen.main.bounds.width
     /// Incremented when the current block publishes changes, forcing SwiftUI to re-render.
     @State private var blockUpdateTick = 0
     /// Unified secondary-sheet state. A single `.sheet(item:)` routes both the
@@ -1133,29 +1170,81 @@ struct ToolLiveSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Top nav bar
-            sheetNavBar
-
-            Divider().foregroundStyle(Color(white: 0.2))
-
-            // Content area — `blockUpdateTick` dependency ensures live refresh
-            let _ = blockUpdateTick
-            liveContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            // Bottom bar: tool info + navigation
-            bottomBar
+        NavigationStack {
+            // `ZStack` keeps a single stable view identity across `liveContent`
+            // branch switches (`shellTool` / `fileWriteTool` / `browserTool` /
+            // `delegateTool` / ...) so iOS 16 `NavigationStack` never tears down
+            // its `.toolbar` registration or `.safeAreaInset` when stepping tools.
+            ZStack {
+                // Content area — `blockUpdateTick` dependency ensures live refresh
+                let _ = blockUpdateTick
+                liveContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                if !usesLegacyGlass {
+                    ChatColors.groupedSheetBg.ignoresSafeArea()
+                }
+            }
+            .background(
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { contentWidth = geo.size.width }
+                        .onChange(of: geo.size.width) { newWidth in
+                            if abs(newWidth - contentWidth) > 0.5 {
+                                contentWidth = newWidth
+                            }
+                        }
+                }
+            )
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomBar
+            }
+            .navigationTitle(Text("Minis Computer"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .modifier(LiquidGlassNavBarIconChrome())
+                    }
+                    .accessibilityLabel(Text("Close", comment: "Close button"))
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 8) {
+                        trailingNavButtons
+                    }
+                }
+            }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         // On iPad `.sheet` is presented as a form sheet that sizes itself to
-        // the content's ideal size. The inner VStack has no intrinsic height
+        // the content's ideal size. The inner content has no intrinsic height
         // (liveContent uses `maxHeight: .infinity`), so without an explicit
         // size the form sheet clamps to a default and clips the nav / bottom
         // bars. Pin the body to the full form sheet bounds so SwiftUI can
         // distribute space between the fixed chrome and the flexible content.
         // On iPhone `.infinity` just fills the sheet detent as before.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(ChatColors.groupedSheetBg)
+        .onChange(of: currentIdx) { _ in
+            navCopyDone = false
+        }
+        .fullScreenCover(isPresented: $showTerminal) {
+            NavigationStack {
+                // Pre-fill the shell command the tool is currently running,
+                // WITHOUT a trailing newline — the user can review/edit and
+                // press Enter themselves (intentional, not auto-run).
+                ISHTerminalView(
+                    sessionId: sessionId,
+                    showCloseButton: true,
+                    initCommand: terminalPrefillCommand
+                )
+            }
+            .preferredColorScheme(.dark)
+        }
         .onAppear {
             startBrowserTimer()
             if isLive && isCurrentShell { resourceMonitor.start() }
@@ -1249,228 +1338,145 @@ struct ToolLiveSheet: View {
         return false
     }
 
-    // MARK: - Top nav bar: X + title + device icon
+    // MARK: - Top nav bar trailing actions (44pt standard / 40pt compact Liquid Glass)
 
-    private var sheetNavBar: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(ChatColors.primaryText)
-                        .frame(width: 32, height: 32)
-                        .background(ChatColors.secondaryBg)
-                        .clipShape(Circle())
-                }
-
-                Spacer()
-
-                // [T-step-timestamp v3 aa8b1128] Sheet nav bar reverted to a
-                // single-line title. The HH:mm:ss · duration line was moved
-                // out to the step pill's trailing column (under the
-                // elapsed-duration "5s" text) so it lives next to where the
-                // user is already scanning timing info.
-                Text("Minis Computer")
-                    .font(.system(size: 15, weight: .semibold))
-
-                Spacer()
-
-                if isLive, onBrowserTakeover != nil, case .browserTool = block.kind {
-                    Button {
-                        onBrowserTakeover?()
-                        activeSheet = .takeoverBrowser
-                    } label: {
-                        ZStack {
-                            Image(systemName: "hand.point.up.left")
-                                .font(.system(size: 13, weight: .semibold))
-                                .offset(x: -2, y: -1)
-                            Image(systemName: "globe")
-                                .font(.system(size: 8, weight: .bold))
-                                .offset(x: 5, y: 5)
-                        }
-                        .foregroundStyle(ChatColors.primaryText)
-                        .frame(width: 32, height: 32)
-                        .background(ChatColors.secondaryBg)
-                        .clipShape(Circle())
-                    }
-                } else if case .browserTool = block.kind, browserPool != nil {
-                    Button { activeSheet = .takeoverBrowser } label: {
-                        toolIcon
-                            .font(.system(size: 14))
-                            .foregroundStyle(ChatColors.primaryText)
-                            .frame(width: 32, height: 32)
-                            .background(ChatColors.secondaryBg)
-                            .clipShape(Circle())
-                    }
-                } else if case .fileWriteTool = block.kind {
-                    Button {
-                        let text = block.streamingFileContent
-                            ?? extractWriteContent()
-                            ?? block.content
-                        UIPasteboard.general.string = text
-                        navCopyDone = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { navCopyDone = false }
-                    } label: {
-                        Image(systemName: navCopyDone ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 14))
-                            .foregroundStyle(navCopyDone ? ChatColors.success : ChatColors.primaryText)
-                            .frame(width: 32, height: 32)
-                            .background(ChatColors.secondaryBg)
-                            .clipShape(Circle())
-                    }
-                } else if case .fileReadTool = block.kind {
-                    Button {
-                        UIPasteboard.general.string = block.content
-                        navCopyDone = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { navCopyDone = false }
-                    } label: {
-                        Image(systemName: navCopyDone ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 14))
-                            .foregroundStyle(navCopyDone ? ChatColors.success : ChatColors.primaryText)
-                            .frame(width: 32, height: 32)
-                            .background(ChatColors.secondaryBg)
-                            .clipShape(Circle())
-                    }
-                } else if case .fileEditTool = block.kind {
-                    Button {
-                        let editStrings = extractEditStrings()
-                        let text = editStrings.map { "OLD:\n\($0.oldString)\n\nNEW:\n\($0.newString)" } ?? block.content
-                        UIPasteboard.general.string = text
-                        navCopyDone = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { navCopyDone = false }
-                    } label: {
-                        Image(systemName: navCopyDone ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 14))
-                            .foregroundStyle(navCopyDone ? ChatColors.success : ChatColors.primaryText)
-                            .frame(width: 32, height: 32)
-                            .background(ChatColors.secondaryBg)
-                            .clipShape(Circle())
-                    }
-                } else if case .readImageTool = block.kind {
-                    Button {
-                        if let path = block.imageFilePath, let img = UIImage(contentsOfFile: path) {
-                            UIPasteboard.general.image = img
-                        }
-                        navCopyDone = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { navCopyDone = false }
-                    } label: {
-                        Image(systemName: navCopyDone ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 14))
-                            .foregroundStyle(navCopyDone ? ChatColors.success : ChatColors.primaryText)
-                            .frame(width: 32, height: 32)
-                            .background(ChatColors.secondaryBg)
-                            .clipShape(Circle())
-                    }
-                } else if case .memoryTool = block.kind {
-                    Button {
-                        let text = memoryWriteContentFromArgs() ?? block.content
-                        UIPasteboard.general.string = text
-                        navCopyDone = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { navCopyDone = false }
-                    } label: {
-                        Image(systemName: navCopyDone ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 14))
-                            .foregroundStyle(navCopyDone ? ChatColors.success : ChatColors.primaryText)
-                            .frame(width: 32, height: 32)
-                            .background(ChatColors.secondaryBg)
-                            .clipShape(Circle())
-                    }
-                } else if case .delegateTool = block.kind {
-                    // [T-sub-agents-resume] Only for a run the app lost when it
-                    // was killed. A finished / cancelled / timed-out agent is
-                    // not offered this: those ended by decision, and a button
-                    // inviting the user around that decision would be wrong.
-                    if isInterruptedAgent(block) {
-                        Button {
-                            let childId = block.helperChildSessionId
-                                ?? (AIChatViewModel.parseDelegateResult(block.content)?["child_session_id"] as? String)
-                            guard let childId, let sid = sessionId,
-                                  let parent = ViewModelCache.shared.get(for: sid) else { return }
-                            AppLogger(category: "ToolLiveSheet").info("[agent] resume tapped child=\(childId.prefix(8))")
-                            dismiss()
-                            Task { @MainActor in
-                                if let why = await parent.resumeInterruptedHelper(childSessionId: childId) {
-                                    AppLogger(category: "ToolLiveSheet").warning("[agent] resume refused — \(why)")
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(HelperAccent.color)
-                                .frame(width: 32, height: 32)
-                                .background(ChatColors.secondaryBg)
-                                .clipShape(Circle())
-                        }
-                        .accessibilityLabel(Text("Resume sub agent", comment: "VoiceOver label for the button that restarts an interrupted sub agent"))
-                    }
-                    // [T-agent-detail-buttons] An agent block has no shell
-                    // command to prefill; its top-right action is the child's
-                    // live conversation, behind a chat-bubble glyph.
-                    Button {
-                        // [T-subagent-link-survives-reload] Last resort: the live
-                        // job that this block started, by tool_use id.
-                        let childId = block.helperChildSessionId
-                            ?? (AIChatViewModel.parseDelegateResult(block.content)?["child_session_id"] as? String)
-                            ?? block.toolUseId.flatMap { AgentJobRegistry.shared.childSessionId(forToolUseId: $0) }
-                        AppLogger(category: "ToolLiveSheet").info("[agent] transcript button tapped child=\(childId?.prefix(8) ?? "nil") linked=\(block.helperChildSessionId != nil) tool=\(block.toolUseId?.prefix(12) ?? "nil")")
-                        guard let childId else {
-                            AppLogger(category: "ToolLiveSheet").warning("[agent] transcript button: no child session for tool=\(block.toolUseId?.prefix(12) ?? "nil") — nothing to open")
-                            return
-                        }
-                        // [T-agent-transcript-halfsheet] Stack the transcript ON
-                        // TOP of this tool sheet, so closing it returns here.
-                        //
-                        // This used to dismiss this sheet and have the chat page
-                        // present a full-screen cover, which is exactly what
-                        // users hit: going "back" landed on the chat, not on the
-                        // tool sheet they had opened it from.
-                        //
-                        // The earlier nested attempt failed because the cover was
-                        // attached to a view inside the per-block content, which
-                        // is torn down whenever a running agent's block
-                        // re-renders. `activeSheet` is ToolLiveSheet's own
-                        // root-level @State and its `.sheet(item:)` sits on the
-                        // root of the body, so a block re-render cannot reach it.
-                        let title = block.toolSummary ?? block.toolDescription
-                        activeSheet = .agentTranscript(HelperSheetTarget(id: childId, title: title))
-                    } label: {
-                        Image(systemName: "text.bubble")
-                            .font(.system(size: 14))
-                            .foregroundStyle(ChatColors.primaryText)
-                            .frame(width: 32, height: 32)
-                            .background(ChatColors.secondaryBg)
-                            .clipShape(Circle())
-                    }
-                    .accessibilityLabel(AppLocalized("Open live agent conversation"))
-                    .accessibilityIdentifier("agentTranscriptButton")
-                } else {
-                    Button { showTerminal = true } label: {
-                        toolIcon
-                            .font(.system(size: 14))
-                            .foregroundStyle(ChatColors.primaryText)
-                            .frame(width: 32, height: 32)
-                            .background(ChatColors.secondaryBg)
-                            .clipShape(Circle())
-                    }
-                }
-            }
-
+    @ViewBuilder
+    private func navCopyButton(_ copyAction: @escaping () -> Void) -> some View {
+        Button {
+            copyAction()
+            navCopyDone = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { navCopyDone = false }
+        } label: {
+            Image(systemName: navCopyDone ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 15, weight: navCopyDone ? .semibold : .medium))
+                .foregroundStyle(navCopyDone ? ChatColors.success : ChatColors.primaryText)
+                .modifier(LiquidGlassNavBarIconChrome(foregroundTint: navCopyDone ? ChatColors.success : nil))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(ChatColors.sheetBg)
-        .fullScreenCover(isPresented: $showTerminal) {
-            NavigationStack {
-                // Pre-fill the shell command the tool is currently running,
-                // WITHOUT a trailing newline — the user can review/edit and
-                // press Enter themselves (intentional, not auto-run).
-                ISHTerminalView(
-                    sessionId: sessionId,
-                    showCloseButton: true,
-                    initCommand: terminalPrefillCommand
-                )
+    }
+
+    @ViewBuilder
+    private var trailingNavButtons: some View {
+        if isLive, onBrowserTakeover != nil, case .browserTool = block.kind {
+            Button {
+                onBrowserTakeover?()
+                activeSheet = .takeoverBrowser
+            } label: {
+                ZStack {
+                    Image(systemName: "hand.point.up.left")
+                        .font(.system(size: 14, weight: .semibold))
+                        .offset(x: -2, y: -1)
+                    Image(systemName: "globe")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .offset(x: 5.5, y: 5.5)
+                }
+                .modifier(LiquidGlassNavBarIconChrome())
             }
-            .preferredColorScheme(.dark)
+        } else if case .browserTool = block.kind, browserPool != nil {
+            Button { activeSheet = .takeoverBrowser } label: {
+                toolIcon
+                    .font(.system(size: 15, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
+            }
+        } else if case .fileWriteTool = block.kind {
+            navCopyButton {
+                let text = block.streamingFileContent
+                    ?? extractWriteContent()
+                    ?? block.content
+                UIPasteboard.general.string = text
+            }
+        } else if case .fileReadTool = block.kind {
+            navCopyButton {
+                UIPasteboard.general.string = block.content
+            }
+        } else if case .fileEditTool = block.kind {
+            navCopyButton {
+                let editStrings = extractEditStrings()
+                let text = editStrings.map { "OLD:\n\($0.oldString)\n\nNEW:\n\($0.newString)" } ?? block.content
+                UIPasteboard.general.string = text
+            }
+        } else if case .readImageTool = block.kind {
+            navCopyButton {
+                if let path = block.imageFilePath, let img = UIImage(contentsOfFile: path) {
+                    UIPasteboard.general.image = img
+                }
+            }
+        } else if case .memoryTool = block.kind {
+            navCopyButton {
+                let text = memoryWriteContentFromArgs() ?? block.content
+                UIPasteboard.general.string = text
+            }
+        } else if case .delegateTool = block.kind {
+            // [T-sub-agents-resume] Only for a run the app lost when it
+            // was killed. A finished / cancelled / timed-out agent is
+            // not offered this: those ended by decision, and a button
+            // inviting the user around that decision would be wrong.
+            if isInterruptedAgent(block) {
+                Button {
+                    let childId = block.helperChildSessionId
+                        ?? (AIChatViewModel.parseDelegateResult(block.content)?["child_session_id"] as? String)
+                    guard let childId, let sid = sessionId,
+                          let parent = ViewModelCache.shared.get(for: sid) else { return }
+                    AppLogger(category: "ToolLiveSheet").info("[agent] resume tapped child=\(childId.prefix(8))")
+                    dismiss()
+                    Task { @MainActor in
+                        if let why = await parent.resumeInterruptedHelper(childSessionId: childId) {
+                            AppLogger(category: "ToolLiveSheet").warning("[agent] resume refused — \(why)")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(HelperAccent.color)
+                        .modifier(LiquidGlassNavBarIconChrome(
+                            foregroundTint: HelperAccent.color,
+                            alignsToNavSlotEdge: false
+                        ))
+                }
+                .accessibilityLabel(Text("Resume sub agent", comment: "VoiceOver label for the button that restarts an interrupted sub agent"))
+            }
+            // [T-agent-detail-buttons] An agent block has no shell
+            // command to prefill; its top-right action is the child's
+            // live conversation, behind a chat-bubble glyph.
+            Button {
+                // [T-subagent-link-survives-reload] Last resort: the live
+                // job that this block started, by tool_use id.
+                let childId = block.helperChildSessionId
+                    ?? (AIChatViewModel.parseDelegateResult(block.content)?["child_session_id"] as? String)
+                    ?? block.toolUseId.flatMap { AgentJobRegistry.shared.childSessionId(forToolUseId: $0) }
+                AppLogger(category: "ToolLiveSheet").info("[agent] transcript button tapped child=\(childId?.prefix(8) ?? "nil") linked=\(block.helperChildSessionId != nil) tool=\(block.toolUseId?.prefix(12) ?? "nil")")
+                guard let childId else {
+                    AppLogger(category: "ToolLiveSheet").warning("[agent] transcript button: no child session for tool=\(block.toolUseId?.prefix(12) ?? "nil") — nothing to open")
+                    return
+                }
+                // [T-agent-transcript-halfsheet] Stack the transcript ON
+                // TOP of this tool sheet, so closing it returns here.
+                //
+                // This used to dismiss this sheet and have the chat page
+                // present a full-screen cover, which is exactly what
+                // users hit: going "back" landed on the chat, not on the
+                // tool sheet they had opened it from.
+                //
+                // The earlier nested attempt failed because the cover was
+                // attached to a view inside the per-block content, which
+                // is torn down whenever a running agent's block
+                // re-renders. `activeSheet` is ToolLiveSheet's own
+                // root-level @State and its `.sheet(item:)` sits on the
+                // root of the body, so a block re-render cannot reach it.
+                let title = block.toolSummary ?? block.toolDescription
+                activeSheet = .agentTranscript(HelperSheetTarget(id: childId, title: title))
+            } label: {
+                Image(systemName: "text.bubble")
+                    .font(.system(size: 15, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
+            }
+            .accessibilityLabel(AppLocalized("Open live agent conversation"))
+            .accessibilityIdentifier("agentTranscriptButton")
+        } else {
+            Button { showTerminal = true } label: {
+                toolIcon
+                    .font(.system(size: 15, weight: .medium))
+                    .modifier(LiquidGlassNavBarIconChrome())
+            }
         }
     }
 
@@ -1543,7 +1549,7 @@ struct ToolLiveSheet: View {
             Image("ThinkingIcon")
                 .resizable()
                 .scaledToFit()
-                .frame(width: 16, height: 16)
+                .frame(width: 18, height: 18)
         }
     }
 
@@ -1707,8 +1713,8 @@ struct ToolLiveSheet: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10)
+                    .clipShape(cardShape)
+                    .overlay(cardShape
                         .stroke(ChatColors.divider.opacity(0.5), lineWidth: 0.5))
                     .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                     .contextMenu {
@@ -1755,8 +1761,8 @@ struct ToolLiveSheet: View {
                             .padding(.vertical, 14)
                         }
                         .background(ChatColors.toolCardBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                        .clipShape(cardShape)
+                        .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                         .padding(.horizontal, 12)
                     }
             }
@@ -1834,8 +1840,8 @@ struct ToolLiveSheet: View {
                         .padding(.vertical, 14)
                     }
                     .background(ChatColors.toolCardBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                    .clipShape(cardShape)
+                    .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                 }
             }
@@ -1845,84 +1851,81 @@ struct ToolLiveSheet: View {
 
     /// Zoomable image: fits width, supports pinch-to-zoom and drag.
     private func zoomableImage(_ img: UIImage) -> some View {
-        ZoomableImageView(image: img)
+        ZoomableImageView(image: img, cornerRadius: cardCornerRadius)
     }
 
     /// Rendered snapshot text (last N lines of tool output).
+    @ViewBuilder
     private func snapshotTextContent(_ text: String) -> some View {
-        GeometryReader { geo in
-            let cardWidth = geo.size.width - 24 // 12pt horizontal padding each side
-            let cardMinHeight = cardWidth * 3.0 / 4.0
-            Group {
-                if case .shellTool(let cmd) = block.kind {
-                    // Shell: command header + chunked output. Chunking avoids the
-                    // SwiftUI `Text` soft-truncation ceiling on long output.
-                    let cmdPrefix = "$ \(cmd)\n"
-                    let output = text.hasPrefix(cmdPrefix) ? String(text.dropFirst(cmdPrefix.count)) : text
-                    let chunks = Self.chunkedLines(output.isEmpty ? " " : output)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("$ \(cmd)")
-                                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 14)
-                                .padding(.top, 14)
+        let cardWidth = max(0, contentWidth - 24) // 12pt horizontal padding each side
+        let cardMinHeight = cardWidth * 3.0 / 4.0
+        if case .shellTool(let cmd) = block.kind {
+            // Shell: command header + chunked output. Chunking avoids the
+            // SwiftUI `Text` soft-truncation ceiling on long output.
+            let cmdPrefix = "$ \(cmd)\n"
+            let output = text.hasPrefix(cmdPrefix) ? String(text.dropFirst(cmdPrefix.count)) : text
+            let chunks = Self.chunkedLines(output.isEmpty ? " " : output)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("$ \(cmd)")
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 14)
 
-                            LazyRevealChunks(chunks: chunks, resetKey: block.id) { text in
-                                Text(attributedShellLine(text))
-                                    .font(.system(size: 13, design: .monospaced))
-                                    .foregroundColor(accentColor)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 14)
-                            }
-                        }
-                        .textSelection(.enabled)
-                        .padding(.bottom, 14)
-                        .frame(maxWidth: .infinity, minHeight: cardMinHeight, alignment: .topLeading)
-                        .background(Color.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
-                        .padding(.horizontal, 12)
-                        .padding(.top, 12)
-                        .padding(.bottom, 16)
-                    }
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if !contentHeader.isEmpty {
-                                Text(contentHeader)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(ChatColors.secondaryText)
-                                    .padding(.horizontal, 16)
-                                    .padding(.top, 16)
-                                    .padding(.bottom, 8)
-                                    .frame(maxWidth: .infinity, alignment: .center)
-                            }
-
-                            // [T-ios-tool-sheet-watchdog] Chunked + windowed:
-                            // this generic snapshot path is where any tool
-                            // without a dedicated renderer lands, so a 50KB
-                            // subagent result used to be one giant Text.
-                            VStack(alignment: .leading, spacing: 0) {
-                                LazyRevealChunks(chunks: Self.chunkedLines(text.isEmpty ? " " : text), resetKey: block.id) { t in
-                                    Text(t)
-                                        .font(.system(size: 13, design: .monospaced))
-                                        .foregroundStyle(accentColor)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, 14)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: cardMinHeight, alignment: .topLeading)
-                            .textSelection(.enabled)
-                            .padding(.vertical, 14)
-                            .background(Color(white: 0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .padding(.horizontal, 12)
-                        }
-                        .padding(.bottom, 16)
+                    LazyRevealChunks(chunks: chunks, resetKey: block.id) { text in
+                        Text(attributedShellLine(text))
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundColor(accentColor)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
                     }
                 }
+                .textSelection(.enabled)
+                .padding(.bottom, 14)
+                .frame(maxWidth: .infinity, minHeight: cardMinHeight, alignment: .topLeading)
+                .background(Color.black)
+                .clipShape(cardShape)
+                .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
+            }
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !contentHeader.isEmpty {
+                        Text(contentHeader)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(ChatColors.secondaryText)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 16)
+                            .padding(.bottom, 8)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+
+                    // [T-ios-tool-sheet-watchdog] Chunked + windowed:
+                    // this generic snapshot path is where any tool
+                    // without a dedicated renderer lands, so a 50KB
+                    // subagent result used to be one giant Text.
+                    VStack(alignment: .leading, spacing: 0) {
+                        LazyRevealChunks(chunks: Self.chunkedLines(text.isEmpty ? " " : text), resetKey: block.id) { t in
+                            Text(t)
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(accentColor)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 14)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: cardMinHeight, alignment: .topLeading)
+                    .textSelection(.enabled)
+                    .padding(.vertical, 14)
+                    .background(Color(white: 0.12))
+                    .clipShape(cardShape)
+                    .padding(.horizontal, 12)
+                }
+                .padding(.bottom, 16)
             }
         }
     }
@@ -2002,137 +2005,135 @@ struct ToolLiveSheet: View {
 
         return Group {
             if hasEditData {
-                GeometryReader { geo in
-                    let cardWidth = geo.size.width - 24 // 12pt horizontal padding each side
-                    let cardMinHeight = cardWidth * 3.0 / 4.0
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            // Diff card
-                            VStack(spacing: 0) {
-                            // Title bar — filename + byte size only
-                            HStack(spacing: 6) {
-                                Image(systemName: "square.and.pencil")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(ChatColors.warning)
-                                Text(fileName)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(ChatColors.primaryText)
-                                    .lineLimit(1)
-                                Text("(\(sizeLabel))")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(isStreaming ? ChatColors.warning.opacity(0.8) : ChatColors.tertiaryText)
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(ChatColors.toolCardHeaderBg)
+                let cardWidth = max(0, contentWidth - 24) // 12pt horizontal padding each side
+                let cardMinHeight = cardWidth * 3.0 / 4.0
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        // Diff card
+                        VStack(spacing: 0) {
+                        // Title bar — filename + byte size only
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 12))
+                                .foregroundStyle(ChatColors.warning)
+                            Text(fileName)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(ChatColors.primaryText)
+                                .lineLimit(1)
+                            Text("(\(sizeLabel))")
+                                .font(.system(size: 11))
+                                .foregroundStyle(isStreaming ? ChatColors.warning.opacity(0.8) : ChatColors.tertiaryText)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(ChatColors.toolCardHeaderBg)
 
+                        Divider()
+
+                        // Diff body — lines are flush against each other
+                        // and against the title divider so the red/green
+                        // bands read as a continuous ribbon. `spacing: 0`
+                        // on the outer VStack drops the SwiftUI default
+                        // line spacing; the per-line backgrounds own all
+                        // the visible padding.
+                        VStack(alignment: .leading, spacing: 0) {
+                            // Removed lines (red)
+                            if !oldText.isEmpty {
+                                let oldChunks = Self.chunkedDiffLines(oldText, prefix: "- ")
+                                LazyRevealChunks(chunks: oldChunks, resetKey: block.id) { text in
+                                    Text(text)
+                                        .font(.system(size: 13, design: .monospaced))
+                                        .foregroundStyle(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.4, blue: 0.4, alpha: 1) : UIColor(red: 0.8, green: 0.1, blue: 0.1, alpha: 1) }))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 2)
+                                        .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.3, green: 0.08, blue: 0.08, alpha: 1) : UIColor(red: 1, green: 0.9, blue: 0.9, alpha: 1) }))
+                                }
+                            }
+                            // Added lines (green)
+                            if !newText.isEmpty {
+                                let newChunks = Self.chunkedDiffLines(newText, prefix: "+ ")
+                                LazyRevealChunks(chunks: newChunks, resetKey: block.id) { text in
+                                    Text(text)
+                                        .font(.system(size: 13, design: .monospaced))
+                                        .foregroundStyle(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.4, green: 1, blue: 0.4, alpha: 1) : UIColor(red: 0.1, green: 0.6, blue: 0.1, alpha: 1) }))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 2)
+                                        .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.08, green: 0.2, blue: 0.08, alpha: 1) : UIColor(red: 0.9, green: 1, blue: 0.9, alpha: 1) }))
+                                }
+                            }
+                        }
+                        .textSelection(.enabled)
+
+                        // Result info section (inside the card, separated by divider).
+                        // Spacer pushes the footer to the bottom of the card when
+                        // the diff body is shorter than cardMinHeight. Keep both the
+                        // Spacer and the Divider inside `if !isStreaming` so the
+                        // streaming layout (no footer) is unchanged.
+                        if !isStreaming {
+                            Spacer(minLength: 0)
                             Divider()
 
-                            // Diff body — lines are flush against each other
-                            // and against the title divider so the red/green
-                            // bands read as a continuous ribbon. `spacing: 0`
-                            // on the outer VStack drops the SwiftUI default
-                            // line spacing; the per-line backgrounds own all
-                            // the visible padding.
-                            VStack(alignment: .leading, spacing: 0) {
-                                // Removed lines (red)
-                                if !oldText.isEmpty {
-                                    let oldChunks = Self.chunkedDiffLines(oldText, prefix: "- ")
-                                    LazyRevealChunks(chunks: oldChunks, resetKey: block.id) { text in
-                                        Text(text)
-                                            .font(.system(size: 13, design: .monospaced))
-                                            .foregroundStyle(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.4, blue: 0.4, alpha: 1) : UIColor(red: 0.8, green: 0.1, blue: 0.1, alpha: 1) }))
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .padding(.horizontal, 14)
-                                            .padding(.vertical, 2)
-                                            .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.3, green: 0.08, blue: 0.08, alpha: 1) : UIColor(red: 1, green: 0.9, blue: 0.9, alpha: 1) }))
-                                    }
+                            // Status-aware footer: success → "Edited <path> (1 replacement, …)";
+                            // failed → "Failed to edit <path>" + full error message from
+                            // toolResult (e.g. "old_string not found … First 20 lines: …");
+                            // cancelled → "Cancelled".
+                            let (label, labelColor): (String, Color) = {
+                                switch block.toolStatus {
+                                case .failed:    return (AppLocalized("Failed to edit"), ChatColors.danger)
+                                case .cancelled: return (AppLocalized("Cancelled"),     ChatColors.warning)
+                                default:         return (AppLocalized("Edited"),        ChatColors.primaryText)
                                 }
-                                // Added lines (green)
-                                if !newText.isEmpty {
-                                    let newChunks = Self.chunkedDiffLines(newText, prefix: "+ ")
-                                    LazyRevealChunks(chunks: newChunks, resetKey: block.id) { text in
-                                        Text(text)
-                                            .font(.system(size: 13, design: .monospaced))
-                                            .foregroundStyle(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.4, green: 1, blue: 0.4, alpha: 1) : UIColor(red: 0.1, green: 0.6, blue: 0.1, alpha: 1) }))
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .padding(.horizontal, 14)
-                                            .padding(.vertical, 2)
-                                            .background(Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.08, green: 0.2, blue: 0.08, alpha: 1) : UIColor(red: 0.9, green: 1, blue: 0.9, alpha: 1) }))
-                                    }
+                            }()
+                            let isFailure: Bool = {
+                                if case .failed = block.toolStatus { return true }
+                                if case .cancelled = block.toolStatus { return true }
+                                return false
+                            }()
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 4) {
+                                    Text(label)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(labelColor)
+                                    Text(filePath)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundStyle(ChatColors.secondaryText)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer()
+                                }
+                                if isFailure, let errText = toolResult, !errText.isEmpty {
+                                    // Show the model-visible error text so the user
+                                    // sees the same explanation the agent is acting on.
+                                    // Trim leading "Error: " prefix to avoid the redundant
+                                    // "Failed to edit … Error: …" stacking, and cap at 6
+                                    // lines to keep the card height bounded.
+                                    Text(Self.trimmedErrorMessage(errText))
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundStyle(ChatColors.secondaryText)
+                                        .lineLimit(6)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .textSelection(.enabled)
+                                } else if let detail = resultDetail {
+                                    Text(detail)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(ChatColors.tertiaryText)
                                 }
                             }
-                            .textSelection(.enabled)
-
-                            // Result info section (inside the card, separated by divider).
-                            // Spacer pushes the footer to the bottom of the card when
-                            // the diff body is shorter than cardMinHeight. Keep both the
-                            // Spacer and the Divider inside `if !isStreaming` so the
-                            // streaming layout (no footer) is unchanged.
-                            if !isStreaming {
-                                Spacer(minLength: 0)
-                                Divider()
-
-                                // Status-aware footer: success → "Edited <path> (1 replacement, …)";
-                                // failed → "Failed to edit <path>" + full error message from
-                                // toolResult (e.g. "old_string not found … First 20 lines: …");
-                                // cancelled → "Cancelled".
-                                let (label, labelColor): (String, Color) = {
-                                    switch block.toolStatus {
-                                    case .failed:    return (AppLocalized("Failed to edit"), ChatColors.danger)
-                                    case .cancelled: return (AppLocalized("Cancelled"),     ChatColors.warning)
-                                    default:         return (AppLocalized("Edited"),        ChatColors.primaryText)
-                                    }
-                                }()
-                                let isFailure: Bool = {
-                                    if case .failed = block.toolStatus { return true }
-                                    if case .cancelled = block.toolStatus { return true }
-                                    return false
-                                }()
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 4) {
-                                        Text(label)
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(labelColor)
-                                        Text(filePath)
-                                            .font(.system(size: 12, design: .monospaced))
-                                            .foregroundStyle(ChatColors.secondaryText)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                        Spacer()
-                                    }
-                                    if isFailure, let errText = toolResult, !errText.isEmpty {
-                                        // Show the model-visible error text so the user
-                                        // sees the same explanation the agent is acting on.
-                                        // Trim leading "Error: " prefix to avoid the redundant
-                                        // "Failed to edit … Error: …" stacking, and cap at 6
-                                        // lines to keep the card height bounded.
-                                        Text(Self.trimmedErrorMessage(errText))
-                                            .font(.system(size: 12, design: .monospaced))
-                                            .foregroundStyle(ChatColors.secondaryText)
-                                            .lineLimit(6)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .textSelection(.enabled)
-                                    } else if let detail = resultDetail {
-                                        Text(detail)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(ChatColors.tertiaryText)
-                                    }
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
                         }
-                            .frame(maxWidth: .infinity, minHeight: cardMinHeight, maxHeight: .infinity, alignment: .topLeading)
-                            .background(ChatColors.toolCardBg)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
-                            .padding(.horizontal, 12)
-                            .padding(.top, 12)
-                        }
-                        .padding(.bottom, 16)
                     }
+                        .frame(maxWidth: .infinity, minHeight: cardMinHeight, maxHeight: .infinity, alignment: .topLeading)
+                        .background(ChatColors.toolCardBg)
+                        .clipShape(cardShape)
+                        .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                        .padding(.horizontal, 12)
+                        .padding(.top, 12)
+                    }
+                    .padding(.bottom, 16)
                 }
             } else {
                 fileEditorContent(block.content)
@@ -2222,7 +2223,7 @@ struct ToolLiveSheet: View {
                     .font(.system(size: 11))
                     .foregroundStyle(ChatColors.tertiaryText)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, usesGlassChrome ? 14 : 12)
             .padding(.vertical, 10)
             .background(ChatColors.toolCardHeaderBg)
 
@@ -2243,8 +2244,8 @@ struct ToolLiveSheet: View {
             .padding(.vertical, 12)
         }
         .background(ChatColors.toolCardBg)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+        .clipShape(cardShape)
+        .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
         .padding(.horizontal, 12)
     }
 
@@ -2303,8 +2304,8 @@ struct ToolLiveSheet: View {
                     .padding(.vertical, 14)
                 }
                 .background(ChatColors.toolCardBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                .clipShape(cardShape)
+                .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
             }
@@ -2363,8 +2364,8 @@ struct ToolLiveSheet: View {
                         .textSelection(.enabled)
                 }
                 .background(ChatColors.toolCardBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                .clipShape(cardShape)
+                .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
 
@@ -2380,11 +2381,11 @@ struct ToolLiveSheet: View {
                             .truncationMode(.middle)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, usesGlassChrome ? 14 : 12)
                     .padding(.vertical, 10)
                     .background(ChatColors.toolCardSubtleBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                    .clipShape(footerCardShape)
+                    .overlay(footerCardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
                 }
@@ -2459,8 +2460,8 @@ struct ToolLiveSheet: View {
                     .padding(.vertical, 14)
                 }
                 .background(ChatColors.toolCardBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                .clipShape(cardShape)
+                .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
 
@@ -2486,11 +2487,11 @@ struct ToolLiveSheet: View {
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(ChatColors.tertiaryText)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, usesGlassChrome ? 14 : 12)
                     .padding(.vertical, 10)
                     .background(ChatColors.toolCardSubtleBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                    .clipShape(footerCardShape)
+                    .overlay(footerCardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
                 }
@@ -2611,10 +2612,9 @@ struct ToolLiveSheet: View {
     }
 
     private var textContent: some View {
-        GeometryReader { geo in
-            let cardWidth = geo.size.width - 24 // 12pt horizontal padding each side
-            let cardMinHeight = cardWidth * 3.0 / 4.0
-            ScrollViewReader { proxy in
+        let cardWidth = max(0, contentWidth - 24) // 12pt horizontal padding each side
+        let cardMinHeight = cardWidth * 3.0 / 4.0
+        return ScrollViewReader { proxy in
             ScrollView {
                 if case .shellTool(let cmd) = block.kind {
                     // Shell: command header + chunked output (cap at 500 lines while streaming)
@@ -2675,8 +2675,8 @@ struct ToolLiveSheet: View {
                             .background(Color(white: 0.08))
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+                    .clipShape(cardShape)
+                    .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
                     .padding(.horizontal, 12)
                     .padding(.top, 12)
                     .padding(.bottom, 16)
@@ -2717,7 +2717,7 @@ struct ToolLiveSheet: View {
                         .padding(.vertical, 14)
                         .frame(maxWidth: .infinity, minHeight: cardMinHeight, alignment: .topLeading)
                         .background(Color(white: 0.12))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .clipShape(cardShape)
                         .padding(.horizontal, 12)
                     }
                     .padding(.bottom, 16)
@@ -2735,7 +2735,6 @@ struct ToolLiveSheet: View {
                 let chunks = Self.chunkedLines(block.content.isEmpty ? " " : block.content)
                 revealedForBlockId = block.id
                 revealedChunkCount = Self.initialRevealCount(chunks)
-            }
             }
         }
     }
@@ -2786,8 +2785,8 @@ struct ToolLiveSheet: View {
                             .resizable()
                             .scaledToFit()
                             .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10)
+                            .clipShape(cardShape)
+                            .overlay(cardShape
                                 .stroke(ChatColors.divider.opacity(0.5), lineWidth: 0.5))
                             .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                             .contextMenu {
@@ -2848,93 +2847,184 @@ struct ToolLiveSheet: View {
 
     // MARK: - Bottom bar: tool status + navigation
 
-    private var bottomBar: some View {
-        VStack(spacing: 0) {
-            Divider()
-
-            // Tool info row
-            HStack(spacing: 8) {
-                statusIcon
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(toolTitle)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(ChatColors.primaryText)
-                        .lineLimit(1)
-                    Text(toolSubtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(ChatColors.secondaryText)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                Spacer()
-                // [T-step-timestamp v3-fix aa8b1128] Trailing column in the
-                // detail-view bottom bar: duration on top, the step's
-                // HH:mm:ss start time on a smaller / lighter line right
-                // beneath it. This is where the user goes to inspect a
-                // single step, so the timestamp lives here instead of on
-                // every pill in the message list.
-                let dur = block.toolDuration ?? currentSnapshot?.snapshot.duration
-                if dur != nil || block.toolStartTime != nil {
-                    VStack(alignment: .trailing, spacing: 1) {
-                        if let dur {
-                            Text(Self.formatDuration(dur))
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(ChatColors.tertiaryText)
-                        }
-                        if let started = block.toolStartTime {
-                            Text(MinisStepTimestampFormatter.string(from: started))
-                                .font(.system(size: 9, design: .monospaced))
-                                .foregroundStyle(ChatColors.tertiaryText.opacity(0.75))
-                        }
+    private var toolInfoRow: some View {
+        HStack(spacing: 8) {
+            statusIcon
+            VStack(alignment: .leading, spacing: 1) {
+                Text(toolTitle)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ChatColors.primaryText)
+                    .lineLimit(1)
+                Text(toolSubtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(ChatColors.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer()
+            // [T-step-timestamp v3-fix aa8b1128] Trailing column in the
+            // detail-view bottom bar: duration on top, the step's
+            // HH:mm:ss start time on a smaller / lighter line right
+            // beneath it. This is where the user goes to inspect a
+            // single step, so the timestamp lives here instead of on
+            // every pill in the message list.
+            let dur = block.toolDuration ?? currentSnapshot?.snapshot.duration
+            if dur != nil || block.toolStartTime != nil {
+                VStack(alignment: .trailing, spacing: 1) {
+                    if let dur {
+                        Text(Self.formatDuration(dur))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(ChatColors.tertiaryText)
+                    }
+                    if let started = block.toolStartTime {
+                        Text(MinisStepTimestampFormatter.string(from: started))
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(ChatColors.tertiaryText.opacity(0.75))
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-
-            // Navigation row: |< ... Live ... >|
-            HStack {
-                Button {
-                    if currentIdx > 0 { withAnimation { currentIdx -= 1 } }
-                } label: {
-                    Image(systemName: "backward.end.fill")
-                        .font(.system(size: 18))
-                        .foregroundStyle(currentIdx > 0 ? ChatColors.primaryText : ChatColors.tertiaryText)
-                }
-                .disabled(currentIdx <= 0)
-
-                Spacer()
-
-                if isLive {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(ChatColors.success)
-                            .frame(width: 7, height: 7)
-                        Text("Live")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(ChatColors.primaryText)
-                    }
-                } else {
-                    Text("\(currentIdx + 1) / \(toolBlocks.count)")
-                        .font(.system(size: 13, weight: .medium, design: .monospaced))
-                        .foregroundStyle(ChatColors.secondaryText)
-                }
-
-                Spacer()
-
-                Button {
-                    if currentIdx < toolBlocks.count - 1 { withAnimation { currentIdx += 1 } }
-                } label: {
-                    Image(systemName: "forward.end.fill")
-                        .font(.system(size: 18))
-                        .foregroundStyle(currentIdx < toolBlocks.count - 1 ? ChatColors.primaryText : ChatColors.tertiaryText)
-                }
-                .disabled(currentIdx >= toolBlocks.count - 1)
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
         }
-        .background(ChatColors.sheetBg)
+    }
+
+    @ViewBuilder
+    private var bottomBar: some View {
+        let _ = compact40ptEnabled
+        if usesGlassChrome {
+            let buttonDiameter = LiquidGlassChromeSizeSettings.controlDiameter
+            let canGoBack = currentIdx > 0
+            let canGoForward = currentIdx < toolBlocks.count - 1
+            VStack(spacing: 8) {
+                toolInfoRow
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+
+                // Navigation row: 44/40pt |< ... Live / n/m ... >|
+                HStack {
+                    Button {
+                        if currentIdx > 0 { withAnimation { currentIdx -= 1 } }
+                    } label: {
+                        Image(systemName: "backward.end.fill")
+                            .font(.system(size: compact40ptEnabled ? 15 : 16, weight: .semibold))
+                            .foregroundStyle(ChatColors.primaryText)
+                            .opacity(canGoBack ? 1.0 : 0.35)
+                            .frame(width: buttonDiameter, height: buttonDiameter)
+                            .modifier(LiquidGlassFloatingSurface(
+                                shape: Circle(),
+                                style: .navBarButton,
+                                interactiveOnModernOS: canGoBack
+                            ))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canGoBack)
+
+                    Spacer()
+
+                    Group {
+                        if isLive {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(ChatColors.success)
+                                    .frame(width: 7, height: 7)
+                                Text("Live")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(ChatColors.primaryText)
+                            }
+                        } else {
+                            Text("\(currentIdx + 1) / \(toolBlocks.count)")
+                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(ChatColors.primaryText)
+                        }
+                    }
+                    .frame(height: buttonDiameter)
+
+                    Spacer()
+
+                    Button {
+                        if currentIdx < toolBlocks.count - 1 { withAnimation { currentIdx += 1 } }
+                    } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: compact40ptEnabled ? 15 : 16, weight: .semibold))
+                            .foregroundStyle(ChatColors.primaryText)
+                            .opacity(canGoForward ? 1.0 : 0.35)
+                            .frame(width: buttonDiameter, height: buttonDiameter)
+                            .modifier(LiquidGlassFloatingSurface(
+                                shape: Circle(),
+                                style: .navBarButton,
+                                interactiveOnModernOS: canGoForward
+                            ))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canGoForward)
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+            .background {
+                let extraTop: CGFloat = 24
+                let extraBottom: CGFloat = 44
+                GeometryReader { geo in
+                    let totalH = max(1, geo.size.height + extraTop + extraBottom)
+                    ToolLiveBottomEdgeEffect(featherHeight: 60)
+                        .frame(width: geo.size.width, height: totalH)
+                        .offset(y: -extraTop)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        } else {
+            VStack(spacing: 0) {
+                Divider()
+
+                // Tool info row
+                toolInfoRow
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+
+                // Navigation row: |< ... Live ... >|
+                HStack {
+                    Button {
+                        if currentIdx > 0 { withAnimation { currentIdx -= 1 } }
+                    } label: {
+                        Image(systemName: "backward.end.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(currentIdx > 0 ? ChatColors.primaryText : ChatColors.tertiaryText)
+                    }
+                    .disabled(currentIdx <= 0)
+
+                    Spacer()
+
+                    if isLive {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(ChatColors.success)
+                                .frame(width: 7, height: 7)
+                            Text("Live")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(ChatColors.primaryText)
+                        }
+                    } else {
+                        Text("\(currentIdx + 1) / \(toolBlocks.count)")
+                            .font(.system(size: 13, weight: .medium, design: .monospaced))
+                            .foregroundStyle(ChatColors.secondaryText)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        if currentIdx < toolBlocks.count - 1 { withAnimation { currentIdx += 1 } }
+                    } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(currentIdx < toolBlocks.count - 1 ? ChatColors.primaryText : ChatColors.tertiaryText)
+                    }
+                    .disabled(currentIdx >= toolBlocks.count - 1)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+            }
+            .background(ChatColors.sheetBg.ignoresSafeArea(edges: .bottom))
+        }
     }
 
     // MARK: - Helpers
@@ -3133,7 +3223,7 @@ private struct ToolPreviewThumbnail: View {
                 }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         // [T-agent-thumbnail-accent] A sub agent's tile is marked as one
         // whatever it happens to be showing. The agent block's preview swaps to
         // the live browser page while the child is inside browser_use, and that
@@ -3150,13 +3240,13 @@ private struct ToolPreviewThumbnail: View {
                 // stroke blurred just enough to read as a glow. At ~6pt on a
                 // 100x65 tile it covers about a tenth of the area and leaves
                 // the preview underneath legible.
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(HelperAccent.color.opacity(0.55), lineWidth: 6)
                     .blur(radius: 4)
                     // The blur spreads past the corner radius; clip it back to
                     // the tile so the glow stays inside and the rounded corners
                     // are not smeared square.
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .allowsHitTesting(false)
             }
         }
@@ -3164,7 +3254,7 @@ private struct ToolPreviewThumbnail: View {
         // same hairline every other tool has. A violet border on top of the
         // glow read as an alert rather than an accent.
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(ChatColors.divider.opacity(0.4), lineWidth: 0.5)
         )
         .overlay(alignment: .bottom) {
@@ -3175,7 +3265,7 @@ private struct ToolPreviewThumbnail: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 2)
                     .background(Color.black.opacity(0.6))
-                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8))
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14, style: .continuous))
             }
         }
         .shadow(color: .black.opacity(0.3), radius: 10, x: 0, y: 3)
@@ -3724,6 +3814,62 @@ enum MinisStepTimestampFormatter {
             base = m == 0 ? "\(h)h" : "\(h)h\(m)m"
         }
         return stillRunning ? "\(base)…" : base
+    }
+}
+
+/// Bottom feathered translucent veil for `ToolLiveSheet`'s floating glass dock,
+/// matching `MCPFormBottomEdgeEffect` and `NagramEdgeEffectUIView`.
+private struct ToolLiveBottomEdgeEffect: UIViewRepresentable {
+    let featherHeight: CGFloat
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
+
+    private var usesChatWallpaperTint: Bool {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        return chatWallpaperTintEnabled && NagramOpticsThemeBridge.hasActiveWallpaper()
+    }
+
+    private func configure(_ v: NagramEdgeEffectUIView) {
+        v.edge = .bottom
+        v.featherHeight = featherHeight
+        v.blurEnabled = true
+        v.usesChatWallpaper = false
+        v.trimsBlurFeather = false
+        if usesChatWallpaperTint {
+            v.solidColorProvider = {
+                UIColor { traits in
+                    let isDark = traits.userInterfaceStyle == .dark
+                    let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+                        ?? NagramOpticsThemeBridge.groupedPageBackground()
+                    return tint.resolvedColor(with: traits).withAlphaComponent(1.0)
+                }
+            }
+        } else {
+            v.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
+        }
+        v.refresh()
+    }
+
+    func makeUIView(context: Context) -> NagramEdgeEffectUIView {
+        NagramOpticsBridgeInstaller.installIfNeeded()
+        let v = NagramEdgeEffectUIView()
+        configure(v)
+        return v
+    }
+
+    func updateUIView(_ uiView: NagramEdgeEffectUIView, context: Context) {
+        NagramOpticsBridgeInstaller.installIfNeeded()
+        _ = chatThemeId
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        _ = colorScheme
+        _ = reduceTransparency
+        configure(uiView)
     }
 }
 

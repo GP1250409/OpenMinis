@@ -91,6 +91,7 @@ struct CopilotDeviceLoginSheet: View {
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome())
         .interactiveDismissDisabled(phase == .starting)
         // [T-copilot-consent-remembered] Skip the notice for a user who has
         // already accepted it. Placed in `.task` rather than in the `@State`
@@ -218,7 +219,7 @@ struct CopilotDeviceLoginSheet: View {
             }
             .padding(.vertical, 12)
             .padding(.horizontal, 20)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
 

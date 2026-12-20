@@ -29,7 +29,7 @@ extension AIChatView {
         switch vm.kernelStatus {
         case .booting:
             ZStack {
-                ChatColors.background
+                ChatWallpaperBackdropView()
                     .ignoresSafeArea()
                 VStack(spacing: 16) {
                     // Same three-dot language as SessionLoadingCard — this
@@ -46,7 +46,7 @@ extension AIChatView {
             .transition(.opacity)
         case .failed(let msg):
             ZStack {
-                ChatColors.background
+                ChatWallpaperBackdropView()
                     .ignoresSafeArea()
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.circle.fill")
@@ -164,7 +164,7 @@ extension AIChatView {
 
     private struct ErrorBannerGlassSurface: ViewModifier {
         @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
-        private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        private let shape = RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
 
         func body(content: Content) -> some View {
             if #available(iOS 26.0, *) {
@@ -176,7 +176,7 @@ extension AIChatView {
                         shape: shape,
                         style: .popup,
                         tint: ChatColors.danger.opacity(0.08),
-                        shadowCornerRadius: 14
+                        shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius
                     ))
                     .overlay(shape.strokeBorder(ChatColors.danger.opacity(0.26), lineWidth: 0.75))
             } else {

@@ -316,7 +316,7 @@ struct ChatLegacyGlassNavBar<Title: View, Trailing: View>: View, Equatable {
                     NagramChatBackCapsuleButton(
                         diameter: LiquidGlassNavBarMetrics.chatCapsuleHeight,
                         accessibilityLabel: AppLocalized("Back"),
-                        onTap: { dismiss() }
+                        onTap: { Haptics.impact(.light); dismiss() }
                     )
                     .frame(
                         width: LiquidGlassNavBarMetrics.chatCapsuleHeight,

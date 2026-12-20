@@ -35,7 +35,7 @@ struct BackupHUD: View {
 
 private struct BackupHUDGlassSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
-    private let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+    private let shape = RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
@@ -45,10 +45,10 @@ private struct BackupHUDGlassSurface: ViewModifier {
         } else if liquidGlassEnabled {
             content
                 .clipShape(shape)
-                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: 12))
+                .modifier(LiquidGlassSurface(shape: shape, style: .popup, shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
         } else {
             content
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .background(.regularMaterial, in: shape)
                 .shadow(radius: 8, y: 2)
         }
     }

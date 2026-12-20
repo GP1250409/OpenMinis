@@ -436,7 +436,51 @@ struct WebPreviewMoreMenu: View {
     var onFloat: (() -> Void)? = nil
 
     var body: some View {
-        Menu {
+        DirectGlassToolbarMenu {
+            var items: [LiquidGlassMenuItem] = []
+            if holder.isLoading {
+                items.append(LiquidGlassMenuItem(title: AppLocalized("Stop"), systemImage: "xmark.circle",
+                                                action: { holder.stopLoading() }))
+            } else {
+                items.append(LiquidGlassMenuItem(title: AppLocalized("Reload"), systemImage: "arrow.clockwise",
+                                                action: { holder.reload() }))
+            }
+            if let onExpand {
+                items.append(LiquidGlassMenuItem(title: AppLocalized("Fullscreen"),
+                                                systemImage: "arrow.up.left.and.arrow.down.right", action: onExpand))
+            }
+            if let onCollapse {
+                items.append(LiquidGlassMenuItem(title: AppLocalized("Exit Fullscreen"),
+                                                systemImage: "arrow.down.right.and.arrow.up.left", action: onCollapse))
+            }
+            if let onFloat {
+                items.append(LiquidGlassMenuItem(title: AppLocalized("Floating Window"), systemImage: "pip.enter",
+                                                action: onFloat))
+            }
+            if let onAddToHomeScreen {
+                items.append(LiquidGlassMenuItem(title: AppLocalized("Add to Home Screen"),
+                                                systemImage: "rectangle.stack.badge.plus", action: onAddToHomeScreen))
+            }
+            items.append(LiquidGlassMenuItem(
+                title: desktopMode ? AppLocalized("Request Mobile Site") : AppLocalized("Request Desktop Site"),
+                systemImage: desktopMode ? "iphone" : "desktopcomputer",
+                action: {
+                    desktopMode.toggle()
+                    holder.setDesktopMode(desktopMode)
+                }
+            ))
+            if allowOpenInSafari {
+                items.append(LiquidGlassMenuItem(title: AppLocalized("Open in Safari"), systemImage: "safari",
+                                                action: { UIApplication.shared.open(url) }))
+            }
+            items.append(LiquidGlassMenuItem(title: AppLocalized("Print"), systemImage: "printer",
+                                            action: { holder.printPage() }))
+            items.append(LiquidGlassMenuItem(title: AppLocalized("Share"), systemImage: "square.and.arrow.up",
+                                            action: { showShareSheet = true }))
+            items.append(LiquidGlassMenuItem(title: AppLocalized("Copy Link"), systemImage: "doc.on.doc",
+                                            action: { UIPasteboard.general.string = url.absoluteString }))
+            return [LiquidGlassMenuSection(items: items)]
+        } content: {
             if holder.isLoading {
                 Button {
                     holder.stopLoading()

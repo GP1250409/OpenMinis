@@ -1071,6 +1071,8 @@ final class TableAttachment: NSTextAttachment {
         }
 
         let prepared = preparedCells()
+        var cellViews: [UIView] = []
+        cellViews.reserveCapacity(prepared.count * colCount)
         var yOffset: CGFloat = 0
         for (rowIdx, preparedRow) in prepared.enumerated() {
             let rowHeight = rowHeights[rowIdx]
@@ -1109,6 +1111,7 @@ final class TableAttachment: NSTextAttachment {
                     tv.frame.origin.y = Self.cellPaddingV
                     tv.frame.size.height = min(textSize.height, max(0, rowHeight - Self.cellPaddingV))
                     rowView.addSubview(tv)
+                    cellViews.append(tv)
 
                     Self.wireMathAttachments(mathAttachments, cellWidth: cellFrame.width, rowHeight: rowHeight, attrStr: attrStr) { [weak tv] in
                         guard let tv else { return }
@@ -1130,6 +1133,7 @@ final class TableAttachment: NSTextAttachment {
                     label.frame.size.height = textSize.height
                     label.frame.origin.y = Self.cellPaddingV  // [T-table-column-width-plan] top-aligned
                     rowView.addSubview(label)
+                    cellViews.append(label)
 
                     Self.wireMathAttachments(mathAttachments, cellWidth: cellFrame.width, rowHeight: rowHeight, attrStr: attrStr) { [weak label] in
                         guard let label else { return }
@@ -1171,6 +1175,7 @@ final class TableAttachment: NSTextAttachment {
 
         let stackHeight = rowHeights.reduce(0, +)
         stack.frame = CGRect(x: 0, y: 0, width: tableWidth, height: stackHeight)
+        scrollView.searchCellViews = cellViews
         scrollView.addSubview(stack)
         scrollView.contentSize = CGSize(width: tableWidth, height: stackHeight)
         scrollView.frame = CGRect(x: 0, y: Self.verticalMargin, width: width, height: stackHeight)

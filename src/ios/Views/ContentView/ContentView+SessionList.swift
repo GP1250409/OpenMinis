@@ -38,6 +38,11 @@ extension ContentView {
                 splitList
             }
         }
+        .modifier(HomeWallpaperTintEnvironmentModifier())
+        .background {
+            HomeWallpaperBackdrop()
+                .ignoresSafeArea()
+        }
         // One stable toolbar owner across native/search/selection renderers.
         // A renderer swap must not remove the root's navigation preferences.
         .modifier(SidebarNavigationChrome(nativeFeather: useNavigationLinks && usesIdleNativeSidebar) { sidebarToolbarContent })
@@ -46,38 +51,47 @@ extension ContentView {
             SidebarTopSearchChromeConfig(
                 visible: sidebarTopSearchBarEnabled && !isSelecting,
                 active: showSearchBar,
-                bridge: sidebarTopSearchBridge
+                bridge: sidebarTopSearchBridge,
+                topAccessoryInset: recentPinnedCapsuleInset
             )
         )
         .overlay {
             if sidebarTopSearchBarEnabled && !isSelecting && showSearchBar && searchText.isEmpty {
-                Color(NagramOpticsThemeBridge.fallbackPageBackground())
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { dismissSearch() }
+                HomeSearchEmptyScrim(onTap: dismissSearch)
                     .transition(.opacity)
             }
         }
         .overlay(alignment: .top) {
-            if sidebarTopSearchBarEnabled && !isSelecting {
+            if !isSelecting && (showsBelowNavNetworkBadges || sidebarTopSearchBarEnabled) {
                 SidebarTopSearchPageAnchor(
                     model: sidebarTopSearchBridge.barModel,
                     enabled: useNavigationLinks && usesIdleNativeSidebar
                 ) {
-                    SidebarTopSearchBar(
-                        model: sidebarTopSearchBridge.barModel,
-                        showSearchBar: $showSearchBar,
-                        searchText: $searchText,
-                        searchFocused: $searchFocused,
-                        onActivate: {
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                showSearchBar = true
-                            }
-                            DispatchQueue.main.async { searchFocused = true }
-                        },
-                        onSearchChanged: { scheduleSearch() },
-                        onDismiss: { dismissSearch() }
-                    )
+                    VStack(spacing: 0) {
+                        if showsBelowNavNetworkBadges {
+                            NetworkStatusBadges(usesFrostedBackdrop: true)
+                                .padding(.top, 5)
+                                .padding(.bottom, 3)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: NetworkStatusBadges.belowNavSlotHeight)
+                        }
+                        if sidebarTopSearchBarEnabled {
+                            SidebarTopSearchBar(
+                                model: sidebarTopSearchBridge.barModel,
+                                showSearchBar: $showSearchBar,
+                                searchText: $searchText,
+                                searchFocused: $searchFocused,
+                                onActivate: {
+                                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                                        showSearchBar = true
+                                    }
+                                    DispatchQueue.main.async { searchFocused = true }
+                                },
+                                onSearchChanged: { scheduleSearch() },
+                                onDismiss: { dismissSearch() }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -113,6 +127,10 @@ extension ContentView {
         .background(VerticalBarProbe(usesVerticalBar: $homeUsesVerticalBar))
         .onAppear {
             SpeechCapsulePlacement.shared.setBarOwnsControls(homeBarOwnsSpeechControls, owner: "home")
+            let activeBadges = NetworkStatusMonitor.shared.hasActiveBadges
+            if hasActiveNetworkStatusBadges != activeBadges {
+                hasActiveNetworkStatusBadges = activeBadges
+            }
         }
         .onChange(of: homeBarOwnsSpeechControls) { owns in
             SpeechCapsulePlacement.shared.setBarOwnsControls(owns, owner: "home")
@@ -127,6 +145,12 @@ extension ContentView {
         // and can't drop a .soulMdChanged notification arriving during reconstruction.
         .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
             soulName = SoulDiag.nameForUI("ContentView.onReceive")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NetworkStatusMonitor.badgeVisibilityDidChangeNotification)) { _ in
+            let activeBadges = NetworkStatusMonitor.shared.hasActiveBadges
+            if hasActiveNetworkStatusBadges != activeBadges {
+                hasActiveNetworkStatusBadges = activeBadges
+            }
         }
     }
 
@@ -365,8 +389,49 @@ extension ContentView {
         )
     }
 
-    @ViewBuilder
+    private var stackShowsBottomControls: Bool {
+        guard !isSelecting else { return false }
+        if homeUsesVerticalBar { return showSearchBar && !sidebarTopSearchBarEnabled }
+        // An open search always keeps the FAB row, even with no results.
+        return !hidesFABForOnboarding(listIsEmpty: sessions.isEmpty)
+    }
+
+    /// The native and results renderers can swap on the first/last character.
+    /// Keep the focused TextField in a sibling overlay, not in either renderer.
     private var stackList: some View {
+        ZStack { stackListRenderer }
+            .overlay(alignment: .bottom) {
+                stackBottomControls
+            }
+            // Without an inline field, a stale keyboard inset must not lift
+            // the closed FABs. While editing, keep normal keyboard avoidance.
+            .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
+    }
+
+    @ViewBuilder
+    private var stackBottomControls: some View {
+        if stackShowsBottomControls {
+            Group {
+                if homeUsesVerticalBar { homeSearchRow }
+                else { fabRow }
+            }
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { stackBottomControlsHeight = geo.size.height }
+                        .onChange(of: geo.size.height) { stackBottomControlsHeight = $0 }
+                }
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    var stackBottomClearance: CGFloat {
+        stackShowsBottomControls ? stackBottomControlsHeight : 0
+    }
+
+    @ViewBuilder
+    private var stackListRenderer: some View {
         if !isSelecting && !isSearching {
             nativeAccordionSidebar
                 .background(UnreadListProbe().allowsHitTesting(false))
@@ -388,10 +453,10 @@ extension ContentView {
             // [T-home-list-perf-diag] Times the grouping and opens a pass
             // for the row lookups that follow; see HomeListPerf.
             let perfStart = HomeListPerf.passBegin()
-            let groups = groupedSessionIDs(filteredSessions)
+            let groups = capsuleAdjustedGroups(groupedSessionIDs(filteredSessions))
             let _ = stablePinnedTitle.configure(
                 ids: groups.first(where: { $0.label == "Pinned" && $0.folderId == nil })?.ids ?? [],
-                enabled: !isSelecting && !isSearching)
+                enabled: !isSelecting && !isSearching && !usesRecentPinnedCapsule)
             let _ = HomeListPerf.passEnd(site: "sidebar", start: perfStart, groups: groups, sessions: sessions.count,
                                         inputs: homeListPassInputs)
             // [T-ios-foreach-lazyedits-dup-guard] Record the identity sequence
@@ -525,7 +590,7 @@ extension ContentView {
             stablePinnedTitle.setSurfaceBackgroundColor(NagramOpticsThemeBridge.fallbackPageBackground())
             stablePinnedTitle.configure(
                 ids: groupedSessionIDs(filteredSessions).first(where: { $0.label == "Pinned" && $0.folderId == nil })?.ids ?? [],
-                enabled: !isSelecting && !isSearching)
+                enabled: !isSelecting && !isSearching && !usesRecentPinnedCapsule)
         }
         .onDisappear { stablePinnedTitle.stop() }
         // [FEAT-261024-04] Lets the Unread section's coalescer see scrolls and
@@ -542,6 +607,9 @@ extension ContentView {
         .overlay { if didInitialLoad, filteredSessions.isEmpty, !isSearching { emptyState } }
         .overlay(alignment: .top) { folderMiniBarOverlay(scrollProxy) }
         .safeAreaInset(edge: .top, spacing: 0) {
+            if recentPinnedCapsuleInset > 0 {
+                Color.clear.frame(height: recentPinnedCapsuleInset).allowsHitTesting(false)
+            }
             if sidebarTopSearchBarEnabled && !isSelecting {
                 Color.clear
                     .frame(height: SidebarTopSearchMetrics.slotHeight)
@@ -552,23 +620,10 @@ extension ContentView {
         .modifier(IOS16TransactionProbeModifier())
         .safeAreaInset(edge: .bottom) {
             if isSelecting { selectionToolbar }
-            // [UI-261025-02] In the vertical bar search and new chat are bar
-            // items; only the search bar, while searching, sits at the bottom
-            // of the list.
-            else if homeUsesVerticalBar { homeSearchRow }
-            // [FIX-261027-01] One column on a horizontal bar (every other
-            // iPhone, Slide Over): the floating buttons in the bottom corners,
-            // with the search bar beside new chat while searching.
-            else if !hidesFABForOnboarding(listIsEmpty: filteredSessions.isEmpty) { fabRow }
+            else if stackShowsBottomControls {
+                Color.clear.frame(height: stackBottomClearance).allowsHitTesting(false)
+            }
         }
-        // [T-home-fab-keyboard-inset] Mirror of the voice panel's structural
-        // immunity (604a9947 / T-voice-bg-fg-gap): with the inline search bar
-        // closed, nothing down here accepts text — any keyboard inset reaching
-        // this list is a stale/zombie one (stranded responder, interrupted
-        // bg-snapshot dismiss) and must not push the New/Search FABs up. With
-        // the search bar open its TextField legitimately rises with the
-        // keyboard, so normal avoidance is restored.
-        .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         .navigationBarTitleDisplayMode(.inline)
         )
     }
@@ -585,7 +640,7 @@ extension ContentView {
             // [T-home-list-perf-diag] Times the grouping and opens a pass
             // for the row lookups that follow; see HomeListPerf.
             let perfStart = HomeListPerf.passBegin()
-            let groups = groupedSessionIDs(displaySessions)
+            let groups = capsuleAdjustedGroups(groupedSessionIDs(displaySessions))
             let _ = HomeListPerf.passEnd(site: "selection", start: perfStart, groups: groups, sessions: sessions.count,
                                         inputs: homeListPassInputs)
             // [T-ios-foreach-lazyedits-dup-guard] See the sidebar list above.
@@ -697,6 +752,9 @@ extension ContentView {
         .overlay { if didInitialLoad, displaySessions.isEmpty, !isSearching { emptyState } }
         .overlay(alignment: .top) { folderMiniBarOverlay(scrollProxy) }
         .safeAreaInset(edge: .top, spacing: 0) {
+            if recentPinnedCapsuleInset > 0 {
+                Color.clear.frame(height: recentPinnedCapsuleInset).allowsHitTesting(false)
+            }
             if sidebarTopSearchBarEnabled && !isSelecting {
                 Color.clear
                     .frame(height: SidebarTopSearchMetrics.slotHeight)
@@ -718,5 +776,41 @@ extension ContentView {
         .ignoresSafeArea(.keyboard, edges: (showSearchBar && !sidebarTopSearchBarEnabled) ? [] : .bottom)
         .navigationBarTitleDisplayMode(.inline)
         }
+    }
+}
+
+struct HomeWallpaperBackdrop: View {
+    @ObservedObject private var store = ChatWallpaperStore.shared
+
+    var body: some View {
+        if store.hasActiveHomeWallpaper {
+            ChatWallpaperBackdropView()
+        }
+    }
+}
+
+struct HomeWallpaperTintEnvironmentModifier: ViewModifier {
+    @ObservedObject private var store = ChatWallpaperStore.shared
+
+    func body(content: Content) -> some View {
+        content.environment(\.chatWallpaperTintEnabled, store.hasActiveHomeWallpaper)
+    }
+}
+
+private struct HomeSearchEmptyScrim: View {
+    let onTap: () -> Void
+    @ObservedObject private var store = ChatWallpaperStore.shared
+
+    var body: some View {
+        Group {
+            if store.hasActiveHomeWallpaper {
+                Rectangle().fill(.ultraThinMaterial)
+            } else {
+                Color(NagramOpticsThemeBridge.fallbackPageBackground())
+            }
+        }
+        .ignoresSafeArea()
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
     }
 }

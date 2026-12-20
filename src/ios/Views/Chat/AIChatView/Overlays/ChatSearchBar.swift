@@ -104,7 +104,11 @@ struct ChatSearchBar: View {
         .padding(.vertical, 8)
         .modifier(ChatSearchBarSurface())
         .overlay(alignment: .bottom) { noticeView.offset(y: 34) }
-        .onAppear { fieldFocused = true }
+        .onAppear {
+            if search.shouldAutoFocusOnAppear {
+                fieldFocused = true
+            }
+        }
         .onChange(of: search.focusRequest) { _ in fieldFocused = true }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatSearchBar")
@@ -210,7 +214,7 @@ struct ChatSearchHostModifier: ViewModifier {
                 // A page re-created for the same conversation may already have
                 // taken over (its onAppear can run before this onDisappear).
                 guard search.highlights.openSearchOwner == ownerId else { return }
-                search.deactivate()
+                search.deactivateForHostDisappear()
                 search.highlights.openSearch = nil
                 search.highlights.openSearchOwner = nil
             }

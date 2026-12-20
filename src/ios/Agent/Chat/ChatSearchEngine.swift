@@ -154,14 +154,66 @@ enum ChatSearchEngine {
         }
         return ChatSearchResult(matches: matches, countByUnit: countByUnit, truncated: truncated)
     }
+
+    /// Searches `rawQuery` first; if it has no contiguous hits and `fallbackTerms`
+    /// contains multiple space-separated keywords (e.g. from home OR search),
+    /// falls back to the term whose earliest match appears first in `units`.
+    static func searchWithFallback(
+        units: [ChatSearchUnit],
+        query rawQuery: String,
+        fallbackTerms: [String],
+        perUnitLimit: Int = perUnitLimit,
+        totalLimit: Int = totalLimit,
+        isCancelled: () -> Bool = { false }
+    ) -> (query: String, result: ChatSearchResult)? {
+        let normalized = ChatSearchMatcher.normalizedQuery(rawQuery)
+        guard !normalized.isEmpty else { return ("", .empty) }
+        guard let primary = search(units: units, query: normalized,
+                                   perUnitLimit: perUnitLimit, totalLimit: totalLimit,
+                                   isCancelled: isCancelled) else { return nil }
+        if !primary.matches.isEmpty || fallbackTerms.count <= 1 {
+            return (normalized, primary)
+        }
+        var seen = Set<String>()
+        var unitRank: [ChatSearchUnitKey: Int] = [:]
+        unitRank.reserveCapacity(units.count)
+        for (idx, u) in units.enumerated() where unitRank[u.key] == nil {
+            unitRank[u.key] = idx
+        }
+        var best: (term: String, result: ChatSearchResult, rank: Int)?
+        for rawTerm in fallbackTerms {
+            if isCancelled() { return nil }
+            let term = ChatSearchMatcher.normalizedQuery(rawTerm)
+            guard !term.isEmpty, term != normalized else { continue }
+            let folded = term.folding(options: ChatSearchMatcher.compareOptions, locale: .current)
+            guard seen.insert(folded).inserted else { continue }
+            guard let candidate = search(units: units, query: term,
+                                         perUnitLimit: perUnitLimit, totalLimit: totalLimit,
+                                         isCancelled: isCancelled) else { return nil }
+            guard let firstMatch = candidate.matches.first else { continue }
+            let rank = unitRank[firstMatch.key] ?? Int.max
+            if best == nil || rank < best!.rank {
+                best = (term, candidate, rank)
+            }
+        }
+        if let best {
+            return (best.term, best.result)
+        }
+        return (normalized, primary)
+    }
 }
 
 /// Moving through the results. Index 0 is the earliest match; "next" goes
 /// toward newer messages, "previous" toward older ones, both wrapping.
 enum ChatSearchNavigation {
-    /// Where a fresh search lands: the newest match (chat reads bottom-up).
+    /// Where a fresh in-chat search lands: the newest match (chat reads bottom-up).
     static func initialIndex(count: Int) -> Int? {
         count > 0 ? count - 1 : nil
+    }
+
+    /// Where a home-search jump lands: the earliest match in the conversation.
+    static func firstIndex(count: Int) -> Int? {
+        count > 0 ? 0 : nil
     }
 
     /// One step from `index`. `wrapped` is true when the step went past an

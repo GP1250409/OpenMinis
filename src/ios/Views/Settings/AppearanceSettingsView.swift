@@ -430,6 +430,8 @@ struct AppearanceSettingsView: View {
     /// [MOD nagram-top-search] Literal key matching `SidebarTopSearchMetrics.defaultsKey`
     /// (default OFF) so this file stays standalone-compilable in the settings harness.
     @AppStorage("sidebarTopSearchBarEnabled") private var sidebarTopSearchBarEnabled: Bool = false
+    // Match the capsule key without importing the home UI into the standalone harness.
+    @AppStorage("nagramRecentPinnedCapsuleEnabled") private var recentPinnedCapsuleEnabled: Bool = false
     @ObservedObject private var fontSettings = FontSettings.shared
     @ObservedObject private var wallpaperStore = ChatWallpaperStore.shared
     @State private var pickedWallpaperItem: PhotosPickerItem?
@@ -630,6 +632,17 @@ struct AppearanceSettingsView: View {
             }
 
             Section {
+                Toggle(isZhLocale ? "最近与置顶悬浮胶囊" : "Recent & Pinned Capsule",
+                       isOn: $recentPinnedCapsuleEnabled)
+            } header: {
+                Text(isZhLocale ? "首页会话" : "Home Sessions")
+            } footer: {
+                Text(isZhLocale
+                     ? "默认关闭。左滑最近切换置顶，右滑返回最近；点击主体轮播，长按进入会话，只有一条时点击直接进入。右侧圆钮打开当前分类完整列表；空分类自动跳过。"
+                     : "Off by default. Swipe left from Recent to Pinned, right to return. Tap to cycle, hold to open (one item opens directly). The circle opens the current list. Empty categories are skipped.")
+            }
+
+            Section {
                 Toggle(
                     isZhLocale ? "首页顶部搜索栏" : "Home Top Search Bar",
                     isOn: $sidebarTopSearchBarEnabled
@@ -746,7 +759,29 @@ struct AppearanceSettingsView: View {
                 }
 
                 if wallpaperStore.hasActiveWallpaper {
+                    Toggle(isZhLocale ? "壁纸同时应用于首页" : "Apply Wallpaper to Home", isOn: $wallpaperStore.applyToHome)
                     Toggle(isZhLocale ? "壁纸柔和虚化" : "Wallpaper Blur", isOn: $wallpaperStore.blurEnabled)
+
+                    if wallpaperStore.blurEnabled {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(isZhLocale ? "虚化程度" : "Blur Intensity")
+                                Spacer()
+                                Text("\(wallpaperStore.blurRadius)")
+                                    .font(.footnote.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(
+                                value: Binding(
+                                    get: { Double(wallpaperStore.blurRadius) },
+                                    set: { wallpaperStore.blurRadius = Int($0.rounded()) }
+                                ),
+                                in: Double(ChatWallpaperStore.minBlurRadius)...Double(ChatWallpaperStore.maxBlurRadius),
+                                step: 2
+                            )
+                        }
+                        .padding(.vertical, 2)
+                    }
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {

@@ -79,13 +79,22 @@ final class AudioSessionCoordinator {
     @discardableResult
     func beginAndWait(_ intent: Intent, timeout: TimeInterval = 1.0) -> Bool {
         beginInternal(intent)
+        return waitForPendingApplies(timeout: timeout, caller: "beginAndWait(\(intent))")
+    }
+
+    /// Bounded FIFO barrier on `sessionQueue` so a caller that already invoked
+    /// `begin(_:)` can ensure `setCategory`/`setActive` actually landed before
+    /// starting playback (e.g. background silent keep-alive on `didEnterBackground`),
+    /// without ever risking the 10s scene-update watchdog if `mediaserverd` stalls.
+    @discardableResult
+    func waitForPendingApplies(timeout: TimeInterval = 0.5, caller: String = "waitForPendingApplies") -> Bool {
         // Nothing was queued (already in this profile and active) → already live.
         guard Self.pendingLock.withLock({ Self.pendingApplies }) > 0 else { return true }
         let sem = DispatchSemaphore(value: 0)
         Self.sessionQueue.async { sem.signal() }   // FIFO: runs after pending applies
         let hit = sem.wait(timeout: .now() + timeout) == .success
         if !hit {
-            logger.error("[AudioSession] beginAndWait(\(intent)) timed out after \(timeout)s — proceeding")
+            logger.error("[AudioSession] \(caller) timed out after \(timeout)s — proceeding")
         }
         return hit
     }

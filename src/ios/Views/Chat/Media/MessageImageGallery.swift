@@ -275,6 +275,7 @@ struct MessageImageGallery: View {
                 chromeTopBar
                 Spacer()
             }
+            .environment(\.colorScheme, .dark)
             .opacity(chromeVisible ? 1 : 0)
             .animation(.easeInOut(duration: 0.2), value: chromeVisible)
             .zIndex(10)
@@ -285,7 +286,7 @@ struct MessageImageGallery: View {
                 if let item = currentItem {
                     Text(item.title)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(ChatColors.primaryText)
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .padding(.horizontal, 14)
@@ -299,6 +300,7 @@ struct MessageImageGallery: View {
                         .allowsHitTesting(false)
                 }
             }
+            .environment(\.colorScheme, .dark)
             .opacity(chromeVisible ? 1 : 0)
             .animation(.easeInOut(duration: 0.2), value: chromeVisible)
             .zIndex(10)
@@ -372,7 +374,7 @@ struct MessageImageGallery: View {
                     case .idle:
                         Image(systemName: "square.and.arrow.down").offset(y: -1)
                     case .saving:
-                        ProgressView().tint(ChatColors.primaryText)
+                        ProgressView().tint(.white)
                     case .saved:
                         Image(systemName: "checkmark").foregroundStyle(ChatColors.success)
                     case .failed:
@@ -380,7 +382,7 @@ struct MessageImageGallery: View {
                     }
                 }
                 .font(.body.weight(.semibold))
-                .foregroundStyle(ChatColors.primaryText)
+                .foregroundStyle(.white)
                 .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
                 .modifier(LiquidGlassFloatingSurface(shape: Circle()))
             }
@@ -418,7 +420,7 @@ struct MessageImageGallery: View {
     private func chromeIcon(_ name: String, tint: Color? = nil) -> some View {
         Image(systemName: name)
             .font(.body.weight(.semibold))
-            .foregroundStyle(tint ?? ChatColors.primaryText)
+            .foregroundStyle(tint ?? Color.white)
             .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
             .modifier(LiquidGlassFloatingSurface(shape: Circle()))
     }

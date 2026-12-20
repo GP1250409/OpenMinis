@@ -308,7 +308,43 @@ struct FileBrowserView: View {
     /// when applicable) → create/import → display options (sort, hidden
     /// files). T-hidden-files a3e7f1d0.
     private var moreMenu: some View {
-        Menu {
+        DirectGlassToolbarMenu {
+            var sections: [LiquidGlassMenuSection] = []
+            if viewModel.canGoBack {
+                sections.append(LiquidGlassMenuSection(items: [
+                    LiquidGlassMenuItem(title: AppLocalized("Go to Parent Folder"), systemImage: "arrow.up.doc",
+                                        action: { viewModel.goBack() })
+                ]))
+            }
+            if viewModel.networkLocation == nil {
+                sections.append(LiquidGlassMenuSection(items: [
+                    LiquidGlassMenuItem(title: AppLocalized("Import File"), systemImage: "plus",
+                                        action: { showImportPicker = true })
+                ]))
+            }
+            let sorts = FileSortKey.allCases.map { key -> LiquidGlassMenuItem in
+                let title: String
+                switch key {
+                case .name: title = AppLocalized("Name")
+                case .modified: title = AppLocalized("Date Modified")
+                case .size: title = AppLocalized("Size")
+                case .kind: title = AppLocalized("Kind")
+                }
+                return LiquidGlassMenuItem(title: title, isSelected: sortKeyRaw == key.rawValue,
+                                           action: { sortKeyRaw = key.rawValue })
+            }
+            sections.append(LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(title: AppLocalized("Sort By"), systemImage: "arrow.up.arrow.down", children: sorts),
+                LiquidGlassMenuItem(title: sortAscending ? AppLocalized("Ascending") : AppLocalized("Descending"),
+                                    systemImage: sortAscending ? "arrow.up" : "arrow.down", action: { sortAscending.toggle() }),
+                LiquidGlassMenuItem(title: AppLocalized("Folders First"), systemImage: "folder",
+                                    isSelected: foldersFirst, action: { foldersFirst.toggle() }),
+                LiquidGlassMenuItem(title: showHidden ? AppLocalized("Hide Hidden Files") : AppLocalized("Show Hidden Files"),
+                                    systemImage: showHidden ? "eye.slash" : "eye", isSelected: showHidden,
+                                    action: { showHidden.toggle() })
+            ]))
+            return sections
+        } content: {
             if viewModel.canGoBack {
                 Button {
                     viewModel.goBack()
@@ -773,7 +809,7 @@ private struct FileBrowserRow: View {
     }
 
     var body: some View {
-        FileItemRow(item: item, onTap: onTap, onExport: onExport) { actions }
+        FileItemRow(item: item, onTap: onTap, onExport: onExport, buildSections: rowMenuSections) { actions }
             .contextMenu { actions }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if !item.isRemote {
@@ -792,20 +828,39 @@ private struct FileBrowserRow: View {
             }
     }
 
-    /// The row's actions: the long-press menu, and the same list behind the
-    /// row's "More" (ellipsis) button. [T-file-row-polish]
+    private func copyAbsolutePath() {
+        // [T-ios-file-context-copy-abs-path] Use the breadcrumb's host-URL → guest-path mapping.
+        UIPasteboard.general.string = viewModel.displayPath(for: item.url)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        onCopiedPath()
+    }
+
+    private func rowMenuSections() -> [LiquidGlassMenuSection] {
+        var paths = [LiquidGlassMenuItem(title: AppLocalized("Copy Absolute Path"),
+                                         systemImage: "document.on.clipboard", action: copyAbsolutePath)]
+        // Network files have no local URL. Keep the same read-only boundary as actions.
+        guard !item.isRemote else { return [LiquidGlassMenuSection(items: paths)] }
+        paths.append(LiquidGlassMenuItem(title: AppLocalized("Copy to…"), systemImage: "doc.on.doc", action: onCopy))
+        paths.append(LiquidGlassMenuItem(title: AppLocalized("Move to…"), systemImage: "folder", action: onMove))
+        var operations: [LiquidGlassMenuItem] = []
+        if !item.isDirectory {
+            operations.append(LiquidGlassMenuItem(title: AppLocalized("Export"), systemImage: "square.and.arrow.up",
+                                                   action: onExport))
+            if isHTML {
+                operations.append(LiquidGlassMenuItem(title: AppLocalized("Add to Home Screen"),
+                                                       systemImage: "rectangle.stack.badge.plus",
+                                                       action: { showAddWebApp = true }))
+            }
+        }
+        operations.append(LiquidGlassMenuItem(title: AppLocalized("Delete"), systemImage: "trash",
+                                               isDestructive: true, action: { itemToDelete = item }))
+        return [LiquidGlassMenuSection(items: paths), LiquidGlassMenuSection(items: operations)]
+    }
+
+    /// Native More menu and long-press actions. [T-file-row-polish]
     @ViewBuilder
     private var actions: some View {
-        Button {
-            // [T-ios-file-context-copy-abs-path] Copy the file's guest
-            // absolute path (e.g. /var/minis/workspace/.../L3_0001.png)
-            // to the system clipboard. displayPath() is the same
-            // host-URL → guest-path mapping the breadcrumb uses, so we
-            // reuse it instead of reconstructing the path by hand.
-            UIPasteboard.general.string = viewModel.displayPath(for: item.url)
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            onCopiedPath()
-        } label: {
+        Button(action: copyAbsolutePath) {
             Label(AppLocalized("Copy Absolute Path"), systemImage: "document.on.clipboard")
         }
         // [T-netmount-p2] A network disk is read-only, and its files
@@ -853,6 +908,7 @@ struct FileItemRow<Actions: View>: View {
     let item: FileItem
     let onTap: () -> Void
     let onExport: () -> Void
+    let buildSections: () -> [LiquidGlassMenuSection]
     @ViewBuilder let actions: () -> Actions
 
     /// Icon tile edge (pt) and the hit size of each trailing button.
@@ -895,7 +951,7 @@ struct FileItemRow<Actions: View>: View {
                     .foregroundStyle(.tertiary)
             } else {
                 HStack(spacing: 0) {
-                    Menu { actions() } label: {
+                    DirectGlassToolbarMenu(buildSections: buildSections, content: actions) {
                         roundButtonLabel("ellipsis")
                     }
                     .menuStyle(.button)
@@ -2111,7 +2167,11 @@ struct PathBreadcrumbBar: View {
     /// The "···" capsule: a menu of the folded folders, root side first.
     /// [T-path-ellipsis]
     private func foldedCapsule(_ indices: [Int]) -> some View {
-        Menu {
+        DirectGlassToolbarMenu(horizontalAnchor: .auto) {
+            [LiquidGlassMenuSection(items: indices.map { index in
+                LiquidGlassMenuItem(title: components[index], systemImage: "folder", action: { onTap(index) })
+            })]
+        } content: {
             ForEach(indices, id: \.self) { index in
                 Button { onTap(index) } label: {
                     Label(components[index], systemImage: "folder")

@@ -692,6 +692,9 @@ struct RcloneFolderBrowser: View {
             // folder" begins from the folder in use rather than the root.
             .task { await list(remote.path) }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
     }
 
     /// Folders first; files only when the caller asked for them.
@@ -822,7 +825,7 @@ struct RcloneConnectionEditor: View {
                             SecureField("New password", text: $secret)
                                 .textContentType(.password)
                                 .disabled(clearSecret)
-                            Toggle("No password (anonymous)", isOn: $clearSecret.animation())
+                            Toggle("No password (anonymous)", isOn: $clearSecret.animation(NagramMotion.smoothFold))
                         } header: {
                             Text("Password")
                         } footer: {
@@ -865,6 +868,9 @@ struct RcloneConnectionEditor: View {
             }
             .onAppear { values = remote.params }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
     }
 
     private func binding(for key: String) -> Binding<String> {

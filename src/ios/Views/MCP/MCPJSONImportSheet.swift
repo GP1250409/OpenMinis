@@ -92,6 +92,9 @@ struct MCPJSONImportSheet: View {
                 }
             }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
     }
 
     private func parse() {

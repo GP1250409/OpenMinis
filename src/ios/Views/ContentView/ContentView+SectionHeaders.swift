@@ -284,7 +284,9 @@ extension ContentView {
                 // guessing which row it refers to.
                 FolderComposedIcon(glyphs: group.glyphs,
                                    isLoading: group.isCollapsed && group.anyActive,
-                                   loadingTint: group.activeTint, darkerBackground: nativeAccordion)
+                                   loadingTint: group.activeTint,
+                                   darkerBackground: nativeAccordion,
+                                   usesHomeWallpaperSurface: true)
                     .overlay(alignment: .bottomTrailing) {
                         // [PAR-261022-01] Both badges sit on the tile's corner,
                         // ringed in the card's colour, clear of the member
@@ -507,11 +509,13 @@ extension ContentView {
                     Color.clear
                         .modifier(FolderCardBackground(isDropTarget: false, isExpanded: true))
                         .mask {
-                            // iOS 26 segments are a translucent material: cut the
-                            // card body out so it is not stacked twice. Earlier
-                            // systems use one opaque colour, where stacking is
-                            // invisible and a cut would only add an AA seam.
-                            if #available(iOS 26.0, *) {
+                            // Wallpaper tints are translucent on legacy iOS too.
+                            // Reserve the header body for the menu preview source;
+                            // the weld only paints the seam and outer edge there.
+                            if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
+                                FolderWeldStrip(bottomGap: FolderCardPreviewShape.gap)
+                                    .fill(style: FillStyle(eoFill: true))
+                            } else if #available(iOS 26.0, *) {
                                 FolderWeldStrip(bottomGap: FolderCardPreviewShape.gap)
                                     .fill(style: FillStyle(eoFill: true))
                             } else {

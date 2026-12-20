@@ -87,6 +87,7 @@ struct RetryLogSheet: View {
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         .presentationDetents([.medium, .large])
         .onAppear { if !live.isEmpty { lastSeen = live } }
         .onChange(of: live) { new in if !new.isEmpty { lastSeen = new } }

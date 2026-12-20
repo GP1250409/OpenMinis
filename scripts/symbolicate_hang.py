@@ -45,7 +45,7 @@ def _eprint(*args: Any, **kwargs: Any) -> None:
 
 
 def _find_minis_dsym(prefer_archive_after: datetime | None = None) -> Path | None:
-    """Return the most recent Minis.app.dSYM."""
+    """Return the most recent MinisMod.app.dSYM."""
     candidates: list[tuple[datetime, Path]] = []
     if not ARCHIVES_ROOT.exists():
         return None
@@ -53,7 +53,7 @@ def _find_minis_dsym(prefer_archive_after: datetime | None = None) -> Path | Non
         if not date_dir.is_dir():
             continue
         for archive in date_dir.glob("Minis*.xcarchive"):
-            dsym = archive / "dSYMs" / "Minis.app.dSYM"
+            dsym = archive / "dSYMs" / "MinisMod.app.dSYM"
             if dsym.exists():
                 mtime = datetime.fromtimestamp(archive.stat().st_mtime)
                 candidates.append((mtime, dsym))
@@ -69,7 +69,8 @@ def _atos_batch(
     """Resolve a batch of addresses (PC values) to symbol strings."""
     if not addresses:
         return []
-    binary = dsym / "Contents/Resources/DWARF/Minis"
+    image = "Minis" if dsym.name == "Minis.app.dSYM" else "MinisMod"
+    binary = dsym / "Contents/Resources/DWARF" / image
     if not binary.exists():
         return [f"<dSYM binary missing: {binary}>"] * len(addresses)
     cmd = [
@@ -99,11 +100,12 @@ def _symbolicate_event(event: dict[str, Any], dsym: Path | None) -> str:
 
     out = [f"=== Hang @ {when}  duration={duration:.0f}ms  activity=0x{activity:x}  depth={len(frames)} ==="]
 
-    # Group Minis frames for batch atos call.
+    # Explicit legacy dSYMs must never resolve frames belonging to the other product.
+    main_image = "Minis" if dsym and dsym.name == "Minis.app.dSYM" else "MinisMod"
     minis_idx: list[int] = []
     minis_offsets: list[int] = []
     for i, frame in enumerate(frames):
-        if frame.get("image") == "Minis":
+        if frame.get("image") == main_image:
             off_str = frame.get("offset", "0x0")
             try:
                 off = int(off_str, 16)
@@ -124,7 +126,7 @@ def _symbolicate_event(event: dict[str, Any], dsym: Path | None) -> str:
         addr = frame.get("address", "0x0")
         symbol = frame.get("symbol")
         line = f"  #{i:<2} {image} + {offset}"
-        if image == "Minis" and i in minis_resolved:
+        if image == main_image and i in minis_resolved:
             line += f"\n      {minis_resolved[i]}"
         elif symbol:
             line += f"\n      {symbol}  (raw addr {addr})"
@@ -207,7 +209,7 @@ def main() -> int:
     else:
         dsym = _find_minis_dsym()
         if dsym is None:
-            _eprint("WARN: no Minis.app.dSYM found under ~/Library/Developer/Xcode/Archives;")
+            _eprint("WARN: no MinisMod.app.dSYM found under ~/Library/Developer/Xcode/Archives;")
             _eprint("      Minis frames will not be symbolicated.")
 
     if dsym:

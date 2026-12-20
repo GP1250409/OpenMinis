@@ -17,11 +17,12 @@ enum SidebarTopSearchMetrics {
     /// Matches `.searchable` top capsule gap (`NagramGroupedListStyler.searchBarTopCapsuleGap = 14pt`)
     /// so Home's top search bar breathes evenly below `⚙️` / `>_` capsules.
     static let topPadding: CGFloat = 14.0
-    /// Balances the `32pt` section label's internal top glyph inset (~9.6pt) so the visual
-    /// gap below the Home search pill (`~14.6pt`) stays symmetric with the `14pt` top gap.
-    static let bottomPadding: CGFloat = 5.0
+    /// The 4pt list top padding and bottom-aligned 30pt section label provide
+    /// about 16pt of visual clearance below the pill, without a second inset.
+    static let bottomPadding: CGFloat = 0.0
     /// Top inset when search is active and the Home navigation bar collapses, leaving
-    /// `slotHeight - activeTopPadding - barHeight = 14pt` below the active search pill.
+    /// `slotHeight - activeTopPadding - barHeight = 9pt` above the SwiftUI search List
+    /// (plus the list's first section header inset `~5pt` = `~14pt` visual clearance).
     static let activeTopPadding: CGFloat = 5.0
     static var slotHeight: CGFloat { topPadding + barHeight + bottomPadding }
     static let horizontalInset: CGFloat = 16.0
@@ -115,6 +116,8 @@ struct SidebarTopSearchBar: View {
 
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
     @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
 
@@ -122,13 +125,43 @@ struct SidebarTopSearchBar: View {
         showSearchBar ? 1.0 : model.expansionProgress
     }
 
+    private var hasActiveHomeWallpaper: Bool {
+        _ = wallpaperId
+        _ = homeWallpaperEnabled
+        return NagramOpticsThemeBridge.hasActiveHomeWallpaper()
+    }
+
     private var idleFillColor: Color {
+        if hasActiveHomeWallpaper {
+            // Over a Home wallpaper, never paint the dark wallpaper's own low-
+            // luminance tint back onto the pill (it blends into the wallpaper
+            // with near-zero contrast). Match Nagram's `navigationSearchBar`
+            // translucent light lift in dark mode and airy frosted white in
+            // light mode so the capsule reads cleanly over any pattern.
+            return colorScheme == .dark
+                ? Color.white.opacity(0.14)
+                : Color.white.opacity(0.54)
+        }
         if !appTheme.isDefault {
             return appTheme.controlFill.opacity(colorScheme == .dark ? 0.90 : 0.92)
         }
         return colorScheme == .dark
             ? Color.white.opacity(0.11)
             : Color.black.opacity(0.065)
+    }
+
+    private var idleStrokeColor: Color {
+        guard hasActiveHomeWallpaper else { return .clear }
+        return colorScheme == .dark
+            ? Color.white.opacity(0.14)
+            : Color.black.opacity(0.08)
+    }
+
+    private var idlePlaceholderColor: Color {
+        if hasActiveHomeWallpaper && colorScheme == .dark {
+            return Color.white.opacity(0.76)
+        }
+        return appTheme.textSecondary.opacity(colorScheme == .dark ? 0.90 : 0.84)
     }
 
     var body: some View {
@@ -170,13 +203,17 @@ struct SidebarTopSearchBar: View {
             ZStack {
                 Capsule(style: .circular)
                     .fill(idleFillColor)
+                    .overlay(
+                        Capsule(style: .circular)
+                            .strokeBorder(idleStrokeColor, lineWidth: 0.5)
+                    )
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 16, weight: .medium))
                     Text(AppLocalized("Search"))
                         .font(.system(size: 17, weight: .regular))
                 }
-                .foregroundStyle(appTheme.textSecondary.opacity(colorScheme == .dark ? 0.90 : 0.84))
+                .foregroundStyle(idlePlaceholderColor)
                 .opacity(innerAlpha)
                 .allowsHitTesting(false)
             }
@@ -254,16 +291,20 @@ private struct ActiveTopSearchFieldSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: .capsule)
-        } else if liquidGlassEnabled {
-            content.modifier(
-                LiquidGlassSurface(
-                    shape: Capsule(),
-                    style: .navBarButton,
-                    showsShadow: colorScheme != .light
-                )
-            )
         } else {
-            content.background(idleFillColor, in: Capsule(style: .circular))
+            content.background {
+                if liquidGlassEnabled {
+                    Color.clear.modifier(
+                        LiquidGlassSurface(
+                            shape: Capsule(),
+                            style: .navBarButton,
+                            showsShadow: colorScheme != .light
+                        )
+                    )
+                } else {
+                    Capsule(style: .circular).fill(idleFillColor)
+                }
+            }
         }
     }
 }
@@ -275,6 +316,7 @@ struct SidebarTopSearchChromeConfig {
     var visible: Bool = false
     var active: Bool = false
     var bridge: SidebarTopSearchScrollBridge? = nil
+    var topAccessoryInset: CGFloat = 0
 }
 
 private struct SidebarTopSearchChromeKey: EnvironmentKey {
@@ -318,20 +360,22 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
                 .toolbar(navBarVisibility, for: .navigationBar)
                 .toolbar { items }
                 .overlay { topChromeFade }
-        } else if liquidGlassEnabled {
+        } else {
+            // Keep ONE identity-stable view/toolbar branch on iOS 16–25 across
+            // `liquidGlassEnabled` toggles. Branching `content` + `.toolbar` into
+            // separate `if/else` arms destroys and rebuilds Home's navigation bar
+            // items while Home is detached behind full-screen Settings, causing
+            // iOS 16 SwiftUI SIGSEGV (`far=0x70`/`pc=0`) when Home re-enters the window.
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(navBarVisibility, for: .navigationBar)
-                .toolbarBackground(.hidden, for: .navigationBar)
+                .toolbarBackground(liquidGlassEnabled ? .hidden : .automatic, for: .navigationBar)
                 .toolbar { items }
                 .overlay {
-                    if !nativeFeather { topChromeFade }
+                    if liquidGlassEnabled {
+                        if !nativeFeather { topChromeFade }
+                    }
                 }
-        } else {
-            content
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar(navBarVisibility, for: .navigationBar)
-                .toolbar { items }
         }
     }
 
@@ -344,11 +388,12 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
             // (exact bottom of the nav bar) so sticky `"置顶"` / `"最近"` text
             // stays 100% crisp while the top nav chrome matches the chat bar's
             // Nagram Option A optics (`maxBlurRadius = 1.0`, `alpha = 0.85`).
+            let accessory = max(0, topSearchChrome.topAccessoryInset)
             let maxExtra = topSearchChrome.visible ? SidebarTopSearchMetrics.slotHeight : 0
-            let height = band + maxExtra + 24
+            let height = band + accessory + maxExtra + 24
             if height > 1 {
                 SidebarTopEdgeEffectRepresentable(
-                    baseHeight: band + 24,
+                    baseHeight: band + accessory + 24,
                     maxExtraHeight: maxExtra,
                     topSearchActive: topSearchChrome.active,
                     topSearchBridge: topSearchChrome.bridge,
@@ -370,6 +415,7 @@ struct SidebarNavigationChrome<Items: ToolbarContent>: ViewModifier {
 func makeSidebarTopEdgeEffect() -> NagramEdgeEffectUIView {
     let view = NagramEdgeEffectUIView()
     view.usesChatWallpaper = false
+    view.usesChatWallpaperProvider = { NagramOpticsThemeBridge.hasActiveHomeWallpaper() }
     view.accessibilityElementsHidden = true
     return view
 }

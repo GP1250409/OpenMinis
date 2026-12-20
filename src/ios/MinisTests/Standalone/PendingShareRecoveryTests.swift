@@ -60,10 +60,6 @@ func check(_ label: String, _ actual: Bool, _ expected: Bool = true) {
 func checkEq<T: Equatable>(_ l: String, _ a: T, _ b: T) {
     if a == b { print("  ✅ \(l)") } else { print("  ❌ \(l)\n     expected: \(b)\n     actual:   \(a)"); failures += 1 }
 }
-func knownGap(_ label: String, _ holds: Bool) {
-    if holds { print("  ✅ \(label) (gap closed)") } else { print("  ⚠️  KNOWN GAP: \(label)") }
-}
-
 // MARK: - Ported: the share record + coordinator
 
 struct ShareItem: Equatable { let kind: String; let value: String }
@@ -320,9 +316,16 @@ do {
     ttl.now = t0.addingTimeInterval(301)
     check("an expired buffer is dropped with a toast", ttl.consumeBuffer() == nil && ttl.toasts.count == 1)
 
-    // The check is disk-only: nothing about an intent extra is consulted.
-    knownGap("every foreground return (scenePhase .active) re-checks the disk record, not only onAppear / minis://share (spec: check on every return to the foreground)",
-             false)
+    let warm = ShareCoordinator(disk: SharedContainerStore())
+    warm.now = t0
+    warm.disk.savePendingShare(PendingShare(items: [ShareItem(kind: "attachment", value: "warm.pdf")], timestamp: t0))
+    warm.checkForPendingShare() // active without a URL
+    warm.raisePendingShare() // overlapping redirect
+    checkEq("activation and redirect coalesce", warm.raises, 1)
+    checkEq("warm pickup", processPendingShare(warm), "buffered")
+    warm.checkForPendingShare()
+    checkEq("next activation does not re-inject", warm.raises, 1)
+    checkEq("attachment delivered once", warm.consumeBuffer()?.items.first?.value, "warm.pdf")
 }
 
 // MARK: - [2] Move-to targets the chosen session
@@ -454,8 +457,8 @@ if [coord, app, cv, chat, life, deep].contains(where: { $0.isEmpty }) {
           && chat.contains("ViewModelCache.discardPendingTransfer(reason: \"target \\(transfer.targetId) appeared too late\")"))
     check("the Move-to sheet stamps the target on the stash", chat.contains("targetId: targetId,\n                    inputText: movedText,"))
     check("the stranded-restore checks target AND createdAt", chat.contains("stranded.targetId == targetId,\n                          stranded.createdAt == stash.createdAt"))
-    check("the .active handler does not re-check the disk record (documents the KNOWN GAP above)",
-          !app.components(separatedBy: "case .active:").dropFirst().joined().prefix(4000).contains("checkForPendingShare"))
+    check("the .active handler re-checks disk on a warm return",
+          app.components(separatedBy: "case .active:").dropFirst().joined().prefix(4000).contains("checkForPendingShare"))
 }
 
 print("\n\(failures == 0 ? "✅ ALL PASSED" : "❌ \(failures) FAILURE(S)")")

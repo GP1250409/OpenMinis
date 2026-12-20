@@ -79,6 +79,7 @@ struct ModelQuickTestSheet: View {
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         .onAppear { model.runAllIfNeeded() }
     }
 
@@ -89,7 +90,7 @@ struct ModelQuickTestSheet: View {
                 .foregroundStyle(.tint)
                 .frame(width: 34, height: 34)
                 .background(Color.accentColor.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.model.displayName).font(.headline)
                 Text(entry.model.id).font(.caption2).foregroundStyle(.secondary)
@@ -397,7 +398,7 @@ private struct TestCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(NagramOpticsThemeBridge.groupedCardBackground()))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
         // Auto-play the speech result the moment it arrives, so a voice Quick Test
         // speaks on its own (no manual Play tap) — matching the "tap Quick Test →
         // hear the voice" expectation. The Play button remains for replays. A
@@ -447,7 +448,7 @@ private struct TestCard: View {
             if let img = PlatformImage(data: data) {
                 Image(platformImage: img).resizable().scaledToFit()
                     .frame(maxHeight: 220)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             } else {
                 Text("Received \(data.count) bytes (couldn't decode preview)")
                     .font(.caption).foregroundStyle(.secondary)

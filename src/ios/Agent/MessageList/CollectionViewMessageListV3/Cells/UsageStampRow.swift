@@ -112,7 +112,7 @@ struct UsageStampRow<Usage: View>: View {
     }
 
     private func toggle() {
-        withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+        withAnimation(NagramMotion.smoothFold) { expanded.toggle() }
     }
 
     private func row<U: View, S: View>(@ViewBuilder _ left: () -> U,

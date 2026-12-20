@@ -35,7 +35,8 @@ struct SessionEditSheet: View {
         ("travel",       "Travel",       "map.fill",                    .orange),
         ("education",    "Education",    "book.closed.fill",            .blue),
         ("design",       "Design",       "paintpalette.fill",           .pink),
-        ("productivity", "Productivity", "calendar.badge.checkmark",    .yellow),
+        ("productivity", "Productivity", sessionCategoryIcon(for: "productivity").systemName,
+            sessionCategoryIcon(for: "productivity").color),
         ("support",      "Support",      "gearshape.fill",              .brown),
         ("other",        "Other",        "square.grid.2x2.fill",       .gray),
     ]

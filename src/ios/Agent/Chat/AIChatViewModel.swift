@@ -1287,7 +1287,9 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
 
     // Note: Stream throttle timestamps (lastTextDeltaFlush, lastFileWriteStreamUpdate,
     // lastToolInputStreamUpdate) are now local vars inside processStreamEvents().
-    @Published var kernelStatus: KernelStatus = .notBooted
+    // Seed from the process-wide kernel singleton so opening an uncached session
+    // after the kernel is already booted never flashes `.booting` / `kernelBootOverlay`.
+    @Published var kernelStatus: KernelStatus = ISHKernel.shared.isBooted ? .booted : .notBooted
     /// When enabled, agent responses and tool descriptions are spoken aloud.
     /// Initialized from the persisted "Read replies" preference so an already-on
     /// toggle drives streaming TTS for new chats.

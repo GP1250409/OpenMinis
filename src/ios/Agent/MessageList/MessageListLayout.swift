@@ -1268,6 +1268,10 @@ final class MessageListLayout: UICollectionViewLayout {
         precalcHeights[index] != nil
     }
 
+    func hasEstimatedHeight(at index: Int) -> Bool {
+        estimatedHeights[index] != nil
+    }
+
     // MARK: - [T-ios-scroll-decel-height-drift] Content-keyed real-height memo
 
     /// Register the stable content key for an item index in the current

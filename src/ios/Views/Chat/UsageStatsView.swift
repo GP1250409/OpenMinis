@@ -150,6 +150,7 @@ struct UsageStatsView: View {
     @StateObject private var vm = UsageStatsViewModel()
     @State private var selectedBucket: Date?
     @State private var showAllGroups = false
+    @State private var expandedGroupKeys: Set<String> = []
 
     private var usesGlassSegmented: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -214,7 +215,7 @@ struct UsageStatsView: View {
         }
         .task { await vm.load() }
         .onChange(of: vm.range) { _ in selectedBucket = nil; showAllGroups = false }
-        .onChange(of: vm.groupBy) { _ in showAllGroups = false }
+        .onChange(of: vm.groupBy) { _ in showAllGroups = false; expandedGroupKeys.removeAll() }
         // Today's range ends at local midnight: a new day, or a new time zone,
         // moves every bucket (design §7.4).
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in vm.reload() }
@@ -399,7 +400,9 @@ struct UsageStatsView: View {
                 groupRow(g, total: r.totals.total)
             }
             if hidden > 0 {
-                Button("Other (\(hidden))") { showAllGroups = true }
+                Button("Other (\(hidden))") {
+                    withAnimation(NagramMotion.smoothFold) { showAllGroups = true }
+                }
             }
         }
     }
@@ -437,7 +440,20 @@ struct UsageStatsView: View {
         if g.children.isEmpty && rawIds.count <= 1 && g.hitRate == nil {
             label
         } else {
-            DisclosureGroup {
+            let isExpanded = expandedGroupKeys.contains(g.key)
+            let expansionBinding = Binding<Bool>(
+                get: { expandedGroupKeys.contains(g.key) },
+                set: { open in
+                    withAnimation(NagramMotion.smoothFold) {
+                        if open {
+                            expandedGroupKeys.insert(g.key)
+                        } else {
+                            expandedGroupKeys.remove(g.key)
+                        }
+                    }
+                }
+            )
+            DisclosureGroup(isExpanded: expansionBinding) {
                 if let rate = g.hitRate {
                     LabeledContent("Cache Hit Rate", value: UsageFormat.percent(rate))
                 }
@@ -456,6 +472,7 @@ struct UsageStatsView: View {
                 label
             }
             .tint(.primary)
+            .animation(NagramMotion.smoothFold, value: isExpanded)
         }
     }
 

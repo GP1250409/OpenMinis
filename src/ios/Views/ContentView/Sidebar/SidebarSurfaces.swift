@@ -150,15 +150,18 @@ struct SearchBarSurface: ViewModifier {
             // No .clipShape needed — glassEffect(in:) already clips to the
             // capsule, and no .shadow: the material carries its own.
             content.glassEffect(.regular, in: .capsule)
-        } else if liquidGlassEnabled {
-            content
-                .clipShape(Capsule())
-                .modifier(LiquidGlassSurface(shape: Capsule(), style: .composer))
         } else {
             content
-                .background(appTheme.secondaryBg)
                 .clipShape(Capsule())
-                .shadow(color: .black.opacity(0.1), radius: 6, x: 0, y: 2)
+                .background {
+                    if liquidGlassEnabled {
+                        Color.clear.modifier(LiquidGlassSurface(shape: Capsule(), style: .composer))
+                    } else {
+                        Capsule()
+                            .fill(appTheme.secondaryBg)
+                            .shadow(color: .black.opacity(0.1), radius: 6, x: 0, y: 2)
+                    }
+                }
         }
     }
 }
@@ -196,7 +199,38 @@ private struct FolderSurface: ViewModifier {
     enum Kind { case lone, top, middle, bottom }
     let kind: Kind
     @Environment(\.appTheme) private var appTheme
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
+
+    private var activeHomeWallpaperCardFill: Color? {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        _ = homeWallpaperEnabled
+        guard NagramOpticsThemeBridge.hasActiveHomeWallpaper() else { return nil }
+        let isDark = (colorScheme == .dark)
+        if let wpCard = NagramOpticsThemeBridge.activeWallpaperCardColor(isDark) {
+            return Color(wpCard).opacity(isDark ? 0.78 : 0.76)
+        }
+        return isDark
+            ? Color(UIColor(white: 0.13, alpha: 0.74))
+            : Color(UIColor(white: 1.0, alpha: 0.72))
+    }
+
     private var edgeColor: Color {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        _ = homeWallpaperEnabled
+        if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
+            let isDark = (colorScheme == .dark)
+            if let wpCard = NagramOpticsThemeBridge.activeWallpaperCardColor(isDark) {
+                let anchor: UIColor = isDark ? .white : .black
+                let blended = NagramGlassUIView.blend(anchor, with: wpCard, fraction: 0.55)
+                return Color(blended).opacity(isDark ? 0.28 : 0.20)
+            }
+            return isDark ? Color.white.opacity(0.24) : Color.black.opacity(0.14)
+        }
         if appTheme.isDefault { return folderEdgeHighlight }
         return Color(SidebarFolderPalette.outerEdge(appTheme.cardEdgeUIColor,
                                                     card: appTheme.secondaryBgUIColor,
@@ -248,7 +282,9 @@ private struct FolderSurface: ViewModifier {
         .background {
             // Keep the content on one structural path. Only the paint varies.
             ZStack {
-                if !appTheme.isDefault {
+                if let wpFill = activeHomeWallpaperCardFill {
+                    shape.fill(wpFill)
+                } else if !appTheme.isDefault {
                     shape.fill(appTheme.secondaryBg)
                 } else if #available(iOS 26.0, *) {
                     if kind == .lone {
@@ -289,8 +325,24 @@ var folderCardFill: Color {
 /// [FIX-261026-04] The card's fill as a ring behind a badge on it.
 struct FolderCardRing: View {
     @Environment(\.appTheme) private var appTheme
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
+
     var body: some View {
-        Circle().fill(appTheme.isDefault ? folderCardFill : appTheme.secondaryBg)
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        let _ = homeWallpaperEnabled
+        if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
+            let isDark = (colorScheme == .dark)
+            let fill: Color = NagramOpticsThemeBridge.activeWallpaperCardColor(isDark)
+                .map { Color($0).opacity(isDark ? 0.78 : 0.76) }
+                ?? (isDark ? Color(UIColor(white: 0.13, alpha: 0.74)) : Color(UIColor(white: 1.0, alpha: 0.72)))
+            Circle().fill(fill)
+        } else {
+            Circle().fill(appTheme.isDefault ? folderCardFill : appTheme.secondaryBg)
+        }
     }
 }
 
@@ -305,16 +357,21 @@ struct FolderCardRing: View {
 /// the system's own background: nothing changes there.
 struct SplitColumnSurface: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
 
     /// #0E0E10: distinguishable from the chat's black without reading grey.
     static let darkBackground = Color(red: 14/255.0, green: 14/255.0, blue: 16/255.0)
 
     func body(content: Content) -> some View {
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
+        let usesHomeWallpaper = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
         let dark = colorScheme == .dark
         content
-            .scrollContentBackground(dark ? .hidden : .automatic)
+            .scrollContentBackground((usesHomeWallpaper || dark) ? .hidden : .automatic)
             .background {
-                if dark {
+                if !usesHomeWallpaper && dark {
                     Self.darkBackground.ignoresSafeArea()
                 }
             }
@@ -372,16 +429,26 @@ enum CompactSidebarRowMetrics {
     static let folderSideInset: CGFloat = 12
     static let folderContentInset: CGFloat = 4
     static let folderOuterGap: CGFloat = 4
+    /// Keep the header and its preview unchanged; add 2pt after each card.
+    static let folderFooterGap: CGFloat = folderOuterGap + 2
     static var folderCardCornerRadius: CGFloat { LiquidGlassChromeSizeSettings.isCompact40ptNow ? 15 : 16 }
-    static let sessionRowSpacing: CGFloat = 2 * folderOuterGap
-    /// Vertical inset for session rows inside an expanded folder card:
-    /// `normalRowVerticalInset + sessionRowSpacing / 2` (`8pt`), so adjacent
-    /// folder-member avatars sit `16pt` apart (`8 + 0 + 8`), matching loose
-    /// rows (`4 + 8 + 4`) while keeping `rowSpacing = 0` for seamless card walls.
-    static let folderMemberVerticalInset: CGFloat = normalRowVerticalInset + sessionRowSpacing / 2
+    /// Loose session avatars have 20pt between their edges: 4 + 12 + 4.
+    static let sessionRowSpacing: CGFloat = 12
+    /// Keep the member row height unchanged; the card fills the separate slot.
+    /// Folder member avatar clearance: 8 + 4 + 8 = 20pt.
+    static let folderMemberVerticalInset: CGFloat = 8
+    static let folderMemberSpacing: CGFloat = 4
     static let folderEdgeWidth: CGFloat = 1
     static var folderCardHeight: CGFloat { icon + 2 * folderContentInset }
     static var folderHeaderHeight: CGFloat { folderCardHeight + folderOuterGap }
+    /// Home section headers (Groups, Today, Recent, etc.) get 2pt more above
+    /// their text. Bottom alignment and padding preserve the gap to the first row.
+    static let sectionLabelHeight: CGFloat = 30
+    static let sectionLabelBottomPadding: CGFloat = 1
+    /// Leading top clearance above section 0 when no floating top capsule sits above
+    /// the list, placing the first section's glyph top `4 + ~12 = ~16pt` below
+    /// both the navigation bar capsules (search hidden) and the pulled-down search pill.
+    static let listTopPadding: CGFloat = 4
 
     static func sessionHeight(title: CGFloat, subtitle: CGFloat) -> CGFloat {
         ceil(max(icon, title + textGap + subtitle) + 2 * normalRowVerticalInset)
@@ -423,10 +490,25 @@ struct FolderMemberRowBackground: View {
 struct FolderCardFill: View {
     static let edgeInset: CGFloat = CompactSidebarRowMetrics.folderEdgeWidth / 2
     @Environment(\.appTheme) private var appTheme
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
+
     var body: some View {
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        let _ = homeWallpaperEnabled
         let radius = CompactSidebarRowMetrics.folderCardCornerRadius - Self.edgeInset
         Group {
-            if !appTheme.isDefault {
+            if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
+                let isDark = (colorScheme == .dark)
+                let fill: Color = NagramOpticsThemeBridge.activeWallpaperCardColor(isDark)
+                    .map { Color($0).opacity(isDark ? 0.78 : 0.76) }
+                    ?? (isDark ? Color(UIColor(white: 0.13, alpha: 0.74)) : Color(UIColor(white: 1.0, alpha: 0.72)))
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(fill)
+            } else if !appTheme.isDefault {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(appTheme.secondaryBg)
             } else if #available(iOS 26.0, *) {
@@ -518,6 +600,7 @@ final class StablePinnedTitle: ObservableObject {
     private var chevronAngle: CGFloat = 0
     private var queued = false
     private var themeObserver: NSObjectProtocol?
+    private var wallpaperObserver: NSObjectProtocol?
 
     init() {
         surface.isUserInteractionEnabled = false
@@ -533,16 +616,28 @@ final class StablePinnedTitle: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyThemeColors() }
         }
+        wallpaperObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.wallpaperDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyThemeColors() }
+        }
     }
 
     deinit {
         if let themeObserver {
             NotificationCenter.default.removeObserver(themeObserver)
         }
+        if let wallpaperObserver {
+            NotificationCenter.default.removeObserver(wallpaperObserver)
+        }
     }
 
     func applyThemeColors() {
-        surface.backgroundColor = NagramOpticsThemeBridge.fallbackPageBackground()
+        surface.backgroundColor = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
+            ? .clear
+            : NagramOpticsThemeBridge.fallbackPageBackground()
         label.textColor = NagramOpticsThemeBridge.secondaryTextColor()
         chevron.tintColor = NagramOpticsThemeBridge.tertiaryTextColor()
     }

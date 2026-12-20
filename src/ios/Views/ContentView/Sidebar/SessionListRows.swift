@@ -57,6 +57,7 @@ struct SessionStackRow: View {
     /// The chat is unread (the menu offers Mark as Read, else Mark as Unread).
     var isUnread = false
     let menuActions: SessionMenuActionChannel
+    var folderSpacingAfter: CGFloat = 0
 
     var body: some View {
         let _ = HomeListPerf.rowBuilt()
@@ -104,6 +105,7 @@ struct SessionStackRow: View {
             actions: menuActions,
             inFolder: inFolder,
             compactSidebar: compactSidebar))
+            .padding(.bottom, folderSpacingAfter)
             // MOD: the welded group segment sits OUTSIDE the context-menu
             // source. While the menu is up — and during its dismissal — the
             // system hides the source view and animates a platter snapshot.
@@ -118,6 +120,17 @@ struct SessionStackRow: View {
                         .allowsHitTesting(false)
                 }
             }
+        // Swipe left to delete. Also active inside folder member rows in the
+        // search/selection fallback List (the idle Home list is the native
+        // accordion collection, which implements the same reveal in UIKit).
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                menuActions.send(.delete(session.id))
+            } label: {
+                Label(AppLocalized("Delete"), systemImage: "trash")
+            }
+        }
     }
 }
 
@@ -294,6 +307,16 @@ struct SessionSplitRow: View {
                 }
             }
         )
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if let menuSid {
+                Button(role: .destructive) {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    menuActions.send(.delete(menuSid))
+                } label: {
+                    Label(AppLocalized("Delete"), systemImage: "trash")
+                }
+            }
+        }
     }
 }
 
@@ -434,9 +457,15 @@ struct SessionRowPressStyle: ButtonStyle {
 /// `ChatTheme` (ChatGPT / Claude / DeepSeek / Default) uniformly in production.
 struct ThemedSidebarPageBackground: View {
     @Environment(\.appTheme) private var appTheme
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
 
     var body: some View {
-        if appTheme.isDefault {
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
+        if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
+            Color.clear
+        } else if appTheme.isDefault {
             Color(NagramOpticsThemeBridge.fallbackPageBackground())
         } else {
             appTheme.pageBg

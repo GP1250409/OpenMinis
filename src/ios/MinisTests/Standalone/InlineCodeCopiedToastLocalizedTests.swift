@@ -10,7 +10,7 @@
 //      both use AppLocalized("Copied");
 //   2. the key exists in the string catalog with a zh-Hans translation (no new
 //      strings were needed);
-//   3. when a Debug build is present, the COMPILED zh-Hans.lproj in Minis.app
+//   3. when a Debug build is present, the COMPILED zh-Hans.lproj in MinisMod.app
 //      resolves "Copied" to the Chinese text - the same lookup AppLocalized makes
 //      once the in-app language bundle is zh-Hans. Skipped (not failed) when no
 //      build exists.
@@ -59,13 +59,13 @@ check("it is translated for at least 20 locales", locs.count >= 20)
 
 print("\n3. Compiled bundle resolves the key (closest to device without one)")
 let app = iosRoot.deletingLastPathComponent().deletingLastPathComponent()
-    .appendingPathComponent("build/DerivedData/Build/Products/Debug-iphoneos/Minis.app")
+    .appendingPathComponent("build/DerivedData/Build/Products/Debug-iphoneos/MinisMod.app")
 if let zh = Bundle(path: app.appendingPathComponent("zh-Hans.lproj").path) {
     let resolved = zh.localizedString(forKey: "Copied", value: "<missing>", table: nil)
-    check("Minis.app/zh-Hans.lproj: \"Copied\" → \(resolved)", resolved == "已复制")
+    check("MinisMod.app/zh-Hans.lproj: \"Copied\" → \(resolved)", resolved == "已复制")
     if let ja = Bundle(path: app.appendingPathComponent("ja.lproj").path) {
         let r = ja.localizedString(forKey: "Copied", value: "<missing>", table: nil)
-        check("Minis.app/ja.lproj: \"Copied\" → \(r)", r == value("ja"))
+        check("MinisMod.app/ja.lproj: \"Copied\" → \(r)", r == value("ja"))
     }
 } else {
     print("  ⏭️  no Debug build at \(app.path) - skipped")

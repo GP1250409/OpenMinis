@@ -511,6 +511,9 @@ private struct SoulEmojiPickerSheet: View {
                 }
             }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
+        #endif
         .presentationDetents([.height(380)])
     }
 

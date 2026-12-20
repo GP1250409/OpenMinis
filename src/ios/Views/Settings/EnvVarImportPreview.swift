@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// [OpenMinis/OpenMinis#548] The import preview of Settings › Environment
 /// Variables: what a pasted text or a picked `.env` / JSON file would change,
@@ -18,6 +21,9 @@ struct EnvVarImportPreview: View {
     @State private var picked: [Int: Bool] = [:]
     @State private var revealed: Set<Int> = []
     @State private var expanded: Set<Int> = []
+    #if os(iOS)
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    #endif
 
     init(rows: [EnvVarImport.ParsedEntry], existing: [String: String],
          onDone: @escaping ([EnvVarStore.ImportResult]) -> Void) {
@@ -83,6 +89,47 @@ struct EnvVarImportPreview: View {
             }
             .safeAreaInset(edge: .bottom) {
                 let n = chosen.count
+                #if os(iOS)
+                let usesBottomFeather: Bool = {
+                    if #available(iOS 26.0, *) { return true }
+                    return liquidGlassEnabled
+                }()
+                Button {
+                    // Rows reach importBatch only when ticked, so a ticked
+                    // conflict is an overwrite even with the policy on Skip.
+                    let results = store.importBatch(chosen, policy: .overwrite)
+                    onDone(results)
+                    dismiss()
+                } label: {
+                    Text(AppLocalized("Import \(n) Variable(s)", comment: "Env var import button"))
+                }
+                .buttonStyle(LiquidGlassProminentPillButtonStyle(
+                    tint: ChatColors.tint,
+                    foreground: ChatColors.onTint
+                ))
+                .keyboardShortcut(.defaultAction)
+                .disabled(n == 0 || store.waitingForProtectedData)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
+                .background {
+                    if usesBottomFeather {
+                        GeometryReader { geo in
+                            let extraTop: CGFloat = 24
+                            let extraBottom: CGFloat = 44
+                            EnvVarImportBottomEdgeEffect(featherHeight: 60)
+                                .frame(width: geo.size.width, height: geo.size.height + extraTop + extraBottom)
+                                .offset(y: -extraTop)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    } else {
+                        Rectangle()
+                            .fill(.bar)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+                }
+                #else
                 Button {
                     // Rows reach importBatch only when ticked, so a ticked
                     // conflict is an overwrite even with the policy on Skip.
@@ -99,8 +146,12 @@ struct EnvVarImportPreview: View {
                 .disabled(n == 0 || store.waitingForProtectedData)
                 .padding()
                 .background(.bar)
+                #endif
             }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
         // Mac: a sheet is only as tall as its content's ideal size, and a List
         // has none, so the rows collapsed to nothing above the Import button.
         // iOS: unchanged.
@@ -203,3 +254,34 @@ struct EnvVarImportPreview: View {
             .lineLimit(1)
     }
 }
+
+#if os(iOS)
+private struct EnvVarImportBottomEdgeEffect: UIViewRepresentable {
+    let featherHeight: CGFloat
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func makeUIView(context: Context) -> NagramEdgeEffectUIView {
+        NagramOpticsBridgeInstaller.installIfNeeded()
+        let v = NagramEdgeEffectUIView()
+        v.edge = .bottom
+        v.featherHeight = featherHeight
+        v.blurEnabled = true
+        v.usesChatWallpaper = false
+        v.trimsBlurFeather = false
+        v.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
+        v.accessibilityElementsHidden = true
+        v.refresh()
+        return v
+    }
+
+    func updateUIView(_ uiView: NagramEdgeEffectUIView, context: Context) {
+        _ = chatThemeId
+        _ = colorScheme
+        _ = reduceTransparency
+        uiView.featherHeight = featherHeight
+        uiView.refresh()
+    }
+}
+#endif

@@ -183,6 +183,9 @@ struct RcloneAddServerView: View {
                 Text("Type a folder path to jump straight to it, including one outside the starting directory.")
             }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
     }
 
     // MARK: - Step 1

@@ -149,6 +149,7 @@ struct MountDetailView: View {
                     rootLabel: context.linuxPath
                 )
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         }
         .alert(
             AppLocalized("Unmount this folder?"),

@@ -32,7 +32,7 @@ SCENARIO=${2:?scenario: llm|node-hybrid|node-jitless}
 PROMPTS=${3:-24}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${4:-$ROOT/build/malloc-diag/$(date +%Y%m%d-%H%M%S)-$VARIANT-$SCENARIO}
-APP=${MINIS_APP:-$ROOT/build/DerivedData-sim-fix08/Build/Products/Debug-iphonesimulator/Minis.app}
+APP=${MINIS_APP:-$ROOT/build/DerivedData-sim-fix08/Build/Products/Debug-iphonesimulator/MinisMod.app}
 SIM_NAME=${SIM_NAME:-Minis MallocDiag}
 BUNDLE=com.openminis.app
 # Free ports, picked now: a Simulator shares the Mac's loopback, where the

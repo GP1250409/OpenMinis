@@ -447,6 +447,7 @@ struct ChatMessageRow: View {
         .padding(.vertical, 16)
         .sheet(isPresented: $showCompactSummary) {
             CompactSummarySheet(summary: message.compactSummary ?? "", onRevert: onRevertCompact)
+                .environment(\.chatWallpaperTintEnabled, true)
         }
     }
 
@@ -599,14 +600,14 @@ struct ChatMessageRow: View {
 
     private func toggleLocalUserTimestamp() {
         if showUserTimestamp {
-            withAnimation(.easeInOut(duration: 0.15)) { userTimestampContentVisible = false }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            withAnimation(NagramMotion.smoothFold) {
+                userTimestampContentVisible = false
                 showUserTimestamp = false
             }
         } else {
-            showUserTimestamp = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                withAnimation(.easeInOut(duration: 0.2)) { userTimestampContentVisible = true }
+            withAnimation(NagramMotion.smoothFold) {
+                showUserTimestamp = true
+                userTimestampContentVisible = true
             }
         }
     }
@@ -648,14 +649,14 @@ struct ChatMessageRow: View {
                         guard inZone else { return }
 
                         if showUsage {
-                            withAnimation(.easeInOut(duration: 0.15)) { usageContentVisible = false }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            withAnimation(NagramMotion.smoothFold) {
+                                usageContentVisible = false
                                 showUsage = false
                             }
                         } else {
-                            showUsage = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                                withAnimation(.easeInOut(duration: 0.2)) { usageContentVisible = true }
+                            withAnimation(NagramMotion.smoothFold) {
+                                showUsage = true
+                                usageContentVisible = true
                             }
                         }
                     } : nil,
@@ -809,6 +810,7 @@ struct ChatMessageRow: View {
             ToolLiveSheet(toolBlocks: message.blocks.filter { $0.toolStatus != nil },
                           initialIdx: message.blocks.filter({ $0.toolStatus != nil }).firstIndex(where: { $0.id == block.id }) ?? 0,
                           toolSnapshots: toolSnapshots, browserPool: browserPool)
+                .environment(\.chatWallpaperTintEnabled, true)
         }
     }
 

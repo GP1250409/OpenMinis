@@ -118,17 +118,18 @@ struct AssistantBlockView: View {
                 ForEach(Array(displayReasons.enumerated()), id: \.offset) { i, line in
                     SearchHighlightText(line, blockId: block.id, field: .line(i), messageId: message.id)
                         .font(.system(size: 10))
-                        .foregroundStyle(ChatColors.primaryText.opacity(0.45))
+                        .foregroundStyle(ChatColors.primaryText.opacity(0.65))
                         .lineLimit(2)
                 }
                 if let switchedLine {
-                    HStack(spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(ChatColors.warning.opacity(0.8))
+                            .foregroundStyle(ChatColors.warning)
+                            .accessibilityHidden(true)
                         SearchHighlightText(switchedLine, blockId: block.id, field: .title, messageId: message.id)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(ChatColors.primaryText.opacity(0.75))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(ChatColors.primaryText)
                             .lineLimit(2)
                     }
                 }
@@ -136,9 +137,11 @@ struct AssistantBlockView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(ChatColors.warning.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(ChatColors.warning.opacity(0.14), lineWidth: 0.5))
+            .modifier(LiquidGlassChatCardSurface(
+                shape: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous),
+                fallbackFill: ChatColors.primaryText.opacity(0.055),
+                fallbackBorder: ChatColors.primaryText.opacity(0.12)
+            ))
             .contextMenu {
                 Button {
                     UIPasteboard.general.string = block.content
@@ -733,40 +736,48 @@ struct ToolGroupRowView: View {
         return parts.joined(separator: ", ")
     }
 
+    /// One text run for the whole summary. With separate `Text` views a capped
+    /// row (trailing preview thumbnail) squeezed every metric into its own
+    /// ellipsis ("已执行… · 5m 2… · 1个…"). As a single run it tightens and
+    /// scales together, keeping the tool count, duration and failure count
+    /// complete instead of truncating each independently.
+    private var summaryText: Text {
+        let base = ChatColors.secondaryText
+        var text = Text(title).foregroundColor(base)
+        if let completedText {
+            text = text + Text(verbatim: " · ").foregroundColor(base) + Text(completedText).monospacedDigit().foregroundColor(base)
+        }
+        if let durationText {
+            text = text + Text(verbatim: " · ").foregroundColor(base) + Text(verbatim: durationText).monospacedDigit().foregroundColor(base)
+        }
+        if failedCount > 0 {
+            text = text + Text(verbatim: " · ").foregroundColor(base) + Text(failedText).foregroundColor(ChatColors.danger)
+        }
+        if cancelledCount > 0 {
+            text = text + Text(verbatim: " · ").foregroundColor(base) + Text(cancelledText).foregroundColor(base)
+        }
+        return text
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 5) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(ChatColors.secondaryText)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                Text(title)
-                if let completedText {
-                    Text(verbatim: "·")
-                    Text(completedText).monospacedDigit()
-                }
-                if let durationText {
-                    Text(verbatim: "·")
-                    Text(verbatim: durationText).monospacedDigit()
-                }
-                if failedCount > 0 {
-                    Text(verbatim: "·")
-                    Text(failedText).foregroundStyle(ChatColors.danger)
-                }
-                if cancelledCount > 0 {
-                    Text(verbatim: "·")
-                    Text(cancelledText)
-                }
+                summaryText
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.92)
+                    .allowsTightening(true)
             }
             .font(.system(size: 13))
-            .foregroundStyle(ChatColors.secondaryText)
-            .lineLimit(1)
             .padding(.horizontal, 4)
             .frame(height: Self.rowHeight)
-            // [FIX-261026-03] Measurable as the list's last line, for the
-            // tool preview tuck.
+            // Measure the actual summary before deciding if the preview fits.
+            // Only individual tool capsules reserve the thumbnail column.
             .background(TailLineMarker())
-            // [FIX-261026-08] Ends short of a trailing preview thumbnail.
-            .toolCapsuleWidthCap()
+            .layoutPriority(1)
             .contentShape(Rectangle())
             .onTapGesture {
                 NotificationCenter.default.post(name: .toolGroupToggled, object: firstBlockId)

@@ -4,7 +4,7 @@
 > 当上游 OpenMinis 更新（如 Tailscale、定时任务优化、底层引擎升级等）需要 `merge` / `rebase` 时，按「一、改造模块与上游接入点映射」逐项核对即可快速解决冲突。
 
 - **总览与续改入口文档**：[MINISMOD-MASTER-GUIDE.md](./MINISMOD-MASTER-GUIDE.md)（全量改造模块全景、防回归红线、冲突热区与上游合入 SOP）
-- **当前维护分支**：`mod`（已于 2026-12-15 合并 `mod-chat-top-feather-nagram-20261215` @ `1fcdd5de`，源码完成 OpenMinis 1.16 升级与全套 Nagram 光学/交互改造，最近全量 CI 绿包 [#49411514425](https://github.com/GP1250409/OpenMinis/actions/runs/49411514425) / `0cd6564d`；远端 `GP1250409/OpenMinis`）
+- **当前维护分支**：`mod`（2026-12-20 合入 `mod-share-handoff-20261220`，源码 `7edc0b2`，OpenMinis 1.16）。
 - **历史与阶段交接文档**：
   - [HANDOFF-20261206-CHAT-THEME-COLORS.md](./HANDOFF-20261206-CHAT-THEME-COLORS.md)（2026-12-06 全局主题配色与壁纸卡片协调基线）
   - [HANDOFF-20261205-HOME-SETTINGS.md](./HANDOFF-20261205-HOME-SETTINGS.md)（2026-12-05 验收基线 & 首页会话列表 / 设置页面改造交接）
@@ -118,6 +118,194 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 ---
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
+
+### 2026-12-20 · 分享扩展收尾、进程隔离及 12 月 16–20 日变更合入 `mod`
+
+- **范围**：`mod` 原头 `cf7d10e`，合入 `mod-share-handoff-20261220` @ `7edc0b2`。保留正式分支的日志内存修复和 12 月 15 日合并记录；下列 53 个提交补齐 `9493c37` 之后的记录。历史条目中的“待合入”仅指当时状态。
+- **分享扩展 `7edc0b2`**：13 Pro / iOS 16.6 分享后，发起方的前台触摸探针由 0/2 被挡变为三次 2/2 命中 `_UIRemoteView`，接收端已收到附件。怀疑透明分享界面在入场时过早请求关闭；未直接证明系统层归属。`ShareExtension/ShareViewController.swift` 改为 `viewDidAppear` 单次启动，保留 8 秒加载上限；无内容取消，保存后只完成一次，`completeRequest` 未过期回调才尝试打开 `minismod://share`。不再等待跳转才结束请求。`Shared/PendingShare.swift` 同步规则；`MinisApp.swift` 在 `.active` 补查待收记录，复用 300 秒有效期及原有合并、去重。更新 `ShareOneLinkTests.swift`、`PendingShareRecoveryTests.swift`，新增 `scripts/share_handoff_regression.py`。
+- **验收边界**：[Run #50549832385](https://github.com/GP1250409/OpenMinis/actions/runs/50549832385) 在 `7edc0b2` 上成功（macos-26，未请求跳过回归）。用户反馈分享已正常，未逐项确认方向、跳转和补收。只改 MinisMod 接收端，未修改 Minis Bot。复测从文件、Safari 的首排及“更多”分享，查返回源 App 可点、冷/热启动仅收一次、未跳转时 5 分钟内手动打开可收。自动唤起非系统保证，见 [Apple DTS](https://developer.apple.com/forums/thread/779644) 和 [同类转场案例](https://github.com/achorein/expo-share-intent/issues/231)。
+- **进程隔离 `3bfb7a0`**：为避免按可执行文件名管理进程时与 Bot 互相影响，主程序改为 `Payload/MinisMod.app/MinisMod`；Swift 模块仍为 `Minis`，主 ID `com.minismod`、App Group、三个扩展不改。工程、CI、身份检查和诊断统一；这不是分享失灵的根因修复。
+- **首页及聊天**：胶囊单击进入，上下循环选会话、左右切分类，右钮打开对应列表；圆形头像与运行流光。底部搜索输入框保持挂载；首页结果定位首个匹配并支持 Markdown 表格高亮。修正左滑删除与纵向滚动冲突、导航触感、草稿模型思考等级、首次进入白屏、工具摘要截断、文本预览留白及壁纸模糊设置。
+- **运行与构建**：流式日志脱敏、串行可取消分享、分段控件触摸；后台快照与静音保活调整；玻璃菜单首击、卡片弹簧和主题适配；Tailscale 升至 1.106.7，关于页显示构建提交。下表列出中间方案和后续修正，以最终代码为准。
+
+<details><summary>逐提交索引（日期、提交、原始标题、涉及文件数）</summary>
+
+| 日期 | 提交 | 原始标题 | 文件数 |
+| --- | --- | --- | ---: |
+| 2026-12-20 | [`7edc0b2`](https://github.com/GP1250409/OpenMinis/commit/7edc0b2) | fix(ios): wait for share presentation, complete once before redirect and recover on activation | 6 |
+| 2026-12-20 | [`3bfb7a0`](https://github.com/GP1250409/OpenMinis/commit/3bfb7a0) | Isolate MinisMod iOS product and process from Minis Bot while preserving Swift module and app identity | 11 |
+| 2026-12-20 | [`50510ed`](https://github.com/GP1250409/OpenMinis/commit/50510ed) | feat(ios): use circular avatar and flowing running border in pinned capsule | 3 |
+| 2026-12-20 | [`a391956`](https://github.com/GP1250409/OpenMinis/commit/a391956) | fix(ios): fix cold-load/push-preview home search jump and highlight keywords inside Markdown tables | 14 |
+| 2026-12-19 | [`1d85dfe`](https://github.com/GP1250409/OpenMinis/commit/1d85dfe) | feat(ios): jump to first search match with non-intrusive search bar from Home search | 9 |
+| 2026-12-19 | [`6c94dfb`](https://github.com/GP1250409/OpenMinis/commit/6c94dfb) | fix(ios): keep ImageAttachmentGeometry corner radius self-contained for theme matrix fixture | 2 |
+| 2026-12-19 | [`d9a3186`](https://github.com/GP1250409/OpenMinis/commit/d9a3186) | feat(ios): adapt concentric Liquid Glass card corners and show build commit in About | 27 |
+| 2026-12-19 | [`69e81f1`](https://github.com/GP1250409/OpenMinis/commit/69e81f1) | Fix accordion simulator fixture after adding swipe to delete | 1 |
+| 2026-12-19 | [`0ea5c66`](https://github.com/GP1250409/OpenMinis/commit/0ea5c66) | Keep the Home search field mounted across list renderer swaps | 4 |
+| 2026-12-19 | [`b31f247`](https://github.com/GP1250409/OpenMinis/commit/b31f247) | Match swipe reveal motion, clip folder actions to card, and align navigation tap and swipe feedback | 10 |
+| 2026-12-19 | [`b4c8603`](https://github.com/GP1250409/OpenMinis/commit/b4c8603) | Use presented capsule route, add committed page swipe feedback and give folded summaries full width | 7 |
+| 2026-12-19 | [`28098a7`](https://github.com/GP1250409/OpenMinis/commit/28098a7) | Reset sidebar delete swipes on navigation and separate horizontal intent from scrolling | 3 |
+| 2026-12-19 | [`a93dd37`](https://github.com/GP1250409/OpenMinis/commit/a93dd37) | fix(ios): keep explicit bottom clearance with manual preview insets | 1 |
+| 2026-12-19 | [`b6f970c`](https://github.com/GP1250409/OpenMinis/commit/b6f970c) | fix(ios): keep original bottom inset math in text preview | 1 |
+| 2026-12-19 | [`2029222`](https://github.com/GP1250409/OpenMinis/commit/2029222) | fix(ios): scale tool summary instead of truncating and inset text preview below glass bar | 2 |
+| 2026-12-19 | [`ba329af`](https://github.com/GP1250409/OpenMinis/commit/ba329af) | fix(ios): mark accordion swipe gesture delegate override | 1 |
+| 2026-12-19 | [`389501f`](https://github.com/GP1250409/OpenMinis/commit/389501f) | feat(ios): swipe haptics and swipe-left session delete across lists | 4 |
+| 2026-12-19 | [`cf1e120`](https://github.com/GP1250409/OpenMinis/commit/cf1e120) | feat(ios): capsule vertical swipe steps items, tap opens, drop long-press | 2 |
+| 2026-12-18 | [`7f128c8`](https://github.com/GP1250409/OpenMinis/commit/7f128c8) | fix(ios): honor draft model picks for thinking levels before first send | 4 |
+| 2026-12-18 | [`ef1b484`](https://github.com/GP1250409/OpenMinis/commit/ef1b484) | feat(ios): add adjustable blur intensity slider for chat and home wallpapers | 2 |
+| 2026-12-18 | [`346cfe9`](https://github.com/GP1250409/OpenMinis/commit/346cfe9) | fix(ios): refresh pinned capsule wallpaper live and restore circular session icons and rings | 5 |
+| 2026-12-18 | [`52bcf86`](https://github.com/GP1250409/OpenMinis/commit/52bcf86) | fix(ios): use FontSettings.scaledApp(1.0) in SessionRow for UIKit regression compatibility | 1 |
+| 2026-12-18 | [`37ad8a7`](https://github.com/GP1250409/OpenMinis/commit/37ad8a7) | fix(ios): reload and reclamp NativeAccordionList on return from off-window section changes | 1 |
+| 2026-12-18 | [`7ac24c3`](https://github.com/GP1250409/OpenMinis/commit/7ac24c3) | fix(ios): cap scaled session and folder icons at default control diameter | 1 |
+| 2026-12-18 | [`857c467`](https://github.com/GP1250409/OpenMinis/commit/857c467) | feat(ios): enable long-press menu in Recent/Pinned sheet and scale session icons with app font size | 4 |
+| 2026-12-18 | [`50d33ca`](https://github.com/GP1250409/OpenMinis/commit/50d33ca) | fix(ios): keep List mounted in RecentPinnedFullListView when switching to empty Recent tab | 2 |
+| 2026-12-18 | [`c721ee5`](https://github.com/GP1250409/OpenMinis/commit/c721ee5) | fix(ios): harmonize chat sheet list cards and ToolLiveSheet bottom bar with active wallpaper | 3 |
+| 2026-12-18 | [`4f1ba5b`](https://github.com/GP1250409/OpenMinis/commit/4f1ba5b) | feat(ios): use rounded-square member tiles in FolderComposedIcon | 1 |
+| 2026-12-18 | [`2dd54b5`](https://github.com/GP1250409/OpenMinis/commit/2dd54b5) | feat(ios): border-flowing session ring, translucent category icon bg, and themed productivity glyph | 3 |
+| 2026-12-18 | [`8b3569d`](https://github.com/GP1250409/OpenMinis/commit/8b3569d) | fix(ios): eliminate first-entry session white screen flash from kernelBootOverlay | 2 |
+| 2026-12-18 | [`5ef8de7`](https://github.com/GP1250409/OpenMinis/commit/5ef8de7) | fix(ios): defer Home capsule to release morph and tint chat sheets with wallpaper | 10 |
+| 2026-12-18 | [`1991032`](https://github.com/GP1250409/OpenMinis/commit/1991032) | feat(ios): refresh Home session icons with SF Symbols | 2 |
+| 2026-12-18 | [`ea8a2c0`](https://github.com/GP1250409/OpenMinis/commit/ea8a2c0) | fix(ios): adjust Home session, folder and section spacing | 11 |
+| 2026-12-18 | [`b2c326a`](https://github.com/GP1250409/OpenMinis/commit/b2c326a) | build(ios): upgrade embedded Tailscale to v1.106.7 | 3 |
+| 2026-12-18 | [`7773703`](https://github.com/GP1250409/OpenMinis/commit/7773703) | fix(ios): match non-glass Settings gear to terminal icon diameter | 2 |
+| 2026-12-18 | [`7b83793`](https://github.com/GP1250409/OpenMinis/commit/7b83793) | fix(ios): route ten more preview, file, MCP, memory and playback menus directly to legacy glass | 11 |
+| 2026-12-17 | [`e3ab26d`](https://github.com/GP1250409/OpenMinis/commit/e3ab26d) | fix(ios): present anchored glass menus directly on first tap in mounts, file browser and environment settings | 5 |
+| 2026-12-17 | [`8fc92a7`](https://github.com/GP1250409/OpenMinis/commit/8fc92a7) | diag(ios): correlate floating jump touches, actions, list delivery and settled offsets | 3 |
+| 2026-12-17 | [`bca9b15`](https://github.com/GP1250409/OpenMinis/commit/bca9b15) | fix(ios): keep Home nav bar, toolbar capsules, touch effect, and FABs identity-stable across off-window Liquid Glass toggles | 11 |
+| 2026-12-17 | [`1af1490`](https://github.com/GP1250409/OpenMinis/commit/1af1490) | fix(ios): remove ToolLiveSheet bottom pills, match non-glass Home gear icon, and use transform-only NagramHorizontalSlideAnimator | 4 |
+| 2026-12-17 | [`3622c89`](https://github.com/GP1250409/OpenMinis/commit/3622c89) | fix(ios): prevent 1-frame flash on usage/timestamp spring row shifts via backwards fillMode and atomic CATransaction | 4 |
+| 2026-12-17 | [`34a448d`](https://github.com/GP1250409/OpenMinis/commit/34a448d) | feat(ios): unify usage/timestamp row shifts and remaining fold animations with Nagram critically-damped springs | 15 |
+| 2026-12-17 | [`dbf626f`](https://github.com/GP1250409/OpenMinis/commit/dbf626f) | fix(ci): wire homePlainTitleProvider in MinisApp so ChatWallpaper stays standalone-compilable | 3 |
+| 2026-12-17 | [`14d9eeb`](https://github.com/GP1250409/OpenMinis/commit/14d9eeb) | feat(ios): adapt ToolLiveSheet to Liquid Glass 44/40pt chrome and fix Home capsule pop morph & Soul title reveal | 10 |
+| 2026-12-17 | [`7b5d9f7`](https://github.com/GP1250409/OpenMinis/commit/7b5d9f7) | fix(ios): prevent background diffable-snapshot SIGSEGV and replace AVAudioEngine silent keep-alive with AVAudioPlayer | 8 |
+| 2026-12-17 | [`780ef26`](https://github.com/GP1250409/OpenMinis/commit/780ef26) | fix(ios): move home network badges below capsule with clearance and prevent 4pt usage footer clipping | 10 |
+| 2026-12-17 | [`bc7f080`](https://github.com/GP1250409/OpenMinis/commit/bc7f080) | fix(ios): polish network glass chrome, direct settings deep links, capsule status badges, transition wallpaper, and thumbnail hit-testing | 11 |
+| 2026-12-17 | [`affcab7`](https://github.com/GP1250409/OpenMinis/commit/affcab7) | fix(ios): use pure-UIKit UIControl hit-testing in LiquidGlassSegmentedControl and eliminate Logs tab-switch trailing bar churn | 5 |
+| 2026-12-16 | [`f397ad1`](https://github.com/GP1250409/OpenMinis/commit/f397ad1) | fix(ci): import CoreGraphics in nagram_optics fixed-chrome harness and run fast log redaction gate early | 2 |
+| 2026-12-16 | [`b50d60c`](https://github.com/GP1250409/OpenMinis/commit/b50d60c) | fix(ios): catch streaming body headers across segments, fix standalone test catch blocks, and isolate share worker counter | 4 |
+| 2026-12-16 | [`ebd0bcf`](https://github.com/GP1250409/OpenMinis/commit/ebd0bcf) | ci(ios): push Bark alert from ubuntu-latest when macOS runner is unacquired or cancelled | 1 |
+| 2026-12-16 | [`10458bd`](https://github.com/GP1250409/OpenMinis/commit/10458bd) | fix(ios): avoid splitting http(s) URL prefix before query in ultra-long log lines | 2 |
+| 2026-12-16 | [`3327078`](https://github.com/GP1250409/OpenMinis/commit/3327078) | fix(ios): stream bounded-memory log redaction and serialize cancellable log shares | 7 |
+
+</details>
+
+### 2026-12-16 · 首页胶囊交接、壁纸融合与提示卡外观（父 `272dbd97`）
+
+- 最近／置顶图标标准 `24pt`、紧凑 `21.5pt`；胶囊按压、切换、玻璃菜单及分段滑块减小缩放或回弹幅度。胶囊启用时，返回首页由 UIKit 同时接管完整原生顶栏，不再让只绘制边缘按钮的过场盖住居中胶囊，也不保存会话预览快照。
+- 完整列表顶部羽化复用首页壁纸，分段控件与按钮使用同源色调。壁纸下的展开文件夹标题与下方行共享同一底色，不再与预览底叠加。
+- 效率图标改用高对比度勾选圆形；备用模型切换信息卡接入主题卡片材质，仅修改呈现，不改模型切换逻辑与文案。
+- UIKit / SwiftUI 和动效手感须在 iOS 真机验收，源码门禁不等同于全局动效验收。
+
+### 2026-12-16 · 置顶胶囊移入首页顶栏 + 壁纸文件夹底色融合 + Nagram 非对称对角高光玻璃描边（父 `b68a7566`）
+
+- **改动**：
+  1. **置顶/最近胶囊移入首页顶部导航栏 `.principal`**：
+     - `ContentView+SidebarToolbar.swift`：当开启最近/置顶胶囊且列表已完成初次加载、胶囊数据非空时，使用 `NavBarCenteredTitle` 将 `RecentPinnedFloatingCapsule` 挂载到原 `"Minis"` 标题居中槽位，并移除 `ContentView+SessionList.swift` 中导航栏下方的旧 `.overlay(alignment: .top)` 覆盖层；`RecentPinnedCapsuleMetrics.slotHeight` 置为 `0.0`，不额外占用列表顶部高度。
+     - **行高与 40pt 尺寸同步**：`barHeight` 绑定 `LiquidGlassNavBarMetrics.toolbarCapsuleDiameter`（标准 `44pt` / 紧凑 `40pt`），与左右圆形导航胶囊完全等高并垂直居中于 `44pt` 槽位；采用固定宽度（标准 `228pt` / 紧凑 `216pt`，窄屏或显示闹钟按钮时随 `NavBarCenteredTitle` 自动让位不遮挡左右按钮），内部头像（`28/24pt`）、圆角（`8/7pt`）、字号、行高、右侧列表图标（`19/17pt`）与横滑回弹（`±10pt`）全套同步缩放；玻璃背景改与左右导航胶囊保持一致（`usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper()`、`showsShadow: colorScheme != .light`）。
+     - **导航栏转场协调器保护**：在 `NagramMainNavPlatterCoordinator`（`NagramSettingsChrome.swift`）新增 `isHomeNavPrincipalCapsule` 与 `cachedHomeHasPrincipalCapsule`，使 `captureHomeSlots` 与 `isHomeBarCapsuleChrome` 排除居中胶囊（`home.nav.recentPinnedCapsule`），不将其误采集为左右圆形槽位、不单独剥离其玻璃底壳，且在从聊天返回首页的交互式拖拽过程中不闪现虚假的 `"Minis"` 文字。
+  2. **首页壁纸模式下 2×2 文件夹组合图标与角标圆环背景融合**：
+     - `SessionRow.swift`：`FolderComposedIcon` 新增 `usesHomeWallpaperSurface` 与壁纸 `@AppStorage` 响应，在开启首页壁纸的卡片上以当前 `activeWallpaperCardColor` 与黑/白柔和混合的半透明同色系圆角方块底替代非默认主题不透明的 `appTheme.controlFill`（消除壁纸卡片上的突兀灰白方块）；`ContentView+SectionHeaders.swift`、`NativeAccordionList.swift`、`ContentView+SidebarGrouping.swift` 传入 `usesHomeWallpaperSurface: true`。
+     - `SidebarSurfaces.swift`：`FolderCardRing` 在首页壁纸开启时同步改用 `activeWallpaperCardColor`，避免非默认主题 `secondaryBg` 在角标外圈形成灰白光环。
+  3. **共享玻璃描边升级为 Nagram 非对称对角高光圆弧**：
+     - `NagramOptics.swift`：对照上游 `NextAlone/Nagram-iOS` `GlassBackgroundComponent.swift` `generateLegacyGlassImage`（L1657–1682），在 `NagramGlassUIView` 中新增带量化缓存的 `generateAsymmetricRimImage` 与 `updateAsymmetricRimContents`：裁剪到直径 `2 * radius` 的外轮廓圆，内缩路径左上与右下角采用完整 `arcRadius`（全宽镜面高光弧），右上与左下角采用 `smallerRadius = max(0, arcRadius - lineWidth * 1.33)`（向外推出并被外圆自然裁薄至约 45% 宽度形成对角高光渐变），并通过 `innerRimLayer.contents` + 1px 九宫格 `contentsCenter` 同步拉伸，完整覆盖圆形导航按钮、居中置顶胶囊、聊天/设置栏胶囊与弹层卡片，且兼容 120Hz `animateShape` 渲染服务端动画与「降低透明度」`0.8pt` 纯色描边降级。
+     - `scripts/nagram_glass_rim_regression.py`：新增非对称几何对比度、9-slice `contentsCenter`、`reduceTransparency` 降级与 `animateShape` 同步回归断言。
+- **涉及文件**：`src/ios/Views/ContentView/Support/NagramOptics.swift`、`scripts/nagram_glass_rim_regression.py`、`src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift`、`src/ios/Views/ContentView/ContentView+RecentPinnedCapsule.swift`、`src/ios/Views/ContentView/ContentView+SidebarToolbar.swift`、`src/ios/Views/ContentView/ContentView+SessionList.swift`、`src/ios/Views/ContentView/Support/NagramSettingsChrome.swift`、`src/ios/Views/ContentView/Sidebar/SessionRow.swift`、`src/ios/Views/ContentView/ContentView+SectionHeaders.swift`、`src/ios/Views/ContentView/Sidebar/NativeAccordionList.swift`、`src/ios/Views/ContentView/ContentView+SidebarGrouping.swift`、`src/ios/Views/ContentView/Sidebar/SidebarSurfaces.swift`、`scripts/recent_pinned_capsule_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **验证**：见本地静态回归与语法检查结果（Linux 环境未执行 Swift/Xcode 编译，通过 GitHub Actions CI `skip_regressions=true` 快速编译出包及真机实测验证）。
+
+### 2026-12-16 · 首页最近/置顶胶囊长按手感与触感 1:1 对齐 Nagram 源码（父 `0f9ce42e`）
+
+- **改动**：严格对照上游 `NextAlone/Nagram-iOS`（`ContextGesture.swift`、`ContextControllerSourceNode.swift`、`ContextControllerImpl.swift`、`ChatPinnedMessageTitlePanelNode.swift`、`HapticFeedback.swift`）升级 `RecentCapsuleGestureOverlay`：
+  1. **两段式按压缩放 + 按住即刻触发（无需松手）**：按下即刻预热 Taptic Engine 并触发 `0.4` 高亮压暗；按住满 `beginDelay = 0.12s` 后在 `0.20s` 内平滑压缩整枚胶囊至 `max(0.7, (width - 15.0) / width)`（约 `0.958x`）；满 `0.32s` 瞬间在**手指未松开**时直接触发激活、回弹至 `1.0`（`0.20s easeOut`）、取消 tap/pan 防二次触发并立即进入对应会话。
+  2. **Nagram 同款触感反馈**：长按激活改用预热后的 `UIImpactFeedbackGenerator(style: .medium)`（对齐 `ContextControllerImpl.swift` L525 `hapticFeedback.impact()` 默认 `.medium`）；轻点切换/列表按钮与横滑过阈值切换接入预热后的 `UISelectionFeedbackGenerator().selectionChanged()`（对齐 `HapticFeedback.tap()`）。
+  3. **消除双层手势冲突与位移误判**：移除 `RecentCapsuleGestureOverlay` 下方冗余的 SwiftUI `.onTapGesture`/`.onLongPressGesture`（保留无障碍动作），按压位移容差 `10pt` 在窗口坐标系测量以避免胶囊自身缩放引起误取消，并在 `dismantleUIView` 清理待执行计时器。
+- **涉及文件**：`src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift`、`scripts/recent_pinned_capsule_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **验证**：`recent_pinned_capsule_regression.py`、`nagram_glass_rim_regression.py`、`sidebar_recent_regression.py --source-only`、`bundle_identity_check.py`、Swift 括号/#if 平衡与 `git diff --check` 通过；待 GitHub Actions CI `Build app` 编译出包及真机实测验证。
+
+### 2026-12-16 · 首页最近/置顶胶囊实机精修 7 项 + 夜间壁纸搜索栏对比度修复（父 `c8047e3f`）
+
+- **改动**：
+  1. **暗色模式左侧指示条可见性**：`NagramNavigationStripeUIView` 接入 `isDark` 与显式 `UITraitCollection(userInterfaceStyle:)` 颜色解析并覆写 `traitCollectionDidChange`，深色下激活段亮白（`UIColor.white`）、非激活段 `0.38` 浅灰，对齐 Nagram 实机对比度。
+  2. **去右侧蓝色圆底 + 定制同源矢量线稿图标**：移除 `currentCategoryButton` 蓝色圆形底壳；新增 `NagramPinnedListIconShape`（直接提取自上游 `NextAlone/Nagram-iOS` `ic_menu_pinnedlist.pdf` 原始矢量路径）与用户选定的方案 A `NagramRecentListIconShape`（24×24 网格、1.33pt 统一线宽、9 点位逆时针回转箭头时钟 + 左下三条错落横线），并在完整列表空状态统一复用 `RecentPinnedCategoryGlyph`。
+  3. **胶囊横滑解耦 + 双向循环 + 滑动即刻生效**：新增 `RecentCapsuleGestureOverlay` / `RecentCapsuleGestureUIView: UIView, ChatSwipeBackExcluded`，触摸落在胶囊即刻向 `ChatSwipeBackPanRecognizer` 声明排除，彻底消除与「首页 ↔ 设置」右滑冲突；改为 `UIPanGestureRecognizer` 拖动中越过阈值（`24pt` 或快速轻扫 `>=340pt/s & >=10pt`）即刻触发单次切换，且左滑/右滑均可双向循环切换「最近 ↔ 置顶」。
+  4. **胶囊玻璃材质对齐 Nagram `.panel`**：`RecentCapsuleGlassSurface` 改用 `NagramGlassSwiftUIBackdrop(..., usesWallpaperTint: false)`，取消壁纸底色染色，与 Nagram `HeaderPanelContainerComponent` 及顶部导航胶囊的透明中性玻璃保持一致。
+  5. **完整列表页顶部分段胶囊**：`RecentPinnedFullListView` 在 iOS 16–25 液态玻璃开启时将系统圆角矩形 `Picker(.segmented)` 替换为与日志页一致的 `LiquidGlassSegmentedControl(..., size: .pageHeader)`（`40pt` 胶囊高度、`224pt` 宽度），保留 iOS 26+ 与降级回退。
+  6. **夜间模式首页壁纸下搜索栏可读性**：`SidebarTopSearchBar` 存在首页壁纸时不再回填与壁纸同暗度的 `activeWallpaperTintColor`，改用深色半透白抬升（`Color.white.opacity(0.14)` + `0.5pt` 细边 + `0.76` 占位字）与浅色半透白胶囊（`0.54` + `0.08` 细边）。
+- **涉及文件**：`src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift`、`src/ios/Views/ContentView/Sidebar/SidebarNavigationChrome.swift`、`scripts/recent_pinned_capsule_regression.py`、`docs/minismod/MOD-CHANGELOG.md`。
+- **验证**：`recent_pinned_capsule_regression.py`（59 项）、`nagram_glass_rim_regression.py`、`sidebar_recent_regression.py --source-only`（62 项）、`bundle_identity_check.py`、Swift 词法括号与 `#if` 平衡检查及 `git diff --check` 全部通过（未在本地执行 Swift 编译，需通过 GitHub Actions CI 编译验证）。
+
+### 2026-12-16 · 修复 RecentPinnedFloatingCapsule CoreAnimation 缓动函数名编译错误（父 `123ed816`）
+
+- **根因**：CI `49575395042` attempt 9 的 `Build app` 步骤经注释钩子定位唯一编译错误：`src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift:227` 使用了不存在的 `CAMediaTimingFunctionName.easeInOut`。
+- **改动**：
+  - `src/ios/Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift`：`CAMediaTimingFunction(name: .easeInOut)` 修正为 `CAMediaTimingFunction(name: .easeInEaseOut)`。
+  - `scripts/recent_pinned_capsule_regression.py`：新增 `CAMediaTimingFunction(name: .easeInEaseOut)` 守卫并禁止 `.easeInOut`。
+- **验证**：本地静态回归检查与 `git diff --check` 通过；以 `skip_regressions=true` 触发快速构建验证出包（前序 20 项回归已在 `0dc7b24b` 全量通过）。
+
+### 2026-12-15 · 修复跨文件编译可见性 + 五项页面液态玻璃与布局适配（父 `21f4865f`）
+
+- **修复 Build app 编译错误**：`HomeWallpaperBackdrop` 与 `HomeWallpaperTintEnvironmentModifier` 在 `ContentView+SessionList.swift` 中曾声明为 `private`，但被 `RecentPinnedFloatingCapsule.swift` 跨文件引用；已改为模块内可见并在 `scripts/recent_pinned_capsule_regression.py` 补齐守卫。
+- **1. 模型分组弹出菜单偶发失去玻璃效果**：
+  - 根因：① 动态 `List` 内 SwiftUI `Menu` 依赖全局 swizzle 拦截易偶发回退系统原生灰底菜单；② `NagramContextMenuOverlayView` 动画淡入淡出期间默认 `allowsGroupOpacity = true` 导致离屏隔离阻断 `CABackdropLayer` 采样，且缺少 `didMoveToWindow()` / `traitCollectionDidChange` / 降低透明度通知同步刷新。
+  - 改动：`LiquidGlassPopoverMenu.swift` 关闭玻璃容器与阴影宿主 `allowsGroupOpacity`、对齐宿主窗口外观与动态刷新并补齐无障碍容器/逃逸关闭/行激活；`AgentLoopModelsView.swift`、`GroupSlotPicker.swift`、`ModelGroupsView.swift`、`ModelGroupDetailView.swift`、`ProviderInstancesView.swift`、`OnboardingModelSelectionView.swift` 在 iOS 16–25 开启液态玻璃时直连锚点 `LiquidGlassAnchorMenuButton`，保留 iOS 26+ 与降级路径。
+- **2. 环境变量及多按钮顶栏居中标题避让**：
+  - 根因：`.nagramSettingsTrailingBar` 在 `nav.view` 上悬浮，未向 `UINavigationItem.rightBarButtonItems` 声明右侧占位宽度，导致 UIKit 居中标题撞上右侧胶囊/圆钮；环境变量页并排 3 圆钮（148pt）触发轻微重叠。
+  - 改动：`NagramSettingsChrome.swift` 新增透明无交互的 `NagramSettingsTrailingSpacerView`、实测同步与 `rightBarButtonItems` 拦截/KVO 保护（支持 RTL、动态字体、搜索态隔离、点击穿透、转场过滤与关闭清理），完全保留返回胶囊透出设置效果；`EnvironmentVariablesView.swift` 将 3 圆钮收拢为 `⋯`（导入/导出）+ `+` 2 圆钮。
+- **3. MCP 表单及同类底栏页面的顶底羽化玻璃与胶囊保存按钮**：
+  - `MCPFormSheet.swift`（新增/编辑共用）：接入 `LiquidGlassSheetChrome(installsTopFeather: true)`；底部移除 `.background(.bar)` 硬切灰底，改为 `NagramEdgeEffectUIView` 底部羽化玻璃；保存按钮改为全胶囊玻璃 `MCPFormSavePillButtonStyle`（兼容深浅色、主题、键盘、iOS 26、降低透明度与增强对比度），复制 Toast 改玻璃胶囊并抬高避让；同步为 `MCPJSONImportSheet.swift`、`MCPIntegrationsView.swift`（`MCPToolsSheet`）及 `EnvVarImportPreview.swift`（顶底羽化 + 胶囊主按钮）补齐适配。
+- **4. 新建子代理任务、Rootfs 管理及同类设置/工具弹窗顶栏羽化**：
+  - 为 `HelperSettingsView.swift`（`SubAgentEditorView`）、`ContentView.swift`（Rootfs / 浏览器设置 / 同步详情）、`ISHTerminalView.swift`（Rootfs / 文件浏览器）、`RootfsManagementView.swift`（文件浏览器）、`ContentView+RecentPinnedCapsule.swift`、`EnvironmentVariablesView.swift`（新增/编辑与导出弹窗）、`BackupDestinationDetailView.swift`、`BackupDestinationPicker.swift`、`BackupRestoreView.swift`、`RcloneAddServerView.swift`、`MountDetailView.swift`、`MountedFoldersSettingsView.swift`、`SoulSettingsView.swift`、`SkillsManagementView.swift`、`ProviderInstancesView.swift`、`ModelGroupsView.swift`、`ModelGroupDetailView.swift`、`GroupSlotPicker.swift`、`ThinkingRuleEditorView.swift` 及 `AIChatView.swift`（会话技能/MCP/记忆弹窗）按分组/纯色背景对应接入 `LiquidGlassSheetChrome(installsTopFeather: true)`。
+- **验证**：全部本地静态回归门禁（Nagram 光学接线 121 + 固定顶栏 7、胶囊 54、最近分区 56、玻璃描边、包标识、思考事务、词法括号/#if 平衡与 `git diff --check`）通过；Swift 编译与真机视觉/交互验收待 full CI 与真机确认。
+
+
+### 2026-12-15 · 修复外观独立编译（父 `216f7e5e`）
+
+- 49503961475 attempt 6：AppearanceSettingsView.swift:432 引用了独立 fixture 未包含的首页类型。改用同名字面量 `nagramRecentPinnedCapsuleEnabled`，默认仍关闭。recent_pinned_capsule_regression.py 同时检查两端存储键、默认值及隔离；源码验证后重新 full CI，不跳过回归。
+
+### 2026-12-15 · 共享玻璃描边对齐 Nagram 当前上游（与单分类胶囊同批，父 `f17fb84b`）
+
+- 对照 `NextAlone/Nagram-iOS` 的 `GlassBackgroundComponent.swift` 实际 `generateLegacyGlassImage`：panel 描边 0.8pt、clear 1.6pt，baseAlpha 深色 0.3 / 浅色 0.6，按最终填色 HSV/A 选择 normal/overlay 与透明度。移除自创壁纸/主题 rim 加亮、clearBoost 加粗及额外 outer hairline，保留底色、无障碍、阴影和形变动画。
+- overlay 使用与透明 foreground 合成代数等价的边框源色；保留本地 CALayer 连续/圆弧角路径，不宣称上游非对称角弧的像素级复刻。上游 size 分支缺少 setLineWidth，采用 rounded variant 显式的 0.8×factor 参数。
+- `scripts/nagram_glass_rim_regression.py` PASS（含 10,000 组混合对照），Nagram wiring 121 + fixed chrome 7、bundle identity、thinking source-only、diff check PASS；Swift/UIKit 编译与真机渲染待 full CI。Sheet 按钮与页面外角视觉同心问题本批未改，需单独验收，不能视作已修复。
+
+### 2026-12-15 · 首页最近 / 置顶单分类悬浮胶囊（当前工作树候选，待统一提交与 full CI）
+
+- **开关与挂载**：外观设置新增「最近与置顶悬浮胶囊」，`nagramRecentPinnedCapsuleEnabled` 默认 `false`。`ContentView+RecentPinnedCapsule.swift` 汇总真实数据；`ContentView+SessionList.swift` 的稳定根 overlay 使用 `SidebarTopSearchPageAnchor` 对齐导航栏。搜索、搜索栏激活与选择模式保持旧列表；关闭开关恢复原分区。
+- **最终交互**：右侧只有一个主题色圆钮；`clock.arrow.circlepath` / 直立 `pin.fill` 左侧组合三条错落短横线（8/6/4pt，1.5pt 线高，3pt 间距），表示打开当前分类完整列表，不恢复双钮。已核实 Nagram `ChatPinnedMessageTitlePanelNode` 的 `Chat/Input/Accessory Panels/PinnedList` 资源引用；本实现是短线矢量适配，不宣称原图资源逐点复刻。左滑最近 → 置顶，右滑置顶 → 最近；拖动跟手、44pt 提交阈值，短拖或退回原点取消，边界阻尼。点击主体循环下一条，只有一条时直接进入；长按 0.35s 进入当前会话。分类切换横向 48pt 淡入淡出，会话预览纵向 ±10pt / 0.2s，保留左侧 2pt 分段指标条；空分类自动跳过，全空隐藏并释放高度。
+- **数据红线**：最近使用 `partitionUnread` + `unreadSection.snapshot` + `sessions` + `folders`，不受旧折叠/分页/above-fold 数量门槛裁断，仍尊重最近分区启用设置；含文件夹内镜像。置顶取全部非 child 置顶会话并按 `pinnedAt` 排序（含文件夹成员）。仅替换首页独立最近镜像分区与独立置顶分区，不删除日期原行、不移除文件夹成员、不改变原会话归属。完整列表复用 `SessionRow`，sheet 关闭后的 `onDismiss` 才 `openSession`，并处理 split drawer 关闭；胶囊不明文展示锁定会话标题。
+- **布局与玻璃**：52/48pt 行高随 44/40pt 开关联动，左右 16pt、顶部 8pt、底部 6pt。原生列表 `topAccessoryInset` / `resolvedRestTopInset` 覆盖停靠、恢复、短列表、指示器、羽化和 mini bar；fallback / split 同步留白并去重。iOS 16–25 直接复用 `NagramGlassSwiftUIBackdrop`，不叠额外玻璃描边；iOS 26 原生 glass；减弱动态效果 / 降低透明度有降级。
+- **验证**：`python3 scripts/recent_pinned_capsule_regression.py`：51 项源码契约 PASS；`python3 scripts/sidebar_recent_regression.py --source-only`：56 项 PASS；`git diff --check` PASS。本地没有 `swiftc`，原最近逻辑与 `minismod_accordion_regression.py` 的 Swift/UIKit 路径未执行，不能据此宣称已编译或真机验收。后续统一 full CI 与真机核对：空/单/多条、文件夹镜像、sheet 返回、导航 push/pop、搜索/选择、44/40pt、深浅色/壁纸、短列表、横拖取消和辅助功能。
+
+
+### 2026-12-15 · 全屏媒体预览深色按钮对比度修复 + 「壁纸同时应用于首页」开关 + 定时任务卡片与详情页液态玻璃适配（`mod-card-fold-motion-20261215`，父 `f8bcdeb9`，未合入正式 `mod`）
+
+- **改动目标**：集中解决实机反馈的 3 项体验问题：① 浅色模式下点开上传图片/图库/视频全屏预览时，黑色画布上的顶部玻璃按钮和底部标题胶囊沿用黑色前景色导致看不清；② 壁纸目前仅作用于聊天页，外观设置缺少同步应用于首页的开关；③ 聊天内定时任务回调卡片及其展开详情页尚未适配液态玻璃。
+- **核心改动**：
+  1. **全屏媒体预览深色画布对比度修复**（`ImagePreview.swift`、`MessageImageGallery.swift`、`VideoPlayer.swift`、`MinisMediaViews.swift`、`AudioPreview.swift`）：
+     - 为黑底预览页（单图、异步图、本地文件图、多图图库、全屏视频）的悬浮操作栏与底部标题胶囊强制注入 `.environment(\.colorScheme, .dark)` + 白色图标/文字（保留复制成功绿勾、保存成功语义绿），并将 `pip.enter` 按钮统一升级为 `LiquidGlassFloatingSurface(shape: Circle())`；
+     - `AudioPreview` 在有深色封面背景时同步切换顶栏为深色玻璃 + 白色图标，无封面时保持随系统/主题色。
+  2. **外观新增「壁纸同时应用于首页」开关（默认关闭）**（`NagramOptics.swift`、`ChatWallpaper.swift`、`AppearanceSettingsView.swift`、`ContentView+SessionList.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`SessionListRows.swift`、`SidebarSurfaces.swift`、`ContentView+SidebarToolbar.swift`、`LiquidGlassSurface.swift`、`NagramSettingsChrome.swift`）：
+     - `ChatWallpaperStore` 新增持久化键 `nagramHomeWallpaperEnabled`（`applyToHome`，默认 `false`）与计算属性 `hasActiveHomeWallpaper`，通过 `NagramOpticsThemeBridge.hasActiveHomeWallpaper` 零耦合桥接至侧边栏组件；
+     - 外观设置「聊天壁纸」分节内（选中壁纸后）新增 `壁纸同时应用于首页` / `Apply Wallpaper to Home` 开关；
+     - 开启后：首页底层挂载同源 `ChatWallpaperBackdropView` 并启用 `\.chatWallpaperTintEnabled`，`NativeAccordionList`、`ThemedSidebarPageBackground`、`SplitColumnSurface`、`StablePinnedTitle` 自动透出壁纸；`NagramEdgeEffectUIView` 新增 `usesChatWallpaperProvider` 动态切换首页顶栏为窗口坐标对齐壁纸羽化；分组卡片（`FolderSurface` / `FolderCardFill`）与顶部搜索栏自动采用零离屏模糊的壁纸协调半透明表面，首页顶栏胶囊与主页↔聊天转场胶囊同步开启壁纸着色；关闭时 100% 保持原纯色行为不变。
+  3. **定时任务卡片与展开详情页液态玻璃全适配**（`AgentCallbackCellView.swift`、`ScheduledTaskDetailView.swift`）：
+     - `AgentCallbackCellView` 改用 `LiquidGlassChatCardSurface`（`20pt` 连续圆角、同色系强调描边，保留 `cardHeight = 56pt` / `horizontalInset = 16pt`），并在 iOS 16–25 液态玻璃模式下接入 `LiquidGlassLongPressMenuModifier`；
+     - `ScheduledTaskDetailView` 在 iOS 上改用 `NavigationStack` + 标准 `ToolbarItem` 玻璃关闭圆钮（`LiquidGlassNavBarIconChrome()`）+ `LiquidGlassSheetChrome(installsTopFeather: true)`（38pt/36pt 同心弹窗圆角 + 顶栏羽化模糊 + 透明磨砂弹窗底），5 组信息卡升级为 `20pt` 连续圆角半透明玻璃卡片，底部「取消定时任务 / 复制提示词」升级为液态玻璃胶囊按钮（含 `LiquidGlassProminentPillButtonStyle`），复制提示 Toast 升级为 `LiquidGlassFloatingSurface` 胶囊；macOS 路径保持原生兼容。
+  4. **回归门禁补充**（`scripts/nagram_optics_menu_regression.py`）：新增第 55 项接线合约断言。
+- **验证状态**：本地静态门禁（`bundle_identity_check.py`、`nagram_optics_menu_regression.py` 121 项 + 7 项、`thinking_transaction_regression.py --source-only`、`ask_card_anchor_regression.py`、`git diff --check`）全绿；已推送至 `mod-card-fold-motion-20261215` 并触发最新一版 `build-ios.yml` 构建。
+
+### 2026-12-15 · 深度思考块与提问卡片 120Hz 纯展示层折叠动效（`mod-card-fold-motion-20261215`，父 `1fcdd5de`，未合入正式 `mod`）
+
+- **改动目标**：为聊天消息列表内此前故意保持无动画的**独立深度思考块**（`ThinkingBlockView`）、**已回答提问卡片**（`ResolvedUserAskCardView`）及**待回答提问卡片长问题/翻页重测**（`UserAskPendingCardView`）补齐与工具调用分组一致的 120Hz Nagram 临界阻尼弹簧展开/折叠手感，同时 100% 保持原有原子布局事务、高度缓存与锚定回归门禁零破坏。
+- **核心改动**：
+  1. **新增纯展示层卡片折叠驱动 `NagramCardFoldMotion`**（`src/ios/Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift`）：
+     - 复用与 `NagramToolGroupMotion` 完全一致的 120Hz 临界阻尼弹簧参数（`mass: 1.0, stiffness: 256.0, damping: 32.0`，`CAFrameRateRange(60, 120, 120)`，零过冲、~0.36s 柔滑落稳）；
+     - **展开**：在目标卡片 `cell.layer` 上挂载临时连续圆角 `CALayer` 遮罩（`nagramCardFoldMask`，`cornerRadius: 20pt`，顶部居中锚定），以同参数 120Hz 弹簧将 `bounds.size.height` 从旧高度舒展至新高度，与下方相邻消息 cell 的 `transform.translation.y` 滑移逐帧数学同步，零重叠、零跳变，落稳后自动卸载遮罩；
+     - **收起**：利用切换前抓取的旧卡片快照构造 `zPosition = -1` 底部连续圆角裁切容器，紧贴收起后卡片底部下方同步按 120Hz 弹簧回缩、轻微上收（`tuckY`）并柔滑淡出，并与下方相邻消息及底边 clamp 时卡片自身位移完全联动；
+     - 与 `NagramToolGroupMotion` 双向互清临时浮层，严格遵守 Reduce Motion，快速连点时通过单调 token 自动取消旧清理任务并立即回收旧遮罩/快照。
+  2. **零侵入外层包裹与复用清理**（`MessageListV3Coordinator+Snapshot.swift`、`MessageListInfrastructure.swift`）：
+     - 完全不改动 `thinkingToggleAnchored`、`remeasureKeepingTop`、`remeasureInPlace` 内部实现，仅在 `thinkingToggleSub` 的 3 处分发入口外侧包裹 `capture` / `animate`，并在切换会话时清理临时图层；
+     - `SelfSizingCell.prepareForReuse()` 同步清理 `nagramCardFoldTranslateY` / `nagramCardFoldOpacity` 与 `nagramCardFoldMask` 遮罩。
+  3. **回归门禁补充**（`scripts/nagram_optics_menu_regression.py`）：新增第 54 项接线合约校验。
+- **验证状态**：本地 Linux 静态门禁（`bundle_identity_check.py`、`thinking_transaction_regression.py --source-only`、`nagram_optics_menu_regression.py` 120 项合约 + 固定顶栏 7 项、`ask_card_anchor_uikit.py` 闭包审计与 `git diff --check`）全绿；已推远端分支并触发 macOS CI `build-ios.yml` 全量编译与 UIKit 回归。
 
 ### 2026-12-15 · 正式合入 `mod`：OpenMinis 1.16 集成、Nagram 液态玻璃全栈精修、运行时 JIT 与聊天页顶部羽化对齐（`mod-chat-top-feather-nagram-20261215` → `mod`，合并提交 `efaae902`）
 

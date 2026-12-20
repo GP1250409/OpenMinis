@@ -355,13 +355,22 @@ extension CollectionViewMessageListV3.Coordinator {
             }
 
             // Height estimation for items not yet measured — skip if we already
-            // have a measured height OR a precalculated height from applySnapshot.
+            // have a measured, precalculated, or snapshot-seeded estimated height
+            // (overwriting snapshot's quietSeed ~22pt or prominent 48pt with
+            // estimateItemHeight's 4pt fallback clips newly revealed usage rows).
             if writesListState,
                let layout = viewController?.messageListLayout,
                layout.cachedHeight(at: indexPath.item) == nil,
-               !layout.hasPrecalcHeight(at: indexPath.item) {
-                let est = Self.estimateItemHeight(item, messages: messages,
-                                                  width: viewController?.collectionView.bounds.width ?? 390)
+               !layout.hasPrecalcHeight(at: indexPath.item),
+               !layout.hasEstimatedHeight(at: indexPath.item) {
+                let cvW = viewController?.collectionView.bounds.width ?? 390
+                let est: CGFloat
+                if case .assistantFooter(let msgId) = item,
+                   cellBridges[msgId]?.showUsage == true {
+                    est = layout.quietFooterEstimate(width: cvW)
+                } else {
+                    est = Self.estimateItemHeight(item, messages: messages, width: cvW)
+                }
                 layout.setEstimatedHeight(est, at: indexPath.item)
             }
         }

@@ -132,12 +132,29 @@ def check_wiring_contracts():
     raw_conv = read('Agent/Chat/RawMessage+Conversion.swift')
     agent_loop = read('Agent/Chat/AIChatViewModel+AgentLoop.swift')
     vm_persist = read('Agent/Chat/AIChatViewModel+Persistence.swift')
+    provider_factory = read('Agent/Chat/AIChatViewModel+ProviderFactory.swift')
+    thinking_level = read('Agent/Chat/AIChatViewModel+ThinkingLevel.swift')
     whole_msg_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedWholeMessageV3.swift')
     footer_height_v3 = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+FooterHeight.swift')
     msg_layout = read('Agent/MessageList/MessageListLayout.swift')
     v3_snapshot = read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Snapshot.swift')
 
+    session_list = read('Views/ContentView/ContentView+SessionList.swift')
+    stack_container = slice_between(session_list, 'private var stackList: some View',
+                                    'private func stackListBody', 'home list renderer boundary')
+    top_search = slice_between(session_list, '.overlay(alignment: .top) {\n            if !isSelecting',
+                               '// Hardware', 'stable top search owner')
     checks = [
+        ('stackListRenderer' in stack_container
+         and '.overlay(alignment: .bottom)' in stack_container
+         and 'stackBottomControls' in stack_container
+         and 'homeSearchRow' not in native_accordion and 'fabRow' not in native_accordion
+         and 'homeSearchRow' not in slice_between(session_list, 'private func stackListBody',
+                                                  'private var splitList', 'search results list'),
+         'Bottom search keeps one field across empty/nonempty query renderer swaps'),
+        ('SidebarTopSearchBar(' in top_search and 'searchFocused: $searchFocused' in top_search
+         and 'isSearching' not in top_search,
+         'Top search keeps its existing query-independent overlay and focus binding'),
         # 1. Nagram Optics runtime & parameters
         ('CABackdropLayer' in optics and 'gaussianBlur' in optics and 'colorMatrix' in optics and 'variableBlur' in optics,
          'NagramOptics declares CABackdropLayer + gaussianBlur + colorMatrix + variableBlur'),
@@ -714,9 +731,11 @@ def check_wiring_contracts():
          and 'NagramSettingsDismissInteraction: ChatSwipeBackDriver' in settings_chrome
          and 'class ChatSwipeBackDriver: UIPercentDrivenInteractiveTransition' in read('Views/Chat/AIChatView/Support/ChatSwipeBackGesture.swift')
          and 'static func canBeginRootDismiss(in viewController: UIViewController) -> Bool' in settings_chrome
-         and 'toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)' in settings_chrome
-         and 'fromView.frame = initialFromFrame.offsetBy(dx: NagramSettingsDismissDirection.offset(width), dy: 0)' in settings_chrome
-         and 'finalToFrame.offsetBy(dx: -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction, dy: 0)' in settings_chrome
+         and 'let enterOffsetX: CGFloat = fromTrailing ? width : -width' in settings_chrome
+         and 'toView.transform = CGAffineTransform(translationX: enterOffsetX, y: 0)' in settings_chrome
+         and 'fromView.transform = CGAffineTransform(translationX: dismissOffsetX, y: 0)' in settings_chrome
+         and ': -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction' in settings_chrome
+         and 'toView.transform = CGAffineTransform(translationX: parallaxStartX, y: 0)' in settings_chrome
          and 'content.followsLeftwardIntent = true' in settings_chrome
          and '.nagramHorizontalSlideCover(item: routeHorizontalFullScreen()' in browser_sheet
          and 'NagramHorizontalSlideTransitionDelegate.canBeginRootDismiss' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
@@ -938,8 +957,12 @@ def check_wiring_contracts():
          and 'private func fadeHomeNavBarTitleOutForPush(in nav: UINavigationController)' in settings_chrome
          and 'if let platterView = activePlatterView, nav.view.subviews.last !== platterView' in settings_chrome
          and 'static let topPadding: CGFloat = 14.0' in sidebar_chrome
-         and 'static let bottomPadding: CGFloat = 5.0' in sidebar_chrome
+         and 'static let bottomPadding: CGFloat = 0.0' in sidebar_chrome
          and 'static let activeTopPadding: CGFloat = 5.0' in sidebar_chrome
+         and 'static let sectionLabelHeight: CGFloat = 30' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+         and 'static let sectionLabelBottomPadding: CGFloat = 1' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+         and 'static let listTopPadding: CGFloat = 4' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+         and 'var topContentPadding: CGFloat = 0' in accordion_layout
          and 'static let searchBarDrawerBottomCompensation: CGFloat = 14.0' in grouped_list
          and 'static let searchBarActiveBottomCompensation: CGFloat = 3.0' in grouped_list
          and 'static func syncSearchBarBottomSpacingIfNeeded(' in grouped_list,
@@ -1060,7 +1083,32 @@ def check_wiring_contracts():
          and 'NagramToolGroupMotion.animate(' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+ToolFolding.swift')
          and '"nagramToolFoldTransform"' in read('Agent/MessageList/MessageListInfrastructure.swift'),
          'Section header buttons use LiquidGlassSectionHeaderPill/IconChrome, folder bottom borders and dark long-press preview borders avoid clipping/light-trait bugs, and chat tool-group & view folds run 120Hz critically-damped NagramMotion springs'),
-        # 54. Bounded streaming log redaction, single-flight cancellable share coordinator, on-demand LogDetailView sharing, and pure-UIKit UIControl segmented touch handling
+        # 54. Presentation-layer 120Hz Nagram card fold motion for thinking blocks & user_ask cards
+        ('enum NagramCardFoldMotion' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'NagramCardFoldMotion.clearTransientOverlays(in: collectionView)' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'NagramCardFoldMotion.capture(' in v3_snapshot
+         and 'NagramCardFoldMotion.animate(' in v3_snapshot
+         and '"nagramCardFoldTranslateY"' in read('Agent/MessageList/MessageListInfrastructure.swift')
+         and '"nagramCardFoldMask"' in read('Agent/MessageList/MessageListInfrastructure.swift'),
+         'Chat thinking blocks and user_ask cards wrap atomic layout/anchor transactions with presentation-layer 120Hz NagramCardFoldMotion and clean up animation keys/masks on reuse'),
+        # 55. Dark-canvas media preview button legibility, Apply Wallpaper to Home toggle, and Scheduled Task Liquid Glass card & sheet
+        ('.environment(\\.colorScheme, .dark)' in read('Views/Chat/Media/ImagePreview.swift')
+         and '.environment(\\.colorScheme, .dark)' in read('Views/Chat/Media/MessageImageGallery.swift')
+         and '.environment(\\.colorScheme, .dark)' in read('Views/Chat/Media/VideoPlayer.swift')
+         and '.environment(\\.colorScheme, .dark)' in read('Views/Chat/MinisMediaViews.swift')
+         and 'applyToHomeDefaultsKey = "nagramHomeWallpaperEnabled"' in wallpaper
+         and 'NagramOpticsThemeBridge.hasActiveHomeWallpaper =' in wallpaper
+         and 'hasActiveHomeWallpaper' in optics
+         and 'usesChatWallpaperProvider' in optics
+         and '壁纸同时应用于首页' in appearance_settings
+         and 'HomeWallpaperBackdrop()' in session_list
+         and 'usesChatWallpaperProvider = { NagramOpticsThemeBridge.hasActiveHomeWallpaper() }' in sidebar_chrome
+         and 'LiquidGlassChatCardSurface(' in read('Views/Chat/AgentCallbackCellView.swift')
+         and 'LiquidGlassLongPressMenuModifier(' in read('Views/Chat/AgentCallbackCellView.swift')
+         and 'LiquidGlassSheetChrome(installsTopFeather: true)' in read('Views/Chat/ScheduledTaskDetailView.swift')
+         and 'LiquidGlassNavBarIconChrome()' in read('Views/Chat/ScheduledTaskDetailView.swift'),
+         'Dark-canvas media previews enforce dark glass + white chrome icons, Appearance exposes Apply Wallpaper to Home with full Home glass/feather wiring, and Scheduled Task card & detail sheet adopt Liquid Glass'),
+        # 56. Bounded streaming log redaction, single-flight cancellable share coordinator, on-demand LogDetailView sharing, and pure-UIKit UIControl segmented touch handling
         ('static func sanitizeLogFile(' in read('Shared/LogRedaction.swift')
          and 'Data(contentsOf: url)' not in read('Shared/LogRedaction.swift')
          and 'static func cleanupStaleShareDirectories(' in read('Shared/LogRedaction.swift')
@@ -1078,6 +1126,153 @@ def check_wiring_contracts():
          and 'let shareVisible = (displayedTab == "logs")' in log_mgmt
          and 'if loadedRevision == requested { return }' in read('Views/Settings/ConfigAuditView.swift'),
          'LogRedaction streams files with bounded RAM, LogManagementView/LogDetailView serialize on-demand shares without trailing-bar teardown churn, ConfigAuditView skips unchanged-revision reloads, and LiquidGlassSegmentedControl handles taps via pure-UIKit UIControl immune to iOS 16 SwiftUI Button wedging'),
+        # 57. ToolLiveSheet Liquid Glass sheet chrome, 44/40pt top & bottom buttons, and sibling chat detail sheets
+        ('LiquidGlassSheetChrome(installsTopFeather: true)' in tool_live
+         and 'LiquidGlassNavBarIconChrome(' in tool_live
+         and 'LiquidGlassNavBarIconChrome()' in tool_live
+         and 'LiquidGlassChromeSizeSettings.controlDiameter' in tool_live
+         and 'ToolLiveBottomEdgeEffect(' in tool_live
+         and 'frame(width: 32, height: 32)' not in tool_live
+         and 'LiquidGlassSheetChrome(installsTopFeather: true)' in read('Views/Chat/AIChatView/Sheets/ThinkingFullSheet.swift')
+         and 'LiquidGlassSheetChrome(installsTopFeather: true)' in read('Agent/MessageList/CollectionViewMessageListV3/Sheets/RetryLogSheet.swift'),
+         'ToolLiveSheet uses LiquidGlassSheetChrome(installsTopFeather: true), 44/40pt LiquidGlassNavBarIconChrome & bottom glass controls with ToolLiveBottomEdgeEffect, drops legacy 32pt nav circles, and aligns ThinkingFullSheet & RetryLogSheet'),
+        # 58. Chat -> Home reserves the principal capsule for the release morph; plain titles use the live Soul name bridge
+        ('guard !cachedHomeHasPrincipalCapsule else { return }' not in settings_chrome
+         and 'private struct HomePrincipalCapsuleSnapshot' in settings_chrome
+         and 'buildHomeSide(in: nav, includePrincipalCapsule: true)' in settings_chrome
+         and 'fixedChromeReleaseMorphHasHomeCenter' in settings_chrome
+         and 'init(capsuleImage: UIImage, rectInNav: CGRect)' in read('Views/Chat/AIChatView/Toolbar/ChatFixedChromeHost.swift')
+         and 'homePlainTitleProvider: () -> String?' in optics
+         and 'NagramOpticsThemeBridge.homePlainTitleProvider =' in minis_app
+         and 'SoulDiag' not in wallpaper
+         and 'NagramOpticsThemeBridge.homePlainTitleProvider()' in settings_chrome
+         and 'SoulStore' not in settings_chrome,
+         'Chat -> Home pop keeps Chat capsules pinned during drag, morphs Home principal capsule in place on commit, and resolves live Soul app name via NagramOpticsThemeBridge without flashing Minis'),
+        # 59. Unified 120Hz Nagram critically-damped spring for usage/timestamp row shifts and remaining fold/panel transitions
+        ('struct RowShiftSnapshot' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'static func captureVisibleRowPositions(' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'static func animateRowShift(' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift').count('spring.fillMode = .backwards') >= 3
+         and 'let beginMediaTime = CACurrentMediaTime()' in read('Views/Chat/AIChatView/Support/NagramSendFlightAnimator.swift')
+         and 'NagramCardFoldMotion.captureVisibleRowPositions(' in v3_snapshot
+         and 'NagramCardFoldMotion.animateRowShift(' in v3_snapshot
+         and 'let wrapsUsageMotionTxn = usageMotionSnapshot != nil' in v3_snapshot
+         and 'NagramCardFoldMotion.captureVisibleRowPositions(' in footer_height_v3
+         and 'NagramCardFoldMotion.animateRowShift(' in footer_height_v3
+         and 'withAnimation(NagramMotion.smoothFold) { expanded.toggle() }' in read('Agent/MessageList/CollectionViewMessageListV3/Cells/UsageStampRow.swift')
+         and '.animation(NagramMotion.smoothFold, value: expanded)' in inline_voice
+         and '.animation(.easeInOut(duration: 0.28), value: expanded)' not in inline_voice
+         and '.animation(NagramMotion.smoothFold, value: collapsed)' in read('Views/Chat/AIChatView/Composer/ComposerRoom.swift')
+         and 'withAnimation(NagramMotion.smoothFold) { voiceInputActive = false }' in read('Views/Chat/AIChatView/AIChatView+ComposerControls.swift')
+         and 'withAnimation(NagramMotion.smoothFold) { voiceInputActive = true }' in read('Views/Chat/AIChatView/AIChatView+ComposerControls.swift')
+         and 'withAnimation(NagramMotion.smoothFold) { shift = new }' in read('Views/ContentView/Support/FoldAvoidance.swift')
+         and 'withAnimation(NagramMotion.smoothFold) {\n                    _ = offscreenFolderHeaderIds.remove(folder.id)' in read('Views/ContentView/ContentView+SidebarGrouping.swift')
+         and 'DisclosureGroup(isExpanded: expansionBinding)' in usage_stats
+         and '.animation(NagramMotion.smoothFold, value: isExpanded)' in usage_stats
+         and 'withAnimation(NagramMotion.smoothFold) { showCustomViewportEditor = false }' in read('Agent/BrowserUse/BrowserManagementView.swift')
+         and '$encryptBackup.animation(NagramMotion.smoothFold)' in backup_settings
+         and '$clearSecret.animation(NagramMotion.smoothFold)' in read('Views/Settings/BackupDestinationDetailView.swift')
+         and 'withAnimation(NagramMotion.smoothFold) {\n                userTimestampContentVisible = false' in chat_msg_views,
+         'Usage/timestamp row shifts use presentation-layer 120Hz NagramCardFoldMotion.animateRowShift and remaining fold/panel transitions share NagramMotion.smoothFold'),
+        # 60. ToolLiveSheet drops bottom status/page capsules, non-glass Home gear matches trailing terminal icon, and NagramHorizontalSlideAnimator uses transform-only slides to avoid iOS 16 SwiftUI layout SIGSEGV
+        ('shape: RoundedRectangle(cornerRadius: 22, style: .continuous)' not in tool_live
+         and 'style: .pill,\n                        interactiveOnModernOS: false' not in tool_live
+         and 'style: .navBarButton,\n                                interactiveOnModernOS: canGoBack' in tool_live
+         and 'style: .navBarButton,\n                                interactiveOnModernOS: canGoForward' in tool_live
+         and 'Image(systemName: "gear")\n                    .font(.system(size: 19.5, weight: .medium))' not in sidebar_toolbar
+         and 'finalToFrame.offsetBy(' not in settings_chrome
+         and 'initialFromFrame.offsetBy(' not in settings_chrome
+         and 'toView.layoutIfNeeded()' not in settings_chrome,
+         'ToolLiveSheet removes bottom status/page capsules while keeping pager buttons, non-glass Home Settings gear uses native bar size/tint matching trailing icon, and NagramHorizontalSlideAnimator animates via transform without mid-transition frame/layoutIfNeeded SwiftUI SIGSEGV'),
+        # 61. Identity-stable Home navigation bar, toolbar buttons, touch effect, and FAB surfaces across off-window Liquid Glass toggles (fixes iOS 16.6 SIGSEGV during Settings dismiss insertSubview:belowSubview:)
+        ('.toolbarBackground(liquidGlassEnabled ? .hidden : .automatic, for: .navigationBar)' in sidebar_chrome
+         and 'var showsGlass: Bool = true' in surface
+         and 'var nativeMenu: (() -> UIMenu)? = nil' in surface
+         and 'guard !hasNativeMenu else { return }' in surface
+         and 'showsGlass: liquidGlassEnabled' in sidebar_toolbar
+         and 'pointSize: liquidGlassEnabled ? 19.5 : Self.nonGlassGearPointSize' in sidebar_toolbar
+         and 'private static let nonGlassGearPointSize: CGFloat = 20.25' in sidebar_toolbar
+         and 'makeNativeUIMenu(from: buildSections())' in sidebar_toolbar
+         and 'NagramTouchEffectModifier(pressedScale: pressedScale, sizeIncrease: sizeIncrease, enabled: enabled)' in optics
+         and 'let showLegacyGlass = !reduceTransparency && liquidGlassEnabled' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
+         and '.nagramTouchEffect(enabled: liquidGlassEnabled)' in fab,
+         'Home navigation chrome, toolbar icon buttons, Recent/Pinned capsule, nagramTouchEffect, and FAB surfaces update in-place without structural if/else view teardown when Liquid Glass is toggled while Home is detached behind full-screen Settings'),
+        # 62. Chat-scoped Liquid Glass sheets harmonize their background with the active chat wallpaper (ToolLiveSheet, TokenUsageSheet, and all other chat sheet chrome)
+        ('private var usesChatWallpaperTint: Bool' in surface
+         and 'usesHomeWallpaperFeather\n            && NagramOpticsThemeBridge.hasActiveWallpaper()' in surface
+         and 'usesChatWallpaperTint: chatWallpaperTint' in surface
+         and '.scrollContentBackground(chatWallpaperTint ? .hidden : .automatic)' in surface
+         and 'backing.backgroundColor = wallpaperTint.withAlphaComponent(isDark ? 0.82 : 0.80)' in surface
+         and 'var usesChatWallpaperTint: Bool = false' in settings_chrome
+         and 'let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)' in settings_chrome
+         and 'return tint.resolvedColor(with: traits).withAlphaComponent(1.0)' in settings_chrome
+         and 'LiquidGlassSheetChrome(installsTopFeather: true)' in tool_live
+         and 'LiquidGlassSheetChrome()' in read('Views/Chat/AIChatView/Sheets/TokenUsageSheet.swift')
+         and ai_chat.count('.environment(\\.chatWallpaperTintEnabled, true)') >= 2
+         and '.environment(\\.chatWallpaperTintEnabled, true)' in read('Agent/MessageList/CollectionViewMessageListV3/Sheets/MessageListV3SheetPresenters.swift')
+         and chat_msg_views.count('.environment(\\.chatWallpaperTintEnabled, true)') >= 2
+         and footer_v3.count('.environment(\\.chatWallpaperTintEnabled, true)') >= 1
+         and '.environment(\\.chatWallpaperTintEnabled, true)' in read('Views/Chat/AIChatView/Sheets/ThinkingFullSheet.swift'),
+         'Chat-scoped LiquidGlassSheetChrome surfaces share the active chat wallpaper tone (backdrop, list content, legacy blur fallback, top feather) and manually hosted chat sheets inherit the chat wallpaper environment'),
+        # 63. Draft (no session yet) model picks drive resolveCurrentEntry so
+        # thinking-level options follow the chosen model/group before the
+        # first send (e.g. GPT's Low/Med/High/XHigh/Max), not the default
+        # primary group's declared tiers (DeepSeek's Low/High/Max hid Med).
+        ('if sessionId == nil, let entry = resolveDraftEntry(store: store) {' in provider_factory
+         and 'private func resolveDraftEntry(store: ProviderConfigStore) -> ModelEntry?' in provider_factory
+         and 'draftGroupId: sessionId == nil ? (initialGroupId ?? "") : "",' in provider_factory
+         and 'draftSource: sessionId == nil ? draftModelSource : nil,' in provider_factory
+         and '🔀RESOLVE draft initialGroup=' in provider_factory
+         and '🔀RESOLVE draft group=' in provider_factory
+         and 'if sessionId == nil, let draft = draftModelSource, case .directEntry = draft { return .off }' in thinking_level
+         and 'if sessionId == nil, vm.initialGroupId == nil {\n            vm.initialGroupId = initialGroupId\n        }' in ai_chat,
+         'Draft model/group picks (model picker or long-press FAB) resolve through resolveDraftEntry and are part of the resolve cache key, so draft thinking levels follow the chosen model before the session exists; direct-entry drafts start Off and AIChatView seeds initialGroupId before first render'),
+        # 64. ToolLiveSheet & AgentDetailCard cards adopt concentric 12pt-inset Liquid Glass corners (38-12=26pt / 36-12=24pt continuous),
+        # and secondary sheets, HUDs, banners, and chat media cards align to unified 20pt continuous Liquid Glass radii.
+        ('static func concentricCardCornerRadius(inset: CGFloat = 12.0, minimum: CGFloat = 12.0) -> CGFloat' in surface
+         and 'LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 12)' in tool_live
+         and 'RoundedRectangle(cornerRadius: 10)' not in tool_live
+         and 'LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 12)' in helper_block
+         and 'LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 24, minimum: 12)' in helper_block
+         and 'LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 24, minimum: 12)' in read('Views/Chat/AIChatView/Sheets/SubAgentRunDetail.swift')
+         and '.modifier(LiquidGlassSheetChrome(installsTopFeather: true))' in read('Views/Providers/ModelQuickTestSheet.swift')
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in read('Views/Providers/ModelQuickTestSheet.swift')
+         and '.modifier(LiquidGlassSheetChrome())' in read('Views/Providers/CopilotDeviceLoginSheet.swift')
+         and '.modifier(LiquidGlassSheetChrome())' in read('Views/Providers/KimiDeviceLoginSheet.swift')
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in read('Views/Settings/BackupHUD.swift')
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in read('Views/Chat/AIChatView/AIChatView+Banners.swift')
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in read('Views/ContentView/UserAskBanner/UserAskBannerView.swift')
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in footer_v3
+         and 'RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)' in minis_media
+         and 'imageView.layer.cornerCurve = .continuous' in read('Views/Chat/Markdown/Attachments/ImageAttachment.swift')
+         and 'thumbView.layer.cornerCurve = .continuous' in read('Views/Chat/Markdown/Attachments/VideoAttachment.swift')
+         and 'bg.layer.cornerCurve = .continuous' in read('Views/Chat/Markdown/Attachments/AudioAttachment.swift'),
+         'ToolLiveSheet & AgentDetailCard use concentric 12pt-inset sheet corners (26/24pt continuous) while secondary sheets, HUDs, banners, and chat media align to unified Liquid Glass continuous corners'),
+        # 65. AboutView displays the CI-stamped 8-char git commit hash (MinisBuildCommit) in Version X (sha) while keeping CFBundleVersion numeric for Apple/bundle-id gates.
+        ('Bundle.main.infoDictionary?["MinisBuildCommit"] as? String' in read('Views/Settings/AboutView.swift')
+         and 'Add :MinisBuildCommit string $SHORT_SHA' in (ROOT / '.github/workflows/build-ios.yml').read_text(encoding='utf-8'),
+         'build-ios.yml stamps MinisBuildCommit into packaged MinisMod.app/Info.plist and AboutView displays it inside Version <short> (<commit>) with CFBundleVersion fallback'),
+        # 66. Opening a session from Home search forwards initialSearchQuery into AIChatView, opens ChatSearchBar without auto-focusing the keyboard, lands on the first match (with multi-keyword fallback), and skips initial scroll-to-bottom.
+        ('initialSearchQuery: (!isNew && isSearching) ? searchQuery : nil' in read('Views/ContentView/ContentView+Layout.swift')
+         and 'initialSearchQuery: (!isDraft && isSearching) ? searchQuery : nil' in read('Views/ContentView/ContentView+Layout.swift')
+         and 'vm.chatSearch.prepareInitialSearch(query: q)' in ai_chat
+         and 'if search.shouldAutoFocusOnAppear {' in read('Views/Chat/AIChatView/Overlays/ChatSearchBar.swift')
+         and 'self.apply(result: found.result, query: found.query, landing: .first)' in read('Agent/Chat/ChatSearchController.swift')
+         and 'ChatSearchEngine.searchWithFallback(' in read('Agent/Chat/ChatSearchController.swift')
+         and 'vm.chatSearch.runPendingInitialSearchIfNeeded()' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Bindings.swift')
+         and 'scrollMode = .autoScrolling' not in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Search.swift'),
+         'Home search session open forwards initialSearchQuery to AIChatView, runs first-match search with multi-keyword fallback without keyboard auto-focus, and suppresses initial scroll-to-bottom'),
+        # 67. Home search cold-load / push-preview safety & in-cell Markdown table keyword highlight + horizontal auto-scroll.
+        ('func deactivateForHostDisappear()' in read('Agent/Chat/ChatSearchController.swift')
+         and 'search.deactivateForHostDisappear()' in read('Views/Chat/AIChatView/Overlays/ChatSearchBar.swift')
+         and 'if vm?.chatSearch.hasPendingInitialSearch == true || vm?.chatSearch.isActive == true {' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Snapshot.swift')
+         and 'var pendingSearchMatchToScroll: ChatSearchMatch?' in read('Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator.swift')
+         and 'func applySearchHighlight(' in read('Views/Chat/Markdown/Attachments/Table/TableScrollView.swift')
+         and 'paintSearchHighlights()' in table_cell_views
+         and 'scrollView.searchCellViews = cellViews' in table_att
+         and 'applyTableSearchHighlights(scrollToCurrent:' in read('Views/Chat/Markdown/TextKit/SelectableMarkdownTextView+SearchHighlight.swift')
+         and 'addAttribute' not in read('Views/Chat/Markdown/TextKit/SelectableMarkdownTextView+SearchHighlight.swift'),
+         'Home search survives cold-load host teardown and push-preview truncation, and Markdown table matches highlight keywords in-cell with horizontal auto-scroll without mutating attributedText'),
     ]
 
     for ok, msg in checks:

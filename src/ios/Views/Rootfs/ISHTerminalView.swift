@@ -195,11 +195,13 @@ struct ISHTerminalView: View {
             NavigationStack {
                 FileBrowserView()
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true, usesPageBackgroundFeather: true))
         }
         .sheet(isPresented: $showRootfsManagement) {
             NavigationStack {
                 RootfsManagementView()
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         // In-app WKWebView preview for URLs emitted by `minis-open` via
         // the OSC 1337 MinisOpenURL marker. `TerminalEmulator` parses the

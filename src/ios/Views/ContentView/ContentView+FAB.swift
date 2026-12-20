@@ -108,18 +108,11 @@ extension ContentView {
 
         var body: some View {
             Button(action: action) {
-                if liquidGlassEnabled {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 44)
-                        .contentShape(Rectangle())
-                } else {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 44)
-                        .contentShape(Rectangle())
-                }
+                Image(systemName: liquidGlassEnabled ? "xmark" : "xmark.circle.fill")
+                    .font(liquidGlassEnabled ? .system(size: 13, weight: .semibold) : nil)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -284,20 +277,21 @@ extension ContentView {
         }
 
         var body: some View {
-            if liquidGlassEnabled {
-                icon
-                    .frame(width: 56, height: 56)
-                    .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton, tint: resolvedTint))
-                    .contentShape(Circle())
-                    .contentShape(.contextMenuPreview, Circle())
-                    .nagramTouchEffect()
-            } else {
-                Circle()
-                    .fill(resolvedFallbackFill)
-                    .overlay { icon }
-                    .shadow(color: .black.opacity(fallbackShadowOpacity), radius: 8, x: 0, y: 4)
-                    .contentShape(.contextMenuPreview, Circle())
-            }
+            icon
+                .frame(width: 56, height: 56)
+                .background {
+                    if liquidGlassEnabled {
+                        Color.clear
+                            .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton, tint: resolvedTint))
+                    } else {
+                        Circle()
+                            .fill(resolvedFallbackFill)
+                            .shadow(color: .black.opacity(fallbackShadowOpacity), radius: 8, x: 0, y: 4)
+                    }
+                }
+                .contentShape(Circle())
+                .contentShape(.contextMenuPreview, Circle())
+                .nagramTouchEffect(enabled: liquidGlassEnabled)
         }
     }
 

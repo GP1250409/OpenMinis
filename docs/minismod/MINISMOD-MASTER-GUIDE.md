@@ -4,6 +4,31 @@
 
 ---
 
+### 2026-12-20 · `mod` 当前接续点：`7edc0b2`（取代下方历史候选说明）
+
+- 正式分支从 `cf7d10e` 合入 `mod-share-handoff-20261220`。本次合并的非文档树与成功构建 [#50549832385](https://github.com/GP1250409/OpenMinis/actions/runs/50549832385) 的源码一致。详细变更及逐提交链接见 [变更日志第四节](./MOD-CHANGELOG.md#四逐次提交变更日志倒序最新在最前)。
+- **打包与签名**：`3bfb7a0` 起主 App / 可执行文件为 `MinisMod.app/MinisMod`，模块仍为 `Minis`。不要把早期 `Minis.app/Minis` 路径复制回工程、检查脚本或 CI。保持 `com.minismod` 及三个扩展、共享组身份；跑 `python3 scripts/bundle_identity_check.py`。
+- **分享**：`7edc0b2` 的透明扩展等 `viewDidAppear` 才启动一次，不要把处理移回 `viewDidLoad`；先完成请求，再尽力跳转，保留前台 `.active` 和首次出现的补收及去重路径。不要在源 App 强拆系统视图。升级检查 `scripts/share_handoff_regression.py` 及两份独立 Swift 分享测试。用户反馈已恢复；未覆盖 Bot 接收端。
+- **界面**：胶囊跟随顶栏，单击进入、上下换会话、左右换分类，不恢复老版长按进入。保留 `50510ed` 圆形运行边框、`0ea5c66` 底部输入框稳定挂载、`a391956` 搜索定位与表格高亮、`7f128c8` 草稿模型优先级。日志导出保留流式脱敏与可取消单任务。
+
+### 2026-12-15 · 首页最近 / 置顶单分类胶囊（历史初稿，已由上文替代）
+
+- **入口**：外观 →「最近与置顶悬浮胶囊」，`nagramRecentPinnedCapsuleEnabled` 默认关闭。新组件 `Sidebar/RecentPinnedFloatingCapsule.swift`；数据与 sheet 接线 `ContentView+RecentPinnedCapsule.swift`。两者处于 `ContentView` 文件系统同步组，无需手工增 pbxproj 引用。
+- **定稿交互**：右侧一个主题色圆钮 = 三条错落列表短线 + 当前分类图标（最近 `clock.arrow.circlepath` / 置顶直立 `pin.fill`），点击打开当前分类 sheet；左滑最近 → 置顶、右滑返回；跟手拖动不足 44pt 或退回取消。主体点击循环，单条直接进入，长按 0.35s 进入。分类水平过渡、会话纵向 ±10pt / 0.2s；空类跳过、全空隐藏且高度归零。
+- **不可破坏**：最近复用 `partitionUnread` 与 `unreadSection.snapshot`（完整 rows，含 folders 镜像，不套旧 above-fold 门槛，尊重启用设置）；置顶包含文件夹内非 child 会话。仅隐藏旧独立最近 / 置顶分区，日期行和文件夹成员原样保留，搜索 / 选择模式用原路径。完整列表复用 `SessionRow`，sheet 的 `onDismiss` 后才打开会话；锁定标题不经胶囊泄漏。
+- **布局**：稳定根 overlay 用 `SidebarTopSearchPageAnchor`；原生 `topAccessoryInset` 与 `resolvedRestTopInset`、fallback/split 留白和去重必须同步。高度 52/48pt、两侧 16pt、上 8pt / 下 6pt；与 44/40pt 设置同帧刷新。iOS 16–25 复用共享 `NagramGlassSwiftUIBackdrop`，禁止另叠描边。
+- **回归**：`python3 scripts/recent_pinned_capsule_regression.py`（51 项 PASS）、`python3 scripts/sidebar_recent_regression.py --source-only`（56 项 PASS）、`git diff --check` PASS；本地无 Swift，编译 / UIKit / 真机验收留待 full CI，不把源码断言当作运行验证。详细参数与验收矩阵见 [MOD-CHANGELOG.md](./MOD-CHANGELOG.md) 最新条目。
+
+### 2026-12-15 · 全屏媒体预览深色按钮对比度修复 + 「壁纸同时应用于首页」开关 + 定时任务卡片与详情页液态玻璃适配（`mod-card-fold-motion-20261215`，父 `f8bcdeb9`，未合入 `mod`）
+
+- **全屏媒体预览深色画布对比度（`ImagePreview.swift`、`MessageImageGallery.swift`、`VideoPlayer.swift`、`MinisMediaViews.swift`、`AudioPreview.swift`）**：黑底媒体预览页的悬浮圆钮栏与底部标题胶囊强制 `.environment(\.colorScheme, .dark)` + 白色前景，并将 `pip.enter` 按钮统一迁入 `LiquidGlassFloatingSurface(shape: Circle())`；音频预览页按是否存在封面图动态切换深色/主题顶栏。
+- **「壁纸同时应用于首页」开关（`NagramOptics.swift`、`ChatWallpaper.swift`、`AppearanceSettingsView.swift`、`ContentView+SessionList.swift`、`SidebarNavigationChrome.swift`、`NativeAccordionList.swift`、`SessionListRows.swift`、`SidebarSurfaces.swift`、`ContentView+SidebarToolbar.swift`、`LiquidGlassSurface.swift`、`NagramSettingsChrome.swift`）**：新增默认关闭的 `nagramHomeWallpaperEnabled` 开关，开启后通过 `NagramOpticsThemeBridge.hasActiveHomeWallpaper` 联动首页壁纸背景、动态顶栏同源壁纸羽化（`usesChatWallpaperProvider`）、透明行背景、半透明壁纸协调分组卡片与顶栏/转场胶囊着色。
+- **定时任务卡片与详情页液态玻璃适配（`AgentCallbackCellView.swift`、`ScheduledTaskDetailView.swift`）**：聊天内回调卡片接入 `LiquidGlassChatCardSurface`（`20pt` 连续圆角）与 `LiquidGlassLongPressMenuModifier`；iOS 定时任务详情页改用 `NavigationStack` + `LiquidGlassNavBarIconChrome` + `LiquidGlassSheetChrome(installsTopFeather: true)` + `20pt` 玻璃卡片与胶囊操作钮。
+
+### 2026-12-15 · 深度思考块与提问卡片 120Hz 纯展示层折叠动效（`mod-card-fold-motion-20261215`，父 `1fcdd5de`，未合入 `mod`）
+
+- **纯展示层 120Hz 卡片折叠驱动 `NagramCardFoldMotion`（`NagramSendFlightAnimator.swift`、`MessageListV3Coordinator+Snapshot.swift`、`MessageListInfrastructure.swift`）**：完全不改动 `thinkingToggleAnchored`、`remeasureKeepingTop`、`remeasureInPlace` 原子布局与锚定事务，在 `thinkingToggleSub` 外侧包裹 120Hz 临界阻尼弹簧（`stiffness: 256, damping: 32`，对齐 `NagramToolGroupMotion`）：展开用连续圆角临时遮罩（`nagramCardFoldMask`）同步舒展，收起用 `zPosition = -1` 底部连续圆角快照容器上收淡出，并与全部相邻消息及底边 clamp 位移逐帧同步；`SelfSizingCell.prepareForReuse()` 与会话切换自动回收遮罩与动画键，保持全套思考事务/提问卡锚定 UIKit 回归零破坏。
+
 ### 2026-12-15 · 同步 CI 产物 SHA 命名、跳过回归开关与上传重试（`mod-chat-top-feather-nagram-20261215`，父 `0cd6564d`，cherry-pick 自 `aaa2dee1`，未合入 `mod`）
 
 - **CI 构建工作流增强（`.github/workflows/build-ios.yml`、`scripts/ci_validation_scope.py`）**：新增 `skip_regressions`（默认 `false`）开关可跳过全部 12 组回归套件仅保留 `Bundle identity` 门禁与编译打包；打包文件名与上传工件名统一带上 8 位短提交号（`Minis-mod-unsigned-<sha>.ipa` / `Minis-mod-unsigned-<sha>`）；`Upload unsigned IPA` 增加一次 15 秒重试防御瞬时 DNS 故障。
@@ -126,16 +151,17 @@
 ### 2026-12-12 稳定性候选（基于 mod 4acb160，未合入）
 本候选不动导航、手势、布局。ProviderConfigStore 本地与入站快照共用 JSON 串行代次和 SQL 顺序任务链；不要合并掉本地与入站不同的 dirty / 本机字段保留策略。V3 读回需检查 revision；旧合并及恢复先等渲染安全窗口再取本机基线。两镜像不是跨库原子事务，直接行同步、进程中断及磁盘故障另验。审计仅可见时按版本取数；推理提交重新校验基线与档位。诊断不回填草稿、分享、排队及标题正文。合上游请跑 `python3 scripts/mod_stability_regression.py`、恢复规则、Nagram 和 iOS 编译；真机验连续编辑重启、恢复及跨设备同步。
 
-## 一、仓库拓扑与当前基线（2026-12-15）
+## 一、仓库拓扑与当前基线（2026-12-20）
 
 | 项目 | 当前值 |
 | --- | --- |
 | 本地路径 | `/home/iphone/OpenMinis` |
 | 远端 `origin` | `https://github.com/GP1250409/OpenMinis.git`（私人魔改仓） |
 | 远端 `upstream` | `https://github.com/OpenMinis/OpenMinis.git`（上游官方仓） |
-| 主维护分支 | `mod`（已于 2026-12-15 以 `--no-ff` 合并 `mod-chat-top-feather-nagram-20261215` @ `1fcdd5de`，合并提交 `efaae902`） |
+| 主维护分支 | `mod`（2026-12-20 合入 `mod-share-handoff-20261220` @ `7edc0b2`，此前正式头 `cf7d10e`） |
+| 本次成功构建 | [#50549832385](https://github.com/GP1250409/OpenMinis/actions/runs/50549832385) · `7edc0b2` · macos-26 |
 | 上游共同基线 | `upstream` `1.16`（`91901db7`，含 tag `1.16` / `57175b98`） |
-| 最近全量 CI 绿包 | [#49411514425](https://github.com/GP1250409/OpenMinis/actions/runs/49411514425)（源码 `0cd6564d`；33/33 步全部成功，含 `1.16`、Runtime JIT 与顶部羽化对齐；随后 `1fcdd5de` 仅同步 CI 工作流与文档） |
+| 12 月 15 日全量 CI 绿包 | [#49411514425](https://github.com/GP1250409/OpenMinis/actions/runs/49411514425)（源码 `0cd6564d`；33/33 步全部成功，含 `1.16`、Runtime JIT 与顶部羽化对齐；随后 `1fcdd5de` 仅同步 CI 工作流与文档） |
 | 历史真机基线 | CI Run `#48204884675`（commit `53f0800`，1.15 原验收记录） |
 | 代码规模参考 | Swift 1,074 文件 / 42.9 万行（纯 SwiftUI 137 文件 / 5.8 万行，混编 150 文件 / 9.0 万行，纯 UIKit 140 文件 / 8.0 万行） |
 | 架构原则 | **SwiftUI 壳子 + UIKit 关键热路径混编**：低频表单/配置页保留 SwiftUI 以保持上游可合并性；高频滚动、手势、光学、转场与顶栏胶囊采用 UIKit |

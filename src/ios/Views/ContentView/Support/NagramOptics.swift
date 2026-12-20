@@ -5,9 +5,10 @@
 //  Ported directly from NextAlone/Nagram-iOS:
 //    1. `LegacyGlassView.swift` & `GlassBackgroundComponent.swift`:
 //       `CABackdropLayer` (r = 2.0) + exact 2.67x vibrancy `CAColorMatrix` +
-//       panel fill (`0.11 @ 0.85` dark / `1.0 @ 0.72` light) + `0.8pt` inner
-//       clipped rim (`white @ 0.15` dark / `white @ 0.60` light) + soft 30pt
-//       ambient shadow (no harsh top white line, no dark shadow halo).
+//       locally themed panel fill + upstream HSV/A-selected white rim
+//       (`0.8pt` panel / `1.6pt` clear, base alpha `0.3` dark / `0.6` light).
+//       Rim blend matches the legacy foreground's fill, not the live backdrop;
+//       geometry retains synchronized native continuous corners (see helper).
 //    2. `TouchEffect.swift`:
 //       Simultaneous `UIGestureRecognizer` driving `CASpringAnimation` lift
 //       (`mass: 1.36, stiffness: 568, damping: 39.7` on / `2.0, 460, 21.8` off),
@@ -111,14 +112,20 @@ enum NagramOpticsThemeBridge {
     nonisolated(unsafe) static var borderColor: () -> UIColor = { .separator }
     nonisolated(unsafe) static var activeWallpaperImage: (_ size: CGSize, _ isDark: Bool) -> UIImage? = { _, _ in nil }
     nonisolated(unsafe) static var hasActiveWallpaper: () -> Bool = { false }
+    nonisolated(unsafe) static var hasActiveHomeWallpaper: () -> Bool = { false }
     nonisolated(unsafe) static var isCustomImageWallpaper: () -> Bool = { false }
     nonisolated(unsafe) static var activeWallpaperTintColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var activeWallpaperCardColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var activeWallpaperBubbleColor: (_ isDark: Bool) -> UIColor? = { _ in nil }
     nonisolated(unsafe) static var isChatWallpaperVisibleInWindow: (_ window: UIWindow) -> Bool = { _ in false }
+    /// Live Home plain-title provider (wired to `SoulDiag.nameForUI` by
+    /// `NagramOpticsBridgeInstaller` so `NagramSettingsChrome` stays decoupled
+    /// from `SoulStore` for standalone UIKit harnesses).
+    nonisolated(unsafe) static var homePlainTitleProvider: () -> String? = { nil }
     static let wallpaperDidChangeNotification = Notification.Name("NagramChatWallpaperDidChange")
     static let wallpaperStorageKey = "nagramChatWallpaperId"
     static let wallpaperDimStorageKey = "nagramChatWallpaperDimPercent"
+    static let homeWallpaperStorageKey = "nagramHomeWallpaperEnabled"
     static let themeDidChangeNotification = Notification.Name("minis.chatThemeChanged")
     static let themeStorageKey = "chatThemeId"
     static let liquidGlassLegacyStorageKey = "liquidGlassLegacyEnabled"
@@ -530,7 +537,8 @@ final class NagramGlassUIView: UIView {
         didSet { if oldValue != isClearStyle { rebuildFilters(); applyColors() } }
     }
     /// Blends the active chat wallpaper's representative hue into the glass
-    /// panel fill and rim (scoped to chat chrome & chat-hosted popovers only).
+    /// panel fill (scoped to chat chrome & chat-hosted popovers only).
+    /// The rim is derived only from that fill using upstream HSV/A rules.
     var usesWallpaperTint: Bool = false {
         didSet { if oldValue != usesWallpaperTint { applyColors() } }
     }
@@ -541,6 +549,8 @@ final class NagramGlassUIView: UIView {
     private let fillLayer = CALayer()
     private let innerRimLayer = CALayer()
     private let outerHairlineLayer = CALayer()
+    private var resolvedRimColor: UIColor = UIColor(white: 1.0, alpha: 0.3)
+    private var lastAppliedRimCacheKey: AsymmetricRimCacheKey?
     private var radialTouchHighlightLayer: CAGradientLayer?
     private(set) var livePressScale: CGFloat = 1.0
     private(set) var livePressGlow: CGFloat = 0.0
@@ -657,9 +667,13 @@ final class NagramGlassUIView: UIView {
         fillLayer.delegate = NagramNullActionLayerDelegate.shared
         innerRimLayer.delegate = NagramNullActionLayerDelegate.shared
         innerRimLayer.backgroundColor = UIColor.clear.cgColor
+        innerRimLayer.contentsGravity = .resize
         outerHairlineLayer.delegate = NagramNullActionLayerDelegate.shared
         outerHairlineLayer.backgroundColor = UIColor.clear.cgColor
-        outerHairlineLayer.borderWidth = 1.0 / max(UIScreen.main.scale, 2.0)
+        // Keep the inert layer in existing shape-animation synchronization;
+        // upstream legacy glass has no additional outer hairline.
+        outerHairlineLayer.borderWidth = 0.0
+        outerHairlineLayer.borderColor = UIColor.clear.cgColor
 
         if NagramBackdropRuntime.supportsGlassBackdrop,
            let bd = NagramBackdropRuntime.makeBackdropLayer(scale: 1.0) {
@@ -778,15 +792,15 @@ final class NagramGlassUIView: UIView {
         fallbackBlurView?.frame = b
         fillLayer.frame = b
 
-        // Native CALayer border follows the exact `.continuous` squircle curve
-        // of `clipContainer` (unlike `UIBezierPath(roundedRect:cornerRadius:)`,
-        // which draws circular arcs that visibly cut across large 38pt corners).
-        let clearBoost = 1.0 - NagramOpticsThemeBridge.currentGlassTintStrength
-        let rimWidth: CGFloat = isClearStyle ? 1.2 : (0.8 + 0.3 * clearBoost)
+        // Nagram asymmetric diagonal-highlight rim rendered via cached 9-slice
+        // `CALayer.contents` (top-left & bottom-right bright `arcRadius`,
+        // top-right & bottom-left clipped `smallerRadius`), keeping
+        // `innerRimLayer` synchronized with `clipContainer` corner curves and
+        // 120Hz render-server bounds/position keyframes.
         innerRimLayer.frame = b
         innerRimLayer.cornerCurve = curve
         innerRimLayer.cornerRadius = radius
-        innerRimLayer.borderWidth = rimWidth
+        updateAsymmetricRimContents(forRadius: radius)
 
         outerHairlineLayer.frame = b
         outerHairlineLayer.cornerCurve = curve
@@ -831,13 +845,11 @@ final class NagramGlassUIView: UIView {
         fillLayer.bounds = lastRect
         fillLayer.position = lastCenter
 
-        let clearBoost = 1.0 - NagramOpticsThemeBridge.currentGlassTintStrength
-        let rimWidth: CGFloat = isClearStyle ? 1.2 : (0.8 + 0.3 * clearBoost)
         innerRimLayer.bounds = lastRect
         innerRimLayer.position = lastCenter
         innerRimLayer.cornerCurve = curve
         innerRimLayer.cornerRadius = lastRadius
-        innerRimLayer.borderWidth = rimWidth
+        updateAsymmetricRimContents(forRadius: lastRadius)
 
         outerHairlineLayer.bounds = lastRect
         outerHairlineLayer.position = lastCenter
@@ -911,6 +923,9 @@ final class NagramGlassUIView: UIView {
         if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
             applyColors()
             applyShadow()
+        } else if previousTraitCollection?.displayScale != traitCollection.displayScale,
+                  bounds.width > 0.5 && bounds.height > 0.5 {
+            updateAsymmetricRimContents(forRadius: resolvedRadius(for: bounds))
         }
     }
 
@@ -954,18 +969,20 @@ final class NagramGlassUIView: UIView {
 
         if reduce {
             fillLayer.backgroundColor = NagramOpticsThemeBridge.fallbackInputBackground().resolvedColor(with: traitCollection).cgColor
+            lastAppliedRimCacheKey = nil
+            innerRimLayer.contents = nil
+            innerRimLayer.borderWidth = 0.8
             innerRimLayer.borderColor = NagramOpticsThemeBridge.borderColor().resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
             outerHairlineLayer.borderColor = UIColor.clear.cgColor
             return
         }
 
         let tintStrength = NagramOpticsThemeBridge.currentGlassTintStrength
-        let clearBoost = 1.0 - tintStrength
 
-        // Exact Nagram GlassBackgroundView `.panel` fill (lines 942–949):
-        // Dark: white 0.11 @ 0.85; Light: white 1.0 @ 0.70 (slightly firmer 0.72).
+        // Locally themed fill retained intentionally (upstream panel defaults
+        // are white 0.11 @ 0.85 dark / white 1.0 @ 0.70 light).
         // When a Chat Wallpaper is active on a chat-scoped surface, harmonize
-        // the glass fill and rim softly with the wallpaper's representative hue
+        // the glass fill softly with the wallpaper's representative hue
         // while keeping opacity airier so the pattern breathes through.
         // Otherwise, when a custom ChatTheme is active, blend 34% of the theme's
         // surface hue so warm/tinted themes harmonize naturally.
@@ -1023,28 +1040,254 @@ final class NagramGlassUIView: UIView {
             fillLayer.backgroundColor = resolvedFill.withAlphaComponent(tintStrength).cgColor
         }
 
-        // Exact Nagram GlassBackgroundView inner rim (lines 1545–1565):
-        // Dark: uniform white @ 0.15; Light: uniform white @ 0.60 + subtle 0.06 outer definition.
-        // As custom tint strength approaches 0% (clear glass), slightly lift the Fresnel
-        // rim and light-mode outer hairline so clear glass pills remain crisply defined.
-        if let wallpaperTint {
-            let rimBase = UIColor(white: 1.0, alpha: 1.0)
-            innerRimLayer.borderColor = Self.blend(rimBase, with: wallpaperTint, fraction: 0.35 * tintStrength)
-                .withAlphaComponent(isDark ? (0.28 + 0.04 * clearBoost) : (0.62 + 0.06 * clearBoost)).cgColor
-        } else if let themeSurface {
-            let rimBase = UIColor(white: 1.0, alpha: 1.0)
-            innerRimLayer.borderColor = Self.blend(rimBase, with: themeSurface, fraction: (isDark ? 0.25 : 0.20) * tintStrength)
-                .withAlphaComponent(isDark ? (0.18 + 0.05 * clearBoost) : (0.62 + 0.06 * clearBoost)).cgColor
+        // Upstream selects the rim from the effective (transparency-adjusted)
+        // fill, not the theme/wallpaper independently. Do not brighten clear glass.
+        let effectiveFill = UIColor(cgColor: fillLayer.backgroundColor ?? UIColor.clear.cgColor)
+        let rim = Self.legacyRimStyle(fillColor: effectiveFill, isDark: isDark)
+        resolvedRimColor = Self.legacyRimSourceColor(rim, over: effectiveFill)
+        outerHairlineLayer.borderColor = UIColor.clear.cgColor
+        if bounds.width > 0.5 && bounds.height > 0.5 {
+            updateAsymmetricRimContents(forRadius: resolvedRadius(for: bounds))
         } else {
-            innerRimLayer.borderColor = UIColor(white: 1.0, alpha: isDark ? (0.15 + 0.07 * clearBoost) : (0.60 + 0.08 * clearBoost)).cgColor
+            lastAppliedRimCacheKey = nil
+            innerRimLayer.borderWidth = 0.0
+            innerRimLayer.borderColor = nil
+            innerRimLayer.contents = nil
         }
-        if let wallpaperTint, !isDark {
-            outerHairlineLayer.borderColor = Self.blend(.black, with: wallpaperTint, fraction: 0.55 * tintStrength)
-                .withAlphaComponent(0.14).cgColor
+    }
+
+    // NextAlone/Nagram-iOS GlassBackgroundComponent.swift:
+    // tint-kind factors at L1043–1074; active rim branches at L1637–1657
+    // and L1758–1777 (not the commented-out inner-shadow experiment).
+    // Width follows the explicit custom-rounded CGContext.setLineWidth call.
+    // The size/circle overload computes the same width for its path insets,
+    // but omits setLineWidth before strokePath (CGContext defaults to 1pt).
+    private var legacyRimWidth: CGFloat {
+        0.8 * (isClearStyle ? 2.0 : 1.0)
+    }
+
+    private struct LegacyRimStyle {
+        let alpha: CGFloat
+        let blendMode: CGBlendMode
+    }
+
+    private static func legacyRimStyle(fillColor: UIColor, isDark: Bool) -> LegacyRimStyle {
+        var a: CGFloat = 0.0
+        var b: CGFloat = 0.0
+        var s: CGFloat = 0.0
+        fillColor.getHue(nil, saturation: &s, brightness: &b, alpha: &a)
+        let baseAlpha: CGFloat = isDark ? 0.3 : 0.6
+        if s == 0.0 && abs(a - 0.7) < 0.1 && !isDark {
+            return LegacyRimStyle(alpha: baseAlpha, blendMode: .normal)
+        } else if s <= 0.3 && !isDark {
+            return LegacyRimStyle(alpha: 0.7 * baseAlpha, blendMode: .normal)
+        } else if b >= 0.2 {
+            let maxAlpha: CGFloat = isDark ? 0.7 : 0.8
+            return LegacyRimStyle(alpha: max(0.5, min(1.0, maxAlpha * s)) * baseAlpha, blendMode: .overlay)
         } else {
-            outerHairlineLayer.borderColor = isDark
-                ? UIColor.clear.cgColor
-                : NagramOpticsThemeBridge.primaryTextColor().resolvedColor(with: traitCollection).withAlphaComponent(0.06 + 0.04 * clearBoost).cgColor
+            return LegacyRimStyle(alpha: 0.5 * baseAlpha, blendMode: .normal)
+        }
+    }
+
+    /// Upstream renders fill + white stroke into one transparent foreground
+    /// image: overlay blends against the *fill*, never the live blurred scene.
+    /// For white overlay, B(Cb, 1) = min(1, 2*Cb). Its normal-source equivalent
+    /// over a translucent fill is (1-Ab) + Ab*B, with the original stroke alpha.
+    /// This reproduces that foreground's color/alpha without a compositingFilter
+    /// (which would incorrectly blend against the backdrop as well).
+    /// Paired with `generateAsymmetricRimImage` on `innerRimLayer.contents`
+    /// (9-slice `contentsCenter`), this matches upstream's asymmetric clipped
+    /// diagonal-highlight arcs while staying synchronized with 120Hz
+    /// render-server bounds/position/cornerRadius keyframes.
+    private static func legacyRimSourceColor(_ rim: LegacyRimStyle, over fill: UIColor) -> UIColor {
+        guard rim.blendMode == .overlay else {
+            return UIColor(white: 1.0, alpha: rim.alpha)
+        }
+        var r: CGFloat = 0.0, g: CGFloat = 0.0, b: CGFloat = 0.0, a: CGFloat = 0.0
+        guard fill.getRed(&r, green: &g, blue: &b, alpha: &a) else {
+            return UIColor(white: 1.0, alpha: rim.alpha)
+        }
+        func source(_ channel: CGFloat) -> CGFloat {
+            (1.0 - a) + a * min(1.0, 2.0 * channel)
+        }
+        return UIColor(red: source(r), green: source(g), blue: source(b), alpha: rim.alpha)
+    }
+
+    private struct AsymmetricRimCacheKey: Hashable {
+        let halfPtRadius: Int
+        let hundredthLineWidth: Int
+        let rgba: UInt32
+        let scale: Int
+    }
+
+    private static var asymmetricRimCache: [AsymmetricRimCacheKey: UIImage] = [:]
+
+    private var resolvedDisplayScale: CGFloat {
+        if traitCollection.displayScale > 0.0 {
+            return traitCollection.displayScale
+        }
+        if let windowScale = window?.windowScene?.screen.scale, windowScale > 0.0 {
+            return windowScale
+        }
+        return 3.0
+    }
+
+    private func updateAsymmetricRimContents(forRadius radius: CGFloat) {
+        if UIAccessibility.isReduceTransparencyEnabled {
+            lastAppliedRimCacheKey = nil
+            innerRimLayer.contents = nil
+            innerRimLayer.borderWidth = 0.8
+            return
+        }
+
+        innerRimLayer.borderWidth = 0.0
+        innerRimLayer.borderColor = nil
+
+        guard radius >= 2.0 else {
+            lastAppliedRimCacheKey = nil
+            innerRimLayer.contents = nil
+            return
+        }
+
+        let quantizedRadius = max(2.0, floor(radius * 2.0) * 0.5)
+        let lineWidth = legacyRimWidth
+        let scale = resolvedDisplayScale
+        let key = AsymmetricRimCacheKey(
+            halfPtRadius: Int((quantizedRadius * 2.0).rounded()),
+            hundredthLineWidth: Int((lineWidth * 100.0).rounded()),
+            rgba: Self.quantizedRGBA(resolvedRimColor),
+            scale: Int(scale.rounded())
+        )
+        if lastAppliedRimCacheKey == key, innerRimLayer.contents != nil {
+            return
+        }
+
+        let image = Self.asymmetricRimImage(
+            for: key,
+            radius: quantizedRadius,
+            lineWidth: lineWidth,
+            color: resolvedRimColor,
+            scale: scale
+        )
+        lastAppliedRimCacheKey = key
+
+        let side = quantizedRadius * 2.0
+        let pixelStep = 1.0 / max(1.0, side * scale)
+        innerRimLayer.contents = image.cgImage
+        innerRimLayer.contentsScale = image.scale
+        innerRimLayer.contentsCenter = CGRect(
+            x: 0.5 - pixelStep * 0.5,
+            y: 0.5 - pixelStep * 0.5,
+            width: pixelStep,
+            height: pixelStep
+        )
+    }
+
+    private static func quantizedRGBA(_ color: UIColor) -> UInt32 {
+        var r: CGFloat = 1.0, g: CGFloat = 1.0, b: CGFloat = 1.0, a: CGFloat = 0.0
+        if !color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            var w: CGFloat = 1.0
+            if color.getWhite(&w, alpha: &a) {
+                r = w
+                g = w
+                b = w
+            }
+        }
+        let ri = UInt32(max(0, min(255, Int((r * 255.0).rounded()))))
+        let gi = UInt32(max(0, min(255, Int((g * 255.0).rounded()))))
+        let bi = UInt32(max(0, min(255, Int((b * 255.0).rounded()))))
+        let ai = UInt32(max(0, min(255, Int((a * 255.0).rounded()))))
+        return (ri << 24) | (gi << 16) | (bi << 8) | ai
+    }
+
+    private static func asymmetricRimImage(
+        for key: AsymmetricRimCacheKey,
+        radius: CGFloat,
+        lineWidth: CGFloat,
+        color: UIColor,
+        scale: CGFloat
+    ) -> UIImage {
+        if let cached = asymmetricRimCache[key] {
+            return cached
+        }
+        let rendered = generateAsymmetricRimImage(
+            radius: radius,
+            lineWidth: lineWidth,
+            color: color,
+            scale: scale
+        )
+        if asymmetricRimCache.count >= 64 {
+            asymmetricRimCache.removeAll(keepingCapacity: true)
+        }
+        asymmetricRimCache[key] = rendered
+        return rendered
+    }
+
+    /// 1:1 port of NextAlone/Nagram-iOS `GlassBackgroundComponent.swift`
+    /// `generateLegacyGlassImage` (L1657–1682): clips to the outer circular
+    /// silhouette of diameter `2 * radius`, then strokes an inset path whose
+    /// top-left and bottom-right corners use `arcRadius` (full bright specular
+    /// arc) while top-right and bottom-left use `smallerRadius = max(0,
+    /// arcRadius - lineWidth * 1.33)` (pushed past the outer clip so opposite
+    /// corners taper cleanly). Rendered stroke-only for 9-slice
+    /// `CALayer.contentsCenter` stretching on `innerRimLayer`.
+    private static func generateAsymmetricRimImage(
+        radius: CGFloat,
+        lineWidth: CGFloat,
+        color: UIColor,
+        scale: CGFloat
+    ) -> UIImage {
+        let side = max(4.0, radius * 2.0)
+        let size = CGSize(width: side, height: side)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = max(1.0, scale)
+        format.opaque = false
+
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let context = ctx.cgContext
+            let outerRect = CGRect(origin: .zero, size: size)
+
+            context.addEllipse(in: outerRect)
+            context.clip()
+
+            let insetRect = outerRect.insetBy(dx: lineWidth * 0.5, dy: lineWidth * 0.5)
+            guard insetRect.width > 0.5, insetRect.height > 0.5 else { return }
+
+            let arcRadius = insetRect.height * 0.5
+            let smallerRadius = max(0.0, arcRadius - lineWidth * 1.33)
+
+            context.setLineWidth(lineWidth)
+            context.setStrokeColor(color.cgColor)
+            context.move(to: CGPoint(x: insetRect.minX, y: insetRect.minY + arcRadius))
+            // Top-left corner (regular radius)
+            context.addArc(
+                tangent1End: CGPoint(x: insetRect.minX, y: insetRect.minY),
+                tangent2End: CGPoint(x: insetRect.minX + arcRadius, y: insetRect.minY),
+                radius: arcRadius
+            )
+            context.addLine(to: CGPoint(x: insetRect.maxX - smallerRadius, y: insetRect.minY))
+            // Top-right corner (smaller radius)
+            context.addArc(
+                tangent1End: CGPoint(x: insetRect.maxX, y: insetRect.minY),
+                tangent2End: CGPoint(x: insetRect.maxX, y: insetRect.minY + smallerRadius),
+                radius: smallerRadius
+            )
+            context.addLine(to: CGPoint(x: insetRect.maxX, y: insetRect.maxY - arcRadius))
+            // Bottom-right corner (regular radius)
+            context.addArc(
+                tangent1End: CGPoint(x: insetRect.maxX, y: insetRect.maxY),
+                tangent2End: CGPoint(x: insetRect.maxX - arcRadius, y: insetRect.maxY),
+                radius: arcRadius
+            )
+            context.addLine(to: CGPoint(x: insetRect.minX + smallerRadius, y: insetRect.maxY))
+            // Bottom-left corner (smaller radius)
+            context.addArc(
+                tangent1End: CGPoint(x: insetRect.minX, y: insetRect.maxY),
+                tangent2End: CGPoint(x: insetRect.minX, y: insetRect.maxY - smallerRadius),
+                radius: smallerRadius
+            )
+            context.closePath()
+            context.strokePath()
         }
     }
 
@@ -1129,8 +1372,10 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
     var showsShadow: Bool = true
     var isClearStyle: Bool = false
     var usesWallpaperTint: Bool = false
+    var refreshRevision: Int = 0
     @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
     @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
     @AppStorage(NagramOpticsThemeBridge.glassTransparencyModeStorageKey) private var glassTransparencyMode: String = "system"
     @AppStorage(NagramOpticsThemeBridge.glassTintStrengthPercentStorageKey) private var glassTintStrengthPercent: Int = 100
@@ -1150,9 +1395,11 @@ struct NagramGlassSwiftUIBackdrop: UIViewRepresentable {
     func updateUIView(_ uiView: NagramGlassUIView, context: Context) {
         _ = chatThemeId
         _ = wallpaperId
+        _ = homeWallpaperEnabled
         _ = wallpaperDimPercent
         _ = glassTransparencyMode
         _ = glassTintStrengthPercent
+        _ = refreshRevision
         let targetStyle: UIUserInterfaceStyle = (context.environment.colorScheme == .dark) ? .dark : .light
         if uiView.overrideUserInterfaceStyle != targetStyle {
             uiView.overrideUserInterfaceStyle = targetStyle
@@ -1595,11 +1842,13 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
     let state: NagramSwiftUITouchEffectState
     let pressedScale: CGFloat?
     let sizeIncrease: CGFloat
+    let enabled: Bool
 
     final class ProbeView: UIView {
         weak var state: NagramSwiftUITouchEffectState?
         var pressedScale: CGFloat?
         var sizeIncrease: CGFloat = NagramTouchPhysics.defaultSizeIncrease
+        var isEffectEnabled: Bool = true
         private weak var attachedHost: UIView?
         private weak var attachedDirectTarget: UIView?
         private weak var cachedGlassView: NagramGlassUIView?
@@ -1609,7 +1858,7 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil {
+            if window != nil && isEffectEnabled {
                 attachIfNeeded()
             } else {
                 detach()
@@ -1618,7 +1867,7 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            if window != nil {
+            if window != nil && isEffectEnabled {
                 if attachedHost == nil || (!attachedAsDirectCoreAnimation && bounds.width > 1.0) {
                     attachIfNeeded()
                 } else if let directRec = directHighlightRecognizer,
@@ -1731,6 +1980,10 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
         }
 
         func attachIfNeeded() {
+            guard isEffectEnabled else {
+                detach()
+                return
+            }
             guard let resolution = resolveHostResolution() else { return }
             let host = resolution.host
             let wantsDirect = (resolution.directTarget != nil)
@@ -1822,6 +2075,7 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
         v.state = state
         v.pressedScale = pressedScale
         v.sizeIncrease = sizeIncrease
+        v.isEffectEnabled = enabled
         return v
     }
 
@@ -1829,7 +2083,10 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
         uiView.state = state
         uiView.pressedScale = pressedScale
         uiView.sizeIncrease = sizeIncrease
-        if uiView.window != nil {
+        uiView.isEffectEnabled = enabled
+        if !enabled {
+            uiView.detach()
+        } else if uiView.window != nil {
             uiView.attachIfNeeded()
         }
     }
@@ -1842,6 +2099,7 @@ private struct NagramTouchAttachmentBridge: UIViewRepresentable {
 private struct NagramTouchEffectModifier: ViewModifier {
     let pressedScale: CGFloat?
     let sizeIncrease: CGFloat
+    let enabled: Bool
     @StateObject private var state = NagramSwiftUITouchEffectState()
 
     func body(content: Content) -> some View {
@@ -1850,14 +2108,15 @@ private struct NagramTouchEffectModifier: ViewModifier {
                 NagramTouchAttachmentBridge(
                     state: state,
                     pressedScale: pressedScale,
-                    sizeIncrease: sizeIncrease
+                    sizeIncrease: sizeIncrease,
+                    enabled: enabled
                 )
                 .allowsHitTesting(false)
             )
-            .scaleEffect(x: state.scaleX, y: state.scaleY, anchor: .center)
-            .offset(x: state.offsetX, y: state.offsetY)
+            .scaleEffect(x: enabled ? state.scaleX : 1.0, y: enabled ? state.scaleY : 1.0, anchor: .center)
+            .offset(x: enabled ? state.offsetX : 0.0, y: enabled ? state.offsetY : 0.0)
             .animation(
-                state.animateTransition
+                enabled && state.animateTransition
                     ? (state.isTracking
                         ? .interpolatingSpring(
                             mass: NagramTouchPhysics.liftOn.mass,
@@ -1889,10 +2148,8 @@ extension View {
     ) -> some View {
         if #available(iOS 26.0, *) {
             self
-        } else if enabled {
-            self.modifier(NagramTouchEffectModifier(pressedScale: pressedScale, sizeIncrease: sizeIncrease))
         } else {
-            self
+            self.modifier(NagramTouchEffectModifier(pressedScale: pressedScale, sizeIncrease: sizeIncrease, enabled: enabled))
         }
     }
 }
@@ -2042,6 +2299,10 @@ final class NagramEdgeEffectUIView: UIView {
     var featherHeight: CGFloat = 80.0 { didSet { refresh() } }
     var blurEnabled: Bool = true { didSet { refresh() } }
     var usesChatWallpaper: Bool = true { didSet { refresh() } }
+    /// Optional dynamic override evaluated on every `refresh()` so surfaces
+    /// like the Home top edge veil can live-toggle wallpaper feathering when
+    /// the user enables or disables "Apply Wallpaper to Home".
+    var usesChatWallpaperProvider: (() -> Bool)? = nil { didSet { refresh() } }
     /// Trims `4pt` off `variableBlur`'s feather height (`EdgeEffectView` convention for
     /// non-chat nav/search veils). Set `false` for chat edge effects to match Nagram
     /// `WallpaperEdgeEffectNodeImpl` (`constantHeight: edge.size`, full `80pt`).
@@ -2076,7 +2337,7 @@ final class NagramEdgeEffectUIView: UIView {
         maskedContainer.addSubview(solidFillView)
 
         wallpaperCloneView.isUserInteractionEnabled = false
-        wallpaperCloneView.contentMode = .scaleToFill
+        wallpaperCloneView.contentMode = .scaleAspectFill
         maskedContainer.addSubview(wallpaperCloneView)
 
         wallpaperObserver = NotificationCenter.default.addObserver(
@@ -2139,10 +2400,20 @@ final class NagramEdgeEffectUIView: UIView {
         maskedContainer.frame = b
         solidFillView.frame = b
 
-        // Coordinate-lock the cloned wallpaper to `window.bounds` — exact match to
-        // Nagram's `WallpaperEdgeEffectNodeImpl` (`bounds.origin = rect.origin`).
+        // Coordinate-lock the cloned wallpaper vertically (so bottom edge effects above
+        // the keyboard stay aligned with the backdrop) while anchoring `x = 0` to this
+        // page's own bounds so horizontal UINavigationController push/pop parallax never
+        // shifts the top/bottom feather wallpaper off the leading edge.
         if let window {
-            wallpaperCloneView.frame = maskedContainer.convert(window.bounds, from: window)
+            let winInLocal = maskedContainer.convert(window.bounds, from: window)
+            let targetHeight = max(b.height, winInLocal.height)
+            let targetY: CGFloat = (edge == .top) ? 0.0 : winInLocal.origin.y
+            wallpaperCloneView.frame = CGRect(
+                x: 0.0,
+                y: targetY,
+                width: b.width,
+                height: targetHeight
+            )
         } else {
             wallpaperCloneView.frame = b
         }
@@ -2181,7 +2452,8 @@ final class NagramEdgeEffectUIView: UIView {
         }
 
         let isDark = traitCollection.userInterfaceStyle == .dark
-        if usesChatWallpaper && NagramOpticsThemeBridge.hasActiveWallpaper() {
+        let allowsWallpaper = usesChatWallpaperProvider?() ?? usesChatWallpaper
+        if allowsWallpaper && NagramOpticsThemeBridge.hasActiveWallpaper() {
             let refSize = window?.bounds.size ?? (bounds.width > 1 ? CGSize(width: bounds.width, height: UIScreen.main.bounds.height) : UIScreen.main.bounds.size)
             wallpaperCloneView.image = NagramOpticsThemeBridge.activeWallpaperImage(refSize, isDark)
             wallpaperCloneView.isHidden = false

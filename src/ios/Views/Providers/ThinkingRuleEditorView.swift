@@ -157,6 +157,9 @@ struct ThinkingRuleEditorView: View {
             }
             .onAppear(perform: seedFromExisting)
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
     }
 
     @ViewBuilder

@@ -91,17 +91,31 @@ struct ModelGroupDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .nagramSettingsTrailingBar {
             if let group {
-                Menu {
-                    Button {
-                        Pasteboard.string = "group:\(group.id)"
-                        MinisToast.show(AppLocalized("Copied: \(group.name)"))
-                    } label: {
-                        Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
+                if #available(iOS 26.0, *) {
+                    groupActionsMenu(for: group)
+                } else if liquidGlassLegacyEnabled {
+                    LiquidGlassAnchorMenuButton(
+                        horizontalAnchor: .trailing,
+                        buildSections: {
+                            [
+                                LiquidGlassMenuSection(items: [
+                                    LiquidGlassMenuItem(
+                                        title: AppLocalized("Copy Shortcut Model ID"),
+                                        systemImage: "link"
+                                    ) {
+                                        Pasteboard.string = "group:\(group.id)"
+                                        MinisToast.show(AppLocalized("Copied: \(group.name)"))
+                                    }
+                                ])
+                            ]
+                        }
+                    ) {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .medium))
+                            .modifier(LiquidGlassNavBarIconChrome())
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .medium))
-                        .modifier(LiquidGlassNavBarIconChrome())
+                } else {
+                    groupActionsMenu(for: group)
                 }
             }
         }
@@ -113,6 +127,21 @@ struct ModelGroupDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This will delete the group. Model entries and provider instances are not affected.")
+        }
+    }
+
+    private func groupActionsMenu(for group: ModelGroup) -> some View {
+        Menu {
+            Button {
+                Pasteboard.string = "group:\(group.id)"
+                MinisToast.show(AppLocalized("Copied: \(group.name)"))
+            } label: {
+                Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .medium))
+                .modifier(LiquidGlassNavBarIconChrome())
         }
     }
 
@@ -367,6 +396,7 @@ struct ModelGroupDetailView: View {
             NavigationStack {
                 UnifiedModelPicker(config: addModelsConfig())
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .sheet(item: $quotaDetailProviderId) { target in
             QuotaDetailSheet(instanceId: target.id)

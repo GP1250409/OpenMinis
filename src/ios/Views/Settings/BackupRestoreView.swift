@@ -1113,6 +1113,9 @@ struct ServerRestorePickerSheet: View {
             }
             .onAppear { remotes = RcloneRemoteStore.remotes }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
     }
 }
 

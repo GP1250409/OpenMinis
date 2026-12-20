@@ -90,6 +90,12 @@ result("same input, same order", stable1 == stable2)
 // [3] navigation
 let N = ChatSearchNavigation.self
 result("lands on newest", N.initialIndex(count: 12) == 11 && N.initialIndex(count: 0) == nil)
+result("home-search jump lands on first", N.firstIndex(count: 12) == 0 && N.firstIndex(count: 0) == nil)
+let fbUnits = [unit(1, "alpha intro"), unit(2, "beta detail"), unit(3, "gamma beta")]
+let fbExact = ChatSearchEngine.searchWithFallback(units: fbUnits, query: "beta detail", fallbackTerms: ["beta", "detail"])!
+result("fallback keeps exact phrase when matched", fbExact.query == "beta detail" && fbExact.result.matches.count == 1)
+let fbSplit = ChatSearchEngine.searchWithFallback(units: fbUnits, query: "gamma alpha", fallbackTerms: ["gamma", "alpha"])!
+result("fallback picks term with earliest match in conversation", fbSplit.query == "alpha" && fbSplit.result.matches == [ChatSearchMatch(key: fbUnits[0].key, ordinal: 0)])
 result("next from last wraps to first", N.step(from: 11, count: 12, forward: true)! == (0, true))
 result("previous from first wraps to last", N.step(from: 0, count: 12, forward: false)! == (11, true))
 result("plain step", N.step(from: 4, count: 12, forward: false)! == (3, false) && N.step(from: 4, count: 12, forward: true)! == (5, false))

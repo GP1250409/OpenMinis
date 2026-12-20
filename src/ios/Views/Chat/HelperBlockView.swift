@@ -494,6 +494,18 @@ struct HelperDetailCard: View {
     @State private var digest: SubAgentRunDigest?
     @State private var clock = SubAgentRunClock()
     @State private var now = Date()
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+
+    private var usesGlassChrome: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return liquidGlassEnabled
+    }
+
+    private var innerScreenshotRadius: CGFloat {
+        let _ = compact40ptEnabled
+        return usesGlassChrome ? LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 24, minimum: 12) : 6
+    }
 
     private var childId: String? {
         block.helperChildSessionId
@@ -548,12 +560,13 @@ struct HelperDetailCard: View {
                 }
 
                 if let path = latestImagePath, let img = UIImage(contentsOfFile: path) {
+                    let screenshotShape = RoundedRectangle(cornerRadius: innerScreenshotRadius, style: .continuous)
                     AgentDetailCard(title: AppLocalized("Latest screenshot"), icon: "photo") {
                         Image(uiImage: img)
                             .resizable()
                             .scaledToFit()
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(ChatColors.toolBorder, lineWidth: 0.5))
+                            .clipShape(screenshotShape)
+                            .overlay(screenshotShape.stroke(ChatColors.toolBorder, lineWidth: 0.5))
                     }
                 }
 
@@ -967,6 +980,18 @@ struct AgentDetailCard<Trailing: View, Content: View>: View {
     var bodyPadding: CGFloat = 12
     @ViewBuilder var content: () -> Content
     @AppStorage(ChatThemeStore.key) private var chatThemeId: String = ""
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+
+    private var usesGlassChrome: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return liquidGlassEnabled
+    }
+
+    private var cardCornerRadius: CGFloat {
+        let _ = compact40ptEnabled
+        return usesGlassChrome ? LiquidGlassSheetMetrics.concentricCardCornerRadius(inset: 12) : 10
+    }
 
     init(title: String, icon: String, iconTint: Color? = nil,
          @ViewBuilder trailing: @escaping () -> Trailing,
@@ -978,6 +1003,7 @@ struct AgentDetailCard<Trailing: View, Content: View>: View {
 
     var body: some View {
         let _ = chatThemeId
+        let cardShape = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
@@ -990,7 +1016,7 @@ struct AgentDetailCard<Trailing: View, Content: View>: View {
                 Spacer(minLength: 6)
                 trailing()
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, usesGlassChrome ? 14 : 12)
             .padding(.vertical, 10)
             .background(ChatColors.toolCardHeaderBg)
 
@@ -1002,8 +1028,8 @@ struct AgentDetailCard<Trailing: View, Content: View>: View {
             }
         }
         .background(ChatColors.toolCardBg)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
+        .clipShape(cardShape)
+        .overlay(cardShape.stroke(ChatColors.toolCardBorder, lineWidth: 0.5))
     }
 }
 

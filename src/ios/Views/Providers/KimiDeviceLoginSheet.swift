@@ -75,6 +75,7 @@ struct KimiDeviceLoginSheet: View {
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome())
         .interactiveDismissDisabled(phase == .starting)
         .onAppear { start() }
         // [T-copilot-safari-cancels-poll] Same defect as the Copilot sheet, and
@@ -111,7 +112,7 @@ struct KimiDeviceLoginSheet: View {
             }
             .padding(.vertical, 12)
             .padding(.horizontal, 20)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
 

@@ -15,6 +15,9 @@ struct OnboardingModelSelectionView: View {
 
     @ObservedObject private var store = ProviderConfigStore.shared
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    #endif
 
     @State private var selectedModelEntryIds: [String] = []
     @State private var searchText: String = ""
@@ -156,15 +159,42 @@ struct OnboardingModelSelectionView: View {
             }
             .buttonStyle(.bordered)
         } else if !targets.isEmpty {
-            Menu {
-                ForEach(targets) { inst in
-                    Button(inst.label) { manualAddTarget = ManualAddTarget(instanceId: inst.id) }
+            #if os(iOS)
+            if #available(iOS 26.0, *) {
+                manualAddMenu(for: targets)
+            } else if liquidGlassEnabled {
+                LiquidGlassAnchorMenuButton(
+                    buildSections: {
+                        [
+                            LiquidGlassMenuSection(items: targets.map { inst in
+                                LiquidGlassMenuItem(title: inst.label) {
+                                    manualAddTarget = ManualAddTarget(instanceId: inst.id)
+                                }
+                            })
+                        ]
+                    }
+                ) {
+                    Label("Add Model Manually", systemImage: "plus")
                 }
-            } label: {
-                Label("Add Model Manually", systemImage: "plus")
+                .buttonStyle(.bordered)
+            } else {
+                manualAddMenu(for: targets)
             }
-            .buttonStyle(.bordered)
+            #else
+            manualAddMenu(for: targets)
+            #endif
         }
+    }
+
+    private func manualAddMenu(for targets: [ProviderInstance]) -> some View {
+        Menu {
+            ForEach(targets) { inst in
+                Button(inst.label) { manualAddTarget = ManualAddTarget(instanceId: inst.id) }
+            }
+        } label: {
+            Label("Add Model Manually", systemImage: "plus")
+        }
+        .buttonStyle(.bordered)
     }
 
     // MARK: - Fetch

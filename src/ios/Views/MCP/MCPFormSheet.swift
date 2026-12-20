@@ -8,9 +8,15 @@
 //
 
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct MCPFormSheet: View {
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    #endif
     @ObservedObject private var store = MCPStore.shared
     @ObservedObject private var envVarStore = EnvVarStore.shared
 
@@ -104,8 +110,23 @@ struct MCPFormSheet: View {
     }
 
     /// Copy / Share the server's JSON config.
-    private var exportMenu: some View {
-        Menu {
+    @ViewBuilder private var exportMenu: some View {
+        #if os(iOS)
+        DirectGlassToolbarMenu {
+            [LiquidGlassMenuSection(items: [
+                LiquidGlassMenuItem(title: AppLocalized("Copy JSON"), systemImage: "doc.on.doc",
+                                    action: { DispatchQueue.main.async { copyJSON() } }),
+                LiquidGlassMenuItem(title: AppLocalized("Share JSON"), systemImage: "square.and.arrow.up",
+                                    action: { DispatchQueue.main.async { shareJSON() } })
+            ])]
+        } content: { exportActions } label: { exportIcon }
+        .disabled(!canSave)
+        #else
+        Menu { exportActions } label: { exportIcon }.disabled(!canSave)
+        #endif
+    }
+
+    @ViewBuilder private var exportActions: some View {
             Button {
                 // Defer the side effect to the next runloop tick: on
                 // iPad the toolbar Menu's own dismissal otherwise races
@@ -120,16 +141,16 @@ struct MCPFormSheet: View {
             } label: {
                 Label(AppLocalized("Share JSON"), systemImage: "square.and.arrow.up")
             }
-        } label: {
-            #if os(iOS)
-            Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .medium))
-                .modifier(LiquidGlassNavBarIconChrome())
-            #else
-            Image(systemName: "ellipsis.circle")
-            #endif
-        }
-        .disabled(!canSave)   // need a name + a transport to export anything
+    }
+
+    private var exportIcon: some View {
+        #if os(iOS)
+        Image(systemName: "ellipsis")
+            .font(.system(size: 15, weight: .medium))
+            .modifier(LiquidGlassNavBarIconChrome())
+        #else
+        Image(systemName: "ellipsis.circle")
+        #endif
     }
 
     var body: some View {
@@ -177,17 +198,42 @@ struct MCPFormSheet: View {
             }
             // Full-width primary Save pinned to the bottom, above the keyboard.
             .safeAreaInset(edge: .bottom) {
+                let usesGlassBottomChrome: Bool = {
+                    if #available(iOS 26.0, *) { return true }
+                    return liquidGlassEnabled
+                }()
                 Button(action: save) {
                     Text("Save")
-                        .font(.headline)
+                        .font(.system(size: 17, weight: .semibold))
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(MCPFormSavePillButtonStyle(usesGlass: usesGlassBottomChrome))
                 .disabled(!canSave)
-                .padding(.horizontal)
-                .padding(.vertical, 12)
-                .background(.bar)
+                .animation(.easeInOut(duration: 0.2), value: canSave)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+                .background {
+                    if usesGlassBottomChrome {
+                        // Match chat inputBar's feathered bottom edge transition
+                        // (`NagramEdgeEffectUIView`, `edge: .bottom`, `featherHeight: 60`),
+                        // tuned for grouped forms (no chat wallpaper, follows AppTheme & dark mode).
+                        let extraTop: CGFloat = 24
+                        let extraBottom: CGFloat = 44
+                        GeometryReader { geo in
+                            let totalH = max(1, geo.size.height + extraTop + extraBottom)
+                            MCPFormBottomEdgeEffect(featherHeight: 60)
+                                .frame(width: geo.size.width, height: totalH)
+                                .offset(y: -extraTop)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    } else {
+                        Rectangle()
+                            .fill(.bar)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+                }
             }
             #else
             // The Mac sheet's toolbar shows one view per bottom-bar placement:
@@ -214,6 +260,21 @@ struct MCPFormSheet: View {
             // Self-dismissing "Copied" capsule, mirroring FileBrowserView.
             .overlay(alignment: .bottom) {
                 if copiedToast {
+                    #if os(iOS)
+                    Label(AppLocalized("Copied"), systemImage: "checkmark.circle.fill")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color(NagramOpticsThemeBridge.primaryTextColor()))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .modifier(LiquidGlassFloatingSurface(
+                            shape: Capsule(),
+                            style: .pill,
+                            interactiveOnModernOS: false
+                        ))
+                        .padding(.bottom, 80)
+                        .allowsHitTesting(false)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    #else
                     Label(AppLocalized("Copied"), systemImage: "checkmark.circle.fill")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white)
@@ -221,7 +282,9 @@ struct MCPFormSheet: View {
                         .padding(.vertical, 10)
                         .background(.black.opacity(0.8), in: Capsule())
                         .padding(.bottom, 32)
+                        .allowsHitTesting(false)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
+                    #endif
                 }
             }
             .animation(.spring(response: 0.3), value: copiedToast)
@@ -231,6 +294,9 @@ struct MCPFormSheet: View {
             .onAppear(perform: populate)
             .task { await checkSignInStillWorks() }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
         .settingsSheetForm()
     }
 
@@ -762,8 +828,31 @@ struct MCPFormSheet: View {
     /// `separator` joins onto existing non-empty content — a space for header /
     /// env values (so refs/literals don't fuse into one token), empty for the URL
     /// (a base + token segment is contiguous).
-    private func envReferenceMenu(into value: Binding<String>, separator: String = " ") -> some View {
-        Menu {
+    @ViewBuilder private func envReferenceMenu(into value: Binding<String>, separator: String = " ") -> some View {
+        let icon = Image(systemName: "curlybraces").foregroundStyle(.secondary)
+        #if os(iOS)
+        DirectGlassToolbarMenu(horizontalAnchor: .auto) {
+            if appEnvKeys.isEmpty {
+                return [LiquidGlassMenuSection(items: [LiquidGlassMenuItem(
+                    title: AppLocalized("No App environment variables — add them in Settings → Environment Variables"), isDisabled: true)])]
+            }
+            return [LiquidGlassMenuSection(items: appEnvKeys.map { key in
+                let marked = disabledEnvKeys.contains(key)
+                return LiquidGlassMenuItem(title: marked ? AppLocalized("$$\(key) (disabled)") : "$$\(key)",
+                    systemImage: marked ? "nosign" : nil,
+                    action: { insertEnvReference(key, into: value, separator: separator) })
+            })]
+        } content: { referenceActions(value, separator) } label: { icon }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(Text("Insert App environment variable reference"))
+        #else
+        Menu { referenceActions(value, separator) } label: { icon }
+            .accessibilityLabel(Text("Insert App environment variable reference"))
+        #endif
+    }
+
+    @ViewBuilder private func referenceActions(_ value: Binding<String>, _ separator: String) -> some View {
+        Group {
             if appEnvKeys.isEmpty {
                 Text("No App environment variables — add them in Settings → Environment Variables")
             } else {
@@ -784,11 +873,7 @@ struct MCPFormSheet: View {
                     }
                 }
             }
-        } label: {
-            Image(systemName: "curlybraces")
-                .foregroundStyle(.secondary)
         }
-        .accessibilityLabel(Text("Insert App environment variable reference"))
     }
 
     /// Append the `$$KEY` reference to the field, never overwriting existing
@@ -974,6 +1059,155 @@ struct MCPFormSheet: View {
 
 // The Mac's share sheet: src/macos/Settings/Pages/ProviderPageShims.swift.
 #if os(iOS)
+/// Bottom feathered translucent veil matching chat's `NagramEdgeEffectUIView`,
+/// tuned for grouped form sheets (no chat wallpaper, follows AppTheme, dark mode,
+/// and Reduce Transparency).
+private struct MCPFormBottomEdgeEffect: UIViewRepresentable {
+    let featherHeight: CGFloat
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func makeUIView(context: Context) -> NagramEdgeEffectUIView {
+        NagramOpticsBridgeInstaller.installIfNeeded()
+        let v = NagramEdgeEffectUIView()
+        v.edge = .bottom
+        v.featherHeight = featherHeight
+        v.blurEnabled = true
+        v.usesChatWallpaper = false
+        v.trimsBlurFeather = false
+        v.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
+        v.refresh()
+        return v
+    }
+
+    func updateUIView(_ uiView: NagramEdgeEffectUIView, context: Context) {
+        NagramOpticsBridgeInstaller.installIfNeeded()
+        _ = chatThemeId
+        _ = colorScheme
+        _ = reduceTransparency
+        uiView.edge = .bottom
+        uiView.featherHeight = featherHeight
+        uiView.blurEnabled = true
+        uiView.usesChatWallpaper = false
+        uiView.trimsBlurFeather = false
+        uiView.solidColorProvider = { NagramOpticsThemeBridge.groupedPageBackground() }
+        uiView.refresh()
+    }
+}
+
+/// Full-width capsule Liquid Glass primary CTA button for `MCPFormSheet` Save.
+/// Adapts across iOS 26 native `.glassEffect`, iOS 16–25 `LiquidGlassSurface`,
+/// dark/light themes, disabled state, Dynamic Type, Reduce Transparency, and
+/// Increase Contrast.
+private struct MCPFormSavePillButtonStyle: ButtonStyle {
+    let usesGlass: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @AppStorage(NagramOpticsThemeBridge.themeStorageKey) private var chatThemeId: String = ""
+
+    private var prefersOpaqueContrast: Bool {
+        reduceTransparency || colorSchemeContrast == .increased
+    }
+
+    private var usesNagramLift: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return usesGlass && isEnabled && !prefersOpaqueContrast
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let _ = chatThemeId
+        let tint = ChatColors.tint
+        let foreground = isEnabled
+            ? ChatColors.onTint
+            : Color(NagramOpticsThemeBridge.secondaryTextColor())
+        let label = configuration.label
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: LiquidGlassSheetMetrics.ctaHeight)
+
+        Group {
+            if #available(iOS 26.0, *) {
+                if prefersOpaqueContrast {
+                    solidCapsule(label: label, tint: tint)
+                } else if isEnabled {
+                    label
+                        .glassEffect(Glass.regular.tint(tint).interactive(), in: .capsule)
+                } else {
+                    label
+                        .glassEffect(Glass.regular, in: .capsule)
+                }
+            } else if usesGlass {
+                if prefersOpaqueContrast {
+                    solidCapsule(label: label, tint: tint)
+                } else {
+                    label
+                        .background {
+                            if isEnabled {
+                                Capsule()
+                                    .fill(tint.gradient)
+                                    .opacity(colorScheme == .dark ? 0.72 : 0.78)
+                            }
+                        }
+                        .clipShape(Capsule())
+                        .modifier(LiquidGlassSurface(
+                            shape: Capsule(),
+                            style: .floatingButton,
+                            tint: isEnabled ? tint.opacity(0.55) : nil
+                        ))
+                        .overlay {
+                            if isEnabled {
+                                Capsule()
+                                    .strokeBorder(
+                                        LinearGradient(
+                                            colors: [
+                                                Color.white.opacity(colorScheme == .dark ? 0.34 : 0.48),
+                                                Color.white.opacity(colorScheme == .dark ? 0.08 : 0.14),
+                                                Color.white.opacity(colorScheme == .dark ? 0.18 : 0.24)
+                                            ],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        ),
+                                        lineWidth: 0.85
+                                    )
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .nagramTouchEffect(sizeIncrease: 14, enabled: isEnabled)
+                }
+            } else {
+                solidCapsule(label: label, tint: tint)
+            }
+        }
+        .contentShape(Capsule())
+        .scaleEffect(!usesNagramLift && isEnabled && configuration.isPressed ? 0.97 : 1.0)
+        .opacity(isEnabled && configuration.isPressed ? 0.88 : 1.0)
+        .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+
+    @ViewBuilder
+    private func solidCapsule<Content: View>(label: Content, tint: Color) -> some View {
+        label
+            .background {
+                Capsule()
+                    .fill(isEnabled ? tint : Color(UIColor.tertiarySystemFill))
+            }
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        isEnabled
+                            ? Color.white.opacity(colorScheme == .dark ? 0.22 : 0.30)
+                            : Color.primary.opacity(colorSchemeContrast == .increased ? 0.28 : 0.12),
+                        lineWidth: colorSchemeContrast == .increased ? 1.0 : 0.75
+                    )
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
 /// Share sheet for the exported `<id>.json` config file. Mirrors ContentView's
 /// ShareSheet, including the Mac Catalyst UTI sanitization guard.
 private struct MCPConfigShareSheet: UIViewControllerRepresentable {

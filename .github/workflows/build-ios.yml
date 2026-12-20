@@ -291,7 +291,7 @@ jobs:
         if: steps.prebuilt_deps.outputs.hit != 'true'
         run: |
           export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
-          export GOTOOLCHAIN=go1.25.5
+          export GOTOOLCHAIN=go1.27.4
           which clang ld.lld lld go || true
           go version
           ./deps/build_lame.sh
@@ -324,12 +324,43 @@ jobs:
             CURRENT_PROJECT_VERSION=11601 CODE_SIGN_IDENTITY="" "${EXTRA_ARGS[@]}" build 2>&1 | tee build.log | tail -n 100; then
             echo "=== Compiler errors from build.log ==="
             grep -n ': error:' build.log | head -n 80 || true
+            python3 - <<'PY'
+          import os, re
+          lines = open("build.log", errors="replace").read().splitlines()
+          errs = [l for l in lines if ": error:" in l or "fatal error:" in l or "xcodebuild: error:" in l or "Undefined symbol" in l or ("ld: " in l and "error" in l.lower())]
+          if not errs:
+              errs = [l for l in lines if l.strip()][-15:]
+          seen = set()
+          unique = []
+          for e in errs:
+              if e not in seen:
+                  seen.add(e)
+                  unique.append(e)
+          workspace = os.environ.get("GITHUB_WORKSPACE", "").rstrip("/") + "/"
+          for e in unique[:15]:
+              m = re.match(r"^(.*?):(\d+):(?:\d+:)?\s*(?:fatal )?error:\s*(.*)$", e)
+              if m:
+                  fp = m.group(1)
+                  if workspace != "/" and fp.startswith(workspace):
+                      fp = fp[len(workspace):]
+                  msg = m.group(3).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error file={fp},line={m.group(2)}::{msg[:400]}")
+              else:
+                  msg = e.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error::{msg[:400]}")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as sf:
+                  sf.write("### Build app errors\n```text\n")
+                  sf.write("\n".join(unique[:40]) + "\n```\n")
+          PY
             exit 1
           fi
       - name: Package
         id: package
         run: |
-          APP=$(python3 -c 'from pathlib import Path; print(next(Path("build/Build/Products").glob("*/Minis.app")))')
+          APP="build/Build/Products/Release-iphoneos/MinisMod.app"
+          test -x "$APP/MinisMod"
           SHORT_SHA=$(git rev-parse --short=8 HEAD)
           IPA_NAME="Minis-mod-unsigned-${SHORT_SHA}.ipa"
           ARTIFACT_NAME="Minis-mod-unsigned-${SHORT_SHA}"
@@ -340,6 +371,8 @@ jobs:
           echo "ipa_path=out/$IPA_NAME" >> "$GITHUB_OUTPUT"
           echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
           mkdir -p out/Payload && cp -R "$APP" out/Payload/
+          /usr/libexec/PlistBuddy -c "Delete :MinisBuildCommit" out/Payload/MinisMod.app/Info.plist 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :MinisBuildCommit string $SHORT_SHA" out/Payload/MinisMod.app/Info.plist
           (cd out && zip -qry "$IPA_NAME" Payload)
           ls -la out
       - name: Bundle identity IPA gate

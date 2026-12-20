@@ -663,7 +663,7 @@ struct InlineVoiceInputView: View {
                 }
             }
         ))
-        .animation(.easeInOut(duration: 0.28), value: expanded)
+        .animation(NagramMotion.smoothFold, value: expanded)
         // [FIX-261025-25] Pulled down past the transcript's top: collapse.
         .onChange(of: transcriptScroll.pullDownCount) { _ in
             guard expanded, !viewModel.isEditingTranscript else { return }
@@ -1449,7 +1449,12 @@ struct InlineVoiceInputView: View {
 
     /// Recognition-language switcher (options from the system's preferred locales).
     private var languageMenu: some View {
-        Menu {
+        DirectGlassToolbarMenu(horizontalAnchor: .auto, preferAboveAnchor: true) {
+            [LiquidGlassMenuSection(items: VoiceLanguages.options.map { opt in
+                LiquidGlassMenuItem(title: opt.label, isSelected: viewModel.language == opt.code,
+                                    action: { viewModel.language = opt.code })
+            })]
+        } content: {
             ForEach(VoiceLanguages.options) { opt in
                 Button {
                     viewModel.language = opt.code

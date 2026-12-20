@@ -194,6 +194,8 @@ struct NagramSettingsChrome: ViewModifier {
     var installsTopFeather: Bool = true
     var enablesTrailingHost: Bool = true
     var usesPageBackgroundFeather: Bool = false
+    var usesHomeWallpaperFeather: Bool = false
+    var usesChatWallpaperTint: Bool = false
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @ObservedObject private var themeStore = AppThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -217,7 +219,9 @@ struct NagramSettingsChrome: ViewModifier {
                     enabled: usesLegacyGlassNavFeather,
                     installsTopFeather: installsTopFeather,
                     enablesTrailingHost: enablesTrailingHost,
-                    usesPageBackgroundFeather: usesPageBackgroundFeather
+                    usesPageBackgroundFeather: usesPageBackgroundFeather,
+                    usesHomeWallpaperFeather: usesHomeWallpaperFeather,
+                    usesChatWallpaperTint: usesChatWallpaperTint
                 )
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -254,6 +258,7 @@ private struct NagramSettingsTrailingBarModifier<Trailing: View>: ViewModifier {
     @Environment(\.appTheme) private var appTheme
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var usesPerPageTrailingHost: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -271,6 +276,7 @@ private struct NagramSettingsTrailingBarModifier<Trailing: View>: ViewModifier {
             .environment(\.appTheme, appTheme)
             .environment(\.locale, locale)
             .environment(\.layoutDirection, layoutDirection)
+            .dynamicTypeSize(dynamicTypeSize)
             .fixedSize()
             .ignoresSafeArea()
             let hosted = AnyView(base)
@@ -383,6 +389,7 @@ final class NagramSettingsTrailingHostView: UIView {
     private var cachedContentOnlySnapshot: (size: CGSize, image: UIImage)?
     private weak var ownerVC: UIViewController?
     private(set) var hasVisibleCapsules: Bool = false
+    private(set) var reservedTrailingWidth: CGFloat = 0
 
     /// While true, the real SwiftUI trailing capsules stay visually hidden
     /// beneath `NagramSettingsPlatterTransitionView` while keeping `hitTest`
@@ -429,6 +436,7 @@ final class NagramSettingsTrailingHostView: UIView {
         hostingController.rootView = rootView
         self.contentOnlyView = contentOnlyView
         cachedContentOnlySnapshot = nil
+        hostingController.view.invalidateIntrinsicContentSize()
         syncGlassLightShadowSuppression()
     }
 
@@ -636,8 +644,12 @@ final class NagramSettingsTrailingHostView: UIView {
     }
 
     func detach() {
-        if let ownerVC {
-            NagramSettingsNavRegistry.unregisterTrailingHost(self, for: ownerVC)
+        let detachedOwner = ownerVC
+        ownerVC = nil
+        hasVisibleCapsules = false
+        reservedTrailingWidth = 0
+        if let detachedOwner {
+            NagramSettingsNavRegistry.unregisterTrailingHost(self, for: detachedOwner)
         }
         if hostingController.parent != nil {
             hostingController.willMove(toParent: nil)
@@ -646,7 +658,6 @@ final class NagramSettingsTrailingHostView: UIView {
         } else {
             removeFromSuperview()
         }
-        ownerVC = nil
     }
 
     func layout(in containerView: UIView, navBarMidYInContainer: CGFloat, sideInset: CGFloat, visible: Bool) {
@@ -661,8 +672,12 @@ final class NagramSettingsTrailingHostView: UIView {
         if isHidden != shouldBeHidden {
             isHidden = shouldBeHidden
         }
-        guard hasContent else { return }
+        guard hasContent else {
+            reservedTrailingWidth = 0
+            return
+        }
         let w = min(maxW, max(d, ceil(fitted.width)))
+        reservedTrailingWidth = w
         let h = max(d, ceil(fitted.height))
         let isRTL = containerView.effectiveUserInterfaceLayoutDirection == .rightToLeft
         let x = isRTL ? sideInset : max(0.0, containerWidth - sideInset - w)
@@ -804,6 +819,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
     let installsTopFeather: Bool
     let enablesTrailingHost: Bool
     let usesPageBackgroundFeather: Bool
+    let usesHomeWallpaperFeather: Bool
+    let usesChatWallpaperTint: Bool
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
@@ -811,6 +828,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         view.installsTopFeather = installsTopFeather
         view.enablesTrailingHost = enablesTrailingHost
         view.usesPageBackgroundFeather = usesPageBackgroundFeather
+        view.usesHomeWallpaperFeather = usesHomeWallpaperFeather
+        view.usesChatWallpaperTint = usesChatWallpaperTint
         return view
     }
 
@@ -819,6 +838,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         uiView.installsTopFeather = installsTopFeather
         uiView.enablesTrailingHost = enablesTrailingHost
         uiView.usesPageBackgroundFeather = usesPageBackgroundFeather
+        uiView.usesHomeWallpaperFeather = usesHomeWallpaperFeather
+        uiView.usesChatWallpaperTint = usesChatWallpaperTint
         uiView.syncAttachment()
     }
 
@@ -831,6 +852,8 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
         var installsTopFeather: Bool = true
         var enablesTrailingHost: Bool = true
         var usesPageBackgroundFeather: Bool = false
+        var usesHomeWallpaperFeather: Bool = false
+        var usesChatWallpaperTint: Bool = false
         private weak var attachedNav: UINavigationController?
         private var attachment: NagramSettingsNavBackdropAttachment?
         private var pendingRetryToken: Int = 0
@@ -875,7 +898,9 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                     enabled: styleEnabled,
                     installsTopFeather: installsTopFeather,
                     enablesTrailingHost: enablesTrailingHost,
-                    usesPageBackgroundFeather: usesPageBackgroundFeather
+                    usesPageBackgroundFeather: usesPageBackgroundFeather,
+                    usesHomeWallpaperFeather: usesHomeWallpaperFeather,
+                    usesChatWallpaperTint: usesChatWallpaperTint
                 )
             } else {
                 attachment?.apply(enabled: styleEnabled)
@@ -900,7 +925,9 @@ private struct NagramSettingsNavBackdropInstaller: UIViewRepresentable {
                                     enabled: self.styleEnabled,
                                     installsTopFeather: self.installsTopFeather,
                                     enablesTrailingHost: self.enablesTrailingHost,
-                                    usesPageBackgroundFeather: self.usesPageBackgroundFeather
+                                    usesPageBackgroundFeather: self.usesPageBackgroundFeather,
+                                    usesHomeWallpaperFeather: self.usesHomeWallpaperFeather,
+                                    usesChatWallpaperTint: self.usesChatWallpaperTint
                                 )
                             } else {
                                 self.attachment?.apply(enabled: self.styleEnabled)
@@ -1191,6 +1218,55 @@ final class NagramSettingsBackSpacerView: UIView {
     }
 }
 
+/// Invisible `reservedWidth×1pt` trailing placeholder placed in managed
+/// controllers' `rightBarButtonItems` while `NagramSettingsTrailingHostView`
+/// floats above `UINavigationBar`. UIKit honors this width so the inline title
+/// shifts or truncates instead of colliding with multi-button or wide-pill
+/// trailing glass capsules across compact widths, Dynamic Type, and RTL.
+final class NagramSettingsTrailingSpacerView: UIView {
+    private var widthConstraint: NSLayoutConstraint?
+    private(set) var reservedWidth: CGFloat
+
+    init(width: CGFloat) {
+        let clamped = max(0.0, width)
+        self.reservedWidth = clamped
+        super.init(frame: CGRect(x: 0, y: 0, width: clamped, height: 1))
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
+        let wc = widthAnchor.constraint(equalToConstant: clamped)
+        wc.priority = UILayoutPriority(999)
+        widthConstraint = wc
+        NSLayoutConstraint.activate([
+            wc,
+            heightAnchor.constraint(equalToConstant: 1),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @discardableResult
+    func updateWidth(_ width: CGFloat) -> Bool {
+        let clamped = max(0.0, width)
+        guard abs(reservedWidth - clamped) > 0.5 else { return false }
+        reservedWidth = clamped
+        widthConstraint?.constant = clamped
+        invalidateIntrinsicContentSize()
+        setNeedsUpdateConstraints()
+        return true
+    }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: reservedWidth, height: 1)
+    }
+}
+
 /// Keeps `UINavigationController.interactivePopGestureRecognizer` working when
 /// pushed settings controllers hide the system back button in favor of
 /// `NagramSettingsBackCapsuleButton`, while yielding to direct `UISlider` drags.
@@ -1281,6 +1357,7 @@ private enum NagramSettingsNavRegistry {
     nonisolated(unsafe) private static var attachmentKey: UInt8 = 0
     nonisolated(unsafe) private static var barAttachmentKey: UInt8 = 0
     nonisolated(unsafe) private static var managedNavItemKey: UInt8 = 0
+    nonisolated(unsafe) private static var managedTrailingNavItemKey: UInt8 = 0
     nonisolated(unsafe) private static var trailingHostKey: UInt8 = 0
     nonisolated(unsafe) private static var mainPlatterKey: UInt8 = 0
     nonisolated(unsafe) private static var mainPlatterBarKey: UInt8 = 0
@@ -1317,6 +1394,11 @@ private enum NagramSettingsNavRegistry {
         if let box = objc_getAssociatedObject(vc, &trailingHostKey) as? WeakTrailingHostBox,
            box.host === host {
             objc_setAssociatedObject(vc, &trailingHostKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            if let nav = vc.navigationController,
+               let attachBox = objc_getAssociatedObject(nav, &attachmentKey) as? WeakAttachmentBox,
+               let attachment = attachBox.attachment {
+                attachment.removeTrailingSpacer(from: vc)
+            }
         }
     }
 
@@ -1362,6 +1444,24 @@ private enum NagramSettingsNavRegistry {
 
     static func unregisterNavItem(_ navItem: UINavigationItem) {
         objc_setAssociatedObject(navItem, &managedNavItemKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    static func registerTrailingNavItem(
+        _ navItem: UINavigationItem,
+        vc: UIViewController,
+        attachment: NagramSettingsNavBackdropAttachment
+    ) {
+        installHooksIfNeeded()
+        objc_setAssociatedObject(
+            navItem,
+            &managedTrailingNavItemKey,
+            ManagedNavItemBox(attachment: attachment, vc: vc),
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
+    }
+
+    static func unregisterTrailingNavItem(_ navItem: UINavigationItem) {
+        objc_setAssociatedObject(navItem, &managedTrailingNavItemKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
     static func snapshotTrailingButtonsBeforeTransition(on nav: UINavigationController) {
@@ -1422,6 +1522,20 @@ private enum NagramSettingsNavRegistry {
             return nil
         }
         return attachment.sanitizedLeftBarButtonItems(items, for: vc, navItem: navItem)
+    }
+
+    static func sanitizedRightBarButtonItems(
+        _ items: [UIBarButtonItem]?,
+        for navItem: UINavigationItem
+    ) -> [UIBarButtonItem]? {
+        if #available(iOS 26.0, *) { return nil }
+        guard let box = objc_getAssociatedObject(navItem, &managedTrailingNavItemKey) as? ManagedNavItemBox,
+              let attachment = box.attachment,
+              let vc = box.vc,
+              attachment.shouldInterceptTrailingNavItem(for: vc) else {
+            return nil
+        }
+        return attachment.sanitizedRightBarButtonItems(items, for: vc, navItem: navItem)
     }
 
     static func syncIfManaged(_ nav: UINavigationController) {
@@ -1552,6 +1666,16 @@ private enum NagramSettingsNavRegistry {
             original: #selector(setter: UINavigationItem.leftBarButtonItems),
             replacement: #selector(UINavigationItem.nagramSettings_setLeftBarButtonItemsDirect(_:))
         )
+        swizzle(
+            on: UINavigationItem.self,
+            original: #selector(UINavigationItem.setRightBarButtonItems(_:animated:)),
+            replacement: #selector(UINavigationItem.nagramSettings_setRightBarButtonItems(_:animated:))
+        )
+        swizzle(
+            on: UINavigationItem.self,
+            original: #selector(setter: UINavigationItem.rightBarButtonItems),
+            replacement: #selector(UINavigationItem.nagramSettings_setRightBarButtonItemsDirect(_:))
+        )
     }
 
     private static func swizzle(on targetClass: AnyClass, original: Selector, replacement: Selector) {
@@ -1680,6 +1804,22 @@ private extension UINavigationItem {
         }
         self.nagramSettings_setLeftBarButtonItemsDirect(items)
     }
+
+    @objc func nagramSettings_setRightBarButtonItems(_ items: [UIBarButtonItem]?, animated: Bool) {
+        if let sanitized = NagramSettingsNavRegistry.sanitizedRightBarButtonItems(items, for: self) {
+            self.nagramSettings_setRightBarButtonItems(sanitized, animated: animated)
+            return
+        }
+        self.nagramSettings_setRightBarButtonItems(items, animated: animated)
+    }
+
+    @objc func nagramSettings_setRightBarButtonItemsDirect(_ items: [UIBarButtonItem]?) {
+        if let sanitized = NagramSettingsNavRegistry.sanitizedRightBarButtonItems(items, for: self) {
+            self.nagramSettings_setRightBarButtonItemsDirect(sanitized)
+            return
+        }
+        self.nagramSettings_setRightBarButtonItemsDirect(items)
+    }
 }
 
 @MainActor
@@ -1712,10 +1852,28 @@ private final class NagramSettingsNavBackdropAttachment {
         }
     }
 
+    private final class TrackedTrailingSpacer {
+        weak var vc: UIViewController?
+        var reservedWidth: CGFloat
+        var rightItemsObservation: NSKeyValueObservation?
+
+        init(vc: UIViewController, reservedWidth: CGFloat) {
+            self.vc = vc
+            self.reservedWidth = reservedWidth
+        }
+
+        func invalidateObservation() {
+            rightItemsObservation?.invalidate()
+            rightItemsObservation = nil
+        }
+    }
+
     weak var nav: UINavigationController?
     private let installsTopFeather: Bool
     private let enablesTrailingHost: Bool
     private let usesPageBackgroundFeather: Bool
+    private let usesHomeWallpaperFeather: Bool
+    private let usesChatWallpaperTint: Bool
     private var enabled: Bool = false
     private var edgeEffectView: NagramEdgeEffectUIView?
     private var persistentBackButton: NagramSettingsBackCapsuleButton?
@@ -1729,6 +1887,7 @@ private final class NagramSettingsNavBackdropAttachment {
     private var hasSavedAppearance = false
     private var popGestureDelegate: NagramSettingsPopGestureDelegate?
     private var trackedControllers: [ObjectIdentifier: TrackedController] = [:]
+    private var trackedTrailingSpacers: [ObjectIdentifier: TrackedTrailingSpacer] = [:]
     private var pendingOutgoingTrailingButtonIds: Set<ObjectIdentifier> = []
     private var activePlatterView: NagramSettingsPlatterTransitionView?
     private var isPlatterInteractive: Bool = false
@@ -1744,20 +1903,26 @@ private final class NagramSettingsNavBackdropAttachment {
     private nonisolated(unsafe) var observations: [NSKeyValueObservation] = []
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var wallpaperObserver: NSObjectProtocol?
     private nonisolated(unsafe) var chromeSizeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var contentSizeObserver: NSObjectProtocol?
 
     init(
         nav: UINavigationController,
         enabled: Bool,
         installsTopFeather: Bool = true,
         enablesTrailingHost: Bool = true,
-        usesPageBackgroundFeather: Bool = false
+        usesPageBackgroundFeather: Bool = false,
+        usesHomeWallpaperFeather: Bool = false,
+        usesChatWallpaperTint: Bool = false
     ) {
         self.nav = nav
         self.enabled = enabled
         self.installsTopFeather = installsTopFeather
         self.enablesTrailingHost = enablesTrailingHost
         self.usesPageBackgroundFeather = usesPageBackgroundFeather
+        self.usesHomeWallpaperFeather = usesHomeWallpaperFeather
+        self.usesChatWallpaperTint = usesChatWallpaperTint
         NagramSettingsNavRegistry.register(self, for: nav)
         installObservers(on: nav)
         apply(enabled: enabled)
@@ -1767,7 +1932,9 @@ private final class NagramSettingsNavBackdropAttachment {
         observations.forEach { $0.invalidate() }
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
         if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        if let wallpaperObserver { NotificationCenter.default.removeObserver(wallpaperObserver) }
         if let chromeSizeObserver { NotificationCenter.default.removeObserver(chromeSizeObserver) }
+        if let contentSizeObserver { NotificationCenter.default.removeObserver(contentSizeObserver) }
     }
 
     private func installObservers(on nav: UINavigationController) {
@@ -1813,8 +1980,27 @@ private final class NagramSettingsNavBackdropAttachment {
                 self?.syncThemeColors()
             }
         }
+        wallpaperObserver = NotificationCenter.default.addObserver(
+            forName: NagramOpticsThemeBridge.wallpaperDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.syncThemeColors()
+                self?.edgeEffectView?.refresh()
+            }
+        }
         chromeSizeObserver = NotificationCenter.default.addObserver(
             forName: LiquidGlassChromeSizeSettings.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.layoutBackdrop()
+            }
+        }
+        contentSizeObserver = NotificationCenter.default.addObserver(
+            forName: UIContentSizeCategory.didChangeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -1945,6 +2131,7 @@ private final class NagramSettingsNavBackdropAttachment {
                 self.persistentBackButton = nil
                 self.syncNavBarGlassCapsules(on: bar, suppressLightShadow: false)
                 self.restoreAllBackButtons()
+                self.restoreAllTrailingSpacers()
                 self.restorePopGestureDelegate(on: nav)
             }
         }
@@ -1983,6 +2170,10 @@ private final class NagramSettingsNavBackdropAttachment {
         if let chromeSizeObserver {
             NotificationCenter.default.removeObserver(chromeSizeObserver)
             self.chromeSizeObserver = nil
+        }
+        if let contentSizeObserver {
+            NotificationCenter.default.removeObserver(contentSizeObserver)
+            self.contentSizeObserver = nil
         }
     }
 
@@ -2071,10 +2262,46 @@ private final class NagramSettingsNavBackdropAttachment {
         return [spacerItem] + nonSpacerItems
     }
 
+    func shouldInterceptTrailingNavItem(for vc: UIViewController) -> Bool {
+        guard enabled, enablesTrailingHost, !isMutatingNavItems else { return false }
+        guard let entry = trackedTrailingSpacers[ObjectIdentifier(vc)],
+              entry.reservedWidth > 0.5 else {
+            return false
+        }
+        return true
+    }
+
+    func sanitizedRightBarButtonItems(
+        _ items: [UIBarButtonItem]?,
+        for vc: UIViewController,
+        navItem: UINavigationItem
+    ) -> [UIBarButtonItem]? {
+        guard let targetWidth = trackedTrailingSpacers[ObjectIdentifier(vc)]?.reservedWidth,
+              targetWidth > 0.5 else {
+            return nil
+        }
+        let incoming = items ?? []
+        if let firstSpacer = incoming.first?.customView as? NagramSettingsTrailingSpacerView,
+           incoming.dropFirst().allSatisfy({ !($0.customView is NagramSettingsTrailingSpacerView) }) {
+            firstSpacer.updateWidth(targetWidth)
+            return nil
+        }
+        let nonSpacerItems = incoming.filter { !($0.customView is NagramSettingsTrailingSpacerView) }
+        let existingSpacerItem = incoming.first(where: { $0.customView is NagramSettingsTrailingSpacerView })
+            ?? (navItem.rightBarButtonItems ?? []).first(where: { $0.customView is NagramSettingsTrailingSpacerView })
+        if let existingSpacerItem,
+           let existingSpacer = existingSpacerItem.customView as? NagramSettingsTrailingSpacerView {
+            existingSpacer.updateWidth(targetWidth)
+            return [existingSpacerItem] + nonSpacerItems
+        }
+        return [makeTrailingSpacerBarButtonItem(width: targetWidth)] + nonSpacerItems
+    }
+
     func syncBackButtons() {
         guard let nav else { return }
         guard enabled else {
             restoreAllBackButtons()
+            restoreAllTrailingSpacers()
             return
         }
         installPopGestureDelegateIfNeeded(on: nav)
@@ -2088,6 +2315,13 @@ private final class NagramSettingsNavBackdropAttachment {
                 NagramSettingsNavRegistry.unregisterNavItem(vc.navigationItem)
             }
             trackedControllers.removeValue(forKey: id)
+        }
+        for (id, entry) in trackedTrailingSpacers where !activeIDs.contains(id) || entry.vc == nil {
+            entry.invalidateObservation()
+            if let vc = entry.vc {
+                NagramSettingsNavRegistry.unregisterTrailingNavItem(vc.navigationItem)
+            }
+            trackedTrailingSpacers.removeValue(forKey: id)
         }
 
         for (index, vc) in stack.enumerated() {
@@ -2216,6 +2450,157 @@ private final class NagramSettingsNavBackdropAttachment {
         UIBarButtonItem(customView: NagramSettingsBackSpacerView())
     }
 
+    private func makeTrailingSpacerBarButtonItem(width: CGFloat) -> UIBarButtonItem {
+        let item = UIBarButtonItem(customView: NagramSettingsTrailingSpacerView(width: width))
+        item.isAccessibilityElement = false
+        return item
+    }
+
+    private func syncTrailingSpacer(
+        for vc: UIViewController,
+        reservedWidth: CGFloat,
+        sideInset: CGFloat,
+        in nav: UINavigationController
+    ) {
+        guard enabled, enablesTrailingHost else {
+            removeTrailingSpacer(from: vc)
+            return
+        }
+        guard reservedWidth > 0.5 else {
+            removeTrailingSpacer(from: vc)
+            return
+        }
+
+        let barWidth = nav.navigationBar.bounds.width > 1.0
+            ? nav.navigationBar.bounds.width
+            : nav.view.bounds.width
+        let hasBack = nav.viewControllers.first !== vc
+        let leadingReserve = sideInset + (hasBack ? NagramSettingsIconMetrics.backCapsuleDiameter : 0.0)
+        let maxSafeWidth = barWidth > 1.0
+            ? max(0.0, barWidth - leadingReserve - sideInset - 60.0)
+            : reservedWidth
+        let targetWidth = min(reservedWidth, maxSafeWidth)
+        guard targetWidth > 0.5 else {
+            removeTrailingSpacer(from: vc)
+            return
+        }
+
+        guard !isMutatingNavItems else { return }
+
+        let id = ObjectIdentifier(vc)
+        let entry: TrackedTrailingSpacer
+        if let existing = trackedTrailingSpacers[id] {
+            existing.reservedWidth = targetWidth
+            entry = existing
+        } else {
+            entry = TrackedTrailingSpacer(vc: vc, reservedWidth: targetWidth)
+            trackedTrailingSpacers[id] = entry
+        }
+
+        let navItem = vc.navigationItem
+        NagramSettingsNavRegistry.registerTrailingNavItem(navItem, vc: vc, attachment: self)
+        if entry.rightItemsObservation == nil {
+            entry.rightItemsObservation = navItem.observe(\.rightBarButtonItems, options: [.new]) { [weak self, weak vc] _, _ in
+                Task { @MainActor [weak self, weak vc] in
+                    guard let self, self.enabled, self.enablesTrailingHost, !self.isMutatingNavItems,
+                          let nav = self.nav, let vc,
+                          nav.viewControllers.contains(where: { $0 === vc }),
+                          let tracked = self.trackedTrailingSpacers[ObjectIdentifier(vc)],
+                          tracked.reservedWidth > 0.5 else {
+                        return
+                    }
+                    let rawMargin = nav.navigationBar.layoutMargins.left
+                    let inset = max(16.0, min(20.0, rawMargin))
+                    self.syncTrailingSpacer(for: vc, reservedWidth: tracked.reservedWidth, sideInset: inset, in: nav)
+                }
+            }
+        }
+
+        let currentItems = navItem.rightBarButtonItems ?? []
+        if let firstSpacer = currentItems.first?.customView as? NagramSettingsTrailingSpacerView,
+           currentItems.dropFirst().allSatisfy({ !($0.customView is NagramSettingsTrailingSpacerView) }) {
+            if firstSpacer.updateWidth(targetWidth) {
+                nav.navigationBar.setNeedsLayout()
+            }
+            return
+        }
+
+        isMutatingNavItems = true
+        defer { isMutatingNavItems = false }
+
+        let nonSpacerItems = currentItems.filter { !($0.customView is NagramSettingsTrailingSpacerView) }
+        let spacerItem: UIBarButtonItem
+        if let existingItem = currentItems.first(where: { $0.customView is NagramSettingsTrailingSpacerView }),
+           let existingSpacer = existingItem.customView as? NagramSettingsTrailingSpacerView {
+            existingSpacer.updateWidth(targetWidth)
+            spacerItem = existingItem
+        } else {
+            spacerItem = makeTrailingSpacerBarButtonItem(width: targetWidth)
+        }
+        UIView.performWithoutAnimation {
+            navItem.setRightBarButtonItems([spacerItem] + nonSpacerItems, animated: false)
+        }
+        nav.navigationBar.setNeedsLayout()
+    }
+
+    func removeTrailingSpacer(from vc: UIViewController) {
+        let id = ObjectIdentifier(vc)
+        let entry = trackedTrailingSpacers.removeValue(forKey: id)
+        entry?.invalidateObservation()
+
+        let navItem = vc.navigationItem
+        NagramSettingsNavRegistry.unregisterTrailingNavItem(navItem)
+        let currentItems = navItem.rightBarButtonItems ?? []
+        guard currentItems.contains(where: { $0.customView is NagramSettingsTrailingSpacerView }) else {
+            return
+        }
+
+        guard !isMutatingNavItems else { return }
+        isMutatingNavItems = true
+        defer { isMutatingNavItems = false }
+
+        let remaining = currentItems.filter { !($0.customView is NagramSettingsTrailingSpacerView) }
+        UIView.performWithoutAnimation {
+            navItem.setRightBarButtonItems(remaining.isEmpty ? nil : remaining, animated: false)
+        }
+        nav?.navigationBar.setNeedsLayout()
+    }
+
+    private func restoreAllTrailingSpacers() {
+        let entries = trackedTrailingSpacers
+        trackedTrailingSpacers.removeAll()
+        for (_, entry) in entries {
+            entry.invalidateObservation()
+            guard let vc = entry.vc else { continue }
+            let navItem = vc.navigationItem
+            NagramSettingsNavRegistry.unregisterTrailingNavItem(navItem)
+            let currentItems = navItem.rightBarButtonItems ?? []
+            guard currentItems.contains(where: { $0.customView is NagramSettingsTrailingSpacerView }) else {
+                continue
+            }
+            let remaining = currentItems.filter { !($0.customView is NagramSettingsTrailingSpacerView) }
+            isMutatingNavItems = true
+            UIView.performWithoutAnimation {
+                navItem.setRightBarButtonItems(remaining.isEmpty ? nil : remaining, animated: false)
+            }
+            isMutatingNavItems = false
+        }
+        nav?.navigationBar.setNeedsLayout()
+    }
+
+    private func containsTrailingSpacerView(in view: UIView) -> Bool {
+        if view is NagramSettingsTrailingSpacerView { return true }
+        var queue: [UIView] = view.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if current is NagramSettingsTrailingSpacerView { return true }
+            queue.append(contentsOf: current.subviews)
+        }
+        return false
+    }
+
     private func ensurePersistentBackButton(
         on bar: UINavigationBar,
         in nav: UINavigationController
@@ -2242,7 +2627,7 @@ private final class NagramSettingsNavBackdropAttachment {
         guard enabled, self.nav === nav, pendingBackRequest == nil,
               nav.viewControllers.count > 1, let target = nav.topViewController else { return }
         guard let coordinator = nav.transitionCoordinator else {
-            nav.popViewController(animated: true)
+            if nav.popViewController(animated: true) != nil { Haptics.impact(.light) }
             return
         }
         guard !coordinator.isInteractive,
@@ -2287,7 +2672,7 @@ private final class NagramSettingsNavBackdropAttachment {
             return
         }
         pendingBackRequest = nil
-        nav.popViewController(animated: true)
+        if nav.popViewController(animated: true) != nil { Haptics.impact(.light) }
     }
 
     private func findNavigationBarContentView(in bar: UINavigationBar) -> UIView? {
@@ -2820,7 +3205,8 @@ private final class NagramSettingsNavBackdropAttachment {
             if current === persistentBackButton { continue }
             let className = NSStringFromClass(type(of: current))
             if className.contains("ButtonBarButton") {
-                if current.bounds.width > 1 && current.bounds.height > 1 {
+                if !containsTrailingSpacerView(in: current),
+                   current.bounds.width > 1 && current.bounds.height > 1 {
                     let frameInBar = current.convert(current.bounds, to: bar)
                     let isTrailing = isRTL ? (frameInBar.midX < midX) : (frameInBar.midX > midX)
                     if isTrailing {
@@ -2967,11 +3353,25 @@ private final class NagramSettingsNavBackdropAttachment {
         v.featherHeight = 80
         v.blurEnabled = true
         v.usesChatWallpaper = false
+        if usesHomeWallpaperFeather {
+            v.usesChatWallpaperProvider = { NagramOpticsThemeBridge.hasActiveHomeWallpaper() }
+        }
         let usePageBg = usesPageBackgroundFeather
-        v.solidColorProvider = {
-            usePageBg
-                ? NagramOpticsThemeBridge.fallbackPageBackground()
-                : NagramOpticsThemeBridge.groupedPageBackground()
+        if usesChatWallpaperTint {
+            v.solidColorProvider = {
+                UIColor { traits in
+                    let isDark = traits.userInterfaceStyle == .dark
+                    let tint = NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+                        ?? NagramOpticsThemeBridge.groupedPageBackground()
+                    return tint.resolvedColor(with: traits).withAlphaComponent(1.0)
+                }
+            }
+        } else {
+            v.solidColorProvider = {
+                usePageBg
+                    ? NagramOpticsThemeBridge.fallbackPageBackground()
+                    : NagramOpticsThemeBridge.groupedPageBackground()
+            }
         }
         edgeEffectView = v
         return v
@@ -3065,10 +3465,18 @@ private final class NagramSettingsNavBackdropAttachment {
         }
         var cursor: UIView? = hit
         while let current = cursor, current !== bar {
+            if current is NagramSettingsTrailingSpacerView {
+                cursor = current.superview
+                continue
+            }
+            let name = NSStringFromClass(type(of: current))
+            if name.contains("ButtonBarButton") && containsTrailingSpacerView(in: current) {
+                cursor = current.superview
+                continue
+            }
             if current is UIControl || current is UISearchBar || current is UITextField {
                 return false
             }
-            let name = NSStringFromClass(type(of: current))
             if name.contains("ButtonBarButton") || name.contains("Search") {
                 return false
             }
@@ -3099,7 +3507,10 @@ private final class NagramSettingsNavBackdropAttachment {
         let rawMargin = contentView?.layoutMargins.left ?? bar.layoutMargins.left
         let sideInset = max(16.0, min(20.0, rawMargin))
 
-        guard let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc) else { return }
+        guard let trailingHost = NagramSettingsNavRegistry.trailingHost(for: vc) else {
+            removeTrailingSpacer(from: vc)
+            return
+        }
 
         // Mount rest-state trailing host directly on `nav.view` right ABOVE
         // `nav.navigationBar` (and above the stationary top feather veil) so it
@@ -3123,6 +3534,10 @@ private final class NagramSettingsNavBackdropAttachment {
             sideInset: sideInset,
             visible: showInRest
         )
+        if !searchActive {
+            let spacerWidth = trailingHost.hasVisibleCapsules ? trailingHost.reservedTrailingWidth : 0.0
+            syncTrailingSpacer(for: vc, reservedWidth: spacerWidth, sideInset: sideInset, in: nav)
+        }
         let shouldHideTrailing = !isTop || barHidden || searchActive
         let targetAlpha: CGFloat = shouldHideTrailing ? 0.0 : 1.0
         if abs(trailingHost.alpha - targetAlpha) > 0.01 {
@@ -4302,10 +4717,12 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
     static let dimMaxAlpha: CGFloat = 0.14
 
     let operation: Operation
+    let fromTrailing: Bool
     var onCompleted: ((_ finished: Bool) -> Void)?
 
-    init(operation: Operation) {
+    init(operation: Operation, fromTrailing: Bool = false) {
         self.operation = operation
+        self.fromTrailing = fromTrailing
         super.init()
     }
 
@@ -4330,7 +4747,6 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             let rawFinalTo = transitionContext.viewController(forKey: .to)
                 .map { transitionContext.finalFrame(for: $0) } ?? .zero
             let finalToFrame = rawFinalTo.isEmpty ? bounds : rawFinalTo
-            let initialFromFrame = fromView?.frame ?? bounds
 
             let dimView = UIView(frame: bounds)
             dimView.backgroundColor = .black
@@ -4341,10 +4757,21 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             } else {
                 container.addSubview(dimView)
             }
-            container.addSubview(toView)
+            // Pin `toView` at its final frame once and animate purely via
+            // `CGAffineTransform` (matching `ChatSwipeBackPopAnimator`).
+            // Mutating `UIHostingController.view.frame` or forcing
+            // `layoutIfNeeded()` mid-transition re-enters CoreAutoLayout /
+            // SwiftUI layout and triggers iOS 16 SIGSEGV (`far = 0x70`).
+            toView.transform = .identity
+            if toView.frame != finalToFrame {
+                toView.frame = finalToFrame
+            }
+            if toView.superview !== container {
+                container.addSubview(toView)
+            }
+            fromView?.transform = .identity
 
             if reduceMotion {
-                toView.frame = finalToFrame
                 toView.alpha = 0.0
                 UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
                     toView.alpha = 1.0
@@ -4352,6 +4779,8 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                     let cancelled = transitionContext.transitionWasCancelled
                     dimView.removeFromSuperview()
                     toView.alpha = 1.0
+                    toView.transform = .identity
+                    fromView?.transform = .identity
                     if cancelled { toView.removeFromSuperview() }
                     transitionContext.completeTransition(!cancelled)
                     self.onCompleted?(!cancelled)
@@ -4359,17 +4788,18 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                 return
             }
 
-            toView.frame = finalToFrame.offsetBy(dx: -width, dy: 0)
-            toView.layoutIfNeeded()
+            let enterOffsetX: CGFloat = fromTrailing ? width : -width
+            let parallaxOffsetX: CGFloat = (fromTrailing ? -width : width) * Self.parallaxFraction
+            toView.transform = CGAffineTransform(translationX: enterOffsetX, y: 0)
             toView.layer.shadowColor = UIColor.black.cgColor
             toView.layer.shadowOpacity = 0.16
             toView.layer.shadowRadius = 12.0
-            toView.layer.shadowOffset = CGSize(width: 4.0, height: 0.0)
-            toView.layer.shadowPath = UIBezierPath(rect: toView.bounds).cgPath
+            toView.layer.shadowOffset = CGSize(width: fromTrailing ? -4.0 : 4.0, height: 0.0)
+            toView.layer.shadowPath = UIBezierPath(rect: CGRect(origin: .zero, size: finalToFrame.size)).cgPath
 
             let animations = {
-                toView.frame = finalToFrame
-                fromView?.frame = initialFromFrame.offsetBy(dx: width * Self.parallaxFraction, dy: 0)
+                toView.transform = .identity
+                fromView?.transform = CGAffineTransform(translationX: parallaxOffsetX, y: 0)
                 dimView.alpha = Self.dimMaxAlpha
             }
             let completion: (Bool) -> Void = { _ in
@@ -4377,7 +4807,8 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                 dimView.removeFromSuperview()
                 toView.layer.shadowOpacity = 0.0
                 toView.layer.shadowPath = nil
-                fromView?.frame = initialFromFrame
+                toView.transform = .identity
+                fromView?.transform = .identity
                 if cancelled { toView.removeFromSuperview() }
                 transitionContext.completeTransition(!cancelled)
                 self.onCompleted?(!cancelled)
@@ -4398,7 +4829,6 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                 return
             }
             let toView = transitionContext.view(forKey: .to)
-            let initialFromFrame = fromView.frame
             let rawFinalTo = transitionContext.viewController(forKey: .to)
                 .map { transitionContext.finalFrame(for: $0) } ?? .zero
             let finalToFrame = rawFinalTo.isEmpty ? bounds : rawFinalTo
@@ -4408,11 +4838,25 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             dimView.alpha = Self.dimMaxAlpha
             dimView.isUserInteractionEnabled = false
 
+            fromView.transform = .identity
+            let dismissOffsetX: CGFloat = fromTrailing
+                ? width
+                : NagramSettingsDismissDirection.offset(width)
+            let parallaxStartX: CGFloat = fromTrailing
+                ? -width * Self.parallaxFraction
+                : -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction
+
             if let toView {
-                toView.frame = reduceMotion
-                    ? finalToFrame
-                    : finalToFrame.offsetBy(dx: -NagramSettingsDismissDirection.offset(width) * Self.parallaxFraction, dy: 0)
-                container.insertSubview(toView, belowSubview: fromView)
+                toView.transform = .identity
+                if toView.frame != finalToFrame {
+                    toView.frame = finalToFrame
+                }
+                if toView.superview !== container {
+                    container.insertSubview(toView, belowSubview: fromView)
+                }
+                if !reduceMotion {
+                    toView.transform = CGAffineTransform(translationX: parallaxStartX, y: 0)
+                }
                 container.insertSubview(dimView, aboveSubview: toView)
             } else {
                 container.insertSubview(dimView, belowSubview: fromView)
@@ -4426,12 +4870,10 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                     let cancelled = transitionContext.transitionWasCancelled
                     dimView.removeFromSuperview()
                     fromView.alpha = 1.0
+                    fromView.transform = .identity
+                    toView?.transform = .identity
                     if cancelled {
-                        fromView.frame = initialFromFrame
-                        toView?.frame = finalToFrame
                         toView?.removeFromSuperview()
-                    } else {
-                        toView?.frame = finalToFrame
                     }
                     transitionContext.completeTransition(!cancelled)
                     self.onCompleted?(!cancelled)
@@ -4442,12 +4884,15 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
             fromView.layer.shadowColor = UIColor.black.cgColor
             fromView.layer.shadowOpacity = 0.16
             fromView.layer.shadowRadius = 12.0
-            fromView.layer.shadowOffset = CGSize(width: -NagramSettingsDismissDirection.offset(4.0), height: 0.0)
-            fromView.layer.shadowPath = UIBezierPath(rect: fromView.bounds).cgPath
+            fromView.layer.shadowOffset = CGSize(
+                width: fromTrailing ? -4.0 : -NagramSettingsDismissDirection.offset(4.0),
+                height: 0.0
+            )
+            fromView.layer.shadowPath = UIBezierPath(rect: CGRect(origin: .zero, size: fromView.bounds.size)).cgPath
 
             let animations = {
-                fromView.frame = initialFromFrame.offsetBy(dx: NagramSettingsDismissDirection.offset(width), dy: 0)
-                toView?.frame = finalToFrame
+                fromView.transform = CGAffineTransform(translationX: dismissOffsetX, y: 0)
+                toView?.transform = .identity
                 dimView.alpha = 0.0
             }
             let completion: (Bool) -> Void = { _ in
@@ -4455,12 +4900,10 @@ final class NagramHorizontalSlideAnimator: NSObject, UIViewControllerAnimatedTra
                 dimView.removeFromSuperview()
                 fromView.layer.shadowOpacity = 0.0
                 fromView.layer.shadowPath = nil
+                fromView.transform = .identity
+                toView?.transform = .identity
                 if cancelled {
-                    fromView.frame = initialFromFrame
-                    toView?.frame = finalToFrame
                     toView?.removeFromSuperview()
-                } else {
-                    toView?.frame = finalToFrame
                 }
                 transitionContext.completeTransition(!cancelled)
                 self.onCompleted?(!cancelled)
@@ -4537,6 +4980,7 @@ private final class NagramSettingsDismissInteraction: ChatSwipeBackDriver {
 /// dismiss gesture on the Settings root page (`nav.viewControllers.count <= 1`).
 @MainActor
 final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerTransitioningDelegate, UIGestureRecognizerDelegate {
+    let fromTrailing: Bool
     private var activeInteraction: NagramSettingsDismissInteraction?
     private weak var presentedVC: UIViewController?
     private weak var panGesture: UIPanGestureRecognizer?
@@ -4544,6 +4988,22 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     var onDidDismiss: (() -> Void)?
     var presentationDrag: NagramCoverSwipeDrag?
     var onPresentationEnded: ((Bool) -> Void)?
+
+    init(fromTrailing: Bool = false) {
+        self.fromTrailing = fromTrailing
+        super.init()
+    }
+
+    private func usesEdgePan(startX: CGFloat, width: CGFloat) -> Bool {
+        if fromTrailing {
+            return startX <= 24.0
+        }
+        return NagramSettingsDismissDirection.usesEdgePan(startX: startX, width: width)
+    }
+
+    private func dismissDelta(_ x: CGFloat) -> CGFloat {
+        fromTrailing ? x : NagramSettingsDismissDirection.offset(x)
+    }
 
     func attach(to viewController: UIViewController) {
         detach()
@@ -4560,7 +5020,11 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
             content.maximumNumberOfTouches = 1
             content.delegate = self
             content.delaysTouchesBegan = false
-            content.followsLeftwardIntent = true
+            if fromTrailing {
+                content.followsLeftwardIntent = false
+            } else {
+                content.followsLeftwardIntent = true
+            }
             content.vetoProvider = { [weak self] point in self?.contentVeto(point) ?? .noWindow }
             viewController.view.addGestureRecognizer(content)
             contentPan = content
@@ -4573,7 +5037,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
               vc.transitionCoordinator == nil, Self.canBeginRootDismiss(in: vc),
               nagramFindFirstNavigationController(in: vc)?.topViewController?.navigationItem.searchController?.isActive != true else { return .excludedHit }
         guard view.effectiveUserInterfaceLayoutDirection != .rightToLeft else { return .rightToLeft }
-        if NagramSettingsDismissDirection.usesEdgePan(startX: point.x, width: view.bounds.width) { return .systemEdgeZone }
+        if usesEdgePan(startX: point.x, width: view.bounds.width) { return .systemEdgeZone }
         return Self.isTouchInsideHorizontalControl(view.hitTest(point, with: nil), stoppingAt: view)
             ? .excludedHit : .none
     }
@@ -4637,9 +5101,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
         if contentPan != nil, !UIAccessibility.isReduceMotionEnabled,
            view.effectiveUserInterfaceLayoutDirection != .rightToLeft,
-           !NagramSettingsDismissDirection.usesEdgePan(startX: start.x, width: view.bounds.width) { return false }
+           !usesEdgePan(startX: start.x, width: view.bounds.width) { return false }
         let vel = pan.velocity(in: view)
-        guard NagramSettingsDismissDirection.offset(vel.x) > abs(vel.y) * 1.25 else { return false }
+        guard dismissDelta(vel.x) > abs(vel.y) * 1.25 else { return false }
         let hit = view.hitTest(start, with: nil)
         if Self.isTouchInsideHorizontalControl(hit, stoppingAt: view) {
             return false
@@ -4669,6 +5133,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
               Self.canBeginRootDismiss(in: vc) else {
             return false
         }
+        if fromTrailing {
+            return pan.location(in: view).x <= 48.0
+        }
         return view.bounds.width - pan.location(in: view).x <= 48.0
     }
 
@@ -4684,9 +5151,9 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         let width = max(1.0, view.bounds.width)
         let content = pan as? ChatSwipeBackPanRecognizer
         let coordinateView: UIView = view.window ?? view
-        let tx = NagramSettingsDismissDirection.offset(content?.rawTranslation.x ?? pan.translation(in: coordinateView).x)
+        let tx = dismissDelta(content?.rawTranslation.x ?? pan.translation(in: coordinateView).x)
         let progress = ChatSwipeBackPolicy.progress(translationX: tx, width: width)
-        let vx = NagramSettingsDismissDirection.offset(content?.motion.velocity ?? pan.velocity(in: coordinateView).x)
+        let vx = dismissDelta(content?.motion.velocity ?? pan.velocity(in: coordinateView).x)
 
         switch pan.state {
         case .began:
@@ -4722,7 +5189,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
         presenting: UIViewController,
         source: UIViewController
     ) -> UIViewControllerAnimatedTransitioning? {
-        let animator = NagramHorizontalSlideAnimator(operation: .present)
+        let animator = NagramHorizontalSlideAnimator(operation: .present, fromTrailing: fromTrailing)
         if let drag = presentationDrag {
             animator.onCompleted = { [weak self, weak drag] finished in
                 drag?.driver.stopPageSpring()
@@ -4742,7 +5209,7 @@ final class NagramHorizontalSlideTransitionDelegate: NSObject, UIViewControllerT
     func animationController(
         forDismissed dismissed: UIViewController
     ) -> UIViewControllerAnimatedTransitioning? {
-        let animator = NagramHorizontalSlideAnimator(operation: .dismiss)
+        let animator = NagramHorizontalSlideAnimator(operation: .dismiss, fromTrailing: fromTrailing)
         let interaction = activeInteraction
         animator.onCompleted = { [weak self, weak interaction] finished in
             guard let self else { return }
@@ -4816,13 +5283,15 @@ extension View {
     /// presented navigation stack's root page.
     func nagramHorizontalSlideCover<Item: Identifiable, CoverContent: View>(
         item: Binding<Item?>,
+        isSlideFromTrailing: @escaping @MainActor (Item) -> Bool = { _ in false },
         interactiveCover: NagramCoverSwipeRequest? = nil,
         interactiveCoverItem: Item? = nil,
         canClaimInteractiveCover: @escaping () -> Bool = { true },
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (Item) -> CoverContent
     ) -> some View {
-        modifier(NagramHorizontalSlideCoverModifier(item: item, interactiveCover: interactiveCover,
+        modifier(NagramHorizontalSlideCoverModifier(item: item, isSlideFromTrailing: isSlideFromTrailing,
+            interactiveCover: interactiveCover,
             interactiveCoverItem: interactiveCoverItem, canClaimInteractiveCover: canClaimInteractiveCover,
             onDismiss: onDismiss, coverContent: content))
     }
@@ -4830,6 +5299,7 @@ extension View {
 
 private struct NagramHorizontalSlideCoverModifier<Item: Identifiable, CoverContent: View>: ViewModifier {
     @Binding var item: Item?
+    let isSlideFromTrailing: @MainActor (Item) -> Bool
     let interactiveCover: NagramCoverSwipeRequest?
     let interactiveCoverItem: Item?
     let canClaimInteractiveCover: () -> Bool
@@ -4845,6 +5315,7 @@ private struct NagramHorizontalSlideCoverModifier<Item: Identifiable, CoverConte
         content.background(
             NagramHorizontalCoverBridge(
                 item: $item,
+                isSlideFromTrailing: isSlideFromTrailing,
                 interactiveCover: interactiveCover,
                 interactiveCoverItem: interactiveCoverItem,
                 canClaimInteractiveCover: canClaimInteractiveCover,
@@ -4870,6 +5341,7 @@ private struct NagramHorizontalSlideCoverModifier<Item: Identifiable, CoverConte
 
 private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewControllerRepresentable {
     @Binding var item: Item?
+    let isSlideFromTrailing: @MainActor (Item) -> Bool
     let interactiveCover: NagramCoverSwipeRequest?
     let interactiveCoverItem: Item?
     let canClaimInteractiveCover: () -> Bool
@@ -4888,6 +5360,7 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
     @MainActor
     final class Coordinator {
         var itemBinding: Binding<Item?>
+        var isSlideFromTrailing: @MainActor (Item) -> Bool = { _ in false }
         var onDismiss: (() -> Void)?
         var buildRootView: (Item) -> AnyView
         weak var hostVC: HostViewController?
@@ -4966,7 +5439,8 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
         private func present(_ item: Item, from presenter: UIViewController, drag: NagramCoverSwipeDrag?) {
             let hc = UIHostingController(rootView: buildRootView(item))
             hc.view.backgroundColor = NagramOpticsThemeBridge.groupedPageBackground()
-            let delegate = NagramHorizontalSlideTransitionDelegate()
+            let slideFromTrailing = (drag == nil) && isSlideFromTrailing(item)
+            let delegate = NagramHorizontalSlideTransitionDelegate(fromTrailing: slideFromTrailing)
             delegate.onDidDismiss = { [weak self, weak hc] in
                 guard let self, let hc, self.presentedHC === hc else { return }
                 self.cleanupPresented()
@@ -5047,7 +5521,9 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(item: $item, onDismiss: onDismiss, buildRootView: buildRootView)
+        let coord = Coordinator(item: $item, onDismiss: onDismiss, buildRootView: buildRootView)
+        coord.isSlideFromTrailing = isSlideFromTrailing
+        return coord
     }
 
     func makeUIViewController(context: Context) -> HostViewController {
@@ -5063,6 +5539,7 @@ private struct NagramHorizontalCoverBridge<Item: Identifiable>: UIViewController
 
     func updateUIViewController(_ uiViewController: HostViewController, context: Context) {
         context.coordinator.itemBinding = $item
+        context.coordinator.isSlideFromTrailing = isSlideFromTrailing
         context.coordinator.onDismiss = onDismiss
         context.coordinator.buildRootView = buildRootView
         context.coordinator.hostVC = uiViewController
@@ -5652,6 +6129,16 @@ final class NagramMainNavPlatterCoordinator {
         let pressGlow: CGFloat
     }
 
+    private struct HomePrincipalCapsuleSnapshot {
+        let frameInNav: CGRect
+        let fullImage: UIImage
+        let contentImage: UIImage
+        let tintColor: UIColor?
+        let pressScale: CGFloat
+        let pressGlow: CGFloat
+        let signature: String
+    }
+
     private final class WeakAlphaBox {
         weak var view: UIView?
         let originalAlpha: CGFloat
@@ -5664,6 +6151,10 @@ final class NagramMainNavPlatterCoordinator {
     weak var nav: UINavigationController?
     private var cachedHomeSlots: [HomeSlotSnapshot] = []
     private var cachedHomeRowFrame: CGRect = .zero
+    private var cachedHomeHasPrincipalCapsule: Bool = false
+    private var cachedHomePrincipalCapsule: HomePrincipalCapsuleSnapshot?
+    private var fixedChromePushAnimatedToken: Int = -1
+    private var heldHomePrincipalCapsuleForPush: WeakAlphaBox?
     private var activePlatterView: NagramSettingsPlatterTransitionView?
     private weak var activeChatVC: UIViewController?
     private weak var heldChatProbe: NagramChatLegacyBarProbe.ProbeView?
@@ -5712,6 +6203,10 @@ final class NagramMainNavPlatterCoordinator {
     /// during a drag; while it is set it is the single visible capsule surface
     /// and the fixed row stays hidden.
     private weak var fixedChromeReleaseMorphView: NagramSettingsPlatterTransitionView?
+    /// True when the active Chat -> Home release morph includes Home's `.principal`
+    /// Recent/Pinned capsule as its `.center` platter (so all 3 capsules morph in place
+    /// instead of fading out Chat's center pill to a plain-text Home title).
+    private var fixedChromeReleaseMorphHasHomeCenter: Bool = false
     /// Retains the title content hosting view for as long as the morph draws it.
     private var fixedChromeReleaseMorphTitleHosting: UIHostingController<AnyView>?
     // [T-fixed-chat-chrome] Plain Home title reveal for an interactive
@@ -5823,6 +6318,7 @@ final class NagramMainNavPlatterCoordinator {
         // before the registry forgets this coordinator.
         cancelHomeSettingsTap()
         openHomeSettings = nil
+        restoreHomePrincipalCapsuleFromPush()
         stopFixedChromeHomeTitleReveal()
         finishHandover()
         if let nav {
@@ -6413,6 +6909,7 @@ final class NagramMainNavPlatterCoordinator {
         }
         // A leftover release morph/touch belongs to the previous flight.
         cancelHomeSettingsTap()
+        restoreHomePrincipalCapsuleFromPush()
         stopFixedChromeReleaseMorph()
         // …and so does a leftover plain Home title.
         stopFixedChromeHomeTitleReveal()
@@ -6581,6 +7078,105 @@ final class NagramMainNavPlatterCoordinator {
     private func takeFixedChromeOwnership(_ host: NagramChatFixedChromeHost, in nav: UINavigationController) {
         fixedChromeHost = host
         refreshFixedChromeSuppression(in: nav)
+        animateFixedChromePushArrivalIfNeeded(host, in: nav)
+    }
+
+    /// Gives Home -> Chat push transitions (including tapping/holding the Home
+    /// Recent/Pinned capsule) a soft 120Hz presentation-layer bloom on the newly
+    /// mounted chat top row while gently fading out Home's centered capsule so
+    /// the two centered pills never hard-cut or collide mid-flight.
+    private func animateFixedChromePushArrivalIfNeeded(_ host: NagramChatFixedChromeHost, in nav: UINavigationController) {
+        guard isFixedChromeTransition,
+              !fixedChromeIsPopping,
+              cachedHomeHasPrincipalCapsule,
+              fixedChromePushAnimatedToken != fixedChromeToken else { return }
+        fixedChromePushAnimatedToken = fixedChromeToken
+        fadeOutHomePrincipalCapsuleForPush(in: nav.navigationBar)
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+
+        let layer = host.layer
+        layer.removeAnimation(forKey: "nagramFixedPushOpacity")
+        layer.removeAnimation(forKey: "nagramFixedPushTransform")
+
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0.0
+        opacity.toValue = 1.0
+        opacity.duration = 0.28
+        opacity.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+        opacity.fillMode = .backwards
+        layer.add(opacity, forKey: "nagramFixedPushOpacity")
+
+        var fromTransform = CATransform3DIdentity
+        fromTransform = CATransform3DTranslate(fromTransform, 0, 2.5, 0)
+        fromTransform = CATransform3DScale(fromTransform, 0.96, 0.96, 1.0)
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(caTransform3D: fromTransform)
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        spring.mass = 1.0
+        spring.stiffness = 260.0
+        spring.damping = 32.0
+        spring.duration = spring.settlingDuration
+        spring.fillMode = .backwards
+        spring.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        layer.add(spring, forKey: "nagramFixedPushTransform")
+    }
+
+    private func fadeOutHomePrincipalCapsuleForPush(in bar: UINavigationBar) {
+        restoreHomePrincipalCapsuleFromPush()
+        guard let capsuleView = findHomePrincipalCapsuleHost(in: bar) else { return }
+        heldHomePrincipalCapsuleForPush = WeakAlphaBox(capsuleView, originalAlpha: capsuleView.alpha)
+        if UIAccessibility.isReduceMotionEnabled {
+            capsuleView.alpha = 0.0
+            return
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = capsuleView.layer.presentation()?.opacity ?? Float(capsuleView.alpha)
+        fade.toValue = 0.0
+        fade.duration = 0.20
+        fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+        capsuleView.layer.add(fade, forKey: "nagramHomeCapsulePushFade")
+        capsuleView.alpha = 0.0
+    }
+
+    private func restoreHomePrincipalCapsuleFromPush() {
+        guard let box = heldHomePrincipalCapsuleForPush else { return }
+        heldHomePrincipalCapsuleForPush = nil
+        guard let view = box.view else { return }
+        view.layer.removeAnimation(forKey: "nagramHomeCapsulePushFade")
+        view.alpha = box.originalAlpha
+    }
+
+    private func findHomePrincipalCapsuleHost(in bar: UINavigationBar) -> UIView? {
+        let maxHostWidth = bar.bounds.width > 1.0 ? bar.bounds.width * 0.88 : CGFloat.greatestFiniteMagnitude
+        var queue: [UIView] = bar.subviews
+        var idx = 0
+        while idx < queue.count {
+            let current = queue[idx]
+            idx += 1
+            if let glass = current as? NagramGlassUIView, isHomeNavPrincipalCapsule(glass, in: bar) {
+                // Walk up to the `.principal` item container (`_UIHostingView` /
+                // `_UITAMICAdaptorView`) beneath `_UINavigationBarContentView`
+                // so snapshotting and push fade cover the full capsule (glass,
+                // stripe, avatar, text, icon) without touching edge buttons.
+                var host: UIView = glass
+                var cursor = glass.superview
+                var depth = 0
+                while let parent = cursor, parent !== bar, depth < 8 {
+                    let className = NSStringFromClass(type(of: parent))
+                    if className.contains("NavigationBarContentView") || className.contains("ButtonBarStackView") {
+                        break
+                    }
+                    if parent.bounds.width <= maxHostWidth {
+                        host = parent
+                    }
+                    cursor = parent.superview
+                    depth += 1
+                }
+                return host
+            }
+            queue.append(contentsOf: current.subviews)
+        }
+        return nil
     }
 
     /// UIKit completion is the ownership boundary for both commit and cancel.
@@ -6609,6 +7205,7 @@ final class NagramMainNavPlatterCoordinator {
         stopFixedChromeHomeTitleReveal()
         stopFixedChromeReleaseMorph()
         restoreFixedChromePopBar(in: nav, showingHome: leavesChat)
+        restoreHomePrincipalCapsuleFromPush()
         if leavesChat {
             restoreHomeBarButtons()
         } else {
@@ -6798,7 +7395,7 @@ final class NagramMainNavPlatterCoordinator {
         guard let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC),
               host.superview === nav.view, !host.isHidden,
               host.bounds.width > 100.0, host.frame.width > 100.0 else { return false }
-        let homeSide = buildHomeSide(in: nav)
+        let homeSide = buildHomeSide(in: nav, includePrincipalCapsule: true)
         guard !cachedHomeSlots.isEmpty,
               homeSide.slots[.leading] != nil, homeSide.slots[.trailing(0)] != nil,
               abs(homeSide.rowFrame.width - nav.view.bounds.width) < 2.0,
@@ -6806,12 +7403,16 @@ final class NagramMainNavPlatterCoordinator {
 
         let morph = NagramSettingsPlatterTransitionView(frame: nav.view.bounds)
         morph.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        let hasHomeCenter = homeSide.slots[.center] != nil
+        fixedChromeReleaseMorphHasHomeCenter = hasHomeCenter
         // Chat is the outgoing bar, Home the arriving one: the renderer's top
         // side is the from-bar and its bottom side the to-bar
         // (`beginTransition(isInteractive:toTop:)` reads `toTop ? .bottom : .top`),
         // so bottom = Home, top = Chat, toTop = false. Never the reverse.
         morph.setSides(bottom: homeSide, top: chatSide)
-        morph.isolateOutgoingCenter()
+        if !hasHomeCenter {
+            morph.isolateOutgoingCenter()
+        }
         nav.view.addSubview(morph)
         fixedChromeReleaseMorphView = morph
         CATransaction.begin()
@@ -6837,6 +7438,7 @@ final class NagramMainNavPlatterCoordinator {
     /// guards elsewhere (d45 family); the extra turn costs one runloop and
     /// happens after the boundary, never during a gesture.
     private func stopFixedChromeReleaseMorph() {
+        fixedChromeReleaseMorphHasHomeCenter = false
         guard let morph = fixedChromeReleaseMorphView else { return }
         fixedChromeReleaseMorphView = nil
         morph.isUserInteractionEnabled = false
@@ -6887,8 +7489,16 @@ final class NagramMainNavPlatterCoordinator {
               let homeView = homeVC.viewIfLoaded,
               let chatView = chatVC.viewIfLoaded else { return }
 
-        guard let snapshot = resolvedHomePlainTitleSnapshot(in: nav, navView: navView) else { return }
-        let reveal = NagramHomePlainTitleRevealView(snapshot: snapshot)
+        let reveal: NagramHomePlainTitleRevealView
+        if cachedHomeHasPrincipalCapsule {
+            guard let capsule = cachedHomePrincipalCapsule else { return }
+            let clamped = clampedHomePlainTitleRect(capsule.frameInNav, in: navView)
+            guard clamped.width >= 12.0, clamped.height >= 12.0 else { return }
+            reveal = NagramHomePlainTitleRevealView(capsuleImage: capsule.fullImage, rectInNav: clamped)
+        } else {
+            guard let snapshot = resolvedHomePlainTitleSnapshot(in: nav, navView: navView) else { return }
+            reveal = NagramHomePlainTitleRevealView(snapshot: snapshot)
+        }
         reveal.frame = navView.bounds
         reveal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         if nav.navigationBar.superview === navView {
@@ -6955,13 +7565,25 @@ final class NagramMainNavPlatterCoordinator {
             let handoff = NagramHomePlainTitleRevealGeometry.titleHandoff(
                 visibleChatWidth: least, releaseChatWidth: releaseWidth
             )
-            morph.setOutgoingCenterOpacity(handoff.chat)
-            reveal.alpha = handoff.home
+            if !fixedChromeReleaseMorphHasHomeCenter {
+                morph.setOutgoingCenterOpacity(handoff.chat)
+            }
+            if fixedChromeReleaseMorphHasHomeCenter || reveal.isPrincipalCapsule {
+                // Glass is drawn by the morph alone. If it lacks a Home
+                // center, UIKit shows the real Home capsule at completion.
+                reveal.alpha = 0
+            } else {
+                reveal.alpha = handoff.home
+            }
             // Only once incoming Home chrome has started to appear; while the
             // glyph is still Back this hit target must not exist.
             if handoff.home > 0 { installHomeSettingsTapTarget(in: nav) }
             return
         }
+        // The fixed Chat row does not move with the pane. A clipped Home
+        // capsule can pass underneath Back (or More in RTL) even outside
+        // the protected title band. Reserve glass for the confirmed morph.
+        guard !reveal.isPrincipalCapsule else { return }
         let home = presentationRect(of: homeView, in: navView)
         var clip = NagramHomePlainTitleRevealGeometry.revealedRect(home: home, chat: chat, container: navView.bounds)
         let host = fixedChromeHost ?? NagramChatFixedChromeRegistry.host(for: fixedChromeTransitionVC)
@@ -7014,7 +7636,8 @@ final class NagramMainNavPlatterCoordinator {
         in nav: UINavigationController,
         navView: UIView
     ) -> NagramHomePlainTitleSnapshot? {
-        if let cached = cachedHomePlainTitle {
+        let liveText = homePlainTitleText(homeViewController: nav.viewControllers.first, preferBarItem: false)
+        if let cached = cachedHomePlainTitle, liveText.isEmpty || cached.text == liveText {
             let clamped = clampedHomePlainTitleRect(cached.rectInNav, in: navView)
             if clamped.width >= 8.0, clamped.height >= 8.0 {
                 return NagramHomePlainTitleSnapshot(text: cached.text, rectInNav: clamped)
@@ -7023,17 +7646,16 @@ final class NagramMainNavPlatterCoordinator {
         // Harmless when a chat page is on top (it returns early), and the only
         // chance to read a native rect when Home never rested on top.
         captureHomePlainTitle(in: nav)
-        if let cached = cachedHomePlainTitle {
+        if let cached = cachedHomePlainTitle, liveText.isEmpty || cached.text == liveText {
             let clamped = clampedHomePlainTitleRect(cached.rectInNav, in: navView)
             if clamped.width >= 8.0, clamped.height >= 8.0 {
                 return NagramHomePlainTitleSnapshot(text: cached.text, rectInNav: clamped)
             }
         }
-        let text = homePlainTitleText(homeViewController: nav.viewControllers.first, preferBarItem: false)
-        guard !text.isEmpty else { return nil }
-        let rect = centredHomePlainTitleRect(text: text, in: nav, navView: navView)
+        guard !liveText.isEmpty else { return nil }
+        let rect = centredHomePlainTitleRect(text: liveText, in: nav, navView: navView)
         guard rect.width >= 8.0 else { return nil }
-        let snapshot = NagramHomePlainTitleSnapshot(text: text, rectInNav: rect)
+        let snapshot = NagramHomePlainTitleSnapshot(text: liveText, rectInNav: rect)
         cachedHomePlainTitle = snapshot
         return snapshot
     }
@@ -7089,6 +7711,9 @@ final class NagramMainNavPlatterCoordinator {
             if let label = nav.navigationBar.topItem?.titleView?.accessibilityLabel, !label.isEmpty {
                 return label
             }
+        }
+        if let bridged = NagramOpticsThemeBridge.homePlainTitleProvider(), !bridged.isEmpty {
+            return bridged
         }
         for key in ["CFBundleDisplayName", "CFBundleName"] {
             if let name = Bundle.main.object(forInfoDictionaryKey: key) as? String, !name.isEmpty {
@@ -7263,7 +7888,26 @@ final class NagramMainNavPlatterCoordinator {
         )
     }
 
+    /// True when `view` belongs to the centered Home `.principal` Recent/Pinned
+    /// floating capsule rather than a leading/trailing circular bar button.
+    private func isHomeNavPrincipalCapsule(_ view: UIView, in bar: UINavigationBar) -> Bool {
+        if resolveAccessibilityIdentifier(for: view, stopAt: bar) == "home.nav.recentPinnedCapsule" {
+            return true
+        }
+        guard view is NagramGlassUIView else { return false }
+        let frameInBar = view.convert(view.bounds, to: bar)
+        guard frameInBar.height > 1.0, frameInBar.width > frameInBar.height * 1.45 else {
+            return false
+        }
+        let barWidth = bar.bounds.width
+        if barWidth <= 1.0 { return true }
+        return frameInBar.midX >= barWidth * 0.28 && frameInBar.midX <= barWidth * 0.72
+    }
+
     private func isHomeBarCapsuleChrome(_ view: UIView, in bar: UINavigationBar) -> Bool {
+        if isHomeNavPrincipalCapsule(view, in: bar) {
+            return false
+        }
         if view is NagramGlassUIView {
             return true
         }
@@ -7349,6 +7993,9 @@ final class NagramMainNavPlatterCoordinator {
 
         var leadingCandidates: [(glass: NagramGlassUIView, frame: CGRect, id: String)] = []
         var trailingCandidates: [(glass: NagramGlassUIView, frame: CGRect, id: String)] = []
+        var sawPrincipalCapsule = false
+        var principalCapsuleGlass: NagramGlassUIView?
+        var principalCapsuleFrameInNav: CGRect = .zero
         let isRTL = nav.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
 
         var queue: [UIView] = bar.subviews
@@ -7377,6 +8024,14 @@ final class NagramMainNavPlatterCoordinator {
                         width: frameInBar.width,
                         height: frameInBar.height
                     )
+                }
+                if isHomeNavPrincipalCapsule(glass, in: bar) {
+                    sawPrincipalCapsule = true
+                    if principalCapsuleGlass == nil {
+                        principalCapsuleGlass = glass
+                        principalCapsuleFrameInNav = frameInNav
+                    }
+                    continue
                 }
                 let ident = resolveAccessibilityIdentifier(for: glass, stopAt: bar)
                 let isLeading = isRTL ? (frameInNav.midX > barWidth * 0.5) : (frameInNav.midX < barWidth * 0.5)
@@ -7421,9 +8076,99 @@ final class NagramMainNavPlatterCoordinator {
         if !result.isEmpty {
             cachedHomeSlots = result
         }
+        let homeBarVisibleAtRest = barVisibleInNav
+            && bar.alpha > 0.5
+            && nav.topViewController === nav.viewControllers.first
+        if homeBarVisibleAtRest {
+            cachedHomeHasPrincipalCapsule = sawPrincipalCapsule
+            if sawPrincipalCapsule,
+               let capsuleGlass = principalCapsuleGlass,
+               principalCapsuleFrameInNav.width > 12.0,
+               principalCapsuleFrameInNav.height > 12.0,
+               let captured = captureHomePrincipalCapsule(
+                   glass: capsuleGlass,
+                   frameInNav: principalCapsuleFrameInNav,
+                   in: bar
+               ) {
+                cachedHomePrincipalCapsule = captured
+            } else if !sawPrincipalCapsule {
+                cachedHomePrincipalCapsule = nil
+            }
+        }
         // The plain title is captured in the same at-rest pass as the capsule
         // slots (it returns early unless Home itself is on top).
         captureHomePlainTitle(in: nav)
+    }
+
+    /// Snapshots Home's centered `.principal` Recent/Pinned capsule while Home is
+    /// resting on top:
+    /// - `fullImage`: full frosted capsule (`drawHierarchy` without screen update)
+    ///   for the interactive-drag reveal layer (`NagramHomePlainTitleRevealView`).
+    /// - `contentImage`: foreground content ONLY (`layer.render` with `glass.isHidden`)
+    ///   for `NagramSettingsPlatterTransitionView`'s `.center` live glass platter so
+    ///   the release morph never doubles up glass or shadows.
+    private func captureHomePrincipalCapsule(
+        glass: NagramGlassUIView,
+        frameInNav: CGRect,
+        in bar: UINavigationBar
+    ) -> HomePrincipalCapsuleSnapshot? {
+        let capsuleHost = findHomePrincipalCapsuleHost(in: bar) ?? glass
+        guard capsuleHost.window != nil,
+              !capsuleHost.isHidden,
+              capsuleHost.alpha > 0.5,
+              glass.bounds.width > 12.0,
+              glass.bounds.height > 12.0 else { return nil }
+
+        let glassRectInHost = glass.convert(glass.bounds, to: capsuleHost)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+        format.scale = nav?.viewIfLoaded?.window?.screen.scale ?? UIScreen.main.scale
+        let renderer = UIGraphicsImageRenderer(size: glass.bounds.size, format: format)
+
+        let fullImage = renderer.image { ctx in
+            ctx.cgContext.translateBy(x: -glassRectInHost.minX, y: -glassRectInHost.minY)
+            if !capsuleHost.drawHierarchy(in: capsuleHost.bounds, afterScreenUpdates: false) {
+                capsuleHost.layer.render(in: ctx.cgContext)
+            }
+        }
+
+        let contentImage: UIImage
+        if capsuleHost === glass {
+            contentImage = fullImage
+        } else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let wasHidden = glass.isHidden
+            glass.isHidden = true
+            contentImage = renderer.image { ctx in
+                ctx.cgContext.translateBy(x: -glassRectInHost.minX, y: -glassRectInHost.minY)
+                capsuleHost.layer.render(in: ctx.cgContext)
+            }
+            glass.isHidden = wasHidden
+            CATransaction.commit()
+        }
+
+        let press = glass.activePressStateForTransition()
+        let sig = "home.nav.recentPinnedCapsule.\(Int(frameInNav.width.rounded()))x\(Int(frameInNav.height.rounded()))"
+        return HomePrincipalCapsuleSnapshot(
+            frameInNav: frameInNav,
+            fullImage: fullImage,
+            contentImage: contentImage,
+            tintColor: glass.customTintColor,
+            pressScale: press.scale,
+            pressGlow: press.glow,
+            signature: sig
+        )
+    }
+
+    private func makeHomePrincipalCapsuleContentView(_ capsule: HomePrincipalCapsuleSnapshot, size: CGSize) -> UIView {
+        let imageView = UIImageView(image: capsule.contentImage)
+        imageView.frame = CGRect(origin: .zero, size: size)
+        imageView.contentMode = .scaleToFill
+        imageView.backgroundColor = .clear
+        imageView.isOpaque = false
+        imageView.isUserInteractionEnabled = false
+        return imageView
     }
 
     private func resolveAccessibilityIdentifier(for view: UIView, stopAt root: UIView) -> String {
@@ -7439,8 +8184,12 @@ final class NagramMainNavPlatterCoordinator {
         return ""
     }
 
-    private func buildHomeSide(in nav: UINavigationController) -> NagramSettingsPlatterTransitionView.Side {
+    private func buildHomeSide(
+        in nav: UINavigationController,
+        includePrincipalCapsule: Bool = false
+    ) -> NagramSettingsPlatterTransitionView.Side {
         let isDark = nav.traitCollection.userInterfaceStyle == .dark
+        let homeUsesWallpaperTint = NagramOpticsThemeBridge.hasActiveHomeWallpaper()
         var slots: [NagramSettingsPlatterTransitionView.Role: NagramSettingsPlatterTransitionView.SideSlot] = [:]
         var rowFrame = cachedHomeRowFrame
 
@@ -7468,7 +8217,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressScale: 1.0,
                     pressGlow: 0.0,
                     signature: "home.home.nav.settings",
-                    usesWallpaperTint: false,
+                    usesWallpaperTint: homeUsesWallpaperTint,
                     suppressesShadowInLightMode: true
                 )
                 slots[.trailing(0)] = NagramSettingsPlatterTransitionView.SideSlot(
@@ -7479,7 +8228,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressScale: 1.0,
                     pressGlow: 0.0,
                     signature: "home.home.nav.tools",
-                    usesWallpaperTint: false,
+                    usesWallpaperTint: homeUsesWallpaperTint,
                     suppressesShadowInLightMode: true
                 )
             }
@@ -7494,7 +8243,26 @@ final class NagramMainNavPlatterCoordinator {
                     pressScale: item.pressScale,
                     pressGlow: item.pressGlow,
                     signature: "home.\(item.identifier)",
-                    usesWallpaperTint: false,
+                    usesWallpaperTint: homeUsesWallpaperTint,
+                    suppressesShadowInLightMode: true
+                )
+            }
+        }
+        if includePrincipalCapsule,
+           cachedHomeHasPrincipalCapsule,
+           let capsule = cachedHomePrincipalCapsule,
+           let navView = nav.viewIfLoaded {
+            let clampedFrame = clampedHomePlainTitleRect(capsule.frameInNav, in: navView)
+            if clampedFrame.width > 12.0, clampedFrame.height > 12.0 {
+                slots[.center] = NagramSettingsPlatterTransitionView.SideSlot(
+                    role: .center,
+                    frame: clampedFrame,
+                    contentView: makeHomePrincipalCapsuleContentView(capsule, size: clampedFrame.size),
+                    tintColor: capsule.tintColor,
+                    pressScale: capsule.pressScale,
+                    pressGlow: capsule.pressGlow,
+                    signature: capsule.signature,
+                    usesWallpaperTint: homeUsesWallpaperTint,
                     suppressesShadowInLightMode: true
                 )
             }

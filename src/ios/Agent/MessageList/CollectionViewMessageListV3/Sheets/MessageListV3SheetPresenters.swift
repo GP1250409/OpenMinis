@@ -107,5 +107,9 @@ struct SheetOverlayView: View {
                     onRevert: compactPresenter.onRevert
                 )
             }
+            // This host is a manually-mounted UIKit child, so it does not
+            // inherit `AIChatView`'s environment. Sheets presented from the
+            // message list still belong to the chat wallpaper surface.
+            .environment(\.chatWallpaperTintEnabled, true)
     }
 }

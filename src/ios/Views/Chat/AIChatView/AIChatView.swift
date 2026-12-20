@@ -132,6 +132,14 @@ final class CachedViewModel: ObservableObject {
             minisLogger.info("🔑DRAFT CachedViewModel.init DRAFT vm=\(draft.vmInstanceId)")
         }
         openedWithMessagesSid = !isNew && !vm.messages.isEmpty && !vm.isLoadingSession ? vm.sessionId : nil
+        // [draft thinking levels] Seed the draft's group before the first body
+        // evaluation. onAppear assigns it too, but that is a plain property on
+        // the VM (no objectWillChange), so the very first render would resolve
+        // thinking levels from the default primary group until something else
+        // happened to redraw the view.
+        if sessionId == nil, vm.initialGroupId == nil {
+            vm.initialGroupId = initialGroupId
+        }
         // Forward VM's objectWillChange → this wrapper's objectWillChange
         // so that SwiftUI re-renders when any @Published property on `vm` changes.
         cancellable = vm.objectWillChange
@@ -163,6 +171,9 @@ struct AIChatView: View {
     var remoteDeviceId: String? = nil
     /// Model group to bind when creating a new session (from long-press FAB).
     var initialGroupId: String? = nil
+    /// Non-empty when opened from a Home search result: opens in-chat search
+    /// without keyboard focus and scrolls to the first keyword match.
+    var initialSearchQuery: String? = nil
     /// Optional one-shot startup handoff. Does not participate in layout or
     /// navigation; the parent can safely enqueue the deferred sidebar fetch.
     private let onStackBack: (@MainActor () -> Void)?
@@ -232,12 +243,14 @@ struct AIChatView: View {
 
     init(sessionId: String? = nil, draftId: String? = nil, remoteDeviceId: String? = nil,
          initialGroupId: String? = nil, initialSession: ChatSession? = nil,
+         initialSearchQuery: String? = nil,
          onLaunchChatReady: (@MainActor () -> Void)? = nil,
          onStackBack: (@MainActor () -> Void)? = nil) {
         self.sessionId = sessionId
         self.draftId = draftId
         self.remoteDeviceId = remoteDeviceId
         self.initialGroupId = initialGroupId
+        self.initialSearchQuery = initialSearchQuery
         self.onLaunchChatReady = onLaunchChatReady
         self.onStackBack = onStackBack
         _titlePillSession = State(initialValue: initialSession ?? sessionId.flatMap { ViewModelCache.sessionSeeds[$0] })
@@ -288,6 +301,8 @@ struct AIChatView: View {
     /// [T-in-chat-search] The search bar is open (mirrors vm.chatSearch.isActive):
     /// it shows under the navigation bar and the composer is hidden.
     @State var isChatSearchActive = false
+    /// Tracks the one-shot Home search query already consumed by this view instance.
+    @State private var consumedInitialSearchQuery: String? = nil
     /// [T-ipad-floating-keyboard] True while the iPad keyboard is visible but
     /// NOT docked across the bottom of the screen (floating mini keyboard,
     /// split / undocked keyboard). The composer then keeps its own position
@@ -1042,6 +1057,10 @@ struct AIChatView: View {
                         composerVoiceOverFocusPending = false
                         ComposerVoiceOverFocus.request(sessionId: vm.sessionId)
                     }
+                    if !newValue, !vm.messages.isEmpty, vm.chatSearch.hasPendingInitialSearch,
+                       vm.chatSearch.onNavigate != nil {
+                        vm.chatSearch.runPendingInitialSearchIfNeeded()
+                    }
                     // [SpinnerTrace] Every transition of the
                     // session-loading overlay logged, so we can confirm
                     // whether a center-spinner report corresponds to
@@ -1569,17 +1588,17 @@ struct AIChatView: View {
             SessionSkillsView(sessionId: vm.sessionId) {
                 await vm.ensureSessionReturningId(reason: .skillToggle)
             }
-            .modifier(LiquidGlassSheetChrome())
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .sheet(isPresented: $showSessionMCPs) {
             SessionMCPsView(sessionId: vm.sessionId) {
                 await vm.ensureSessionReturningId(reason: .mcpToggle)
             }
-            .modifier(LiquidGlassSheetChrome())
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .sheet(isPresented: $showSessionMemory) {
             SessionMemoryView(vm: cached.vm)
-                .modifier(LiquidGlassSheetChrome())
+                .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .sheet(isPresented: $showMoveToSheet) {
             // [T-ios-moveto-seed] Seed the picker with the last list the
@@ -1865,6 +1884,16 @@ struct AIChatView: View {
             // used to write it from loadSession()/ensureSessionReturningId()
             // and steal resolution out from under the visible session.
             if let sessionId { AIChatViewModel.activeSessionId = sessionId }
+            if let q = initialSearchQuery?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !q.isEmpty {
+                if consumedInitialSearchQuery != q || (!vm.chatSearch.isActive && !vm.chatSearch.hasPendingInitialSearch) {
+                    consumedInitialSearchQuery = q
+                    vm.chatSearch.prepareInitialSearch(query: q)
+                }
+            } else {
+                consumedInitialSearchQuery = nil
+                vm.chatSearch.clearPendingInitialSearch()
+            }
             vm.ensureKernelBooted()
             // [FIX-261030-10] A chat just entered (fresh view model) or a new
             // chat: hand VoiceOver to the composer - a new chat at once, an
@@ -1933,8 +1962,15 @@ struct AIChatView: View {
                     let mountElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
                     // Cached VM already has messages — trigger scroll-to-bottom
                     // since isLoadingSession won't transition and its onChange won't fire.
+                    // Skip when jumping in from Home search so we land on the first match instead.
                     if !vm.messages.isEmpty {
-                        vm.forceScrollToBottom.send()
+                        if vm.chatSearch.hasPendingInitialSearch {
+                            if vm.chatSearch.onNavigate != nil {
+                                vm.chatSearch.runPendingInitialSearchIfNeeded()
+                            }
+                        } else if !vm.chatSearch.isActive {
+                            vm.forceScrollToBottom.send()
+                        }
                     }
                     let totalElapsed = (CFAbsoluteTimeGetCurrent() - reuseStart) * 1000
                     minisLogger.info("[SessionLoad] \(sessionId) — REUSE: \(String(format: "%.1f", totalElapsed))ms [mount: \(String(format: "%.1f", mountElapsed)) | msgs: \(vm.messages.count)]")
@@ -2021,6 +2057,7 @@ struct AIChatView: View {
         .background(ChatSwipeBackScopeMarker())
         .onDisappear {
             isChatViewVisible = false
+            consumedInitialSearchQuery = nil
             vm.chatOnScreenCount = max(0, vm.chatOnScreenCount - 1)   // [T-unread-dot-while-viewing]
             CrashBreadcrumbs.record("page.hide",
                                     detail: "chat:" + CrashBreadcrumbs.hash8(vm.sessionId ?? vm.draftId ?? "draft"))
@@ -2378,5 +2415,8 @@ struct AIChatView: View {
         // descendants (e.g. ToolCapsuleView's long-press menu) can react to
         // `vm.isProcessing` without threading the vm through every level.
         .environmentObject(vm)
+        // Keep the opt-in on the outermost chain so sheets attached above
+        // the in-page environment also present as chat-scoped surfaces.
+        .environment(\.chatWallpaperTintEnabled, true)
     }
 }

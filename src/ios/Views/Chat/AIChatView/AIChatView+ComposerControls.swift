@@ -389,7 +389,7 @@ extension AIChatView {
             // composer mirrors it, so clearing here would empty the input
             // box and lose the dictated text on the way back to keyboard.
             voiceVM.reset(clearTranscript: false)
-            withAnimation(.easeInOut(duration: 0.2)) { voiceInputActive = false }
+            withAnimation(NagramMotion.smoothFold) { voiceInputActive = false }
         } else {
             // Mark the composition as voice-assisted (committed to the
             // "voice" input-mode preference only at send time). Switch the
@@ -398,7 +398,7 @@ extension AIChatView {
             // Switching text→voice opens the panel expanded this one time;
             // afterwards it resumes the remembered expand/compact state.
             VoiceModePreference.shared.enteredFromText = true
-            withAnimation(.easeInOut(duration: 0.2)) { voiceInputActive = true }
+            withAnimation(NagramMotion.smoothFold) { voiceInputActive = true }
         }
     }
 

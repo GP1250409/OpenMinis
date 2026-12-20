@@ -119,12 +119,12 @@ enum ShareItemRules {
     enum Finish: Equatable {
         /// Nothing usable was shared: cancel, do not open the app.
         case cancel
-        /// Content was saved: open the app, then complete.
-        case openAppThenComplete
+        /// Content was saved: complete first, then attempt the redirect.
+        case completeThenOpenApp
     }
 
     static func finish(savedItemCount: Int) -> Finish {
-        savedItemCount > 0 ? .openAppThenComplete : .cancel
+        savedItemCount > 0 ? .completeThenOpenApp : .cancel
     }
 }
 // END ShareItemRules

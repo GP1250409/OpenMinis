@@ -140,6 +140,7 @@ struct ThinkingFullSheet: View {
                 }
             }
         }
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         // Chunking is O(n) but a 1M-character thought should not hold the
         // main thread while the sheet animates in.
         .task {
@@ -232,7 +233,7 @@ struct ThinkingFullSheet: View {
         let host = UIHostingController(rootView: ThinkingFullSheet(text: text, onClose: {
             guard let host = hostRef, host.presentingViewController != nil, !host.isBeingDismissed else { return }
             host.presentingViewController?.dismiss(animated: true)
-        }))
+        }).environment(\.chatWallpaperTintEnabled, true))
         hostRef = host
         if let sheet = host.sheetPresentationController {
             sheet.detents = [.large()]

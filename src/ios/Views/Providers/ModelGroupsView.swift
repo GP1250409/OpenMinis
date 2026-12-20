@@ -157,11 +157,13 @@ struct ModelGroupsView: View {
             NavigationStack {
                 UnifiedModelPicker(config: .agentLoopAddModels())
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .sheet(isPresented: $showAddAgentGroups) {
             NavigationStack {
                 AddAgentLoopGroupsSheet()
             }
+            .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
         }
         .nagramSettingsTrailingBar {
             if hasEditableRows {
@@ -195,22 +197,25 @@ struct ModelGroupsView: View {
                     Image(systemName: "plus")
                 }
             } else if liquidGlassEnabled {
-                Button {
-                    var sections = [LiquidGlassMenuSection(items: [
-                        LiquidGlassMenuItem(title: AppLocalized("New Group"), systemImage: "plus") {
-                            showCreateGroup = true
-                            newGroupName = ""
-                        }
-                    ])]
-                    if #available(iOS 17.0, *), iCloudSyncEnabled {
-                        sections.append(LiquidGlassMenuSection(items: [
-                            LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
-                                Task { await forceSyncGroups() }
+                LiquidGlassAnchorMenuButton(
+                    horizontalAnchor: .trailing,
+                    buildSections: {
+                        var sections = [LiquidGlassMenuSection(items: [
+                            LiquidGlassMenuItem(title: AppLocalized("New Group"), systemImage: "plus") {
+                                showCreateGroup = true
+                                newGroupName = ""
                             }
-                        ]))
+                        ])]
+                        if #available(iOS 17.0, *), iCloudSyncEnabled {
+                            sections.append(LiquidGlassMenuSection(items: [
+                                LiquidGlassMenuItem(title: AppLocalized("Force iCloud Sync"), systemImage: "arrow.triangle.2.circlepath.icloud") {
+                                    Task { await forceSyncGroups() }
+                                }
+                            ]))
+                        }
+                        return sections
                     }
-                    LiquidGlassPopoverMenu.present(sections: sections)
-                } label: {
+                ) {
                     Image(systemName: "plus")
                         .font(.system(size: 16, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())

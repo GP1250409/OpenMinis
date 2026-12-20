@@ -5,6 +5,7 @@ import SwiftUI
 /// Sheet bindings are passed in from the parent to avoid hanging .sheet on a Section inside a List.
 struct AgentLoopModelsSection: View {
     @ObservedObject private var store = ProviderConfigStore.shared
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @Binding var showAddModels: Bool
     @Binding var showAddGroups: Bool
 
@@ -40,27 +41,65 @@ struct AgentLoopModelsSection: View {
                 .onDelete(perform: deleteEntries)
             }
 
-            Menu {
-                Button {
-                    showAddModels = true
-                } label: {
-                    Label("Add Models", systemImage: "cpu")
-                }
-                if !availableGroups.isEmpty {
-                    Button {
-                        showAddGroups = true
-                    } label: {
-                        Label("Add Group", systemImage: "square.stack.3d.up")
+            if #available(iOS 26.0, *) {
+                addModelsOrGroupsMenu
+            } else if liquidGlassEnabled {
+                LiquidGlassAnchorMenuButton(
+                    horizontalAnchor: .leading,
+                    buildSections: {
+                        var items: [LiquidGlassMenuItem] = [
+                            LiquidGlassMenuItem(
+                                title: AppLocalized("Add Models"),
+                                systemImage: "cpu"
+                            ) {
+                                showAddModels = true
+                            }
+                        ]
+                        if !availableGroups.isEmpty {
+                            items.append(
+                                LiquidGlassMenuItem(
+                                    title: AppLocalized("Add Group"),
+                                    systemImage: "square.stack.3d.up"
+                                ) {
+                                    showAddGroups = true
+                                }
+                            )
+                        }
+                        return [LiquidGlassMenuSection(items: items)]
                     }
+                ) {
+                    Label("Add Models or Groups", systemImage: "plus.circle")
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                Label("Add Models or Groups", systemImage: "plus.circle")
-                    .font(.subheadline)
+            } else {
+                addModelsOrGroupsMenu
             }
         } header: {
             Text("Models Minis Can Call at Runtime")
         } footer: {
             Text("During a Minis task, the agent calls these models for sub-tasks such as generating an image or summarizing text — work its own model can't do. Also callable from the terminal via minis-model-use. Only these are visible to the agent.")
+        }
+    }
+
+    private var addModelsOrGroupsMenu: some View {
+        Menu {
+            Button {
+                showAddModels = true
+            } label: {
+                Label("Add Models", systemImage: "cpu")
+            }
+            if !availableGroups.isEmpty {
+                Button {
+                    showAddGroups = true
+                } label: {
+                    Label("Add Group", systemImage: "square.stack.3d.up")
+                }
+            }
+        } label: {
+            Label("Add Models or Groups", systemImage: "plus.circle")
+                .font(.subheadline)
         }
     }
 

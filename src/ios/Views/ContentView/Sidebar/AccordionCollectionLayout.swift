@@ -27,8 +27,13 @@ struct AccordionSectionGeometry: Equatable {
         folderID != nil || id == "b:Pinned" || id == "u:unread" || id == "b:Recent"
     }
 
+    func memberSlotHeight(row: Int) -> CGFloat {
+        // Folder cells paint the inter-row strip; loose cells leave it empty.
+        rowHeight + (folderID != nil && row < count - 1 ? rowSpacing : 0)
+    }
+
     func visibleMemberHeight(row: Int, reveal: CGFloat) -> CGFloat {
-        min(rowHeight, max(0, fullHeight * reveal - CGFloat(row) * rowStride))
+        min(memberSlotHeight(row: row), max(0, fullHeight * reveal - CGFloat(row) * rowStride))
     }
 
     func liveCardRect(width: CGFloat, headerY: CGFloat, reveal: CGFloat) -> CGRect {
@@ -60,6 +65,10 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
     /// the Content below expands/collapses from its top anchor.
     var anchoredFoldingLabelSection: Int? = nil
     var anchoredFoldingLabelY: CGFloat = 0
+    /// Top content clearance above section 0 so the first section header aligns
+    /// to the same `~14pt` visual gap below the navigation bar / search pill as
+    /// inter-section boundaries, without changing `adjustedContentInset.top`.
+    var topContentPadding: CGFloat = 0
     private(set) var starts: [CGFloat] = []
     private(set) var ends: [CGFloat] = []
     private(set) var naturalHeight: CGFloat = 0
@@ -68,7 +77,7 @@ final class AccordionCollectionLayout: UICollectionViewLayout {
         super.prepare()
         starts.removeAll(keepingCapacity: true)
         ends.removeAll(keepingCapacity: true)
-        var y: CGFloat = 0
+        var y: CGFloat = max(0, topContentPadding)
         for (i, s) in sections.enumerated() {
             starts.append(y)
             let p = i < reveal.count ? min(1, max(0, reveal[i])) : 1

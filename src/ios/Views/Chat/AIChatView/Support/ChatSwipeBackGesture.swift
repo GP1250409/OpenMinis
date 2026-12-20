@@ -275,9 +275,17 @@ class ChatSwipeBackDriver: UIPercentDrivenInteractiveTransition {
         super.update(percentComplete)
     }
 
+    // Shared by interactive chat pop and Home ↔ Settings. Never fire on cancellation.
+    private let pageFeedback = UIImpactFeedbackGenerator(style: .light)
+    private var didPlayFeedback = false
+
     func settlePage(commit: Bool, velocityX: CGFloat, width: CGFloat, fallbackSpeed: CGFloat,
                     springEnabled: Bool? = nil) {
         guard hasStarted, !isSpringSettling else { return }
+        if commit && !didPlayFeedback {
+            didPlayFeedback = true
+            pageFeedback.impactOccurred()
+        }
         completionCurve = .easeOut
         guard springEnabled ?? !UIAccessibility.isReduceMotionEnabled else {
             completionSpeed = fallbackSpeed
@@ -316,6 +324,8 @@ class ChatSwipeBackDriver: UIPercentDrivenInteractiveTransition {
     var onStarted: (() -> Void)?
 
     override func startInteractiveTransition(_ transitionContext: UIViewControllerContextTransitioning) {
+        didPlayFeedback = false
+        pageFeedback.prepare()
         hasStarted = true
         super.startInteractiveTransition(transitionContext)
         let callback = onStarted

@@ -285,14 +285,46 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     private var pendingForegroundTransition = false
 
     // MARK: - Silent Audio Keep-Alive
-    private var audioEngine: AVAudioEngine?
-    private var silentPlayerNode: AVAudioPlayerNode?
+    /// Lightweight `AVAudioPlayer` looping an in-memory 1-second silent PCM WAV.
+    /// Replaces `AVAudioEngine` + `AVAudioPlayerNode` to avoid instantiating
+    /// `AUMultiChannelMixer` / `libEmbeddedSystemAUs` and `parameterTreeBuilderQueue`
+    /// on background transition (which triggered instant `SIGBUS` during C++
+    /// exception unwinding on iOS 16.6, and previously caused
+    /// `AVAudioEngineConfigurationChange` UAF crashes).
+    private var silentAudioPlayer: AVAudioPlayer?
     private var silentAudioActive = false
-    /// [T-bka-engine-config-uaf] The configuration-change observer of the
-    /// current `audioEngine`, and that engine's generation. See
-    /// `observeConfigurationChanges(of:)`.
-    private var engineConfigObserver: NSObjectProtocol?
-    private var engineGeneration = 0
+
+    /// Prebuilt 1-second 44.1 kHz 16-bit mono PCM WAV buffer of silence (~86 KB).
+    private static let silentWavData: Data = {
+        let sampleRate: UInt32 = 44100
+        let channels: UInt16 = 1
+        let bitsPerSample: UInt16 = 16
+        let byteRate: UInt32 = sampleRate * UInt32(channels) * UInt32(bitsPerSample / 8)
+        let blockAlign: UInt16 = channels * (bitsPerSample / 8)
+        let dataSize: UInt32 = byteRate
+        let chunkSize: UInt32 = 36 + dataSize
+
+        var data = Data(capacity: Int(44 + dataSize))
+        func appendLE<T: FixedWidthInteger>(_ value: T) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        data.append(contentsOf: [0x52, 0x49, 0x46, 0x46]) // "RIFF"
+        appendLE(chunkSize)
+        data.append(contentsOf: [0x57, 0x41, 0x56, 0x45]) // "WAVE"
+        data.append(contentsOf: [0x66, 0x6D, 0x74, 0x20]) // "fmt "
+        appendLE(UInt32(16))                              // PCM fmt chunk size
+        appendLE(UInt16(1))                               // AudioFormat = PCM
+        appendLE(channels)
+        appendLE(sampleRate)
+        appendLE(byteRate)
+        appendLE(blockAlign)
+        appendLE(bitsPerSample)
+        data.append(contentsOf: [0x64, 0x61, 0x74, 0x61]) // "data"
+        appendLE(dataSize)
+        data.append(Data(count: Int(dataSize)))           // 1s of zero PCM samples
+        return data
+    }()
 
     /// [T-bg-keepalive-debounce] Pending debounced stop of silent audio. When
     /// the app receives a transient `foreground` signal (e.g. a call ending →
@@ -343,8 +375,8 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     private(set) var lastAudioInterruption: String = "none"
     private(set) var lastAudioInterruptionAt: Date?
 
-    /// True if the keep-alive engine is genuinely running right now.
-    var silentAudioIsPlaying: Bool { audioEngine?.isRunning ?? false }
+    /// True if the keep-alive silent audio player is genuinely playing right now.
+    var silentAudioIsPlaying: Bool { silentAudioPlayer?.isPlaying ?? false }
     /// True if the shared audio session currently holds an active route.
     var audioSessionIsActive: Bool { silentAudioActive }
     /// True if a debounced stop is queued.
@@ -761,65 +793,16 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
             }
             .store(in: &cancellables)
 
-        // [T-bka-audio-dead-watchdog] AVAudioEngineConfigurationChange is
-        // observed per engine, in observeConfigurationChanges(of:).
+        // Silent audio now uses AVAudioPlayer (AudioQueue) rather than
+        // AVAudioEngine, so there is no AVAudioEngineConfigurationChange
+        // observer to manage; routeChange, interruption, secondary-audio hint,
+        // and the 5s watchdog cover session reclamation cleanly.
     }
 
-    /// [T-bka-audio-dead-watchdog] The engine posts AVAudioEngineConfigurationChange
-    /// when the system changed its I/O under it (a call ending, a route change),
-    /// and it has STOPPED by then. Look a moment later, once the route settled.
-    ///
-    /// [T-bka-engine-config-uaf] Observed per engine, and the notification
-    /// itself is never kept or read. The first version subscribed through
-    /// Combine with `.receive(on: .main)` and matched `note.object ===
-    /// audioEngine`. That crashed 1.16(1)/(3) in the background
-    /// (`-[_NSTimerBlockTarget isRunning]: unrecognized selector`, or
-    /// SIGSEGV in objc_msgSend / objc_retain, at `audioEngine?.isRunning` in
-    /// reviveSilentAudioIfDead and at `note.object` in the sink). The sink
-    /// crash proves the delivered notification's `object` was already freed.
-    /// The likely sequence (inferred, not reproduced): the restart path
-    /// drops the old engine, a notification naming it is posted while it is
-    /// being freed (a retain taken on a deallocating object does not count),
-    /// and the main-queue hop holds that notification past the free. Once the
-    /// new engine is allocated at the same address the identity check passes,
-    /// and the notification's eventual release over-releases the LIVE engine,
-    /// which `audioEngine` then still points at. A device log (2026-10-15 04:18)
-    /// shows exactly that run: reclaim restart, a config change for "the
-    /// current engine" with running=true 26 ms after the new one started,
-    /// then the process gone. Here the block keeps nothing from the
-    /// notification, filters by the engine itself, carries a generation
-    /// number instead of a pointer, and is removed before its engine is
-    /// released (`releaseSilentEngine`).
-    private func observeConfigurationChanges(of engine: AVAudioEngine) {
-        engineGeneration &+= 1
-        let generation = engineGeneration
-        engineConfigObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in
-            DispatchQueue.main.async { self?.engineConfigurationChanged(generation: generation) }
-        }
-    }
-
-    private func engineConfigurationChanged(generation: Int) {
-        guard generation == engineGeneration, let engine = audioEngine else { return }
-        logger.info("[BKA][EngineConfigChange] keep-alive engine reconfigured — running=\(engine.isRunning)")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            self?.reviveSilentAudioIfDead(source: "engineConfigChange")
-        }
-    }
-
-    /// Stop and drop the keep-alive engine. The configuration observer goes
-    /// first, so nothing the engine posts while it is torn down reaches us.
+    /// Stop and drop the keep-alive silent audio player.
     private func releaseSilentEngine() {
-        if let observer = engineConfigObserver {
-            NotificationCenter.default.removeObserver(observer)
-            engineConfigObserver = nil
-        }
-        engineGeneration &+= 1
-        silentPlayerNode?.stop()
-        audioEngine?.stop()
-        silentPlayerNode = nil
-        audioEngine = nil
+        silentAudioPlayer?.stop()
+        silentAudioPlayer = nil
     }
 
     /// [T-bg-keepalive-debounce] Common handler for route-change /
@@ -864,7 +847,7 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         let wantsKeepAlive = isActive && backgroundSpeakEnabled
             && appIsInBackground && silentAudioSuspendCount == 0 && sessionCount > 0
         switch SilentAudioWatchdog.decide(wantsKeepAlive: wantsKeepAlive, markedActive: silentAudioActive,
-                                          engineRunning: audioEngine?.isRunning ?? false) {
+                                          engineRunning: silentAudioPlayer?.isPlaying ?? false) {
         case .none:
             return false
         case .restart:
@@ -1904,40 +1887,28 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         // The silent AVAudioEngine below plays regardless to keep the process alive.
         MainActor.assumeIsolated {
             AudioSessionCoordinator.shared.begin(.backgroundKeepAlive)
+            AudioSessionCoordinator.shared.waitForPendingApplies(timeout: 0.5, caller: "startSilentAudio(\(reason))")
         }
-        logger.info("[BKA][Start] begin(.backgroundKeepAlive) — acquiring engine")
-        silentAudioActivationRetries = 0
-
-        let engine = AVAudioEngine()
-        let player = AVAudioPlayerNode()
-        engine.attach(player)
-
-        // Create a silent audio buffer (1 second of silence, looping)
-        let sampleRate: Double = 44100
-        let frameCount = AVAudioFrameCount(sampleRate) // 1 second
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {
-            logger.error("[BackgroundKeepAlive] Failed to create silent audio buffer")
-            return
-        }
-        buffer.frameLength = frameCount
-        // Buffer is already zero-filled (silent)
-
-        engine.connect(player, to: engine.mainMixerNode, format: format)
-        engine.mainMixerNode.outputVolume = 0.001
+        logger.info("[BKA][Start] begin(.backgroundKeepAlive) — acquiring silent AVAudioPlayer")
 
         do {
-            try engine.start()
-            player.scheduleBuffer(buffer, at: nil, options: .loops)
-            player.play()
-            audioEngine = engine
-            silentPlayerNode = player
-            observeConfigurationChanges(of: engine)
+            let player = try AVAudioPlayer(data: Self.silentWavData, fileTypeHint: AVFileType.wav.rawValue)
+            player.numberOfLoops = -1
+            player.volume = 0.001
+            player.prepareToPlay()
+            guard player.play() else {
+                logger.error("[BKA][Start] AVAudioPlayer.play() returned false — scheduling retry")
+                scheduleSilentAudioActivationRetry()
+                return
+            }
+            silentAudioPlayer = player
             silentAudioActive = true
+            silentAudioActivationRetries = 0
             startAudioUpdateTimer()
-            logger.info("[BKA][Start] engine running — silent audio keep-alive ACTIVE")
+            logger.info("[BKA][Start] silent AVAudioPlayer running — silent audio keep-alive ACTIVE")
         } catch {
-            logger.error("[BKA][Start] engine.start() FAILED: \(error.localizedDescription)")
+            logger.error("[BKA][Start] AVAudioPlayer init FAILED: \(error.localizedDescription)")
+            scheduleSilentAudioActivationRetry()
         }
     }
 

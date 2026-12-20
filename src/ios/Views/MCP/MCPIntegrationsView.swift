@@ -280,6 +280,9 @@ struct MCPToolsSheet: View {
             }
             .task { await refresh() }
         }
+        #if os(iOS)
+        .modifier(LiquidGlassSheetChrome(installsTopFeather: true))
+        #endif
     }
 
     private func refresh() async {

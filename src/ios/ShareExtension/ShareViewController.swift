@@ -1,34 +1,24 @@
 import UIKit
 
-/// The Share Extension's principal view controller.
-///
-/// It has no UI of its own: it reads what was shared, hands it to the app
-/// through the App Group, opens the app and ends the request.
-///
-/// [T-share-one-link] The request is ended exactly once, on every path, and
-/// within a bounded time:
-///   - nothing usable was shared      → cancelRequest, the app is not opened
-///   - content saved                  → open the app, then completeRequest
-///   - a provider never returns       → after `processingLimit` go on with
-///                                      what was loaded, or cancel
-///   - the open never reports back    → complete anyway after `openGrace`
-/// Before, a fast share ended the request twice (once when processing
-/// finished and again from viewDidAppear), and a provider that never returned
-/// left an invisible view over the host app with nothing to end it.
+/// Never ask the host to dismiss during the extension's presentation.
+/// Storage is the handoff; redirect is best effort, not required for delivery.
 class ShareViewController: UIViewController {
-
+    private var started = false
     /// Longest time spent loading the shared items.
     private static let processingLimit: TimeInterval = 8
-    /// Longest wait for the app-open to report back before completing anyway.
-    private static let openGrace: TimeInterval = 1.5
-
     /// Set by `finish`; every later call is ignored.
     private var finished = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
-        NSLog("[ShareExt] viewDidLoad — starting processing")
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !started, !finished else { return }
+        started = true
+        NSLog("[ShareExt] appeared — starting processing")
 
         Task { @MainActor in
             let vm = ShareViewModel()
@@ -44,16 +34,7 @@ class ShareViewController: UIViewController {
             let saved = vm.save()
             NSLog("[ShareExt] save() returned: %@ (%d items)", saved ? "true" : "false", vm.itemCount)
 
-            switch ShareItemRules.finish(savedItemCount: saved ? vm.itemCount : 0) {
-            case .cancel:
-                finish(.cancel)
-            case .openAppThenComplete:
-                // Complete when the open reports back, or after a short grace
-                // period if it never does. `finish` takes the first of the two.
-                openHostApp { [weak self] in self?.finish(.openAppThenComplete) }
-                try? await Task.sleep(nanoseconds: UInt64(Self.openGrace * 1_000_000_000))
-                finish(.openAppThenComplete)
-            }
+            finish(ShareItemRules.finish(savedItemCount: saved ? vm.itemCount : 0))
         }
     }
 
@@ -88,45 +69,43 @@ class ShareViewController: UIViewController {
             extensionContext?.cancelRequest(withError: NSError(
                 domain: "com.minismod.ShareExtension", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "Nothing in this share could be read."]))
-        case .openAppThenComplete:
-            NSLog("[ShareExt] completing request")
-            extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
+        case .completeThenOpenApp:
+            // Resolve before detachment; never retain the extension controller
+            // in the completion. iOS may suspend us as soon as we return.
+            let application = redirectApplication()
+            NSLog("[ShareExt] completing saved request")
+            extensionContext?.completeRequest(returningItems: []) { expired in
+                guard !expired, let application else { return }
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { Self.redirect(application) }
+                } else {
+                    DispatchQueue.main.async { Self.redirect(application) }
+                }
+            }
         }
     }
 
     // MARK: - Redirect to main app
 
-    /// Opens `minismod://share` through the UIApplication found in the responder
-    /// chain. `done` runs on the main thread once the open reported back, or
-    /// at once when it could not be attempted.
-    private func openHostApp(_ done: @escaping () -> Void) {
-        guard let url = URL(string: "minismod://share") else {
-            NSLog("[ShareExt] ERROR: Failed to create minismod://share URL")
-            done()
-            return
-        }
-
-        let selectorOpenURL = sel_registerName("openURL:")
+    private func redirectApplication() -> UIApplication? {
         var responder: UIResponder? = self
-        while responder != nil {
-            if let application = responder as? UIApplication {
-                NSLog("[ShareExt] Found UIApplication in responder chain, opening URL")
-                if #available(iOS 18.0, *) {
-                    application.open(url, options: [:]) { success in
-                        NSLog("[ShareExt] open reported: %@", success ? "true" : "false")
-                        DispatchQueue.main.async { done() }
-                    }
-                } else {
-                    application.perform(selectorOpenURL, with: url)
-                    done()
-                }
-                return
-            }
-            responder = responder?.next
+        while let current = responder {
+            if let application = current as? UIApplication { return application }
+            responder = current.next
         }
-        // The share is saved; the app picks it up the next time it is opened
-        // (ShareCoordinator.checkForPendingShare).
-        NSLog("[ShareExt] WARNING: UIApplication not found in responder chain!")
-        done()
+        NSLog("[ShareExt] no application; pending manual pickup")
+        return nil
+    }
+
+    private static func redirect(_ application: UIApplication) {
+        guard let url = URL(string: "minismod://share") else { return }
+        NSLog("[ShareExt] requesting redirect after completion")
+        if #available(iOS 18.0, *) {
+            application.open(url, options: [:]) { success in
+                NSLog("[ShareExt] open reported: %@", success ? "true" : "false")
+            }
+        } else {
+            application.perform(sel_registerName("openURL:"), with: url)
+        }
     }
 }

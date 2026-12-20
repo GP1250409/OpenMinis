@@ -141,7 +141,7 @@ struct ComposerYieldCollapse: ViewModifier {
             .opacity(collapsed ? 0 : 1)
             .allowsHitTesting(!collapsed)
             .accessibilityHidden(collapsed)
-            .animation(.easeInOut(duration: 0.2), value: collapsed)
+            .animation(NagramMotion.smoothFold, value: collapsed)
     }
 
     /// The part's bounds while collapsed; a rect far beyond them otherwise,

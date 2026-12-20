@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "E51000040"
-               BuildableName = "Minis.app"
+               BuildableName = "MinisMod.app"
                BlueprintName = "Minis"
                ReferencedContainer = "container:Minis.xcodeproj">
             </BuildableReference>
@@ -70,7 +70,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "E51000040"
-            BuildableName = "Minis.app"
+            BuildableName = "MinisMod.app"
             BlueprintName = "Minis"
             ReferencedContainer = "container:Minis.xcodeproj">
          </BuildableReference>
@@ -99,7 +99,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "E51000040"
-            BuildableName = "Minis.app"
+            BuildableName = "MinisMod.app"
             BlueprintName = "Minis"
             ReferencedContainer = "container:Minis.xcodeproj">
          </BuildableReference>

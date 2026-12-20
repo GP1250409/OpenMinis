@@ -775,8 +775,13 @@ class SelfSizingCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         for key in ["nagramSendTransform", "nagramSendOpacity",
-                    "nagramToolFoldTransform", "nagramToolFoldTranslateY", "nagramToolFoldOpacity"] {
+                    "nagramToolFoldTransform", "nagramToolFoldTranslateY", "nagramToolFoldOpacity",
+                    "nagramCardFoldTranslateY", "nagramCardFoldOpacity"] {
             layer.removeAnimation(forKey: key)
+        }
+        if layer.mask?.name == "nagramCardFoldMask" {
+            layer.mask?.removeAllAnimations()
+            layer.mask = nil
         }
         // [T-toolgroup-accordion] A recycled cell must not inherit the previous
         // row's clip window, whether the reuse path or a new configuration
