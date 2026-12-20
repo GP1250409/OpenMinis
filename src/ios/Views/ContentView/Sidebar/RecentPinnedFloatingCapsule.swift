@@ -1276,12 +1276,12 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
                 content
                     .background {
                         if showLegacyGlass {
-                            // Match leading/trailing Home top navigation bar capsules
-                            // (`SidebarSettingsCapsuleButton` / `SidebarToolsMenuButton`):
-                            // identical glass tint, rim, and light-mode shadow policy.
+                            // Match the floating group mini-bar (`AccordionMiniBarSurface`)
+                            // and flanking Home top navigation bar capsules: identical glass
+                            // tint, rim, and ambient float shadow in both light and dark modes.
                             NagramGlassSwiftUIBackdrop(
                                 cornerMode: .capsule,
-                                showsShadow: colorScheme != .light,
+                                showsShadow: true,
                                 usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
                                 refreshRevision: wallpaperRevision
                             )

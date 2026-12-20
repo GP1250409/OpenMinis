@@ -1291,6 +1291,16 @@ def check_wiring_contracts():
          and 'topViewportOffset' not in read('Agent/BrowserUse/BrowserWebView.swift')
          and 'allowsTopBleed' not in read('Agent/BrowserUse/BrowserWebView.swift'),
          'BrowserSheetView keeps WKWebView full-bleed from y=0 behind floating top capsules without top padding strip or folded pageBg veil'),
+        # 70. Home top navigation capsules & Home<->Chat platter transitions enable light-mode ambient float shadows matching AccordionMiniBarSurface.
+        ('suppressesShadowInLightMode: true' not in sidebar_toolbar
+         and sidebar_toolbar.count('suppressesShadowInLightMode: false') == 3
+         and sidebar_toolbar.count('LiquidGlassNavBarPillChrome(shadowPolicy: .standard)') == 2
+         and 'showsShadow: true,' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
+         and 'showsShadow: colorScheme != .light' not in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
+         and 'shadowPolicy: .noneInLightMode' not in sidebar_chrome
+         and 'showsShadow: colorScheme != .light' not in sidebar_chrome
+         and 'suppressesShadowInLightMode: true' not in settings_chrome.split('private func buildHomeSide(', 1)[1].split('private func buildChatSide(', 1)[0],
+         'Home top navigation capsules, Recent/Pinned capsule, active top search controls, and Home platter transitions retain ambient float shadows in light mode matching AccordionMiniBarSurface'),
     ]
 
     for ok, msg in checks:
