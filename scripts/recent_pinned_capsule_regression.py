@@ -96,7 +96,12 @@ check('guard count > 1 else { return }' in capsule and 'let next = ((safeIndex +
 check('case .vertical:' in capsule and 'if abs(dy) >= 24 || (abs(vy) >= 340 && abs(dy) >= 10)' in capsule and 'onMessageStep?(dy < 0 ? 1 : -1)' in capsule, 'swipe up steps next, swipe down previous, same mid-drag threshold')
 check('onBodyLongPress' not in capsule and 'didActivateLongPress' not in capsule and 'impactGenerator' not in capsule and 'pressScale' not in capsule and 'Long-press' not in capsule, 'long-press gesture and squeeze entirely removed')
 check('UISelectionFeedbackGenerator()' in capsule and 'selectionGenerator.prepare()' in capsule and 'selectionGenerator.selectionChanged()' in capsule, 'pre-warmed selection haptics on tap and swipe detents')
-check('onDragOffsetChanged: (CGPoint) -> Void' in capsule and '.offset(x: reduceMotion ? 0 : horizontalDrag, y: reduceMotion ? 0 : verticalDrag)' in capsule, 'both axes rubber-band the capsule offset')
+capsule_body = capsule[capsule.index('    private func capsuleBody('):capsule.index('    private func sessionAvatarTile(')]
+capsule_inner, capsule_shell = capsule_body.split('.modifier(RecentCapsuleGlassSurface(', 1)
+check('onDragOffsetChanged: (CGPoint) -> Void' in capsule
+      and '.offset(x: reduceMotion ? 0 : horizontalDrag, y: reduceMotion ? 0 : verticalDrag)\n                .frame(height: barHeight)\n                .clipped()' in capsule_inner
+      and '.offset(x: reduceMotion ? 0 : horizontalDrag, y: reduceMotion ? 0 : verticalDrag)' not in capsule_shell,
+      'both axes rubber-band only the clipped inner text layer while keeping the capsule shell stationary')
 check('SessionRow(' in capsule, 'existing row reused in sheet')
 check('lockStore.isVisuallyLocked(item.id)' in capsule, 'locked title not leaked')
 check('onDismiss: { finishRecentPinnedListDismissal() }' in content, 'navigation after sheet dismissal')

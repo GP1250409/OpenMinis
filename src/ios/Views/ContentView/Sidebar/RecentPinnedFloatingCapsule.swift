@@ -997,6 +997,9 @@ struct RecentPinnedFloatingCapsule: View {
                     previewSlidingLine(item: item)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .offset(x: reduceMotion ? 0 : horizontalDrag, y: reduceMotion ? 0 : verticalDrag)
+                .frame(height: barHeight)
+                .clipped()
             }
             .id(resolvedTab)
             .transition(reduceMotion ? .opacity : .asymmetric(
@@ -1074,7 +1077,6 @@ struct RecentPinnedFloatingCapsule: View {
             .clipShape(Capsule(style: .continuous))
             .accessibilityHidden(true)
         }
-        .offset(x: reduceMotion ? 0 : horizontalDrag, y: reduceMotion ? 0 : verticalDrag)
         .accessibilityIdentifier("home.nav.recentPinnedCapsule")
     }
 
