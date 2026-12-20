@@ -1285,6 +1285,12 @@ def check_wiring_contracts():
          and 'LiquidGlassSessionDragBridge.shared.isDragging' in accordion
          and 'FolderDropZone(role: .dateHeader(key: Self.dateHeaderDropKey("Recent")))' in native_accordion,
          'In-app Liquid Glass session drag-to-folder bridges long-press rows to FolderDropRouter with offscreen-recycling survival, drag guard deferral, swipe arbitration, and Recent drop target support'),
+        # 69. BrowserSheetView reader mode keeps WKWebView full-bleed behind floating top capsules without a padded top background band or folded gradient veil (matching Nagram).
+        ('topViewportOffset' not in browser_sheet
+         and 'foldedVeilHeight' not in browser_sheet
+         and 'topViewportOffset' not in read('Agent/BrowserUse/BrowserWebView.swift')
+         and 'allowsTopBleed' not in read('Agent/BrowserUse/BrowserWebView.swift'),
+         'BrowserSheetView keeps WKWebView full-bleed from y=0 behind floating top capsules without top padding strip or folded pageBg veil'),
     ]
 
     for ok, msg in checks:
