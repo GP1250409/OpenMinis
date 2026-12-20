@@ -316,6 +316,9 @@ struct BrowserSheetView: View {
 
     private var readerPage: some View {
         let extendsUnderBottom = usesFloatingChrome && !readerBusy
+        let topViewportOffset: CGFloat = (extendsUnderBottom && !isFullscreen)
+            ? (panelLayout?.stickyTopClearance ?? BrowserReaderChrome.compactTopClearance)
+            : 0
         return GeometryReader { safeViewport in
             GeometryReader { pageViewport in
                 if let manager {
@@ -323,6 +326,7 @@ struct BrowserSheetView: View {
                                    readerBottomOverflow: max(0, pageViewport.size.height - safeViewport.size.height),
                                    readerScrollEpoch: readerScrollEpoch,
                                    raisedPanelLayout: panelLayout,
+                                   topViewportOffset: topViewportOffset,
                                    onReaderScroll: observesReaderScroll ? receiveReaderScroll : nil)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .id(ObjectIdentifier(manager.webView))

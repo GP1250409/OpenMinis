@@ -14,6 +14,7 @@ struct BrowserWebView: UIViewRepresentable {
     var readerBottomOverflow: CGFloat = 0
     var readerScrollEpoch = 0
     var raisedPanelLayout: BrowserReaderPanelLayout? = nil
+    var topViewportOffset: CGFloat = 0
     var onReaderScroll: ((BrowserReaderScrollUpdate) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -32,6 +33,9 @@ struct BrowserWebView: UIViewRepresentable {
     }
 
     private func configure(_ slot: WebViewSlotView, coordinator: Coordinator) {
+        let allowsTopBleed = usesReaderPadding && topViewportOffset > 0
+        slot.topViewportOffset = allowsTopBleed ? topViewportOffset : 0
+        slot.syncBackdropColor(enabled: allowsTopBleed)
         slot.onAdopt = { [weak coordinator] view in
             if let coordinator { apply(view, coordinator: coordinator) }
         }
@@ -43,16 +47,27 @@ struct BrowserWebView: UIViewRepresentable {
     private func apply(_ webView: WKWebView, coordinator: Coordinator) {
         let scrollView = webView.scrollView
         if onReaderScroll == nil { coordinator.scrollProbe.stop() }
+        // Keep WKWebView's layout viewport below the floating top capsules so
+        // webpage `position: sticky/fixed; top: 0` headers (e.g. GitHub's issue
+        // Backlog sticky bar) dock cleanly underneath, while unclipping the web
+        // view and its scroll view inside the full-height `WebViewSlotView` so
+        // normal page content flows smoothly behind the floating capsules up to
+        // `y = 0` with no horizontal cut line.
+        let allowsTopBleed = usesReaderPadding && topViewportOffset > 0
+        if webView.clipsToBounds == allowsTopBleed { webView.clipsToBounds = !allowsTopBleed }
+        if scrollView.clipsToBounds == allowsTopBleed { scrollView.clipsToBounds = !allowsTopBleed }
         // Folding, fullscreen and address editing only change overlays, not
         // the scroll range, content offset, or WebKit's viewport.
         coordinator.updatePadding(on: scrollView, enabled: usesReaderPadding, bottomOverflow: readerBottomOverflow,
-                                  raisedPanelLayout: raisedPanelLayout)
+                                  raisedPanelLayout: raisedPanelLayout, topViewportOffset: topViewportOffset)
         if let onReaderScroll {
             coordinator.scrollProbe.attach(to: scrollView, epoch: readerScrollEpoch, report: onReaderScroll)
         }
     }
 
     static func dismantleUIView(_ slot: WebViewSlotView, coordinator: Coordinator) {
+        slot.syncBackdropColor(enabled: false)
+        slot.topViewportOffset = 0
         if slot.webView.superview === slot { reset(slot.webView, coordinator: coordinator) }
         slot.onAdopt = nil
         slot.onRelinquish = nil
@@ -61,6 +76,8 @@ struct BrowserWebView: UIViewRepresentable {
 
     private static func reset(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.scrollProbe.stop()
+        webView.clipsToBounds = true
+        webView.scrollView.clipsToBounds = true
         coordinator.updatePadding(on: webView.scrollView, enabled: false)
     }
 
@@ -70,7 +87,8 @@ struct BrowserWebView: UIViewRepresentable {
         private var original: (content: UIEdgeInsets, indicators: UIEdgeInsets)?
 
         func updatePadding(on scrollView: UIScrollView, enabled: Bool, bottomOverflow: CGFloat = 0,
-                           raisedPanelLayout: BrowserReaderPanelLayout? = nil) {
+                           raisedPanelLayout: BrowserReaderPanelLayout? = nil,
+                           topViewportOffset: CGFloat = 0) {
             if enabled {
                 if original == nil { original = (scrollView.contentInset, scrollView.verticalScrollIndicatorInsets) }
                 guard let original else { return }
@@ -82,11 +100,15 @@ struct BrowserWebView: UIViewRepresentable {
                 if let raisedPanelLayout {
                     let automaticTop = scrollView.adjustedContentInset.top - scrollView.contentInset.top
                     apply(on: scrollView, content: raisedPanelLayout.padded(original.content,
-                          automaticTop: automaticTop, automaticBottom: automaticBottom),
-                          indicators: raisedPanelLayout.padded(original.indicators))
+                          automaticTop: automaticTop, automaticBottom: automaticBottom,
+                          topViewportOffset: topViewportOffset),
+                          indicators: raisedPanelLayout.padded(original.indicators,
+                          topViewportOffset: topViewportOffset))
                 } else {
-                    apply(on: scrollView, content: BrowserReaderChrome.padded(original.content, extraBottom: extraBottom),
-                          indicators: BrowserReaderChrome.padded(original.indicators, extraBottom: extraBottom))
+                    apply(on: scrollView, content: BrowserReaderChrome.padded(original.content, extraBottom: extraBottom,
+                          topViewportOffset: topViewportOffset),
+                          indicators: BrowserReaderChrome.padded(original.indicators, extraBottom: extraBottom,
+                          topViewportOffset: topViewportOffset))
                 }
             } else if let original {
                 self.original = nil
@@ -273,6 +295,10 @@ enum BrowserReaderChrome {
     static let topPadding: CGFloat = 8
     static let bottomPadding: CGFloat = 10
     static let toolbarHeight: CGFloat = 44
+    /// Inner top viewport clearance in native-sheet reader mode so webpage
+    /// `position: sticky/fixed; top: 0` bars dock cleanly below both the
+    /// expanded top controls and the folded domain pill.
+    static var compactTopClearance: CGFloat { topPadding + controlSize + 8 }
 
     static func domainWidth(available: CGFloat, fold: CGFloat, measuredLabel: CGFloat) -> CGFloat {
         let expanded = max(1, available - 2 * (controlSize + 10))
@@ -320,8 +346,9 @@ enum BrowserReaderChrome {
         return search.url
     }
 
-    static func padded(_ original: UIEdgeInsets, extraBottom: CGFloat = 0) -> UIEdgeInsets {
-        UIEdgeInsets(top: original.top + topPadding + controlSize + 8,
+    static func padded(_ original: UIEdgeInsets, extraBottom: CGFloat = 0,
+                       topViewportOffset: CGFloat = 0) -> UIEdgeInsets {
+        UIEdgeInsets(top: original.top + max(0, topPadding + controlSize + 8 - max(0, topViewportOffset)),
                      left: original.left,
                      bottom: original.bottom + bottomPadding + toolbarHeight + 8 + max(0, extraBottom),
                      right: original.right)
@@ -339,6 +366,14 @@ struct BrowserReaderPanelLayout {
     /// it sits compactly near the top bezel (matching Telegram/Nagram).
     let compactTopTuck: CGFloat = 7
     var topRadius: CGFloat { topGap + BrowserReaderChrome.controlSize / 2 }
+    /// Inner top viewport clearance on the raised panel so webpage
+    /// `position: sticky/fixed; top: 0` headers clear both the expanded top
+    /// controls (`topGap + controlSize`) and the folded pill while scrolled
+    /// content bleeds smoothly up behind the floating capsules inside the
+    /// full-height `WebViewSlotView`.
+    var stickyTopClearance: CGFloat {
+        topGap + BrowserReaderChrome.controlSize + 8
+    }
 
     init(safeTop: CGFloat, safeBottom: CGFloat, safeLeft: CGFloat, safeRight: CGFloat,
          displayCornerRadius: CGFloat = 0) {
@@ -371,8 +406,9 @@ struct BrowserReaderPanelLayout {
         }
     }
 
-    func padded(_ original: UIEdgeInsets, automaticTop: CGFloat = 0, automaticBottom: CGFloat = 0) -> UIEdgeInsets {
-        UIEdgeInsets(top: original.top + max(0, topGap + BrowserReaderChrome.controlSize + 8 - max(0, automaticTop)),
+    func padded(_ original: UIEdgeInsets, automaticTop: CGFloat = 0, automaticBottom: CGFloat = 0,
+                topViewportOffset: CGFloat = 0) -> UIEdgeInsets {
+        UIEdgeInsets(top: original.top + max(0, topGap + BrowserReaderChrome.controlSize + 8 - max(0, topViewportOffset) - max(0, automaticTop)),
                      left: original.left,
                      bottom: original.bottom + max(0, bottomGap + BrowserReaderChrome.toolbarHeight + 8 - max(0, automaticBottom)),
                      right: original.right)

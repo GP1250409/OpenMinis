@@ -18,8 +18,9 @@ page_surface = sheet.split('private var readerPage:', 1)[1].split('private var r
 assert sheet.count('BrowserWebView(') == 2 and sheet.count('.id(ObjectIdentifier(manager.webView))') >= 2 and '.id(ObjectIdentifier(manager.webView))' in page_surface
 assert 'readerPage' in page and 'usesFloatingChrome && !readerBusy' in page_surface
 assert 'usesReaderPadding: extendsUnderBottom' in page_surface
-assert 'topViewportOffset' not in page_surface and '.padding(.top,' not in page_surface
-assert 'allowsTopBleed' not in bridge and 'topViewportOffset' not in bridge
+assert 'topViewportOffset: topViewportOffset' in page_surface and '.padding(.top,' not in page_surface
+assert 'webView.clipsToBounds == allowsTopBleed' in bridge and 'scrollView.clipsToBounds == allowsTopBleed' in bridge
+assert 'slot.topViewportOffset = allowsTopBleed ? topViewportOffset : 0' in bridge and 'slot.syncBackdropColor(enabled: allowsTopBleed)' in bridge
 controls_body = sheet.split('private func readerControls(', 1)[1].split('private func readerHeader(', 1)[0]
 assert 'LinearGradient(' not in controls_body and 'foldedVeilHeight' not in controls_body
 assert '.ignoresSafeArea(.container, edges: extendsUnderBottom ? .bottom : [])' in page_surface
@@ -169,9 +170,14 @@ for (width, height, top, bottom, left, right, screenCorner) in [
     expect(padding.top + 4 == original.top + panel.topGap + chromeSize + 8, "top padding compensates once")
     expect(padding.bottom + bottom == original.bottom + panel.bottomGap + barSize + 8, "bottom safe area counts once")
     expect(padding.left == original.left && padding.right == original.right, "page keeps its full width")
-    let zeroAutoPadding = panel.padded(original, automaticTop: 0, automaticBottom: bottom)
-    expect(zeroAutoPadding.top == original.top + panel.topGap + chromeSize + 8,
-           "full-bleed WKWebView keeps full top scroll inset clearance behind floating capsules")
+    let stickyPadding = panel.padded(original, automaticTop: 0, automaticBottom: bottom,
+                                     topViewportOffset: panel.stickyTopClearance)
+    expect(panel.stickyTopClearance + stickyPadding.top == original.top + panel.topGap + chromeSize + 8,
+           "inner slot topViewportOffset plus remaining top inset preserves resting top clearance")
+    expect(panel.stickyTopClearance >= panel.topGap + chromeSize + 8,
+           "webpage sticky headers clear both expanded and folded floating capsules")
+    expect(BrowserReaderChrome.compactTopClearance >= BrowserReaderChrome.topPadding + chromeSize + 8,
+           "native-sheet sticky headers clear the expanded top browser controls")
 }
 let d = BrowserReaderChrome.destination
 expect(d("  ") == nil, "empty does not navigate")

@@ -1544,13 +1544,24 @@ struct LiquidGlassSessionDropTarget: Equatable {
 
 // BEGIN LiquidGlassSessionDragMath
 enum LiquidGlassSessionDragMath {
-    /// Distance in window points the finger must travel after long-press begins
-    /// before transitioning from the context menu into an active session drag.
+    /// Short hold before a draggable session row lifts into drag-ready state.
+    static let liftDuration: TimeInterval = 0.22
+    /// Additional stillness after lift before the context menu opens automatically.
+    static let menuHoldDelayAfterLift: TimeInterval = 0.28
+    /// Movement threshold while lifted (before the menu opens) to commit
+    /// immediately to dragging the session into a folder without flashing the menu.
+    static let preMenuDragThreshold: CGFloat = 6
+    /// Distance in window points the finger must travel after the context menu
+    /// has already opened before dismissing it and transitioning into a drag.
     static let engageThreshold: CGFloat = 14
     /// Height of the top and bottom auto-scroll bands inside the visible scroll viewport.
     static let edgeBandHeight: CGFloat = 76
     /// Maximum auto-scroll speed in points per second.
     static let maxAutoScrollSpeed: CGFloat = 560
+
+    static func shouldPromoteLiftToDrag(from start: CGPoint, to current: CGPoint) -> Bool {
+        hypot(current.x - start.x, current.y - start.y) >= preMenuDragThreshold
+    }
 
     static func shouldEngageDrag(from start: CGPoint, to current: CGPoint) -> Bool {
         hypot(current.x - start.x, current.y - start.y) >= engageThreshold
@@ -1628,7 +1639,8 @@ final class LiquidGlassSessionDragBridge {
         let badgeImageView: UIImageView
         let grabOffset: CGPoint
         let initialCenterOffset: CGPoint
-        let dragStartTime: CFTimeInterval
+        var dragStartTime: CFTimeInterval
+        var isCommittedDrag: Bool
         var lastFingerPoint: CGPoint
         var hoveredTarget: LiquidGlassSessionDropTarget?
         let selectionHaptic = UISelectionFeedbackGenerator()
@@ -1652,6 +1664,7 @@ final class LiquidGlassSessionDragBridge {
             grabOffset: CGPoint,
             initialCenterOffset: CGPoint,
             dragStartTime: CFTimeInterval,
+            isCommittedDrag: Bool,
             fingerPoint: CGPoint
         ) {
             self.payload = payload
@@ -1666,6 +1679,7 @@ final class LiquidGlassSessionDragBridge {
             self.grabOffset = grabOffset
             self.initialCenterOffset = initialCenterOffset
             self.dragStartTime = dragStartTime
+            self.isCommittedDrag = isCommittedDrag
             self.lastFingerPoint = fingerPoint
         }
 
@@ -1692,6 +1706,65 @@ final class LiquidGlassSessionDragBridge {
 
     private init() {}
 
+    /// Lifts the session card in place (without opening the context menu yet)
+    /// so dragging immediately takes priority with zero menu flash.
+    func beginLiftPreview(
+        payload: LiquidGlassLongPressDragPayload,
+        snapshot: UIImage,
+        originRect: CGRect,
+        previewCornerRadius: CGFloat,
+        fingerPoint: CGPoint,
+        window: UIWindow,
+        scrollView: UIScrollView?,
+        sourceView: UIView?
+    ) {
+        startSession(
+            payload: payload,
+            snapshot: snapshot,
+            initialPreviewFrame: originRect,
+            sourceOriginRect: originRect,
+            previewCornerRadius: previewCornerRadius,
+            fingerPoint: fingerPoint,
+            window: window,
+            scrollView: scrollView,
+            sourceView: sourceView,
+            commitImmediately: false
+        )
+    }
+
+    /// Promotes an active lift preview directly into a live session drag once
+    /// the finger moves past `preMenuDragThreshold`.
+    func promoteLiftToDrag(fingerPoint: CGPoint) {
+        guard let session = active else { return }
+        session.lastFingerPoint = fingerPoint
+        if !session.isCommittedDrag {
+            session.isCommittedDrag = true
+            session.dragStartTime = CACurrentMediaTime()
+            startAutoScrollIfNeeded(for: session)
+        }
+        session.cardContainer.center = session.resolvedCardCenter(at: CACurrentMediaTime())
+        updateTarget(at: fingerPoint)
+    }
+
+    /// Dismisses a pending lift preview cleanly (no snap-back) so
+    /// `LiquidGlassPopoverMenu` can take over seamlessly at the same frame.
+    @discardableResult
+    func handoffLiftToMenu() -> CGRect? {
+        guard let session = active else { return nil }
+        active = nil
+        session.autoScrollLink?.invalidate()
+        session.autoScrollLink = nil
+        session.autoScrollProxy = nil
+        if let obs = session.resignObserver {
+            NotificationCenter.default.removeObserver(obs)
+            session.resignObserver = nil
+        }
+        let liveFrame = session.sourceOriginRect
+        session.sourceView?.alpha = 1.0
+        session.overlayView.removeFromSuperview()
+        return liveFrame
+    }
+
     func beginDrag(
         payload: LiquidGlassLongPressDragPayload,
         snapshot: UIImage,
@@ -1702,6 +1775,32 @@ final class LiquidGlassSessionDragBridge {
         window: UIWindow,
         scrollView: UIScrollView?,
         sourceView: UIView?
+    ) {
+        startSession(
+            payload: payload,
+            snapshot: snapshot,
+            initialPreviewFrame: initialPreviewFrame,
+            sourceOriginRect: sourceOriginRect,
+            previewCornerRadius: previewCornerRadius,
+            fingerPoint: fingerPoint,
+            window: window,
+            scrollView: scrollView,
+            sourceView: sourceView,
+            commitImmediately: true
+        )
+    }
+
+    private func startSession(
+        payload: LiquidGlassLongPressDragPayload,
+        snapshot: UIImage,
+        initialPreviewFrame: CGRect,
+        sourceOriginRect: CGRect,
+        previewCornerRadius: CGFloat,
+        fingerPoint: CGPoint,
+        window: UIWindow,
+        scrollView: UIScrollView?,
+        sourceView: UIView?,
+        commitImmediately: Bool
     ) {
         if active != nil {
             endDrag(commit: false)
@@ -1787,6 +1886,7 @@ final class LiquidGlassSessionDragBridge {
             grabOffset: grabOffset,
             initialCenterOffset: initialCenterOffset,
             dragStartTime: CACurrentMediaTime(),
+            isCommittedDrag: commitImmediately,
             fingerPoint: fingerPoint
         )
         session.selectionHaptic.prepare()
@@ -1812,20 +1912,24 @@ final class LiquidGlassSessionDragBridge {
             initialSpringVelocity: 0,
             options: [.beginFromCurrentState, .allowUserInteraction]
         ) {
-            card.transform = reduceMotion ? .identity : CGAffineTransform(scaleX: 1.02, y: 1.02)
-            card.alpha = 0.95
+            card.transform = reduceMotion ? .identity : CGAffineTransform(scaleX: 1.025, y: 1.025)
+            card.alpha = commitImmediately ? 0.95 : 1.0
         }
 
-        if scrollView != nil {
-            let proxy = DisplayLinkProxy(owner: self)
-            let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-            link.add(to: .main, forMode: .common)
-            session.autoScrollProxy = proxy
-            session.autoScrollLink = link
+        if commitImmediately {
+            startAutoScrollIfNeeded(for: session)
+            updateTarget(at: fingerPoint)
         }
+    }
 
-        updateTarget(at: fingerPoint)
+    private func startAutoScrollIfNeeded(for session: ActiveDragSession) {
+        guard session.autoScrollLink == nil, session.scrollView != nil else { return }
+        let proxy = DisplayLinkProxy(owner: self)
+        let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        session.autoScrollProxy = proxy
+        session.autoScrollLink = link
     }
 
     func updateDrag(fingerPoint: CGPoint) {
@@ -2028,11 +2132,23 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
         weak var gestureTargetView: UIView?
         var recognizer: UILongPressGestureRecognizer?
 
+        enum PressPhase {
+            case idle
+            case liftedPendingDecision
+            case dragging
+            case menuPresented
+        }
+
         private var pressStartInWindow: CGPoint = .zero
         private var lastSnapshot: UIImage?
         private var lastPreviewRect: CGRect = .zero
         private weak var lastWindow: UIWindow?
-        private(set) var didEngageDrag = false
+        private var menuHoldWork: DispatchWorkItem?
+        private(set) var phase: PressPhase = .idle
+
+        var isTrackingActivePress: Bool {
+            phase == .liftedPendingDecision || phase == .dragging
+        }
 
         init(
             previewInsets: UIEdgeInsets,
@@ -2086,15 +2202,21 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
         }
 
         func attach(to probe: UIView) {
-            guard !didEngageDrag else { return }
+            guard !isTrackingActivePress else { return }
             probeView = probe
             guard let host = findHostingControllerView(from: probe) else { return }
             let targetView: UIView = (dragPayload != nil ? enclosingScrollView(from: probe) : nil) ?? host
-            if attachedHostView === host, gestureTargetView === targetView, recognizer != nil { return }
+            let desiredDuration = dragPayload != nil ? LiquidGlassSessionDragMath.liftDuration : 0.36
+            if attachedHostView === host, gestureTargetView === targetView, let gr = recognizer {
+                if abs(gr.minimumPressDuration - desiredDuration) > 0.01 {
+                    gr.minimumPressDuration = desiredDuration
+                }
+                return
+            }
             detach()
 
             let gr = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-            gr.minimumPressDuration = 0.36
+            gr.minimumPressDuration = desiredDuration
             gr.allowableMovement = 10
             gr.cancelsTouchesInView = false
             gr.delaysTouchesBegan = false
@@ -2107,7 +2229,9 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
         }
 
         func detach() {
-            if didEngageDrag, let gr = recognizer {
+            menuHoldWork?.cancel()
+            menuHoldWork = nil
+            if isTrackingActivePress, let gr = recognizer {
                 LiquidGlassSessionDragBridge.shared.adoptOrphanedGesture(
                     recognizer: gr,
                     coordinator: self,
@@ -2157,7 +2281,9 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
         @objc private func handleLongPress(_ gr: UILongPressGestureRecognizer) {
             switch gr.state {
             case .began:
-                didEngageDrag = false
+                menuHoldWork?.cancel()
+                menuHoldWork = nil
+                phase = .idle
                 if let host = attachedHostView {
                     cancelCompetingGestures(in: host, except: gr, includePan: dragPayload != nil)
                 }
@@ -2191,18 +2317,62 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
                 lastSnapshot = snapshot
                 lastPreviewRect = rect ?? .zero
                 lastWindow = win
-                onLongPress(rect, snapshot, win)
+
+                if let payload = dragPayload, let win, let snapshot, let rect, !rect.isEmpty {
+                    // Drag-priority lift: lift the card right away with zero menu
+                    // flash; moving >= 6pt commits directly to drag, while holding
+                    // still (or releasing without moving) opens the glass menu.
+                    phase = .liftedPendingDecision
+                    LiquidGlassSessionDragBridge.shared.beginLiftPreview(
+                        payload: payload,
+                        snapshot: snapshot,
+                        originRect: rect,
+                        previewCornerRadius: previewCornerRadius,
+                        fingerPoint: pressStartInWindow,
+                        window: win,
+                        scrollView: enclosingScrollView(from: probeView),
+                        sourceView: attachedHostView
+                    )
+                    let work = DispatchWorkItem { [weak self] in
+                        MainActor.assumeIsolated {
+                            guard let self, self.phase == .liftedPendingDecision else { return }
+                            self.phase = .menuPresented
+                            self.menuHoldWork = nil
+                            let liveRect = LiquidGlassSessionDragBridge.shared.handoffLiftToMenu() ?? self.lastPreviewRect
+                            self.onLongPress(liveRect, self.lastSnapshot, self.lastWindow)
+                        }
+                    }
+                    menuHoldWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + LiquidGlassSessionDragMath.menuHoldDelayAfterLift, execute: work)
+                } else {
+                    phase = .menuPresented
+                    onLongPress(rect, snapshot, win)
+                }
 
             case .changed:
                 guard let payload = dragPayload, let win = lastWindow ?? probeView?.window else { return }
                 let pt = gr.location(in: win)
-                if !didEngageDrag {
+                switch phase {
+                case .liftedPendingDecision:
+                    guard LiquidGlassSessionDragMath.shouldPromoteLiftToDrag(from: pressStartInWindow, to: pt) else {
+                        return
+                    }
+                    menuHoldWork?.cancel()
+                    menuHoldWork = nil
+                    phase = .dragging
+                    cancelScrollAndCellPans(except: gr)
+                    LiquidGlassSessionDragBridge.shared.promoteLiftToDrag(fingerPoint: pt)
+
+                case .dragging:
+                    LiquidGlassSessionDragBridge.shared.updateDrag(fingerPoint: pt)
+
+                case .menuPresented:
                     guard LiquidGlassSessionDragMath.shouldEngageDrag(from: pressStartInWindow, to: pt),
                           let snapshot = lastSnapshot,
                           !lastPreviewRect.isEmpty else {
                         return
                     }
-                    didEngageDrag = true
+                    phase = .dragging
                     cancelScrollAndCellPans(except: gr)
                     let livePreviewFrame = LiquidGlassPopoverMenu.dismissForDrag() ?? lastPreviewRect
                     LiquidGlassSessionDragBridge.shared.beginDrag(
@@ -2216,23 +2386,35 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
                         scrollView: enclosingScrollView(from: probeView),
                         sourceView: attachedHostView
                     )
-                } else {
-                    LiquidGlassSessionDragBridge.shared.updateDrag(fingerPoint: pt)
+
+                case .idle:
+                    break
                 }
 
             case .ended:
-                if didEngageDrag {
-                    didEngageDrag = false
+                menuHoldWork?.cancel()
+                menuHoldWork = nil
+                switch phase {
+                case .liftedPendingDecision:
+                    phase = .idle
+                    let liveRect = LiquidGlassSessionDragBridge.shared.handoffLiftToMenu() ?? lastPreviewRect
+                    onLongPress(liveRect, lastSnapshot, lastWindow)
+                case .dragging:
+                    phase = .idle
                     LiquidGlassSessionDragBridge.shared.endDrag(commit: true)
+                case .menuPresented, .idle:
+                    phase = .idle
                 }
                 lastSnapshot = nil
                 lastWindow = nil
 
             case .cancelled, .failed:
-                if didEngageDrag {
-                    didEngageDrag = false
+                menuHoldWork?.cancel()
+                menuHoldWork = nil
+                if isTrackingActivePress {
                     LiquidGlassSessionDragBridge.shared.endDrag(commit: false)
                 }
+                phase = .idle
                 lastSnapshot = nil
                 lastWindow = nil
 
@@ -2277,7 +2459,7 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            if didEngageDrag { return false }
+            if isTrackingActivePress { return false }
             return true
         }
     }
@@ -2320,7 +2502,7 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
-        guard !context.coordinator.didEngageDrag else { return }
+        guard !context.coordinator.isTrackingActivePress else { return }
         context.coordinator.previewInsets = previewInsets
         context.coordinator.previewCornerRadius = previewCornerRadius
         context.coordinator.dragPayload = dragPayload
