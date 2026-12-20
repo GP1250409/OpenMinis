@@ -144,25 +144,109 @@ final class FolderDropRouter: NSObject, UIDropInteractionDelegate {
 
     // MARK: resolution
 
-    /// The target under `point` (window coordinates), or nil.
-    func target(at point: CGPoint, in window: UIWindow) -> Target? {
+    private static func isEffectivelyVisible(_ view: UIView, in window: UIWindow) -> Bool {
+        var cur: UIView? = view
+        while let v = cur {
+            if v.isHidden || v.alpha < 0.01 { return false }
+            if v === window { return true }
+            cur = v.superview
+        }
+        return false
+    }
+
+    private static func clippedToScrollViewport(_ rect: CGRect, from view: UIView, in window: UIWindow) -> CGRect? {
+        guard !rect.isNull && rect.width > 1 && rect.height > 1 else { return nil }
+        var cur = view.superview
+        while let v = cur, v !== window {
+            if let scroll = v as? UIScrollView {
+                var clip = scroll.convert(scroll.bounds, to: window)
+                let topChrome = max(0, min(scroll.verticalScrollIndicatorInsets.top, clip.height))
+                clip.origin.y += topChrome
+                clip.size.height = max(0, clip.size.height - topChrome)
+                let clipped = rect.intersection(clip)
+                guard !clipped.isNull && clipped.width > 1 && clipped.height > 4 else { return nil }
+                return clipped
+            }
+            cur = v.superview
+        }
+        return rect
+    }
+
+    private func visibleTargetAreas(in window: UIWindow, excludingFolderId: String? = nil, filterBySourceFolder: Bool = false) -> [(target: Target, rects: [CGRect])] {
         var rects: [String: (target: Target, rects: [CGRect])] = [:]
         for view in zones.allObjects where view.window === window && !view.isHidden {
+            guard Self.isEffectivelyVisible(view, in: window) else { continue }
             let frame = view.convert(view.bounds, to: window)
             switch view.role {
             case .folder(let id, let inset):
-                rects[id, default: (Target(key: id, folderId: id), [])].rects.append(frame.inset(by: inset))
+                if filterBySourceFolder && excludingFolderId == id { continue }
+                guard let visible = Self.clippedToScrollViewport(frame.inset(by: inset), from: view, in: window) else { continue }
+                rects[id, default: (Target(key: id, folderId: id), [])].rects.append(visible)
             case .member(let id):
+                if filterBySourceFolder && excludingFolderId == id { continue }
                 // FolderMemberRowBackground: the card runs 6pt in from the row's sides.
-                rects[id, default: (Target(key: id, folderId: id), [])].rects
-                    .append(frame.inset(by: UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)))
+                let memberRect = frame.inset(by: UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6))
+                guard let visible = Self.clippedToScrollViewport(memberRect, from: view, in: window) else { continue }
+                rects[id, default: (Target(key: id, folderId: id), [])].rects.append(visible)
             case .dateHeader(let key):
-                rects[key, default: (Target(key: key, folderId: nil), [])].rects.append(frame)
+                if filterBySourceFolder && excludingFolderId == nil { continue }
+                guard let visible = Self.clippedToScrollViewport(frame, from: view, in: window) else { continue }
+                rects[key, default: (Target(key: key, folderId: nil), [])].rects.append(visible)
             case .catcher:
                 continue
             }
         }
-        return Self.nearest(to: point, among: rects.values.map { ($0.target, $0.rects) })
+        return Array(rects.values)
+    }
+
+    /// The target under `point` (window coordinates), or nil.
+    func target(at point: CGPoint, in window: UIWindow) -> Target? {
+        let areas = visibleTargetAreas(in: window)
+        return Self.nearest(to: point, among: areas.map { ($0.target, $0.rects) })
+    }
+
+    /// Target resolution for the in-app Liquid Glass session drag bridge:
+    /// excludes no-op destinations (a session's own folder, or date headers
+    /// when dragging an already-ungrouped session) before choosing the nearest
+    /// target, and returns the union rect so the card flies cleanly into place.
+    func resolveInAppSessionTarget(
+        at point: CGPoint,
+        in window: UIWindow,
+        sourceFolderId: String?
+    ) -> LiquidGlassSessionDropTarget? {
+        let areas = visibleTargetAreas(in: window, excludingFolderId: sourceFolderId, filterBySourceFolder: true)
+        guard let target = Self.nearest(to: point, among: areas.map { ($0.target, $0.rects) }),
+              let matched = areas.first(where: { $0.target == target }),
+              let first = matched.rects.first else {
+            return nil
+        }
+        let union = matched.rects.dropFirst().reduce(first) { $0.union($1) }
+        return LiquidGlassSessionDropTarget(key: target.key, folderId: target.folderId, frameInWindow: union)
+    }
+
+    /// Connects the iOS 16–25 Liquid Glass long-press drag bridge to this
+    /// router so both system `UIDropInteraction` and in-app drags share one
+    /// target resolver, highlight state, and drop handler.
+    @MainActor
+    func bindInAppSessionDrag() {
+        let bridge = LiquidGlassSessionDragBridge.shared
+        bridge.resolveTarget = { [weak self] point, window, sourceFolderId in
+            self?.resolveInAppSessionTarget(at: point, in: window, sourceFolderId: sourceFolderId)
+        }
+        bridge.onHoverChanged = { [weak self] key in
+            guard let self else { return }
+            if let key {
+                self.hovered = Target(key: key, folderId: key.hasPrefix("date-header:") ? nil : key)
+                logger.info("[FolderDrop] in-app enter \(key)")
+            } else {
+                self.hovered = nil
+            }
+            self.onHover(key)
+        }
+        bridge.onPerformDrop = { [weak self] sessionId, targetFolderId in
+            logger.info("[FolderDrop] in-app session drop target=\(targetFolderId ?? "<date-header>") sid=\(sessionId.prefix(8))")
+            self?.onSessions(targetFolderId, [sessionId])
+        }
     }
 
     // BEGIN FolderDropNearest (FolderDropHitAreaTests compiles this block)

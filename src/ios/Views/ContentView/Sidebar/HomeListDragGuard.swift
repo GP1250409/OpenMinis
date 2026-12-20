@@ -43,8 +43,12 @@ enum HomeListDragGuard {
     private static var deferredSince: Date?
     private static var pollScheduled = false
 
-    /// True while any collection view in the app has a drag or drop session.
+    /// True while any collection view in the app has a drag or drop session,
+    /// or while the Liquid Glass in-app session drag overlay is active.
     static func isDragInFlight() -> Bool {
+        if LiquidGlassSessionDragBridge.shared.isDragging {
+            return true
+        }
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene else { continue }
             for window in windowScene.windows where Self.hasActiveDragOrDrop(in: window) {

@@ -74,10 +74,30 @@ extension ContentView {
                     if group.isUnreadSection && UnreadPartition.mode == .recent {
                         RecentSectionHeaderRow(label: "Recent", unreadCount: group.unreadTotal,
                                                markAllRead: { markAllSessionsRead() })
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(dropTargetFolderId == Self.dateHeaderDropKey("Recent") ? Color(NagramOpticsThemeBridge.controlTintColor()).opacity(0.18) : Color.clear)
+                            )
+                            .background {
+                                FolderDropZone(role: .dateHeader(key: Self.dateHeaderDropKey("Recent")))
+                                    .padding(FolderDropZone.headerBleed)
+                            }
                     } else if group.isUnreadSection {
                         unreadHeaderRow(group)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(dropTargetFolderId == Self.dateHeaderDropKey("Recent") ? Color(NagramOpticsThemeBridge.controlTintColor()).opacity(0.18) : Color.clear)
+                            )
+                            .background {
+                                FolderDropZone(role: .dateHeader(key: Self.dateHeaderDropKey("Recent")))
+                                    .padding(FolderDropZone.headerBleed)
+                            }
                     } else if group.folderId != nil {
                         Text("Groups").font(.subheadline.weight(.semibold)).foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background { FolderDropZone(role: .catcher).padding(FolderDropZone.headerBleed) }
                     } else {
                         sectionHeader(index: index, group: group)
                     }
