@@ -139,6 +139,22 @@ enum NagramGroupedListMetrics {
         if abs(existingRadius - targetRadius) <= 0.5 { return false }
         return true
     }
+
+    /// Returns `true` when `section` is within `currentCounts` and either did not
+    /// exist in `previousCounts` or changed its item count. Returns `false` for
+    /// negative or out-of-bounds sections (e.g. departing cells still present in
+    /// `visibleCells` while a dynamic `.insetGrouped` `List` such as
+    /// `AddProviderView` shrinks its section count).
+    static func shouldRestyleVisibleCellSection(
+        _ section: Int,
+        previousCounts: [Int],
+        currentCounts: [Int]
+    ) -> Bool {
+        guard section >= 0, section < currentCounts.count else {
+            return false
+        }
+        return section >= previousCounts.count || previousCounts[section] != currentCounts[section]
+    }
 }
 // END NagramGroupedListMetrics
 
@@ -678,11 +694,12 @@ enum NagramGroupedListStyler {
         }
 
         // When an insetGrouped section expands or collapses dynamically (e.g.
-        // UnifiedModelPicker, AppearanceSettingsView preview), surviving rows
-        // (first/last) may not receive a separate layoutSubviews pass immediately.
-        // Detect per-section item-count changes and re-apply corners on visible cells
-        // in those sections on the same layout pass.
-        let sectionCount = collectionView.numberOfSections
+        // UnifiedModelPicker, AppearanceSettingsView preview, AddProviderView steps),
+        // surviving rows (first/last) may not receive a separate layoutSubviews pass
+        // immediately. Detect per-section item-count changes and re-apply corners on
+        // visible cells in those sections on the same layout pass, skipping departing
+        // cells whose old section index is out of bounds of `currentCounts`.
+        let sectionCount = max(0, collectionView.numberOfSections)
         var currentCounts: [Int] = []
         currentCounts.reserveCapacity(sectionCount)
         for s in 0..<sectionCount {
@@ -695,7 +712,11 @@ enum NagramGroupedListStyler {
                 for cell in collectionView.visibleCells {
                     guard let listCell = cell as? UICollectionViewListCell,
                           let ip = collectionView.indexPath(for: listCell) else { continue }
-                    let changed = ip.section >= prev.count || prev[ip.section] != currentCounts[ip.section]
+                    let changed = NagramGroupedListMetrics.shouldRestyleVisibleCellSection(
+                        ip.section,
+                        previousCounts: prev,
+                        currentCounts: currentCounts
+                    )
                     if changed, isDataRowListCell(listCell, in: collectionView), isInsetGroupedCell(listCell, in: collectionView),
                        let spec = resolveCornerSpec(for: listCell, in: collectionView) {
                         let customView = listCell.backgroundConfiguration?.customView

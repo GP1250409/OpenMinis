@@ -23,6 +23,48 @@ private struct GroupedListCornerFixtureView: View {
     }
 }
 
+private final class DynamicSectionShrinkModel: ObservableObject {
+    @Published var collapsedToSingleSection: Bool = false
+}
+
+private struct DynamicSectionShrinkFixtureView: View {
+    @ObservedObject var model: DynamicSectionShrinkModel
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !model.collapsedToSingleSection {
+                    Section("Primary") {
+                        Text("OpenAI")
+                        Text("Anthropic")
+                    }
+                    Section("Cloud Templates") {
+                        Text("OpenRouter")
+                        Text("DeepSeek")
+                    }
+                    Section("Regional") {
+                        Text("Kimi")
+                    }
+                    Section("Voice") {
+                        Text("Doubao")
+                    }
+                    Section("Import") {
+                        Text("Import JSON")
+                    }
+                } else {
+                    Section("Credential") {
+                        Text("API Key")
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Add Provider")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .modifier(NagramGroupedListEnvironmentModifier())
+    }
+}
+
 extension AccordionTestApp {
     private func findGroupedCollectionView(in root: UIView) -> UICollectionView? {
         if let cv = root as? UICollectionView,
@@ -279,6 +321,40 @@ extension AccordionTestApp {
         check((homeGlassPx.2 - homeGlassPx.0) <= 10,
               "non-chat NagramGlassUIView stays near-neutral white even over lavender backdrop (\(homeGlassPx))")
         NagramOpticsThemeBridge.activeWallpaperTintColor = prevWpTint
+
+        // Regression: dynamic section-count shrinkage inside a single `.insetGrouped` List
+        // (matching AddProviderView switching from multi-section type picker to 1-section credential step)
+        // must never trap on stale departing `visibleCells` sections and must keep surviving corners styled.
+        let shrinkModel = DynamicSectionShrinkModel()
+        let shrinkHost = UIHostingController(rootView: DynamicSectionShrinkFixtureView(model: shrinkModel))
+        shrinkHost.overrideUserInterfaceStyle = .dark
+        window!.rootViewController = shrinkHost
+        shrinkHost.view.layoutIfNeeded()
+        pump(0.45)
+        if let shrinkCV = findGroupedCollectionView(in: shrinkHost.view) {
+            shrinkCV.layoutIfNeeded()
+            check(shrinkCV.numberOfSections == 5,
+                  "AddProvider-style fixture starts with 5 grouped sections before step transition")
+            shrinkModel.collapsedToSingleSection = true
+            shrinkHost.view.layoutIfNeeded()
+            shrinkCV.layoutIfNeeded()
+            pump(0.45)
+            check(shrinkCV.numberOfSections == 1,
+                  "AddProvider-style fixture shrinks from 5 sections to 1 without crashing NagramGroupedListStyler")
+            if let survivingCell = shrinkCV.cellForItem(at: IndexPath(item: 0, section: 0)) as? UICollectionViewListCell,
+               let survivingBg = findSystemBgView(in: survivingCell) {
+                check(abs(survivingBg.layer.cornerRadius - 20.0) < 0.5 && survivingBg.layer.maskedCorners == allFour,
+                      "surviving single-row cell after section shrink retains 20pt all-four corners")
+            }
+            shrinkModel.collapsedToSingleSection = false
+            shrinkHost.view.layoutIfNeeded()
+            shrinkCV.layoutIfNeeded()
+            pump(0.35)
+            check(shrinkCV.numberOfSections == 5,
+                  "AddProvider-style fixture expands back from 1 section to 5 cleanly")
+        } else {
+            check(false, "DynamicSectionShrinkFixtureView hosts a real UICollectionViewCompositionalLayout")
+        }
 
         print("GROUPED_LIST_CORNER_UIKIT_PASS radius=20"); fflush(stdout)
         settingsBackCapsuleTest()

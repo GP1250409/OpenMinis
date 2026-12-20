@@ -1306,6 +1306,13 @@ def check_wiring_contracts():
          and 'showsShadow: colorScheme != .light' not in sidebar_chrome
          and 'suppressesShadowInLightMode: true' not in settings_chrome.split('private func buildHomeSide(', 1)[1].split('private func buildChatSide(', 1)[0],
          'Home top navigation capsules, Recent/Pinned capsule, active top search controls, and Home platter transitions retain ambient float shadows in light mode matching AccordionMiniBarSurface'),
+        # 71. Dynamic insetGrouped section shrinkage (e.g. AddProviderView step transitions) bounds-checks currentCounts before indexing.
+        ('static func shouldRestyleVisibleCellSection(' in grouped_list
+         and 'guard section >= 0, section < currentCounts.count else {' in grouped_list
+         and 'NagramGroupedListMetrics.shouldRestyleVisibleCellSection(' in grouped_list
+         and 'ip.section >= prev.count || prev[ip.section] != currentCounts[ip.section]' not in grouped_list
+         and 'DynamicSectionShrinkFixtureView' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
+         'NagramGroupedListStyler guards currentCounts upper bound when dynamic insetGrouped Lists shrink sections (preventing AddProviderView crash), covered by GroupedListCornerTests'),
     ]
 
     for ok, msg in checks:
@@ -1648,6 +1655,24 @@ for customR in [3.0, 5.0, 6.0, 14.0, 16.0, 18.0, 22.0, 25.0, 26.0, 30.0] {{
     check(!NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(customR, wasAppliedByStyler: true),
           "styler-applied radius \\(customR)pt can be dynamically updated on row changes")
 }}
+
+// Dynamic section-count snapshot comparison (AddProviderView step shrinkage safety)
+let prevSections = [3, 5, 4, 2, 1]
+let shrunkSections = [2]
+check(NagramGroupedListMetrics.shouldRestyleVisibleCellSection(0, previousCounts: prevSections, currentCounts: shrunkSections),
+      "surviving section 0 with changed item count restyles cleanly")
+for staleSection in [1, 2, 3, 4, 9] {{
+    check(!NagramGroupedListMetrics.shouldRestyleVisibleCellSection(staleSection, previousCounts: prevSections, currentCounts: shrunkSections),
+          "departing cell in shrunk section \\(staleSection) is skipped instead of trapping out-of-bounds")
+}}
+check(!NagramGroupedListMetrics.shouldRestyleVisibleCellSection(-1, previousCounts: prevSections, currentCounts: shrunkSections),
+      "negative section index is safely ignored")
+check(!NagramGroupedListMetrics.shouldRestyleVisibleCellSection(0, previousCounts: prevSections, currentCounts: []),
+      "empty currentCounts safely ignores visible cells")
+check(NagramGroupedListMetrics.shouldRestyleVisibleCellSection(1, previousCounts: [2], currentCounts: [2, 3]),
+      "newly appended section triggers restyle")
+check(!NagramGroupedListMetrics.shouldRestyleVisibleCellSection(1, previousCounts: [3, 2], currentCounts: [1, 2]),
+      "unchanged surviving section skips redundant restyle")
 
 // 6. LiquidGlassSessionDragMath — drag-priority lift threshold, post-menu threshold, quadratic edge auto-scroll, and grab offset clamp
 check(LiquidGlassSessionDragMath.liftDuration < 0.30 && LiquidGlassSessionDragMath.menuHoldDelayAfterLift >= 0.25,
