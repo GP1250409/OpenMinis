@@ -206,6 +206,16 @@ enum LiquidGlassPopoverMenu {
         }
     }
 
+    /// Dismisses the active long-press context menu immediately for an in-flight
+    /// session drag, returning the lifted preview card's current window frame so
+    /// the drag overlay takes over seamlessly without a snap-back jump.
+    @discardableResult
+    static func dismissForDrag() -> CGRect? {
+        guard let overlay = activeOverlay else { return nil }
+        activeOverlay = nil
+        return overlay.animateOutForDrag()
+    }
+
     private static func resolveActiveWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
@@ -735,6 +745,42 @@ private final class NagramContextMenuOverlayView: UIView {
             completion?()
         }
         animator.startAnimation()
+    }
+
+    /// Hands off the lifted preview card to an active session drag: hides our
+    /// own preview immediately and fades only the menu/scrim away.
+    func animateOutForDrag() -> CGRect? {
+        let liveFrame: CGRect? = {
+            if let pc = previewContainer {
+                if let pres = pc.layer.presentation(), !pres.frame.isEmpty {
+                    return pres.frame
+                }
+                if !pc.frame.isEmpty {
+                    return pc.frame
+                }
+            }
+            if !settledPreviewFrame.isEmpty { return settledPreviewFrame }
+            return initialAnchorRect
+        }()
+        guard !isDismissing else { return liveFrame }
+        isDismissing = true
+        isUserInteractionEnabled = false
+        stopLiveTracking()
+        previewContainer?.isHidden = true
+
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let animator = UIViewPropertyAnimator(duration: reduceMotion ? 0.08 : 0.13, curve: .easeOut) {
+            self.dimScrimView.alpha = 0.0
+            self.blurScrimView?.effect = nil
+            self.menuShadowHost.alpha = 0.0
+            self.menuShadowHost.transform = reduceMotion ? .identity : CGAffineTransform(scaleX: 0.92, y: 0.92)
+        }
+        animator.addCompletion { _ in
+            self.removeFromSuperview()
+            self.onRemoved?()
+        }
+        animator.startAnimation()
+        return liveFrame
     }
 
     private func setAnchorPoint(_ point: CGPoint, for view: UIView) {
@@ -1483,22 +1529,636 @@ final class LiquidGlassNavBarAppearanceManager {
     }
 }
 
+// MARK: - In-App Session Drag Coordinator (iOS 16–25 Liquid Glass)
+
+struct LiquidGlassLongPressDragPayload: Equatable {
+    let sessionId: String
+    let sourceFolderId: String?
+}
+
+struct LiquidGlassSessionDropTarget: Equatable {
+    let key: String
+    let folderId: String?
+    let frameInWindow: CGRect
+}
+
+// BEGIN LiquidGlassSessionDragMath
+enum LiquidGlassSessionDragMath {
+    /// Short hold before a draggable session row lifts into drag-ready state.
+    static let liftDuration: TimeInterval = 0.22
+    /// Additional stillness after lift before the context menu opens automatically.
+    static let menuHoldDelayAfterLift: TimeInterval = 0.28
+    /// Movement threshold while lifted (before the menu opens) to commit
+    /// immediately to dragging the session into a folder without flashing the menu.
+    static let preMenuDragThreshold: CGFloat = 6
+    /// Distance in window points the finger must travel after the context menu
+    /// has already opened before dismissing it and transitioning into a drag.
+    static let engageThreshold: CGFloat = 14
+    /// Height of the top and bottom auto-scroll bands inside the visible scroll viewport.
+    static let edgeBandHeight: CGFloat = 76
+    /// Maximum auto-scroll speed in points per second.
+    static let maxAutoScrollSpeed: CGFloat = 560
+
+    static func shouldPromoteLiftToDrag(from start: CGPoint, to current: CGPoint) -> Bool {
+        hypot(current.x - start.x, current.y - start.y) >= preMenuDragThreshold
+    }
+
+    static func shouldEngageDrag(from start: CGPoint, to current: CGPoint) -> Bool {
+        hypot(current.x - start.x, current.y - start.y) >= engageThreshold
+    }
+
+    /// Computes vertical auto-scroll velocity (points/sec; negative scrolls up,
+    /// positive scrolls down) for a finger at `fingerY` relative to the visible
+    /// scroll viewport `[visibleMinY, visibleMaxY]`.
+    static func edgeScrollVelocity(
+        fingerY: CGFloat,
+        visibleMinY: CGFloat,
+        visibleMaxY: CGFloat,
+        band: CGFloat = edgeBandHeight,
+        maxSpeed: CGFloat = maxAutoScrollSpeed
+    ) -> CGFloat {
+        let usableBand = min(band, max(0, (visibleMaxY - visibleMinY) * 0.35))
+        guard usableBand > 1 else { return 0 }
+        let topLimit = visibleMinY + usableBand
+        if fingerY < topLimit {
+            let ratio = min(1, max(0, (topLimit - fingerY) / usableBand))
+            return -maxSpeed * ratio * ratio
+        }
+        let bottomLimit = visibleMaxY - usableBand
+        if fingerY > bottomLimit {
+            let ratio = min(1, max(0, (fingerY - bottomLimit) / usableBand))
+            return maxSpeed * ratio * ratio
+        }
+        return 0
+    }
+
+    /// Computes the clamped grab offset from the finger to the floating card
+    /// center so a preview shifted away by menu placement glides smoothly under
+    /// the user's finger instead of staying far away.
+    static func clampedGrabOffset(
+        previewCenter: CGPoint,
+        fingerPoint: CGPoint,
+        cardSize: CGSize
+    ) -> CGPoint {
+        let maxX = max(24, cardSize.width * 0.32)
+        let maxY: CGFloat = 24
+        let dx = min(maxX, max(-maxX, previewCenter.x - fingerPoint.x))
+        let dy = min(maxY, max(-maxY, previewCenter.y - fingerPoint.y))
+        return CGPoint(x: dx, y: dy)
+    }
+}
+// END LiquidGlassSessionDragMath
+
+/// Drives pure-UIKit session row drag-and-drop on iOS 16–25 when legacy Liquid
+/// Glass is enabled, so long-press context menus open immediately without
+/// `UIDragInteraction` delay AND dragging while still holding transitions
+/// directly into a floating card that drops onto folder cards or date headers.
+@MainActor
+final class LiquidGlassSessionDragBridge {
+    static let shared = LiquidGlassSessionDragBridge()
+
+    private final class DisplayLinkProxy: NSObject {
+        weak var owner: LiquidGlassSessionDragBridge?
+        init(owner: LiquidGlassSessionDragBridge) { self.owner = owner }
+        @objc func tick(_ link: CADisplayLink) {
+            MainActor.assumeIsolated {
+                owner?.handleAutoScrollTick(link)
+            }
+        }
+    }
+
+    private final class ActiveDragSession {
+        let payload: LiquidGlassLongPressDragPayload
+        let window: UIWindow
+        weak var scrollView: UIScrollView?
+        weak var sourceView: UIView?
+        let sourceOriginRect: CGRect
+        let overlayView: UIView
+        let cardContainer: UIView
+        let badgeView: UIView
+        let badgeImageView: UIImageView
+        let grabOffset: CGPoint
+        let initialCenterOffset: CGPoint
+        var dragStartTime: CFTimeInterval
+        var isCommittedDrag: Bool
+        var lastFingerPoint: CGPoint
+        var hoveredTarget: LiquidGlassSessionDropTarget?
+        let selectionHaptic = UISelectionFeedbackGenerator()
+        var autoScrollLink: CADisplayLink?
+        var autoScrollProxy: DisplayLinkProxy?
+        var lastAutoScrollTimestamp: CFTimeInterval = 0
+        var resignObserver: NSObjectProtocol?
+        var retainedRecognizer: UIGestureRecognizer?
+        var retainedCoordinator: AnyObject?
+
+        init(
+            payload: LiquidGlassLongPressDragPayload,
+            window: UIWindow,
+            scrollView: UIScrollView?,
+            sourceView: UIView?,
+            sourceOriginRect: CGRect,
+            overlayView: UIView,
+            cardContainer: UIView,
+            badgeView: UIView,
+            badgeImageView: UIImageView,
+            grabOffset: CGPoint,
+            initialCenterOffset: CGPoint,
+            dragStartTime: CFTimeInterval,
+            isCommittedDrag: Bool,
+            fingerPoint: CGPoint
+        ) {
+            self.payload = payload
+            self.window = window
+            self.scrollView = scrollView
+            self.sourceView = sourceView
+            self.sourceOriginRect = sourceOriginRect
+            self.overlayView = overlayView
+            self.cardContainer = cardContainer
+            self.badgeView = badgeView
+            self.badgeImageView = badgeImageView
+            self.grabOffset = grabOffset
+            self.initialCenterOffset = initialCenterOffset
+            self.dragStartTime = dragStartTime
+            self.isCommittedDrag = isCommittedDrag
+            self.lastFingerPoint = fingerPoint
+        }
+
+        func resolvedCardCenter(at now: CFTimeInterval) -> CGPoint {
+            let progress = min(1, max(0, (now - dragStartTime) / 0.16))
+            let rem = CGFloat(1 - progress)
+            let decay = rem * rem
+            return CGPoint(
+                x: lastFingerPoint.x + grabOffset.x + initialCenterOffset.x * decay,
+                y: lastFingerPoint.y + grabOffset.y + initialCenterOffset.y * decay
+            )
+        }
+    }
+
+    /// Wired by `FolderDropRouter.bindInAppSessionDrag()` so this file stays
+    /// zero-dependency in standalone UIKit/SwiftUI regression harnesses.
+    var resolveTarget: ((_ windowPoint: CGPoint, _ window: UIWindow, _ sourceFolderId: String?) -> LiquidGlassSessionDropTarget?)?
+    var onHoverChanged: ((_ key: String?) -> Void)?
+    var onPerformDrop: ((_ sessionId: String, _ targetFolderId: String?) -> Void)?
+
+    private var active: ActiveDragSession?
+
+    var isDragging: Bool { active != nil }
+
+    private init() {}
+
+    /// Lifts the session card in place (without opening the context menu yet)
+    /// so dragging immediately takes priority with zero menu flash.
+    func beginLiftPreview(
+        payload: LiquidGlassLongPressDragPayload,
+        snapshot: UIImage,
+        originRect: CGRect,
+        previewCornerRadius: CGFloat,
+        fingerPoint: CGPoint,
+        window: UIWindow,
+        scrollView: UIScrollView?,
+        sourceView: UIView?
+    ) {
+        startSession(
+            payload: payload,
+            snapshot: snapshot,
+            initialPreviewFrame: originRect,
+            sourceOriginRect: originRect,
+            previewCornerRadius: previewCornerRadius,
+            fingerPoint: fingerPoint,
+            window: window,
+            scrollView: scrollView,
+            sourceView: sourceView,
+            commitImmediately: false
+        )
+    }
+
+    /// Promotes an active lift preview directly into a live session drag once
+    /// the finger moves past `preMenuDragThreshold`.
+    func promoteLiftToDrag(fingerPoint: CGPoint) {
+        guard let session = active else { return }
+        session.lastFingerPoint = fingerPoint
+        if !session.isCommittedDrag {
+            session.isCommittedDrag = true
+            session.dragStartTime = CACurrentMediaTime()
+            startAutoScrollIfNeeded(for: session)
+        }
+        session.cardContainer.center = session.resolvedCardCenter(at: CACurrentMediaTime())
+        updateTarget(at: fingerPoint)
+    }
+
+    /// Dismisses a pending lift preview cleanly (no snap-back) so
+    /// `LiquidGlassPopoverMenu` can take over seamlessly at the same frame.
+    @discardableResult
+    func handoffLiftToMenu() -> CGRect? {
+        guard let session = active else { return nil }
+        active = nil
+        session.autoScrollLink?.invalidate()
+        session.autoScrollLink = nil
+        session.autoScrollProxy = nil
+        if let obs = session.resignObserver {
+            NotificationCenter.default.removeObserver(obs)
+            session.resignObserver = nil
+        }
+        let liveFrame = session.sourceOriginRect
+        session.sourceView?.alpha = 1.0
+        session.overlayView.removeFromSuperview()
+        return liveFrame
+    }
+
+    func beginDrag(
+        payload: LiquidGlassLongPressDragPayload,
+        snapshot: UIImage,
+        initialPreviewFrame: CGRect,
+        sourceOriginRect: CGRect,
+        previewCornerRadius: CGFloat,
+        fingerPoint: CGPoint,
+        window: UIWindow,
+        scrollView: UIScrollView?,
+        sourceView: UIView?
+    ) {
+        startSession(
+            payload: payload,
+            snapshot: snapshot,
+            initialPreviewFrame: initialPreviewFrame,
+            sourceOriginRect: sourceOriginRect,
+            previewCornerRadius: previewCornerRadius,
+            fingerPoint: fingerPoint,
+            window: window,
+            scrollView: scrollView,
+            sourceView: sourceView,
+            commitImmediately: true
+        )
+    }
+
+    private func startSession(
+        payload: LiquidGlassLongPressDragPayload,
+        snapshot: UIImage,
+        initialPreviewFrame: CGRect,
+        sourceOriginRect: CGRect,
+        previewCornerRadius: CGFloat,
+        fingerPoint: CGPoint,
+        window: UIWindow,
+        scrollView: UIScrollView?,
+        sourceView: UIView?,
+        commitImmediately: Bool
+    ) {
+        if active != nil {
+            endDrag(commit: false)
+        }
+
+        let isDark = window.traitCollection.userInterfaceStyle == .dark
+        let startFrame = initialPreviewFrame.isEmpty ? sourceOriginRect : initialPreviewFrame
+        guard !startFrame.isEmpty else { return }
+
+        let overlay = UIView(frame: window.bounds)
+        overlay.backgroundColor = .clear
+        overlay.isUserInteractionEnabled = false
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+
+        let card = UIView(frame: startFrame)
+        card.isUserInteractionEnabled = false
+        card.layer.shadowColor = UIColor.black.cgColor
+        card.layer.shadowOpacity = isDark ? 0.46 : 0.22
+        card.layer.shadowRadius = 20
+        card.layer.shadowOffset = CGSize(width: 0, height: 10)
+
+        let imageView = UIImageView(image: snapshot)
+        imageView.frame = card.bounds
+        imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        imageView.clipsToBounds = true
+        imageView.layer.cornerCurve = .continuous
+        imageView.layer.cornerRadius = previewCornerRadius
+        if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {
+            let wpBase = NagramOpticsThemeBridge.activeWallpaperCardColor(isDark)
+                ?? (isDark ? UIColor(white: 0.14, alpha: 1) : UIColor.white)
+            imageView.backgroundColor = wpBase.withAlphaComponent(isDark ? 0.86 : 0.88)
+        }
+        imageView.layer.borderWidth = 1.0
+        imageView.layer.borderColor = (isDark
+            ? UIColor.white.withAlphaComponent(0.30)
+            : UIColor.black.withAlphaComponent(0.10)).cgColor
+        card.addSubview(imageView)
+
+        let badgeSize: CGFloat = 24
+        let badge = UIView(frame: CGRect(x: card.bounds.width - badgeSize + 6, y: -6, width: badgeSize, height: badgeSize))
+        badge.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
+        badge.backgroundColor = .systemGreen
+        badge.layer.cornerRadius = badgeSize * 0.5
+        badge.layer.shadowColor = UIColor.black.cgColor
+        badge.layer.shadowOpacity = 0.22
+        badge.layer.shadowRadius = 4
+        badge.layer.shadowOffset = CGSize(width: 0, height: 2)
+        badge.alpha = 0
+        badge.transform = CGAffineTransform(scaleX: 0.5, y: 0.5)
+
+        let badgeIcon = UIImageView()
+        badgeIcon.tintColor = .white
+        badgeIcon.contentMode = .center
+        badgeIcon.frame = badge.bounds
+        badgeIcon.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        badge.addSubview(badgeIcon)
+        card.addSubview(badge)
+
+        overlay.addSubview(card)
+        window.addSubview(overlay)
+
+        let grabOffset = LiquidGlassSessionDragMath.clampedGrabOffset(
+            previewCenter: CGPoint(x: startFrame.midX, y: startFrame.midY),
+            fingerPoint: fingerPoint,
+            cardSize: startFrame.size
+        )
+        let targetCenter = CGPoint(x: fingerPoint.x + grabOffset.x, y: fingerPoint.y + grabOffset.y)
+        let initialCenterOffset = CGPoint(
+            x: startFrame.midX - targetCenter.x,
+            y: startFrame.midY - targetCenter.y
+        )
+
+        let session = ActiveDragSession(
+            payload: payload,
+            window: window,
+            scrollView: scrollView,
+            sourceView: sourceView,
+            sourceOriginRect: sourceOriginRect,
+            overlayView: overlay,
+            cardContainer: card,
+            badgeView: badge,
+            badgeImageView: badgeIcon,
+            grabOffset: grabOffset,
+            initialCenterOffset: initialCenterOffset,
+            dragStartTime: CACurrentMediaTime(),
+            isCommittedDrag: commitImmediately,
+            fingerPoint: fingerPoint
+        )
+        session.selectionHaptic.prepare()
+        session.resignObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.endDrag(commit: false)
+            }
+        }
+        active = session
+
+        sourceView?.alpha = 0.35
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        UIView.animate(
+            withDuration: reduceMotion ? 0.10 : 0.16,
+            delay: 0,
+            usingSpringWithDamping: 0.86,
+            initialSpringVelocity: 0,
+            options: [.beginFromCurrentState, .allowUserInteraction]
+        ) {
+            card.transform = reduceMotion ? .identity : CGAffineTransform(scaleX: 1.025, y: 1.025)
+            card.alpha = commitImmediately ? 0.95 : 1.0
+        }
+
+        if commitImmediately {
+            startAutoScrollIfNeeded(for: session)
+            updateTarget(at: fingerPoint)
+        }
+    }
+
+    private func startAutoScrollIfNeeded(for session: ActiveDragSession) {
+        guard session.autoScrollLink == nil, session.scrollView != nil else { return }
+        let proxy = DisplayLinkProxy(owner: self)
+        let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        session.autoScrollProxy = proxy
+        session.autoScrollLink = link
+    }
+
+    func updateDrag(fingerPoint: CGPoint) {
+        guard let session = active else { return }
+        session.lastFingerPoint = fingerPoint
+        session.cardContainer.center = session.resolvedCardCenter(at: CACurrentMediaTime())
+        updateTarget(at: fingerPoint)
+    }
+
+    /// Keeps an active gesture recognizer alive on its enclosing `UIScrollView`
+    /// even when the source cell scrolls offscreen and unmounts during auto-scroll.
+    func adoptOrphanedGesture(recognizer: UIGestureRecognizer, coordinator: AnyObject, sourceView: UIView?) {
+        guard let session = active else {
+            recognizer.view?.removeGestureRecognizer(recognizer)
+            return
+        }
+        if let sourceView, sourceView === session.sourceView {
+            sourceView.alpha = 1.0
+            session.sourceView = nil
+        }
+        session.retainedRecognizer = recognizer
+        session.retainedCoordinator = coordinator
+    }
+
+    func endDrag(commit: Bool) {
+        guard let session = active else { return }
+        active = nil
+
+        session.autoScrollLink?.invalidate()
+        session.autoScrollLink = nil
+        session.autoScrollProxy = nil
+        if let obs = session.resignObserver {
+            NotificationCenter.default.removeObserver(obs)
+            session.resignObserver = nil
+        }
+
+        let finalTarget: LiquidGlassSessionDropTarget? = commit
+            ? (resolveTarget?(session.lastFingerPoint, session.window, session.payload.sourceFolderId) ?? session.hoveredTarget)
+            : nil
+
+        session.sourceView?.alpha = 1.0
+        if session.hoveredTarget != nil {
+            onHoverChanged?(nil)
+        } else {
+            onHoverChanged?(nil)
+        }
+
+        if let retained = session.retainedRecognizer {
+            retained.view?.removeGestureRecognizer(retained)
+            session.retainedRecognizer = nil
+        }
+        session.retainedCoordinator = nil
+
+        if let target = finalTarget {
+            onPerformDrop?(session.payload.sessionId, target.folderId)
+            let targetCenter = CGPoint(x: target.frameInWindow.midX, y: target.frameInWindow.midY)
+            let reduceMotion = UIAccessibility.isReduceMotionEnabled
+            UIView.animate(
+                withDuration: reduceMotion ? 0.12 : 0.22,
+                delay: 0,
+                options: [.curveEaseIn, .beginFromCurrentState]
+            ) {
+                session.cardContainer.center = targetCenter
+                session.cardContainer.transform = CGAffineTransform(scaleX: 0.38, y: 0.38)
+                session.cardContainer.alpha = 0.0
+            } completion: { _ in
+                session.overlayView.removeFromSuperview()
+            }
+        } else {
+            let returnCenter: CGPoint? = {
+                if let src = session.sourceView, src.window === session.window, !src.isHidden, src.alpha > 0.01 {
+                    let r = src.convert(src.bounds, to: session.window)
+                    if !r.isEmpty, session.window.bounds.intersects(r) {
+                        return CGPoint(x: r.midX, y: r.midY)
+                    }
+                }
+                if !session.sourceOriginRect.isEmpty, session.window.bounds.intersects(session.sourceOriginRect) {
+                    return CGPoint(x: session.sourceOriginRect.midX, y: session.sourceOriginRect.midY)
+                }
+                return nil
+            }()
+            let reduceMotion = UIAccessibility.isReduceMotionEnabled
+            UIView.animate(
+                withDuration: reduceMotion ? 0.12 : 0.24,
+                delay: 0,
+                usingSpringWithDamping: 0.88,
+                initialSpringVelocity: 0,
+                options: [.beginFromCurrentState]
+            ) {
+                if let returnCenter {
+                    session.cardContainer.center = returnCenter
+                }
+                session.cardContainer.transform = .identity
+                session.cardContainer.alpha = 0.0
+            } completion: { _ in
+                session.overlayView.removeFromSuperview()
+            }
+        }
+    }
+
+    private func updateTarget(at fingerPoint: CGPoint) {
+        guard let session = active else { return }
+        let next = resolveTarget?(fingerPoint, session.window, session.payload.sourceFolderId)
+        guard next?.key != session.hoveredTarget?.key else { return }
+        session.hoveredTarget = next
+        onHoverChanged?(next?.key)
+        if next != nil {
+            session.selectionHaptic.selectionChanged()
+        }
+        updateBadge(for: next, in: session)
+    }
+
+    private func updateBadge(for target: LiquidGlassSessionDropTarget?, in session: ActiveDragSession) {
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        if let target {
+            let isIntoFolder = target.folderId != nil
+            session.badgeView.backgroundColor = isIntoFolder
+                ? .systemGreen
+                : NagramOpticsThemeBridge.controlTintColor()
+            let config = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+            let symbolName = isIntoFolder ? "plus" : "arrow.up.right"
+            session.badgeImageView.image = UIImage(systemName: symbolName, withConfiguration: config)
+            UIView.animate(
+                withDuration: reduceMotion ? 0.08 : 0.18,
+                delay: 0,
+                usingSpringWithDamping: 0.72,
+                initialSpringVelocity: 0,
+                options: [.beginFromCurrentState]
+            ) {
+                session.badgeView.alpha = 1.0
+                session.badgeView.transform = .identity
+            }
+        } else {
+            UIView.animate(
+                withDuration: reduceMotion ? 0.08 : 0.14,
+                delay: 0,
+                options: [.curveEaseOut, .beginFromCurrentState]
+            ) {
+                session.badgeView.alpha = 0.0
+                session.badgeView.transform = CGAffineTransform(scaleX: 0.5, y: 0.5)
+            }
+        }
+    }
+
+    private func handleAutoScrollTick(_ link: CADisplayLink) {
+        guard let session = active, let scrollView = session.scrollView, scrollView.window === session.window else {
+            return
+        }
+        session.cardContainer.center = session.resolvedCardCenter(at: CACurrentMediaTime())
+        let now = link.timestamp
+        let dt: CGFloat
+        if session.lastAutoScrollTimestamp == 0 {
+            dt = CGFloat(min(1.0 / 30.0, max(1.0 / 120.0, link.targetTimestamp - link.timestamp)))
+        } else {
+            dt = CGFloat(min(1.0 / 24.0, max(1.0 / 240.0, now - session.lastAutoScrollTimestamp)))
+        }
+        session.lastAutoScrollTimestamp = now
+
+        let scrollFrame = scrollView.convert(scrollView.bounds, to: session.window)
+        let topInset = max(scrollView.verticalScrollIndicatorInsets.top, session.window.safeAreaInsets.top)
+        let bottomInset = max(scrollView.verticalScrollIndicatorInsets.bottom, session.window.safeAreaInsets.bottom)
+        let visibleMinY = scrollFrame.minY + topInset
+        let visibleMaxY = scrollFrame.maxY - min(bottomInset, max(0, scrollFrame.height * 0.25))
+
+        let velocity = LiquidGlassSessionDragMath.edgeScrollVelocity(
+            fingerY: session.lastFingerPoint.y,
+            visibleMinY: visibleMinY,
+            visibleMaxY: visibleMaxY
+        )
+        guard abs(velocity) > 1 else { return }
+
+        let restMinY = -scrollView.verticalScrollIndicatorInsets.top
+        let fullMinY = -scrollView.adjustedContentInset.top
+        let minOffsetY = (scrollView.contentOffset.y >= restMinY - 1) ? max(fullMinY, restMinY) : fullMinY
+        let maxOffsetY = max(minOffsetY, scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
+        let nextY = min(maxOffsetY, max(minOffsetY, scrollView.contentOffset.y + velocity * dt))
+        guard abs(nextY - scrollView.contentOffset.y) > 0.25 else { return }
+
+        scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: nextY), animated: false)
+        updateTarget(at: session.lastFingerPoint)
+    }
+}
+
 // MARK: - Long-Press Liquid Glass Context Menu Helper (iOS 16–25)
 
 private struct LiquidGlassLongPressBridge: UIViewRepresentable {
     let previewInsets: UIEdgeInsets
+    let previewCornerRadius: CGFloat
+    let dragPayload: LiquidGlassLongPressDragPayload?
     let onLongPress: @MainActor (CGRect?, UIImage?, UIWindow?) -> Void
 
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var previewInsets: UIEdgeInsets
+        var previewCornerRadius: CGFloat
+        var dragPayload: LiquidGlassLongPressDragPayload?
         var onLongPress: @MainActor (CGRect?, UIImage?, UIWindow?) -> Void
         weak var probeView: UIView?
         weak var attachedHostView: UIView?
+        weak var gestureTargetView: UIView?
         var recognizer: UILongPressGestureRecognizer?
 
-        init(previewInsets: UIEdgeInsets, onLongPress: @escaping @MainActor (CGRect?, UIImage?, UIWindow?) -> Void) {
+        enum PressPhase {
+            case idle
+            case liftedPendingDecision
+            case dragging
+            case menuPresented
+        }
+
+        private var pressStartInWindow: CGPoint = .zero
+        private var lastSnapshot: UIImage?
+        private var lastPreviewRect: CGRect = .zero
+        private weak var lastWindow: UIWindow?
+        private var menuHoldWork: DispatchWorkItem?
+        private(set) var phase: PressPhase = .idle
+
+        var isTrackingActivePress: Bool {
+            phase == .liftedPendingDecision || phase == .dragging
+        }
+
+        init(
+            previewInsets: UIEdgeInsets,
+            previewCornerRadius: CGFloat,
+            dragPayload: LiquidGlassLongPressDragPayload?,
+            onLongPress: @escaping @MainActor (CGRect?, UIImage?, UIWindow?) -> Void
+        ) {
             self.previewInsets = previewInsets
+            self.previewCornerRadius = previewCornerRadius
+            self.dragPayload = dragPayload
             self.onLongPress = onLongPress
         }
 
@@ -1523,36 +2183,77 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
             return probe.window
         }
 
+        private func enclosingScrollView(from view: UIView?) -> UIScrollView? {
+            var current = view?.superview
+            while let v = current {
+                if let scroll = v as? UIScrollView { return scroll }
+                current = v.superview
+            }
+            return nil
+        }
+
+        private func enclosingCollectionCell(from view: UIView?) -> UICollectionViewCell? {
+            var current = view?.superview
+            while let v = current {
+                if let cell = v as? UICollectionViewCell { return cell }
+                current = v.superview
+            }
+            return nil
+        }
+
         func attach(to probe: UIView) {
+            guard !isTrackingActivePress else { return }
             probeView = probe
             guard let host = findHostingControllerView(from: probe) else { return }
-            if attachedHostView === host, recognizer != nil { return }
+            let targetView: UIView = (dragPayload != nil ? enclosingScrollView(from: probe) : nil) ?? host
+            let desiredDuration = dragPayload != nil ? LiquidGlassSessionDragMath.liftDuration : 0.36
+            if attachedHostView === host, gestureTargetView === targetView, let gr = recognizer {
+                if abs(gr.minimumPressDuration - desiredDuration) > 0.01 {
+                    gr.minimumPressDuration = desiredDuration
+                }
+                return
+            }
             detach()
 
             let gr = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-            gr.minimumPressDuration = 0.36
+            gr.minimumPressDuration = desiredDuration
             gr.allowableMovement = 10
             gr.cancelsTouchesInView = false
             gr.delaysTouchesBegan = false
             gr.delaysTouchesEnded = false
             gr.delegate = self
-            host.addGestureRecognizer(gr)
+            targetView.addGestureRecognizer(gr)
             attachedHostView = host
+            gestureTargetView = targetView
             recognizer = gr
         }
 
         func detach() {
-            if let gr = recognizer, let host = attachedHostView {
-                host.removeGestureRecognizer(gr)
+            menuHoldWork?.cancel()
+            menuHoldWork = nil
+            if isTrackingActivePress, let gr = recognizer {
+                LiquidGlassSessionDragBridge.shared.adoptOrphanedGesture(
+                    recognizer: gr,
+                    coordinator: self,
+                    sourceView: attachedHostView
+                )
+                recognizer = nil
+                attachedHostView = nil
+                gestureTargetView = nil
+                return
+            }
+            if let gr = recognizer, let target = gestureTargetView {
+                target.removeGestureRecognizer(gr)
             }
             recognizer = nil
             attachedHostView = nil
+            gestureTargetView = nil
         }
 
-        private func cancelCompetingGestures(in view: UIView, except active: UIGestureRecognizer) {
+        private func cancelCompetingGestures(in view: UIView, except active: UIGestureRecognizer, includePan: Bool = false) {
             if let recognizers = view.gestureRecognizers {
                 for other in recognizers where other !== active {
-                    if other is UIPanGestureRecognizer { continue }
+                    if !includePan && other is UIPanGestureRecognizer { continue }
                     if other.isEnabled {
                         other.isEnabled = false
                         other.isEnabled = true
@@ -1560,41 +2261,184 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
                 }
             }
             for sub in view.subviews {
-                cancelCompetingGestures(in: sub, except: active)
+                cancelCompetingGestures(in: sub, except: active, includePan: includePan)
+            }
+        }
+
+        private func cancelScrollAndCellPans(except active: UIGestureRecognizer) {
+            if let cell = enclosingCollectionCell(from: probeView) {
+                cancelCompetingGestures(in: cell.contentView, except: active, includePan: true)
+            }
+            if let scroll = enclosingScrollView(from: probeView), scroll.panGestureRecognizer !== active {
+                let pan = scroll.panGestureRecognizer
+                if pan.isEnabled {
+                    pan.isEnabled = false
+                    pan.isEnabled = true
+                }
             }
         }
 
         @objc private func handleLongPress(_ gr: UILongPressGestureRecognizer) {
-            guard gr.state == .began else { return }
-            if let host = attachedHostView {
-                cancelCompetingGestures(in: host, except: gr)
-            }
-            var rect: CGRect?
-            var snapshot: UIImage?
-            let win = probeView?.window
-            if let v = probeView, let window = win {
-                let raw = v.convert(v.bounds, to: window)
-                let cropped = raw.inset(by: previewInsets)
-                let finalRect = (cropped.width > 8 && cropped.height > 8) ? cropped : raw
-                if !finalRect.isEmpty {
-                    rect = finalRect
-                    let sourceView = attachedHostView ?? window
-                    let cropInSource = window.convert(finalRect, to: sourceView)
-                    let format = UIGraphicsImageRendererFormat()
-                    format.scale = window.screen.scale
-                    format.opaque = false
-                    let renderer = UIGraphicsImageRenderer(size: finalRect.size, format: format)
-                    snapshot = renderer.image { ctx in
-                        ctx.cgContext.translateBy(x: -cropInSource.origin.x, y: -cropInSource.origin.y)
-                        sourceView.layer.render(in: ctx.cgContext)
+            switch gr.state {
+            case .began:
+                menuHoldWork?.cancel()
+                menuHoldWork = nil
+                phase = .idle
+                if let host = attachedHostView {
+                    cancelCompetingGestures(in: host, except: gr, includePan: dragPayload != nil)
+                }
+                if dragPayload != nil {
+                    cancelScrollAndCellPans(except: gr)
+                }
+                var rect: CGRect?
+                var snapshot: UIImage?
+                let win = probeView?.window
+                if let v = probeView, let window = win {
+                    let raw = v.convert(v.bounds, to: window)
+                    let cropped = raw.inset(by: previewInsets)
+                    let finalRect = (cropped.width > 8 && cropped.height > 8) ? cropped : raw
+                    if !finalRect.isEmpty {
+                        rect = finalRect
+                        let sourceView = attachedHostView ?? window
+                        let cropInSource = window.convert(finalRect, to: sourceView)
+                        let format = UIGraphicsImageRendererFormat()
+                        format.scale = window.screen.scale
+                        format.opaque = false
+                        let renderer = UIGraphicsImageRenderer(size: finalRect.size, format: format)
+                        snapshot = renderer.image { ctx in
+                            ctx.cgContext.translateBy(x: -cropInSource.origin.x, y: -cropInSource.origin.y)
+                            sourceView.layer.render(in: ctx.cgContext)
+                        }
                     }
                 }
+                if let win {
+                    pressStartInWindow = gr.location(in: win)
+                }
+                lastSnapshot = snapshot
+                lastPreviewRect = rect ?? .zero
+                lastWindow = win
+
+                if let payload = dragPayload, let win, let snapshot, let rect, !rect.isEmpty {
+                    // Drag-priority lift: lift the card right away with zero menu
+                    // flash; moving >= 6pt commits directly to drag, while holding
+                    // still (or releasing without moving) opens the glass menu.
+                    phase = .liftedPendingDecision
+                    LiquidGlassSessionDragBridge.shared.beginLiftPreview(
+                        payload: payload,
+                        snapshot: snapshot,
+                        originRect: rect,
+                        previewCornerRadius: previewCornerRadius,
+                        fingerPoint: pressStartInWindow,
+                        window: win,
+                        scrollView: enclosingScrollView(from: probeView),
+                        sourceView: attachedHostView
+                    )
+                    let work = DispatchWorkItem { [weak self] in
+                        MainActor.assumeIsolated {
+                            guard let self, self.phase == .liftedPendingDecision else { return }
+                            self.phase = .menuPresented
+                            self.menuHoldWork = nil
+                            let liveRect = LiquidGlassSessionDragBridge.shared.handoffLiftToMenu() ?? self.lastPreviewRect
+                            self.onLongPress(liveRect, self.lastSnapshot, self.lastWindow)
+                        }
+                    }
+                    menuHoldWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + LiquidGlassSessionDragMath.menuHoldDelayAfterLift, execute: work)
+                } else {
+                    phase = .menuPresented
+                    onLongPress(rect, snapshot, win)
+                }
+
+            case .changed:
+                guard let payload = dragPayload, let win = lastWindow ?? probeView?.window else { return }
+                let pt = gr.location(in: win)
+                switch phase {
+                case .liftedPendingDecision:
+                    guard LiquidGlassSessionDragMath.shouldPromoteLiftToDrag(from: pressStartInWindow, to: pt) else {
+                        return
+                    }
+                    menuHoldWork?.cancel()
+                    menuHoldWork = nil
+                    phase = .dragging
+                    cancelScrollAndCellPans(except: gr)
+                    LiquidGlassSessionDragBridge.shared.promoteLiftToDrag(fingerPoint: pt)
+
+                case .dragging:
+                    LiquidGlassSessionDragBridge.shared.updateDrag(fingerPoint: pt)
+
+                case .menuPresented:
+                    guard LiquidGlassSessionDragMath.shouldEngageDrag(from: pressStartInWindow, to: pt),
+                          let snapshot = lastSnapshot,
+                          !lastPreviewRect.isEmpty else {
+                        return
+                    }
+                    phase = .dragging
+                    cancelScrollAndCellPans(except: gr)
+                    let livePreviewFrame = LiquidGlassPopoverMenu.dismissForDrag() ?? lastPreviewRect
+                    LiquidGlassSessionDragBridge.shared.beginDrag(
+                        payload: payload,
+                        snapshot: snapshot,
+                        initialPreviewFrame: livePreviewFrame,
+                        sourceOriginRect: lastPreviewRect,
+                        previewCornerRadius: previewCornerRadius,
+                        fingerPoint: pt,
+                        window: win,
+                        scrollView: enclosingScrollView(from: probeView),
+                        sourceView: attachedHostView
+                    )
+
+                case .idle:
+                    break
+                }
+
+            case .ended:
+                menuHoldWork?.cancel()
+                menuHoldWork = nil
+                switch phase {
+                case .liftedPendingDecision:
+                    phase = .idle
+                    let liveRect = LiquidGlassSessionDragBridge.shared.handoffLiftToMenu() ?? lastPreviewRect
+                    onLongPress(liveRect, lastSnapshot, lastWindow)
+                case .dragging:
+                    phase = .idle
+                    LiquidGlassSessionDragBridge.shared.endDrag(commit: true)
+                case .menuPresented, .idle:
+                    phase = .idle
+                }
+                lastSnapshot = nil
+                lastWindow = nil
+
+            case .cancelled, .failed:
+                menuHoldWork?.cancel()
+                menuHoldWork = nil
+                if isTrackingActivePress {
+                    LiquidGlassSessionDragBridge.shared.endDrag(commit: false)
+                }
+                phase = .idle
+                lastSnapshot = nil
+                lastWindow = nil
+
+            default:
+                break
             }
-            onLongPress(rect, snapshot, win)
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if dragPayload != nil, LiquidGlassSessionDragBridge.shared.isDragging {
+                return false
+            }
             guard let probe = probeView, !probe.isHidden, probe.window != nil else { return false }
+            if dragPayload != nil {
+                if let host = attachedHostView, (host.isHidden || host.alpha < 0.01) {
+                    return false
+                }
+                if let touched = touch.view {
+                    if touched is UIButton || touched.superview is UIButton { return false }
+                    if let host = attachedHostView, !touched.isDescendant(of: host) {
+                        return false
+                    }
+                }
+            }
             let pt = touch.location(in: probe)
             return probe.bounds.contains(pt)
         }
@@ -1615,7 +2459,8 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            true
+            if isTrackingActivePress { return false }
+            return true
         }
     }
 
@@ -1635,7 +2480,12 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(previewInsets: previewInsets, onLongPress: onLongPress)
+        Coordinator(
+            previewInsets: previewInsets,
+            previewCornerRadius: previewCornerRadius,
+            dragPayload: dragPayload,
+            onLongPress: onLongPress
+        )
     }
 
     func makeUIView(context: Context) -> ProbeView {
@@ -1652,7 +2502,10 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
+        guard !context.coordinator.isTrackingActivePress else { return }
         context.coordinator.previewInsets = previewInsets
+        context.coordinator.previewCornerRadius = previewCornerRadius
+        context.coordinator.dragPayload = dragPayload
         context.coordinator.onLongPress = onLongPress
         if uiView.window != nil {
             context.coordinator.attach(to: uiView)
@@ -1667,6 +2520,7 @@ private struct LiquidGlassLongPressBridge: UIViewRepresentable {
 struct LiquidGlassLongPressMenuModifier: ViewModifier {
     var previewInsets: EdgeInsets = EdgeInsets()
     var previewCornerRadius: CGFloat = 16
+    var dragPayload: LiquidGlassLongPressDragPayload? = nil
     let buildSections: () -> [LiquidGlassMenuSection]
 
     func body(content: Content) -> some View {
@@ -1678,7 +2532,11 @@ struct LiquidGlassLongPressMenuModifier: ViewModifier {
         )
         content
             .background(
-                LiquidGlassLongPressBridge(previewInsets: uiInsets) { anchorRect, snapshot, win in
+                LiquidGlassLongPressBridge(
+                    previewInsets: uiInsets,
+                    previewCornerRadius: previewCornerRadius,
+                    dragPayload: dragPayload
+                ) { anchorRect, snapshot, win in
                     let sections = buildSections()
                     guard !sections.isEmpty else { return }
                     LiquidGlassPopoverMenu.present(

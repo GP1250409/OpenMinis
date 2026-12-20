@@ -184,7 +184,9 @@ check("floating window has no own move path any more",
       && floating.contains("WebViewPlacement.shared.releaseAllSlots(of: holder.webView)"))
 check("browser sheet / previews are slots of the owner",
       browserWebView.contains("WebViewSlotView(kind: .sheet, webView: manager.webView)")
-      && browserWebView.contains("WebViewPlacement.shared.release(uiView)")
+      && browserWebView.contains("dismantleUIView(_ slot: WebViewSlotView")
+      && browserWebView.contains("WebViewPlacement.shared.release(slot)")
+      && preview.contains("WebViewPlacement.shared.release(uiView)")
       && preview.contains("WebViewSlotView(kind: .sheet, webView: webView)")
       && !preview.contains("func makeUIView(context: Context) -> WKWebView { webView }"))
 check("composer hosts the anchor under + and / (background, no hit testing, hidden from a11y)",

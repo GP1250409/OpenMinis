@@ -290,11 +290,28 @@ class WebViewSlotView: UIView {
     let kind: WebViewSlotKind
     let webView: WKWebView
     let slotId: Int
+    /// Optional inner top offset for WKWebView's layout viewport so webpage
+    /// `position: sticky/fixed; top: 0` bars clear floating reader capsules
+    /// while this full-height slot lets unclipped scrolled content bleed cleanly
+    /// behind the capsules up to `y = 0` with no hard horizontal cut line.
+    var topViewportOffset: CGFloat = 0 {
+        didSet {
+            guard abs(oldValue - topViewportOffset) > 0.25 else { return }
+            setNeedsLayout()
+            WebViewPlacement.shared.slotDidLayout(self)
+        }
+    }
     /// Applied each time the owner moves the web view in.
     var onAdopt: ((WKWebView) -> Void)?
     var onRelinquish: ((WKWebView) -> Void)?
 
+    private var backdropObservations: [NSKeyValueObservation] = []
     private static var nextId = 0
+
+    var webViewFrame: CGRect {
+        let top = min(bounds.height, max(0, topViewportOffset))
+        return CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+    }
 
     init(kind: WebViewSlotKind, webView: WKWebView) {
         self.kind = kind
@@ -303,10 +320,52 @@ class WebViewSlotView: UIView {
         self.slotId = Self.nextId
         super.init(frame: .zero)
         clipsToBounds = true
+        backgroundColor = .clear
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        backdropObservations.removeAll()
+    }
+
+    /// Mirrors the webpage's own `themeColor` / `underPageBackgroundColor` behind
+    /// the top offset strip so unscrolled pages never expose a mismatched sheet
+    /// gray band behind floating reader capsules.
+    func syncBackdropColor(enabled: Bool) {
+        if !enabled {
+            backdropObservations.removeAll()
+            backgroundColor = .clear
+            return
+        }
+        if backdropObservations.isEmpty {
+            backdropObservations = [
+                webView.observe(\.themeColor, options: [.new]) { [weak self] _, _ in
+                    DispatchQueue.main.async { self?.applyBackdropColor() }
+                },
+                webView.observe(\.underPageBackgroundColor, options: [.new]) { [weak self] _, _ in
+                    DispatchQueue.main.async { self?.applyBackdropColor() }
+                },
+            ]
+        }
+        applyBackdropColor()
+    }
+
+    private func applyBackdropColor() {
+        let resolved: UIColor = {
+            if let theme = webView.themeColor, theme.cgColor.alpha > 0.01 {
+                return theme
+            }
+            if let under = webView.underPageBackgroundColor, under.cgColor.alpha > 0.01 {
+                return under
+            }
+            return webView.backgroundColor ?? .systemBackground
+        }()
+        if backgroundColor != resolved {
+            backgroundColor = resolved
+        }
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -493,7 +552,8 @@ final class WebViewPlacement {
 
     func slotDidLayout(_ slot: WebViewSlotView) {
         guard slot.webView.superview === slot else { return }
-        if slot.webView.frame != slot.bounds { slot.webView.frame = slot.bounds }
+        let targetFrame = slot.webViewFrame
+        if slot.webView.frame != targetFrame { slot.webView.frame = targetFrame }
     }
 
     /// The web view is on screen in a visible container (not the anchor).
@@ -743,8 +803,9 @@ final class WebViewPlacement {
             webView.autoresizingMask = []
             if webView.frame.origin != .zero { webView.frame.origin = .zero }
         } else if let slot = container as? WebViewSlotView {
-            webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            if webView.frame != slot.bounds { webView.frame = slot.bounds }
+            webView.autoresizingMask = slot.topViewportOffset > 0 ? [] : [.flexibleWidth, .flexibleHeight]
+            let targetFrame = slot.webViewFrame
+            if webView.frame != targetFrame { webView.frame = targetFrame }
         }
     }
 

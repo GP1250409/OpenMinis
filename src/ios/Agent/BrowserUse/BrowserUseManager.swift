@@ -26,6 +26,15 @@ final class BrowserUseManager: NSObject, ObservableObject {
     /// Last URL handed to `navigate()`, so the error overlay's Retry and the
     /// WebLoadError copy can reference the exact address that failed.
     private var lastRequestedURL: URL?
+    #if os(iOS)
+    // A URL alone does not imply that navigation was safe to repeat. Only
+    // allow a finished main-frame GET, never a form, download or redirect
+    // to a different URL. One automatic attempt for this manager's lifetime.
+    var canRecoverReader: (() -> Bool)?
+    private var candidateGET: URL?
+    private(set) var recoverablePageURL: URL?
+    private var didAutoRecover = false
+    #endif
     @Published var canGoBack: Bool = false
     @Published var canGoForward: Bool = false
     @Published var lastScreenshot: PlatformImage?
@@ -2216,6 +2225,10 @@ final class BrowserUseManager: NSObject, ObservableObject {
         // If there's a current URL, reload in the new webview
         let oldURL = webView.url
 
+        #if os(iOS)
+        candidateGET = nil
+        recoverablePageURL = nil
+        #endif
         webView = newView
         observeWebViewNavigationState(webView)
 
@@ -2241,6 +2254,10 @@ final class BrowserUseManager: NSObject, ObservableObject {
         newView.uiDelegate = self
 
         let oldURL = webView.url
+        #if os(iOS)
+        candidateGET = nil
+        recoverablePageURL = nil
+        #endif
         webView = newView
         observeWebViewNavigationState(webView)
         if let url = oldURL {
@@ -2692,7 +2709,14 @@ extension BrowserUseManager: WKNavigationDelegate {
     }
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        #if os(iOS)
+        MainActor.assumeIsolated {
+            guard self.webView === webView else { return }
+            self.recoverablePageURL = self.candidateGET == webView.url ? self.candidateGET : nil
+        }
+        #endif
         Task { @MainActor in
+            guard self.webView === webView else { return }
             #if os(iOS)
             WebViewPlacement.shared.mediaNavigated(webView)
             #endif
@@ -2789,6 +2813,20 @@ extension BrowserUseManager: WKNavigationDelegate {
         // navigation-delegate callbacks run on the main thread per the
         // WebKit contract, so MainActor.assumeIsolated is safe here.
         let mode: WKWebpagePreferences.ContentMode = MainActor.assumeIsolated {
+            #if os(iOS)
+            if self.webView === webView, navigationAction.targetFrame?.isMainFrame == true {
+                self.recoverablePageURL = nil
+                self.candidateGET = nil
+                if navigationAction.request.httpMethod == "GET",
+                   navigationAction.navigationType != .formSubmitted,
+                   navigationAction.navigationType != .formResubmitted,
+                   let destination = navigationAction.request.url,
+                   let scheme = destination.scheme?.lowercased(), ["https", "http"].contains(scheme),
+                   destination.user == nil, destination.password == nil {
+                    self.candidateGET = destination
+                }
+            }
+            #endif
             let profile = self.currentProfile
             let vp = self.currentViewport
             let wantsDesktop = (profile == .desktopSafari) || (vp.width >= 1024)
@@ -2853,10 +2891,24 @@ extension BrowserUseManager: WKNavigationDelegate {
     /// of hanging until the agent's own timeout — or never. [BrowserToolDiag]
     nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         MainActor.assumeIsolated {
+            guard self.webView === webView else { return }
             let url = self.currentURL.isEmpty ? nil : self.currentURL
             let tabId = self.tabIdProvider?()
             BrowserResourceMonitor.shared.webContentProcessDidTerminate(tabId: tabId, url: url)
 
+            #if os(iOS)
+            if !self.didAutoRecover, self.navigationContinuation == nil,
+               !self.hasInflightDownloads, self.canRecoverReader?() == true,
+               let recovery = self.recoverablePageURL,
+               webView.url == nil || webView.url == recovery {
+                self.didAutoRecover = true
+                self.recoverablePageURL = nil
+                self.candidateGET = nil
+                logger.info("[ReaderRecovery] WebContent terminated; restoring visible GET once")
+                self.loadURL(recovery.absoluteString)
+                return
+            }
+            #endif
             self.isLoading = false
             let error = NSError(
                 domain: "BrowserUse",

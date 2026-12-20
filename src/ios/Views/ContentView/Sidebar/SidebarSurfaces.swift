@@ -412,8 +412,10 @@ struct FolderCardBackground: ViewModifier {
                 if isDropTarget {
                     ZStack {
                         dropShape.fill(appTheme.controlTint.opacity(0.15))
-                        dropShape.stroke(appTheme.controlTint, lineWidth: 1.5)
+                        FolderSegmentBorder(kind: isExpanded ? .top : .lone)
+                            .stroke(appTheme.controlTint, lineWidth: 1.5)
                     }
+                    .allowsHitTesting(false)
                 }
             }
     }
@@ -552,15 +554,21 @@ struct FolderWeldStrip: Shape {
 struct FolderMemberRowDropTint: View {
     let isLast: Bool
     var compactSidebar = false
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         let r = CompactSidebarRowMetrics.folderCardCornerRadius
-        UnevenRoundedRectangle(
-            topLeadingRadius: 0, bottomLeadingRadius: isLast ? r : 0,
-            bottomTrailingRadius: isLast ? r : 0, topTrailingRadius: 0, style: .continuous)
-            .fill(Color.accentColor.opacity(0.15))
-            .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: compactSidebar))
-            .padding(.bottom, isLast ? 4 : 0)
+        ZStack {
+            UnevenRoundedRectangle(
+                topLeadingRadius: 0, bottomLeadingRadius: isLast ? r : 0,
+                bottomTrailingRadius: isLast ? r : 0, topTrailingRadius: 0, style: .continuous)
+                .fill(appTheme.controlTint.opacity(0.15))
+            FolderSegmentBorder(kind: isLast ? .bottom : .middle)
+                .stroke(appTheme.controlTint, lineWidth: 1.5)
+        }
+        .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: compactSidebar))
+        .padding(.bottom, isLast ? CompactSidebarRowMetrics.memberPreviewInset(compact: compactSidebar) : 0)
+        .allowsHitTesting(false)
     }
 }
 

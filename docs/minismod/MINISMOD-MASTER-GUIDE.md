@@ -4,6 +4,10 @@
 
 ---
 
+### 2026-12-20 · 浏览器可见页保护（`b5bbd0f`，独立分支待验收）
+
+上游合并时保留 `BrowserTabPool.protectsReader`：读者可见性与 Agent `inUse` 分离，不能仅看 `window != nil`（隐藏锚点也在窗口）。内存、计时和跨池抢占均要检查。普通与全屏视图独立登记，显式关闭不触发补收，WebContent 终止的自动恢复不重放表单。回归入口 `python3 scripts/browser_visible_regression.py`（需要 Swift）。
+
 ### 2026-12-20 · `mod` 当前接续点：`7edc0b2`（取代下方历史候选说明）
 
 - 正式分支从 `cf7d10e` 合入 `mod-share-handoff-20261220`。本次合并的非文档树与成功构建 [#50549832385](https://github.com/GP1250409/OpenMinis/actions/runs/50549832385) 的源码一致。详细变更及逐提交链接见 [变更日志第四节](./MOD-CHANGELOG.md#四逐次提交变更日志倒序最新在最前)。

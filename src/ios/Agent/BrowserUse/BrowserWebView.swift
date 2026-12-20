@@ -33,6 +33,9 @@ struct BrowserWebView: UIViewRepresentable {
     }
 
     private func configure(_ slot: WebViewSlotView, coordinator: Coordinator) {
+        let allowsTopBleed = usesReaderPadding && topViewportOffset > 0
+        slot.topViewportOffset = allowsTopBleed ? topViewportOffset : 0
+        slot.syncBackdropColor(enabled: allowsTopBleed)
         slot.onAdopt = { [weak coordinator] view in
             if let coordinator { apply(view, coordinator: coordinator) }
         }
@@ -44,11 +47,12 @@ struct BrowserWebView: UIViewRepresentable {
     private func apply(_ webView: WKWebView, coordinator: Coordinator) {
         let scrollView = webView.scrollView
         if onReaderScroll == nil { coordinator.scrollProbe.stop() }
-        // Keep WKWebView's layout viewport below the folded domain capsule so
+        // Keep WKWebView's layout viewport below the floating top capsules so
         // webpage `position: sticky/fixed; top: 0` headers (e.g. GitHub's issue
-        // sticky bar) dock cleanly underneath instead of colliding with it,
-        // while unclipping the scroll view so normal page content still flows
-        // behind the translucent top chrome (matching Telegram/Nagram).
+        // Backlog sticky bar) dock cleanly underneath, while unclipping the web
+        // view and its scroll view inside the full-height `WebViewSlotView` so
+        // normal page content flows smoothly behind the floating capsules up to
+        // `y = 0` with no horizontal cut line.
         let allowsTopBleed = usesReaderPadding && topViewportOffset > 0
         if webView.clipsToBounds == allowsTopBleed { webView.clipsToBounds = !allowsTopBleed }
         if scrollView.clipsToBounds == allowsTopBleed { scrollView.clipsToBounds = !allowsTopBleed }
@@ -62,6 +66,8 @@ struct BrowserWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ slot: WebViewSlotView, coordinator: Coordinator) {
+        slot.syncBackdropColor(enabled: false)
+        slot.topViewportOffset = 0
         if slot.webView.superview === slot { reset(slot.webView, coordinator: coordinator) }
         slot.onAdopt = nil
         slot.onRelinquish = nil
@@ -289,12 +295,10 @@ enum BrowserReaderChrome {
     static let topPadding: CGFloat = 8
     static let bottomPadding: CGFloat = 10
     static let toolbarHeight: CGFloat = 44
-    /// Top viewport clearance in native-sheet reader mode so webpage
+    /// Inner top viewport clearance in native-sheet reader mode so webpage
     /// `position: sticky/fixed; top: 0` bars dock cleanly below both the
-    /// expanded top controls (`topPadding + controlSize`) and the folded pill.
+    /// expanded top controls and the folded domain pill.
     static var compactTopClearance: CGFloat { topPadding + controlSize + 8 }
-    /// Height of the translucent top veil behind the folded domain pill.
-    static let foldedVeilHeight: CGFloat = topPadding + compactControlHeight + 10
 
     static func domainWidth(available: CGFloat, fold: CGFloat, measuredLabel: CGFloat) -> CGFloat {
         let expanded = max(1, available - 2 * (controlSize + 10))
@@ -359,20 +363,16 @@ struct BrowserReaderPanelLayout {
     let bottomRadius: CGFloat
     let topGap = BrowserReaderChrome.horizontalPadding
     /// Upward tuck applied to the folded domain capsule on the raised panel so
-    /// it sits compactly near the top bezel while leaving clean separation above
-    /// webpage sticky headers (matching Telegram/Nagram).
+    /// it sits compactly near the top bezel (matching Telegram/Nagram).
     let compactTopTuck: CGFloat = 7
     var topRadius: CGFloat { topGap + BrowserReaderChrome.controlSize / 2 }
-    /// Static top viewport clearance on the raised panel so webpage
-    /// `position: sticky/fixed; top: 0` headers stay cleanly below both the
-    /// expanded top controls (`topGap + controlSize`) and the folded pill
-    /// without changing WebKit's viewport height mid-scroll.
+    /// Inner top viewport clearance on the raised panel so webpage
+    /// `position: sticky/fixed; top: 0` headers clear both the expanded top
+    /// controls (`topGap + controlSize`) and the folded pill while scrolled
+    /// content bleeds smoothly up behind the floating capsules inside the
+    /// full-height `WebViewSlotView`.
     var stickyTopClearance: CGFloat {
         topGap + BrowserReaderChrome.controlSize + 8
-    }
-    /// Height of the subtle top veil behind the folded domain pill.
-    var foldedVeilHeight: CGFloat {
-        max(0, topGap - compactTopTuck) + BrowserReaderChrome.compactControlHeight + 10
     }
 
     init(safeTop: CGFloat, safeBottom: CGFloat, safeLeft: CGFloat, safeRight: CGFloat,

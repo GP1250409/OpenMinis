@@ -1273,6 +1273,39 @@ def check_wiring_contracts():
          and 'applyTableSearchHighlights(scrollToCurrent:' in read('Views/Chat/Markdown/TextKit/SelectableMarkdownTextView+SearchHighlight.swift')
          and 'addAttribute' not in read('Views/Chat/Markdown/TextKit/SelectableMarkdownTextView+SearchHighlight.swift'),
          'Home search survives cold-load host teardown and push-preview truncation, and Markdown table matches highlight keywords in-cell with horizontal auto-scroll without mutating attributedText'),
+        # 68. In-app Liquid Glass session drag-to-folder on iOS 16–25: long-press transitions smoothly into a floating drag card with edge auto-scroll, cell-recycling survival, FolderDropRouter target resolution, HomeListDragGuard deferral, swipe-pan arbitration, and optimistic folder move.
+        ('final class LiquidGlassSessionDragBridge' in popover
+         and 'static func dismissForDrag() -> CGRect?' in popover
+         and 'func beginLiftPreview(' in popover
+         and 'func promoteLiftToDrag(' in popover
+         and 'func handoffLiftToMenu() -> CGRect?' in popover
+         and 'func adoptOrphanedGesture(' in popover
+         and 'dragPayload: LiquidGlassLongPressDragPayload(sessionId: key.sid, sourceFolderId: sourceFolderId)' in rows
+         and 'func bindInAppSessionDrag()' in read('Views/ContentView/Sidebar/FolderFileDrop.swift')
+         and 'func resolveInAppSessionTarget(' in read('Views/ContentView/Sidebar/FolderFileDrop.swift')
+         and 'router.bindInAppSessionDrag()' in read('Views/ContentView/ContentView+SectionHeaders.swift')
+         and 'LiquidGlassSessionDragBridge.shared.isDragging' in read('Views/ContentView/Sidebar/HomeListDragGuard.swift')
+         and 'LiquidGlassSessionDragBridge.shared.isDragging' in accordion
+         and 'FolderDropZone(role: .dateHeader(key: Self.dateHeaderDropKey("Recent")))' in native_accordion,
+         'In-app Liquid Glass session drag-to-folder bridges long-press rows to FolderDropRouter with offscreen-recycling survival, drag guard deferral, swipe arbitration, and Recent drop target support'),
+        # 69. BrowserSheetView reader mode keeps WebViewSlotView full-bleed from y=0 with inner WKWebView topViewportOffset, unclipped top bleed, webpage backdrop color sync, and no folded gradient veil.
+        ('topViewportOffset: topViewportOffset' in browser_sheet
+         and '.padding(.top, topViewportOffset)' not in browser_sheet
+         and 'foldedVeilHeight' not in browser_sheet
+         and 'slot.topViewportOffset = allowsTopBleed ? topViewportOffset : 0' in read('Agent/BrowserUse/BrowserWebView.swift')
+         and 'slot.syncBackdropColor(enabled: allowsTopBleed)' in read('Agent/BrowserUse/BrowserWebView.swift')
+         and 'var webViewFrame: CGRect' in read('Views/Chat/AIChatView/Support/WebViewPlacement.swift'),
+         'BrowserSheetView keeps full-bleed WebViewSlotView with inner WKWebView sticky clearance, unclipped top bleed, webpage backdrop color, and no folded pageBg veil'),
+        # 70. Home top navigation capsules & Home<->Chat platter transitions enable light-mode ambient float shadows matching AccordionMiniBarSurface.
+        ('suppressesShadowInLightMode: true' not in sidebar_toolbar
+         and sidebar_toolbar.count('suppressesShadowInLightMode: false') == 3
+         and sidebar_toolbar.count('LiquidGlassNavBarPillChrome(shadowPolicy: .standard)') == 2
+         and 'showsShadow: true,' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
+         and 'showsShadow: colorScheme != .light' not in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
+         and 'shadowPolicy: .noneInLightMode' not in sidebar_chrome
+         and 'showsShadow: colorScheme != .light' not in sidebar_chrome
+         and 'suppressesShadowInLightMode: true' not in settings_chrome.split('private func buildHomeSide(', 1)[1].split('private func buildChatSide(', 1)[0],
+         'Home top navigation capsules, Recent/Pinned capsule, active top search controls, and Home platter transitions retain ambient float shadows in light mode matching AccordionMiniBarSurface'),
     ]
 
     for ok, msg in checks:
@@ -1297,6 +1330,12 @@ def run_executable_swift_tests():
         '// BEGIN NagramContextMenuPlacement',
         '// END NagramContextMenuPlacement',
         'NagramContextMenuPlacement',
+    )
+    session_drag_math_block = slice_between(
+        popover,
+        '// BEGIN LiquidGlassSessionDragMath',
+        '// END LiquidGlassSessionDragMath',
+        'LiquidGlassSessionDragMath',
     )
     grouped_metrics_block = slice_between(
         grouped_list,
@@ -1381,6 +1420,8 @@ enum NagramEdgeGradientLUT {{
 }}
 
 {placement_block}
+
+{session_drag_math_block}
 
 {grouped_metrics_block}
 
@@ -1607,6 +1648,37 @@ for customR in [3.0, 5.0, 6.0, 14.0, 16.0, 18.0, 22.0, 25.0, 26.0, 30.0] {{
     check(!NagramGroupedListMetrics.shouldPreserveCustomCornerRadius(customR, wasAppliedByStyler: true),
           "styler-applied radius \\(customR)pt can be dynamically updated on row changes")
 }}
+
+// 6. LiquidGlassSessionDragMath — drag-priority lift threshold, post-menu threshold, quadratic edge auto-scroll, and grab offset clamp
+check(LiquidGlassSessionDragMath.liftDuration < 0.30 && LiquidGlassSessionDragMath.menuHoldDelayAfterLift >= 0.25,
+      "drag-priority lift triggers quickly while holding still opens context menu")
+check(!LiquidGlassSessionDragMath.shouldPromoteLiftToDrag(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 103, y: 203)),
+      "sub-6pt tremor during lift stays eligible for context menu")
+check(LiquidGlassSessionDragMath.shouldPromoteLiftToDrag(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 100, y: 194)),
+      "6pt movement while lifted promotes immediately into drag without flashing menu")
+check(!LiquidGlassSessionDragMath.shouldEngageDrag(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 108, y: 206)),
+      "small 10pt jitter stays in context menu without engaging drag")
+check(LiquidGlassSessionDragMath.shouldEngageDrag(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 100, y: 186)),
+      "14pt movement engages session drag")
+check(LiquidGlassSessionDragMath.edgeScrollVelocity(fingerY: 400, visibleMinY: 100, visibleMaxY: 800) == 0,
+      "middle of viewport produces zero auto-scroll")
+let topSlow = LiquidGlassSessionDragMath.edgeScrollVelocity(fingerY: 150, visibleMinY: 100, visibleMaxY: 800)
+let topFast = LiquidGlassSessionDragMath.edgeScrollVelocity(fingerY: 110, visibleMinY: 100, visibleMaxY: 800)
+let topClamped = LiquidGlassSessionDragMath.edgeScrollVelocity(fingerY: 40, visibleMinY: 100, visibleMaxY: 800)
+check(topSlow < 0 && topFast < topSlow && topClamped == -LiquidGlassSessionDragMath.maxAutoScrollSpeed,
+      "top edge band ramps smoothly upward and clamps at -maxAutoScrollSpeed")
+let botSlow = LiquidGlassSessionDragMath.edgeScrollVelocity(fingerY: 750, visibleMinY: 100, visibleMaxY: 800)
+let botFast = LiquidGlassSessionDragMath.edgeScrollVelocity(fingerY: 790, visibleMinY: 100, visibleMaxY: 800)
+let botClamped = LiquidGlassSessionDragMath.edgeScrollVelocity(fingerY: 850, visibleMinY: 100, visibleMaxY: 800)
+check(botSlow > 0 && botFast > botSlow && botClamped == LiquidGlassSessionDragMath.maxAutoScrollSpeed,
+      "bottom edge band ramps smoothly downward and clamps at +maxAutoScrollSpeed")
+let clampedOffset = LiquidGlassSessionDragMath.clampedGrabOffset(
+    previewCenter: CGPoint(x: 195, y: 520),
+    fingerPoint: CGPoint(x: 195, y: 740),
+    cardSize: CGSize(width: 366, height: 68)
+)
+check(clampedOffset.x == 0 && clampedOffset.y == -24,
+      "bottom-shifted menu preview clamps vertical grab offset so card glides under finger")
 
 print("NAGRAM_OPTICS_MENU_LOGIC_OK checks=\\(passed)")
 '''

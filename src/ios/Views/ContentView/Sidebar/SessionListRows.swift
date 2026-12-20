@@ -104,7 +104,8 @@ struct SessionStackRow: View {
             key: MenuKey(sid: session.id, pinned: session.isPinned, title: session.title, filed: session.isFiled, unread: isUnread, autoFiled: session.isAutoFiled),
             actions: menuActions,
             inFolder: inFolder,
-            compactSidebar: compactSidebar))
+            compactSidebar: compactSidebar,
+            sourceFolderId: session.folderId))
             .padding(.bottom, folderSpacingAfter)
             // MOD: the welded group segment sits OUTSIDE the context-menu
             // source. While the menu is up — and during its dismissal — the
@@ -169,6 +170,7 @@ struct SessionRowContextMenu: ViewModifier {
     let actions: SessionMenuActionChannel
     let inFolder: Bool
     var compactSidebar = false
+    var sourceFolderId: String? = nil
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
 
@@ -188,7 +190,8 @@ struct SessionRowContextMenu: ViewModifier {
                     previewInsets: inFolder
                         ? EdgeInsets(top: memberVertical, leading: side, bottom: memberVertical, trailing: side)
                         : EdgeInsets(top: looseVertical, leading: side, bottom: looseVertical, trailing: side),
-                    previewCornerRadius: CompactSidebarRowMetrics.folderCardCornerRadius
+                    previewCornerRadius: CompactSidebarRowMetrics.folderCardCornerRadius,
+                    dragPayload: LiquidGlassLongPressDragPayload(sessionId: key.sid, sourceFolderId: sourceFolderId)
                 ) {
                     SessionContextMenu.liquidGlassSections(key: key, actions: actions)
                 })
@@ -274,7 +277,8 @@ struct SessionSplitRow: View {
             filed: session.isFiled,
             unread: isUnread, autoFiled: session.isAutoFiled,
             actions: menuActions,
-            inFolder: inFolder
+            inFolder: inFolder,
+            sourceFolderId: session.folderId
         ))
         .tag(rowTag ?? session.id)
         .listRowInsets(EdgeInsets())
@@ -332,13 +336,15 @@ private struct SessionSplitRowContextMenu: ViewModifier {
     let autoFiled: Bool
     let actions: SessionMenuActionChannel
     let inFolder: Bool
+    var sourceFolderId: String? = nil
 
     func body(content: Content) -> some View {
         if let menuSid {
             content.modifier(SessionRowContextMenu(
                 key: MenuKey(sid: menuSid, pinned: pinned, title: title, filed: filed, unread: unread, autoFiled: autoFiled),
                 actions: actions,
-                inFolder: inFolder
+                inFolder: inFolder,
+                sourceFolderId: sourceFolderId
             ))
         } else {
             content

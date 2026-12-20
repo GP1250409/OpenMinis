@@ -8218,7 +8218,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressGlow: 0.0,
                     signature: "home.home.nav.settings",
                     usesWallpaperTint: homeUsesWallpaperTint,
-                    suppressesShadowInLightMode: true
+                    suppressesShadowInLightMode: false
                 )
                 slots[.trailing(0)] = NagramSettingsPlatterTransitionView.SideSlot(
                     role: .trailing(0),
@@ -8229,7 +8229,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressGlow: 0.0,
                     signature: "home.home.nav.tools",
                     usesWallpaperTint: homeUsesWallpaperTint,
-                    suppressesShadowInLightMode: true
+                    suppressesShadowInLightMode: false
                 )
             }
         } else {
@@ -8244,7 +8244,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressGlow: item.pressGlow,
                     signature: "home.\(item.identifier)",
                     usesWallpaperTint: homeUsesWallpaperTint,
-                    suppressesShadowInLightMode: true
+                    suppressesShadowInLightMode: false
                 )
             }
         }
@@ -8263,7 +8263,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressGlow: capsule.pressGlow,
                     signature: capsule.signature,
                     usesWallpaperTint: homeUsesWallpaperTint,
-                    suppressesShadowInLightMode: true
+                    suppressesShadowInLightMode: false
                 )
             }
         }

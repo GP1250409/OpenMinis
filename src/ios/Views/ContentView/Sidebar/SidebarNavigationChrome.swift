@@ -270,7 +270,7 @@ struct SidebarTopSearchBar: View {
                     .modifier(
                         LiquidGlassNavBarIconChrome(
                             diameter: SidebarTopSearchMetrics.barHeight,
-                            shadowPolicy: .noneInLightMode,
+                            shadowPolicy: .standard,
                             alignsToNavSlotEdge: false
                         )
                     )
@@ -286,7 +286,6 @@ struct SidebarTopSearchBar: View {
 private struct ActiveTopSearchFieldSurface: ViewModifier {
     let idleFillColor: Color
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
-    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
@@ -298,7 +297,7 @@ private struct ActiveTopSearchFieldSurface: ViewModifier {
                         LiquidGlassSurface(
                             shape: Capsule(),
                             style: .navBarButton,
-                            showsShadow: colorScheme != .light
+                            showsShadow: true
                         )
                     )
                 } else {

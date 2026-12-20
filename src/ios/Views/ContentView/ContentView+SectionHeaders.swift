@@ -711,6 +711,7 @@ extension ContentView {
         }
         router.onSessions = { folderId, ids in moveDroppedSessions(ids, toFolder: folderId) }
         router.onFiles = { folderId, names in importFilesIntoFolder(folderId, fileNames: names) }
+        router.bindInAppSessionDrag()
     }
 
     /// [FIX-261103-07] `dropTargetFolderId` value while a drag is over the
@@ -731,10 +732,18 @@ extension ContentView {
         }
         folderDropLogger.info("[FolderDrop] sessions dropped=\(ids.count) moving=\(moving.count) folder=\(folderId ?? "<none>")")
         guard !moving.isEmpty else { return }
+        // Reflect the folder move immediately so back-to-back drops never wait
+        // behind SessionRefreshScheduler's 3-second cooldown, then persist and
+        // reconcile with ChatStore.
+        let movingSet = Set(moving)
+        for index in sessions.indices where movingSet.contains(sessions[index].id) {
+            sessions[index].folderId = folderId
+            sessions[index].folderSource = folderId == nil ? nil : FolderSource.manual
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         Task { @MainActor in
             await ChatStore.shared.setFolder(folderId, forSessions: moving)
             refreshSessionList()
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
     }
 

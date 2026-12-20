@@ -119,6 +119,13 @@ gh workflow run build-ios.yml --repo GP1250409/OpenMinis --ref <branch> -f runne
 
 ## 四、逐次提交变更日志（倒序，最新在最前）
 
+### 2026-12-20 · 浏览器正在阅读的网页被回收后白屏（`b5bbd0f`，父 `6a29765`）
+
+- **证据**：13 Pro / iOS 16.6，打开链接约 13 秒后内存告警，依次出现 `evicted 1 idle`、同一会话 `from=sheet#1`、`reason=tabGone`。`inUse` 仅表示 Agent 占用或宽限期，不表示有人阅读。
+- **修正**：`BrowserTabPool.swift` 内存警告、15 分钟超时、跨池回收和抢占排除阅读中的选中页与可见槽位。全局 8 页均受保护时拒绝新分配。`BrowserSheetView.swift` 窗口独立登记，`AIChatView+LinkAndDrop.swift` 为新开链接保留至多 2 秒的入场保护。保留后台空闲回收、显式关闭和原有 Agent 占用语义。
+- **兜底**：回收时记住可恢复的选中页 ID；界面空池时按票据补回，不因用户关闭而重开。`BrowserUseManager.swift` 仅对已完成、主框架地址匹配的 HTTP(S) GET 在可见且无 Agent 占用时尝试一次进程终止恢复；不重放表单，失败保留错误界面。
+- **验证**：`scripts/browser_visible_regression.py` 用实际回收方法 + 模拟槽位先红后绿，标签交互 27、阅读布局 438、`WebViewWindowAnchorTests.swift` 通过（校正测试旧参数名并检查预览释放）。iOS 源码语法通过；分支 `mod-browser-visible-20261220` 提交构建，真机仍需覆盖内存压力、全屏切换、长时间停留及手动关闭。
+
 ### 2026-12-20 · 分享扩展收尾、进程隔离及 12 月 16–20 日变更合入 `mod`
 
 - **范围**：`mod` 原头 `cf7d10e`，合入 `mod-share-handoff-20261220` @ `7edc0b2`。保留正式分支的日志内存修复和 12 月 15 日合并记录；下列 53 个提交补齐 `9493c37` 之后的记录。历史条目中的“待合入”仅指当时状态。

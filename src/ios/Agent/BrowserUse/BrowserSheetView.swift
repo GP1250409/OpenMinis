@@ -278,11 +278,8 @@ struct BrowserSheetView: View {
                                       },
                                       onExit: { isFullscreen = false })
             }
+            .readerLifetime(pool)
             .onAppear {
-                // Ensure at least one tab exists when opened manually
-                if pool.tabs.isEmpty {
-                    pool.ensureTabForUI()
-                }
                 addressText = manager?.currentURL ?? ""
             }
             .onDisappear {
@@ -332,7 +329,6 @@ struct BrowserSheetView: View {
                                    topViewportOffset: topViewportOffset,
                                    onReaderScroll: observesReaderScroll ? receiveReaderScroll : nil)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.top, topViewportOffset)
                         .id(ObjectIdentifier(manager.webView))
                         .overlay { BrowserReaderEmptyBackdrop(manager: manager) }
                 } else {
@@ -344,7 +340,6 @@ struct BrowserSheetView: View {
             // is zero if the download banner already owns the bottom edge.
             .ignoresSafeArea(.container, edges: extendsUnderBottom ? .bottom : [])
         }
-        .clipped()
     }
 
     private var readerControls: some View {
@@ -397,24 +392,6 @@ struct BrowserSheetView: View {
         .padding(.horizontal, BrowserReaderChrome.horizontalPadding)
         .padding(.top, panelLayout?.topGap ?? BrowserReaderChrome.topPadding)
         .padding(.bottom, panelLayout?.bottomGap ?? BrowserReaderChrome.bottomPadding)
-        .background(alignment: .top) {
-            if !isFullscreen && fold > 0.01 {
-                let veilHeight = panelLayout?.foldedVeilHeight ?? BrowserReaderChrome.foldedVeilHeight
-                let base = appTheme.pageBg
-                LinearGradient(
-                    stops: [
-                        .init(color: base.opacity(0.84 * fold), location: 0.0),
-                        .init(color: base.opacity(0.55 * fold), location: 0.72),
-                        .init(color: base.opacity(0.0), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: veilHeight)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-        }
     }
 
     private func readerHeader(
@@ -930,6 +907,7 @@ private struct BrowserFullscreenPage: View {
                 .offset(y: pullOffset)
             }
         }
+        .readerLifetime(pool)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onDisappear {
@@ -2567,5 +2545,29 @@ private struct BrowserLoadErrorOverlay: View {
         if let err = manager.loadError {
             WebLoadErrorOverlay(error: err) { manager.retryFailedLoad() }
         }
+    }
+}
+
+// Independent tokens keep an overlapping fullscreen/sheet transition balanced.
+private struct BrowserReaderLifetime: ViewModifier {
+    @ObservedObject var pool: BrowserTabPool
+    @State private var token = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                pool.beginReader(token)
+                if pool.tabs.isEmpty { pool.ensureTabForUI() }
+            }
+            .onChange(of: pool.tabs.isEmpty) { empty in
+                if empty { pool.restoreReclaimedReader() }
+            }
+            .onDisappear { pool.endReader(token) }
+    }
+}
+
+private extension View {
+    func readerLifetime(_ pool: BrowserTabPool) -> some View {
+        modifier(BrowserReaderLifetime(pool: pool))
     }
 }

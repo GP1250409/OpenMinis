@@ -80,6 +80,7 @@ final class BrowserTabPoolRegistry {
         for (id, weak) in pools where id != requesterId {
             guard let pool = weak.pool else { continue }
             for tab in pool.tabs {
+                guard !pool.protectsReader(tab) else { continue }
                 let idle = now.timeIntervalSince(tab.lastActivityDate)
                 if !tab.inUse {
                     if idleVictim == nil || idle > idleVictim!.idle {
@@ -102,11 +103,11 @@ final class BrowserTabPoolRegistry {
             v.pool.preemptTabForRegistry(id: v.tabId)
             return true
         }
-        registryLogger.info("Global cap (\(Self.globalTabCap)) reached and no sibling tabs to evict — denying slot")
+        registryLogger.info("Global cap (\(Self.globalTabCap)) reached and no reclaimable sibling tabs — denying slot")
         return false
     }
 
-    /// On memory warning, evict every non-inUse tab across all pools. Tabs
+    /// Reclaim only hidden, non-reserved tabs across all pools. Tabs
     /// the agent is actively driving stay alive so in-flight actions don't
     /// fail mid-step.
     private func handleMemoryWarning() {
@@ -230,6 +231,65 @@ final class BrowserTabPool: ObservableObject {
     /// URLs saved from evicted tabs, keyed by tab ID, for restoration on next use.
     private var savedURLs: [Int: String] = [:]
 
+    // Reader claims bridge the gap before a slot enters a window and the
+    // sheet/fullscreen handoff. A hidden pool's selected ID is NOT a claim.
+    private var readers = Set<UUID>()
+    // A link can allocate its tab before the first SwiftUI appearance.
+    // Bound the claim even if the presentation is cancelled entirely.
+    private weak var openingReader: BrowserUseManager?
+    private var openingUntil: TimeInterval = 0
+
+    func prepareReaderPresentation() {
+        openingReader = activeManager
+        openingUntil = ProcessInfo.processInfo.systemUptime + 2
+    }
+    private var reclaimedReaderID: Int?
+
+    func beginReader(_ token: UUID) {
+        openingReader = nil
+        readers.insert(token)
+        restoreReclaimedReader()
+    }
+
+    func endReader(_ token: UUID) {
+        readers.remove(token)
+    }
+
+    fileprivate func protectsReader(_ tab: Tab) -> Bool {
+        #if os(iOS)
+        return (!readers.isEmpty && selectedTabId == tab.id)
+            || (openingReader === tab.manager && ProcessInfo.processInfo.systemUptime < openingUntil)
+            || WebViewPlacement.shared.isShownInSlot(tab.manager.webView)
+        #else
+        return false
+        #endif
+    }
+
+    // A recovery ticket is created only by reclamation, never explicit close.
+    // Remember the selected page even when its ID is not zero.
+    private func rememberReclaimedReader(_ tab: Tab) {
+        #if os(iOS)
+        guard selectedTabId == tab.id else { return }
+        reclaimedReaderID = nil
+        guard let url = tab.manager.recoverablePageURL else { return }
+        savedURLs[tab.id] = url.absoluteString
+        reclaimedReaderID = tab.id
+        #endif
+    }
+
+    func restoreReclaimedReader() {
+        guard !readers.isEmpty, tabs.isEmpty, !isAgentBrowsing,
+              let id = reclaimedReaderID, let url = savedURLs[id],
+              BrowserTabPoolRegistry.shared.requestSlot(for: self) else { return }
+        reclaimedReaderID = nil
+        savedURLs.removeValue(forKey: id)
+        let manager = makeManager()
+        tabs.append(Tab(id: id, manager: manager, inUse: false))
+        selectedTabId = id
+        manager.loadURL(url)
+        logger.info("[ReaderRecovery] restored reclaimed tab \(id)")
+    }
+
     /// Tab IDs that the registry preempted while still inUse. Each entry
     /// fires one "tab was reclaimed, please retry" error on the next
     /// `execute(action:)` for that tab and is then cleared. The agent's
@@ -267,7 +327,12 @@ final class BrowserTabPool: ObservableObject {
     /// be ahead in a tab's queue is the same caller's previous action.
     private static let serialWaitTimeout: TimeInterval = 20
 
-    @Published var tabs: [Tab] = []
+    @Published var tabs: [Tab] = [] {
+        didSet {
+            // A live replacement or another selection supersedes the ticket.
+            if !tabs.isEmpty { reclaimedReaderID = nil }
+        }
+    }
     // [T-p2-shared-workspace] One pool can now serve a parent agent and its
     // helpers. Each agent (`owner` = its session id) keeps its own default
     // tab, so an implicit-tab action from one agent never lands on the tab
@@ -550,12 +615,9 @@ final class BrowserTabPool: ObservableObject {
             tabs[idx].lastActivityDate = Date()
             return 0
         }
-        // Otherwise create tab 0, restoring saved URL if available.
-        // Ask the registry for a global slot — may evict an idle tab in
-        // another session's pool. If denied (everyone is busy), we still
-        // create the tab: the agent needs *some* surface to act on, and
-        // failing here would surface as an unrecoverable tool error.
-        BrowserTabPoolRegistry.shared.requestSlot(for: self)
+        // No slot if all other pools are displaying their tabs. Never
+        // exceed the cap or steal a reader's tab for an implicit request.
+        guard BrowserTabPoolRegistry.shared.requestSlot(for: self) else { return -1 }
         let manager = makeManager()
         let tab = Tab(id: 0, manager: manager, inUse: true)
         tabs.append(tab)
@@ -569,8 +631,7 @@ final class BrowserTabPool: ObservableObject {
     func ensureTabForUI() {
         if !tabs.contains(where: { $0.id == 0 }) {
             // Pure UI prefetch — if we're at the global cap and can't evict
-            // anyone, skip the prefetch. The user can still tap to create
-            // it via acquireTab/newTab, which prioritise creation.
+            // anyone, skip the prefetch rather than displacing a visible page.
             guard BrowserTabPoolRegistry.shared.requestSlot(for: self) else {
                 logger.info("Skipping UI prefetch tab — global cap reached and no idle siblings to evict")
                 return
@@ -1087,6 +1148,7 @@ final class BrowserTabPool: ObservableObject {
                 targetId = ensureDefaultTab()
             }
         }
+        guard targetId >= 0 else { return .error("Browser tab limit reached. Close a tab and retry.") }
         if preemptedTabIds.remove(targetId) != nil {
             return .error("Browser tab \(targetId) was reclaimed under memory pressure (another session needed the slot). Please retry — the page URL has been saved and will be restored.")
         }
@@ -1526,31 +1588,32 @@ final class BrowserTabPool: ObservableObject {
     /// Remove tabs that have been idle (not in use) for longer than `idleTimeout`.
     /// Saves their URLs so they can be restored on next use.
     private func evictIdleTabs() {
+        let count = reclaimHiddenIdle(olderThan: Self.idleTimeout)
+        if count > 0 { logger.info("Evicted \(count) idle tab(s), \(self.tabs.count) remaining") }
+    }
+
+    // Snapshot before mutation: never read @Published tabs through a pool
+    // callback inside its own removeAll mutation (Swift exclusivity).
+    private func reclaimHiddenIdle(olderThan timeout: TimeInterval?) -> Int {
         let now = Date()
-        var evicted = 0
-        tabs.removeAll { tab in
-            guard !tab.inUse else { return false }
-            let idle = now.timeIntervalSince(tab.lastActivityDate)
-            if idle >= Self.idleTimeout {
-                // Save URL for restoration
-                let url = tab.manager.currentURL
-                if !url.isEmpty {
-                    savedURLs[tab.id] = url
-                }
-                logger.info("Evicting idle tab \(tab.id) (idle \(String(format: "%.0f", idle))s, url=\(url.prefix(60)))")
-                evicted += 1
-                return true
-            }
-            return false
+        let victims = tabs.filter { tab in
+            guard !tab.inUse, !protectsReader(tab) else { return false }
+            guard let timeout else { return true }
+            return now.timeIntervalSince(tab.lastActivityDate) >= timeout
         }
-        if evicted > 0 {
-            // Fix selected tab if it was evicted
-            if !tabs.contains(where: { $0.id == selectedTabId }) {
-                selectedTabId = tabs.first?.id ?? 0
-            }
-            persistURLs()
-            logger.info("Evicted \(evicted) idle tab(s), \(self.tabs.count) remaining")
+        guard !victims.isEmpty else { return 0 }
+        for tab in victims {
+            let url = tab.manager.currentURL
+            if !url.isEmpty { savedURLs[tab.id] = url }
+            rememberReclaimedReader(tab)
         }
+        let ids = Set(victims.map(\.id))
+        tabs.removeAll { ids.contains($0.id) }
+        if !tabs.contains(where: { $0.id == selectedTabId }) {
+            selectedTabId = tabs.first?.id ?? 0
+        }
+        persistURLs()
+        return victims.count
     }
 
     // MARK: - Registry-driven Eviction
@@ -1561,11 +1624,12 @@ final class BrowserTabPool: ObservableObject {
     func evictTabForRegistry(id: Int) {
         guard let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
         let tab = tabs[idx]
-        guard !tab.inUse else { return } // safety net
+        guard !tab.inUse, !protectsReader(tab) else { return } // safety net
         let url = tab.manager.currentURL
         if !url.isEmpty {
             savedURLs[id] = url
         }
+        rememberReclaimedReader(tab)
         tabs.remove(at: idx)
         if selectedTabId == id {
             selectedTabId = tabs.first?.id ?? 0
@@ -1584,10 +1648,12 @@ final class BrowserTabPool: ObservableObject {
     func preemptTabForRegistry(id: Int) {
         guard let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
         let tab = tabs[idx]
+        guard !protectsReader(tab) else { return }
         let url = tab.manager.currentURL
         if !url.isEmpty {
             savedURLs[id] = url
         }
+        rememberReclaimedReader(tab)
         tab.manager.stopLoading()
         tabs.remove(at: idx)
         preemptedTabIds.insert(id)
@@ -1598,26 +1664,9 @@ final class BrowserTabPool: ObservableObject {
         logger.info("Preempted in-use tab \(id) at registry request (url=\(url.prefix(60)))")
     }
 
-    /// Evict all non-inUse tabs in response to a memory warning. Returns
-    /// the number evicted so the registry can log a single summary line.
+    /// A warning ignores elapsed time, not reader visibility.
     func evictAllIdleForMemoryWarning() -> Int {
-        var evicted = 0
-        tabs.removeAll { tab in
-            guard !tab.inUse else { return false }
-            let url = tab.manager.currentURL
-            if !url.isEmpty {
-                savedURLs[tab.id] = url
-            }
-            evicted += 1
-            return true
-        }
-        if evicted > 0 {
-            if !tabs.contains(where: { $0.id == selectedTabId }) {
-                selectedTabId = tabs.first?.id ?? 0
-            }
-            persistURLs()
-        }
-        return evicted
+        reclaimHiddenIdle(olderThan: nil)
     }
 
     // MARK: - Private
@@ -1635,6 +1684,13 @@ final class BrowserTabPool: ObservableObject {
 
     /// Wire a manager's handlers to this pool (window.open, window.close, downloads).
     private func wireManager(_ manager: BrowserUseManager) {
+        #if os(iOS)
+        manager.canRecoverReader = { [weak self, weak manager] in
+            guard let self, let manager, !self.isAgentBrowsing,
+                  let tab = self.tabs.first(where: { $0.manager === manager }) else { return false }
+            return !tab.inUse && self.protectsReader(tab)
+        }
+        #endif
         manager.newWindowHandler = { [weak self] configuration, url in
             self?.openWithConfiguration(configuration, url: url)
         }

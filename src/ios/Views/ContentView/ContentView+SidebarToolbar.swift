@@ -371,7 +371,7 @@ extension ContentView {
                     selectedIds.removeAll()
                 } label: {
                     Text("Cancel")
-                        .modifier(LiquidGlassNavBarPillChrome())
+                        .modifier(LiquidGlassNavBarPillChrome(shadowPolicy: .standard))
                 }
             } else {
                 SidebarSettingsCapsuleButton(onTap: openSidebarSettings)
@@ -391,7 +391,7 @@ extension ContentView {
                     }
                 } label: {
                     Text(selectedIds.count == sessions.count ? "Deselect All" : "Select All")
-                        .modifier(LiquidGlassNavBarPillChrome())
+                        .modifier(LiquidGlassNavBarPillChrome(shadowPolicy: .standard))
                 }
             } else if hasAlarms {
                 SidebarAlarmCapsuleButton(onTap: {
@@ -573,7 +573,7 @@ private struct SidebarSettingsCapsuleButton: View {
                 leading: true,
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                 showsGlass: liquidGlassEnabled,
-                suppressesShadowInLightMode: true,
+                suppressesShadowInLightMode: false,
                 usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
                 accessibilityId: "home.nav.settings",
                 accessibilityText: AppLocalized("Settings"),
@@ -608,7 +608,7 @@ private struct SidebarAlarmCapsuleButton: View {
                 icon: .symbol(name: "alarm", pointSize: 15, weight: .medium),
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                 showsGlass: liquidGlassEnabled,
-                suppressesShadowInLightMode: true,
+                suppressesShadowInLightMode: false,
                 usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
                 accessibilityId: "home.nav.alarms",
                 accessibilityText: AppLocalized("Alarms"),
@@ -667,7 +667,7 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
                 icon: .templateImage(icon),
                 diameter: LiquidGlassNavBarMetrics.toolbarCapsuleDiameter,
                 showsGlass: liquidGlassEnabled,
-                suppressesShadowInLightMode: true,
+                suppressesShadowInLightMode: false,
                 usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
                 accessibilityId: "home.nav.tools",
                 accessibilityText: AppLocalized("Tools"),

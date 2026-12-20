@@ -380,6 +380,11 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === swipePan {
             guard swipeHasAction, bounds.width > 0 else { return false }
+            if LiquidGlassSessionDragBridge.shared.isDragging { return false }
+            if let cv = enclosingScrollView() as? UICollectionView,
+               cv.hasActiveDrag || cv.hasActiveDrop {
+                return false
+            }
             let pan = gestureRecognizer as? UIPanGestureRecognizer
             let t = pan?.translation(in: contentView) ?? .zero
             let v = pan?.velocity(in: contentView) ?? .zero

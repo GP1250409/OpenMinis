@@ -152,6 +152,7 @@ extension AIChatView {
     func openChatLinkInPrimaryBrowser(_ url: URL) {
         let pool = vm.browserTabPool
         if pool.newTab(url: url.absoluteString).tabId != nil {
+            pool.prepareReaderPresentation()
             withAnimation { showBrowserSheet = true }
             return
         }
