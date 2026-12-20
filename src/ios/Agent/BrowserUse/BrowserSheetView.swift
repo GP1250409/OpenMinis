@@ -278,11 +278,8 @@ struct BrowserSheetView: View {
                                       },
                                       onExit: { isFullscreen = false })
             }
+            .readerLifetime(pool)
             .onAppear {
-                // Ensure at least one tab exists when opened manually
-                if pool.tabs.isEmpty {
-                    pool.ensureTabForUI()
-                }
                 addressText = manager?.currentURL ?? ""
             }
             .onDisappear {
@@ -930,6 +927,7 @@ private struct BrowserFullscreenPage: View {
                 .offset(y: pullOffset)
             }
         }
+        .readerLifetime(pool)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onDisappear {
@@ -2567,5 +2565,29 @@ private struct BrowserLoadErrorOverlay: View {
         if let err = manager.loadError {
             WebLoadErrorOverlay(error: err) { manager.retryFailedLoad() }
         }
+    }
+}
+
+// Independent tokens keep an overlapping fullscreen/sheet transition balanced.
+private struct BrowserReaderLifetime: ViewModifier {
+    @ObservedObject var pool: BrowserTabPool
+    @State private var token = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                pool.beginReader(token)
+                if pool.tabs.isEmpty { pool.ensureTabForUI() }
+            }
+            .onChange(of: pool.tabs.isEmpty) { empty in
+                if empty { pool.restoreReclaimedReader() }
+            }
+            .onDisappear { pool.endReader(token) }
+    }
+}
+
+private extension View {
+    func readerLifetime(_ pool: BrowserTabPool) -> some View {
+        modifier(BrowserReaderLifetime(pool: pool))
     }
 }
