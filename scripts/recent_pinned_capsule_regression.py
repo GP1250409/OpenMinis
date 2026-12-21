@@ -157,4 +157,8 @@ check('if item.isRunning {\n                FolderLoadingBorder(\n              
       'running capsule avatar uses circular FolderLoadingBorder tinted with session category color')
 check('if item.isRunning {\n                Circle()\n                    .fill(activeAccentColor)' in header,
       'running capsule keeps the header title status dot')
+check('let showReducedTransparencyFallback = reduceTransparency && liquidGlassEnabled' in capsule
+      and '} else if showReducedTransparencyFallback {' in capsule
+      and 'if showReducedTransparencyFallback {' in capsule,
+      'non-glass mode omits the capsule fill and border so Recent/Pinned sits flat beside bare nav icons')
 print(f'RECENT_PINNED_CAPSULE_SOURCE_PASS checks={checks}')

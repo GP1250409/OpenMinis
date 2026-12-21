@@ -203,6 +203,8 @@ private struct FolderSurface: ViewModifier {
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
     @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
     @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptChromeEnabled: Bool = false
+    @AppStorage(LiquidGlassChromeSizeSettings.iconDefaultsKey) private var compact40ptIconEnabled: Bool = false
 
     private var activeHomeWallpaperCardFill: Color? {
         _ = wallpaperId
@@ -278,6 +280,8 @@ private struct FolderSurface: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let _ = compact40ptChromeEnabled
+        let _ = compact40ptIconEnabled
         content
         .background {
             // Keep the content on one structural path. Only the paint varies.
@@ -496,11 +500,15 @@ struct FolderCardFill: View {
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
     @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
     @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptChromeEnabled: Bool = false
+    @AppStorage(LiquidGlassChromeSizeSettings.iconDefaultsKey) private var compact40ptIconEnabled: Bool = false
 
     var body: some View {
         let _ = wallpaperId
         let _ = wallpaperDimPercent
         let _ = homeWallpaperEnabled
+        let _ = compact40ptChromeEnabled
+        let _ = compact40ptIconEnabled
         let radius = CompactSidebarRowMetrics.folderCardCornerRadius - Self.edgeInset
         Group {
             if NagramOpticsThemeBridge.hasActiveHomeWallpaper() {

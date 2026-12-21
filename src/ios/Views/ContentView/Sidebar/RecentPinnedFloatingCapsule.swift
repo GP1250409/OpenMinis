@@ -1267,6 +1267,7 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
                 }
             } else {
                 let showLegacyGlass = !reduceTransparency && liquidGlassEnabled
+                let showReducedTransparencyFallback = reduceTransparency && liquidGlassEnabled
                 let wallpaperFill = usesHomeWallpaper
                     ? NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark)
                     : nil
@@ -1275,6 +1276,9 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
                 // Keep `content` identity-stable inside `ToolbarItem(placement: .principal)`
                 // so toggling `liquidGlassEnabled` while Home is off-window never tears
                 // down `NagramNavigationStripeView` or `BarCentreLayout`'s child graph.
+                // When Liquid Glass is OFF (`!liquidGlassEnabled`), omit the capsule
+                // fill and border completely so the centered Recent/Pinned control
+                // sits flat on the navigation bar alongside the bare icon buttons.
                 content
                     .background {
                         if showLegacyGlass {
@@ -1288,12 +1292,12 @@ private struct RecentCapsuleGlassSurface: ViewModifier {
                                 refreshRevision: wallpaperRevision
                             )
                             .allowsHitTesting(false)
-                        } else {
+                        } else if showReducedTransparencyFallback {
                             shape.fill(fill)
                         }
                     }
                     .overlay {
-                        if !showLegacyGlass {
+                        if showReducedTransparencyFallback {
                             shape.strokeBorder(appTheme.separator.opacity(0.6), lineWidth: 0.5)
                                 .allowsHitTesting(false)
                         }
