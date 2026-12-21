@@ -188,7 +188,7 @@ private struct SessionSkillDetailView: View {
                                 Text(relativePath)
                                     .font(.system(.subheadline, design: .monospaced))
                             } icon: {
-                                Image(systemName: iconName(for: relativePath))
+                                Image(minisSymbol: iconName(for: relativePath))
                                     .foregroundStyle(.secondary)
                             }
                         }

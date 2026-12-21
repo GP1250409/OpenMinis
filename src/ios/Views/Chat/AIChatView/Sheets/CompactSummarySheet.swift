@@ -50,7 +50,7 @@ struct CompactSummarySheet: View {
                             showRevertConfirm = true
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "arrow.uturn.backward")
+                                Image(minisSymbol: "arrow.uturn.backward")
                                 Text("Revert Compact")
                             }
                         }
@@ -64,7 +64,7 @@ struct CompactSummarySheet: View {
                             showRevertConfirm = true
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "arrow.uturn.backward")
+                                Image(minisSymbol: "arrow.uturn.backward")
                                 Text("Revert Compact")
                             }
                             .font(.system(size: 15, weight: .medium))
@@ -81,7 +81,7 @@ struct CompactSummarySheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.system(size: 14, weight: .semibold))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -92,7 +92,7 @@ struct CompactSummarySheet: View {
                         copied = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                     } label: {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        Image(minisSymbol: copied ? "checkmark" : "doc.on.doc")
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(copied ? .green : Color(UIColor.label))
                             .modifier(LiquidGlassNavBarIconChrome())

@@ -91,7 +91,7 @@ private struct UserAskBannerCard: View {
 
     private var summary: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: UserAskPendingIndex.glyph)
+            Image(minisSymbol: UserAskPendingIndex.glyph)
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(question.type == .confirm && question.risk == .high ? Color.red : Color.accentColor)
                 .padding(.top, 2)
@@ -112,7 +112,7 @@ private struct UserAskBannerCard: View {
             Spacer(minLength: 0)
             if expanded {
                 Button { center.collapse() } label: {
-                    Image(systemName: "chevron.up").font(.footnote.weight(.semibold)).padding(6)
+                    Image(minisSymbol: "chevron.up").font(.footnote.weight(.semibold)).padding(6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(AppLocalized("Collapse"))

@@ -84,7 +84,7 @@ struct ThinkingRulesSection: View {
     private var unsupportedNoticeSection: some View {
         Section {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "info.circle")
+                Image(minisSymbol: "info.circle")
                     .foregroundStyle(.secondary)
                 Text("This provider uses an official protocol, so its thinking parameters are maintained by Minis. Custom rules apply to OpenAI-compatible providers on the Chat Completions API.")
                     .font(.footnote)
@@ -121,7 +121,7 @@ struct ThinkingRulesSection: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "lock.fill")
+                    Image(minisSymbol: "lock.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text("Default rules")
@@ -139,7 +139,7 @@ struct ThinkingRulesSection: View {
             Button {
                 editorRequest = .init(rule: nil, isNew: true)
             } label: {
-                Label("Add Rule", systemImage: "plus.circle")
+                Label("Add Rule", minisSymbol: "plus.circle")
             }
         } header: {
             HStack {
@@ -167,7 +167,7 @@ struct ThinkingRulesSection: View {
                 if let hit = resolvedHitDescription() {
                     // Design §8.2 — the minimum useful trace: which rule actually wins for
                     // a real model. Without it the rule list is another hidden variable.
-                    Label(hit, systemImage: "scope")
+                    Label(hit, minisSymbol: "scope")
                         .font(.caption)
                         .foregroundStyle(.blue)
                 }
@@ -201,7 +201,7 @@ struct ThinkingRulesSection: View {
                         .font(isBuiltIn ? .callout : .body)
                         .foregroundStyle(.primary)
                     if isBuiltIn {
-                        Image(systemName: "lock.fill")
+                        Image(minisSymbol: "lock.fill")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
@@ -216,7 +216,7 @@ struct ThinkingRulesSection: View {
                 }
             }
             Spacer()
-            Image(systemName: "chevron.right")
+            Image(minisSymbol: "chevron.right")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }

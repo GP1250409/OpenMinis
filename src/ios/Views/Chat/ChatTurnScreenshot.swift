@@ -35,7 +35,7 @@ struct ChatScreenshotPreviewSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -44,7 +44,7 @@ struct ChatScreenshotPreviewSheet: View {
                     Button {
                         copyImage(image)
                     } label: {
-                        Image(systemName: "doc.on.doc")
+                        Image(minisSymbol: "doc.on.doc")
                             .font(.system(size: 14, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -53,7 +53,7 @@ struct ChatScreenshotPreviewSheet: View {
                     Button {
                         shareImage(image)
                     } label: {
-                        Image(systemName: "square.and.arrow.up")
+                        Image(minisSymbol: "square.and.arrow.up")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -62,7 +62,7 @@ struct ChatScreenshotPreviewSheet: View {
                     Button {
                         saveImageToPhotos(image)
                     } label: {
-                        Image(systemName: "square.and.arrow.down")
+                        Image(minisSymbol: "square.and.arrow.down")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }

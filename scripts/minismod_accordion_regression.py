@@ -39,7 +39,7 @@ paint+=surfaces[surfaces.index('/// [T-pinned-section-collapse] Fold state'):sur
 pin_row=surfaces[surfaces.index('struct PinnedSectionHeaderRow: View {'):surfaces.index('/// Rows of the pinned bucket for the plain-List paths')]
 pin_hstack=pin_row[pin_row.index('HStack(spacing: 4) {'):pin_row.index('.frame(maxWidth: .infinity, alignment: .leading)')]
 assert 'pin.fill' not in pin_hstack,'no glyph may precede the pinned title'
-assert pin_hstack.index('Text(LocalizedStringKey(label))') < pin_hstack.index('Image(systemName: "chevron.down")'),'title stays the leading element of the row'
+assert pin_hstack.index('Text(LocalizedStringKey(label))') < pin_hstack.index('Image(minisSymbol: "chevron.down")'),'title stays the leading element of the row'
 assert '.overlay(alignment: .leading)' not in pin_row,'the gutter glyph is gone from the pinned header'
 assert 'PinnedTitlePin' not in surfaces,'the pin gutter geometry must be gone with the glyph'
 stable=surfaces[surfaces.index('final class StablePinnedTitle'):surfaces.index('/// [T-pinned-section-collapse] Fold state')]
@@ -117,6 +117,7 @@ chat_chrome_leaves.write_text('import SwiftUI\nimport UIKit\nimport OSLog\n'+
     chat_toolbar_text[chat_toolbar_text.index('struct NagramChatBackCapsuleButton:'):chat_toolbar_text.index('/// [T-ios-navbar-uikit-menu] UIKit-owned replacement')])
 subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5','-O','-sdk',sdk,
  '-target',arch+'-apple-ios16.0-simulator',str(root/'src/ios/Shared/UnreadPartition.swift'),
+ str(root/'src/ios/Shared/MinisIcons.swift'),
  str(root/'src/ios/Shared/Platform/Haptics.swift'),
  str(ios/'AccordionCollectionLayout.swift'),str(ios/'NativeAccordionList.swift'),
  str(ios/'FloatingSidebarSurface.swift'), str(ios/'SidebarNavigationChrome.swift'),

@@ -60,16 +60,16 @@ struct RootfsResetButton: View {
     private var compactButton: some View {
         Menu {
             Button(action: { showResetAlert = true }) {
-                Label("Reset All", systemImage: "trash")
+                Label("Reset All", minisSymbol: "trash")
             }
 
             if showBackupOption {
                 Button(action: { showBackupAlert = true }) {
-                    Label("Reset & Backup", systemImage: "archivebox")
+                    Label("Reset & Backup", minisSymbol: "archivebox")
                 }
             }
         } label: {
-            Image(systemName: "arrow.clockwise.circle")
+            Image(minisSymbol: "arrow.clockwise.circle")
                 .imageScale(.large)
                 .foregroundColor(.red)
         }
@@ -78,16 +78,16 @@ struct RootfsResetButton: View {
     private var normalButton: some View {
         Menu {
             Button(action: { showResetAlert = true }) {
-                Label("Reset All", systemImage: "trash")
+                Label("Reset All", minisSymbol: "trash")
             }
 
             if showBackupOption {
                 Button(action: { showBackupAlert = true }) {
-                    Label("Reset & Backup", systemImage: "archivebox")
+                    Label("Reset & Backup", minisSymbol: "archivebox")
                 }
             }
         } label: {
-            Label("Reset Rootfs", systemImage: "arrow.clockwise")
+            Label("Reset Rootfs", minisSymbol: "arrow.clockwise")
                 .foregroundColor(.red)
         }
     }
@@ -95,7 +95,7 @@ struct RootfsResetButton: View {
     private var prominentButton: some View {
         VStack(spacing: 12) {
             Button(action: { showResetAlert = true }) {
-                Label("Reset Rootfs", systemImage: "arrow.clockwise")
+                Label("Reset Rootfs", minisSymbol: "arrow.clockwise")
                     .font(.headline)
                     .padding()
                     .frame(maxWidth: .infinity)
@@ -106,7 +106,7 @@ struct RootfsResetButton: View {
 
             if showBackupOption {
                 Button(action: { showBackupAlert = true }) {
-                    Label("Reset & Backup", systemImage: "archivebox")
+                    Label("Reset & Backup", minisSymbol: "archivebox")
                         .font(.headline)
                         .padding()
                         .frame(maxWidth: .infinity)

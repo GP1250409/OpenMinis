@@ -345,7 +345,7 @@ struct LogManagementView: View {
                     if preparingShare {
                         ProgressView()
                     } else {
-                        Image(systemName: "square.and.arrow.up")
+                        Image(minisSymbol: "square.and.arrow.up")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -480,7 +480,7 @@ private struct LogFilesListView: View {
                 NavigationLink {
                     CrashDiagnosticsView()
                 } label: {
-                    Label("Crash Diagnostics", systemImage: "stethoscope")
+                    Label("Crash Diagnostics", minisSymbol: "stethoscope")
                 }
             }
 
@@ -490,7 +490,7 @@ private struct LogFilesListView: View {
                         SyncLogView()
                     } label: {
                         HStack {
-                            Label("iCloud Sync Logs", systemImage: "icloud.fill")
+                            Label("iCloud Sync Logs", minisSymbol: "icloud.fill")
                             Spacer()
                             Text("\(SyncLogStore.shared.entries.count)")
                                 .foregroundStyle(.secondary)
@@ -505,7 +505,7 @@ private struct LogFilesListView: View {
                         showDeleteAllConfirm = true
                     } label: {
                         HStack {
-                            Label("Delete All Logs", systemImage: "trash")
+                            Label("Delete All Logs", minisSymbol: "trash")
                             Spacer()
                             Text(vm.format(vm.totalSize))
                                 .foregroundStyle(.secondary)
@@ -573,7 +573,7 @@ struct LogDetailView: View {
                 if preparingShare {
                     ProgressView()
                 } else {
-                    Image(systemName: "square.and.arrow.up")
+                    Image(minisSymbol: "square.and.arrow.up")
                         .font(.system(size: 15, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
                 }

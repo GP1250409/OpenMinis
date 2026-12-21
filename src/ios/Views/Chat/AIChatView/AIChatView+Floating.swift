@@ -58,7 +58,7 @@ struct FloatingPullHint: View {
             Label(hint == .release
                   ? AppLocalized("Release for a floating window")
                   : AppLocalized("Keep pulling for a floating window"),
-                  systemImage: "pip.enter")
+                  minisSymbol: "pip.enter")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(hint == .release ? Color.accentColor : Color.secondary)
                 .padding(.horizontal, 14)
@@ -338,7 +338,7 @@ final class FloatingSheetPullObserver: NSObject {
 /// (the image preview and its gallery pages).
 final class FloatingPullHintPill: UIView {
     private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-    private let icon = UIImageView(image: UIImage(systemName: "pip.enter"))
+    private let icon = UIImageView(image: UIImage.minisSymbol("pip.enter"))
     private let label = UILabel()
     private var current: FloatingPullRules.Hint = .none
 
@@ -423,14 +423,14 @@ enum MessageFloatingMenu {
 
     static func linkActions(for url: URL) -> [UIMenuElement] {
         guard canFloat(url) else { return [] }
-        return [UIAction(title: AppLocalized("Floating Window"), image: UIImage(systemName: "pip.enter")) { _ in
+        return [UIAction(title: AppLocalized("Floating Window"), image: UIImage.minisSymbol("pip.enter")) { _ in
             float(url)
         }]
     }
 
     static func imageActions(image: UIImage, source: ImageExport.Source) -> [UIMenuElement] {
         guard FloatingWindowStore.shared.canFloatInActiveChat else { return [] }
-        return [UIAction(title: AppLocalized("Floating Window"), image: UIImage(systemName: "pip.enter")) { _ in
+        return [UIAction(title: AppLocalized("Floating Window"), image: UIImage.minisSymbol("pip.enter")) { _ in
             let store = FloatingWindowStore.shared
             guard store.canFloatInActiveChat else { return }
             let title: String

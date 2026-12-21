@@ -735,7 +735,7 @@ extension ContentView {
                 }
                 toggleFolderCollapsed(folder.id)
             } label: {
-                Image(systemName: "chevron.up")
+                Image(minisSymbol: "chevron.up")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color(UIColor.secondaryLabel))
                     .frame(width: 32, height: 32)

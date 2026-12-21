@@ -23,7 +23,7 @@ if '--source-only' in sys.argv:
 if sys.platform!='darwin': raise SystemExit('THEME_MATRIX_REQUIRES_MACOS')
 APP.mkdir(exist_ok=True)
 sdk=run(['xcrun','--sdk','iphonesimulator','--show-sdk-path']).strip()
-sources=[UI/n for n in ['MinisUICore.swift','MinisUIMapCore.swift','MinisUIMapData.swift','MinisUIMapPack.swift','MinisUIMapView.swift']]+[UI.parent/'Support/ChatColors.swift',ROOT/'src/ios/Views/ContentView/Support/SceneMetrics.swift',OUT/'ProductionRenderer.swift']
+sources=[UI/n for n in ['MinisUICore.swift','MinisUIMapCore.swift','MinisUIMapData.swift','MinisUIMapPack.swift','MinisUIMapView.swift']]+[ROOT/'src/ios/Shared/MinisIcons.swift',UI.parent/'Support/ChatColors.swift',ROOT/'src/ios/Views/ContentView/Support/SceneMetrics.swift',OUT/'ProductionRenderer.swift']
 r=subprocess.run(['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5','-sdk',sdk,'-target',f'{platform.machine()}-apple-ios16.0-simulator','-parse-as-library',*map(str,sources),'-o',str(APP/'ThemeMatrix')],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
 (OUT/'compile.log').write_text(r.stdout); print(r.stdout,flush=True)
 if r.returncode: raise SystemExit('THEME_MATRIX_COMPILE_FAILED')

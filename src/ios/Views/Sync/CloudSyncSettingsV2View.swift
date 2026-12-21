@@ -71,7 +71,7 @@ struct CloudSyncSettingsV2View: View {
                         LabeledContent("Name") {
                             HStack(spacing: 6) {
                                 Text(deviceName).foregroundStyle(.secondary)
-                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                                Image(minisSymbol: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                             }
                         }
                     }
@@ -94,7 +94,7 @@ struct CloudSyncSettingsV2View: View {
                             }
                         )) {
                             HStack(spacing: 12) {
-                                Image(systemName: iconName(for: cat))
+                                Image(minisSymbol: iconName(for: cat))
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 28, height: 28)
@@ -112,7 +112,7 @@ struct CloudSyncSettingsV2View: View {
                             Text("64 MB").tag(64)
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: "doc.zipper")
+                                Image(minisSymbol: "doc.zipper")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 28, height: 28)

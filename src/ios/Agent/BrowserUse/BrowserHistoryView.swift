@@ -51,7 +51,7 @@ struct BrowserHistoryView: View {
 
     private var emptyState: some View {
         VStack(spacing: 12) {
-            Image(systemName: "clock.arrow.circlepath")
+            Image(minisSymbol: "clock.arrow.circlepath")
                 .font(.system(size: 40))
                 .foregroundStyle(.tertiary)
             Text("No History")
@@ -87,7 +87,7 @@ struct BrowserHistoryView: View {
 
     private func historyRow(_ entry: BrowserHistoryEntry) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "globe")
+            Image(minisSymbol: "globe")
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
                 .frame(width: 24)
@@ -184,7 +184,7 @@ struct BrowserReaderRecentHistory: View {
                             Button {
                                 showsAll = true
                             } label: {
-                                Label("Show more", systemImage: "chevron.down")
+                                Label("Show more", minisSymbol: "chevron.down")
                                     .font(.subheadline)
                                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                     .padding(.horizontal, 16)

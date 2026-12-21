@@ -588,7 +588,7 @@ struct UnifiedModelPicker: View {
             if let note = config.headerNote {
                 Section {
                     HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "info.circle")
+                        Image(minisSymbol: "info.circle")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Text(note)
@@ -681,7 +681,7 @@ struct UnifiedModelPicker: View {
                     Button {
                         showCreateGroupSheet = true
                     } label: {
-                        Label("Create group from models…", systemImage: "plus.rectangle.on.folder")
+                        Label("Create group from models…", minisSymbol: "plus.rectangle.on.folder")
                             .font(.subheadline)
                     }
                 }
@@ -810,7 +810,7 @@ struct UnifiedModelPicker: View {
         Button {
             quickTestEntry = entry
         } label: {
-            Image(systemName: "bolt.badge.checkmark")
+            Image(minisSymbol: "bolt.badge.checkmark")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.tint)
                 .frame(width: 32, height: 32)
@@ -921,10 +921,10 @@ struct UnifiedModelPicker: View {
         let isSelected = isGroupSelected(group)
 
         HStack(spacing: 10) {
-            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+            Image(minisSymbol: isSelected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 20))
                 .foregroundStyle(isSelected ? appTheme.controlTint : appTheme.textTertiary)
-            Image(systemName: "square.stack.3d.up.fill")
+            Image(minisSymbol: "square.stack.3d.up.fill")
                 .font(.caption).foregroundStyle(appTheme.controlTint)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -966,7 +966,7 @@ struct UnifiedModelPicker: View {
                     }
                 }
             } label: {
-                Image(systemName: "chevron.down")
+                Image(minisSymbol: "chevron.down")
                     .font(.system(size: 11, weight: .semibold))
                     .rotationEffect(.degrees(expandedGroupIds.contains(group.id) ? 180 : 0))
                     .foregroundStyle(.secondary)
@@ -988,7 +988,7 @@ struct UnifiedModelPicker: View {
                 Pasteboard.string = "group:\(group.id)"
                 MinisToast.show(AppLocalized("Copied: \(group.name)"))
             } label: {
-                Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
+                Label(AppLocalized("Copy Shortcut Model ID"), minisSymbol: "link")
             }
         }
     }
@@ -1030,7 +1030,7 @@ struct UnifiedModelPicker: View {
 
     private func strategyBadge(_ strategy: RoutingStrategy) -> some View {
         HStack(spacing: 2) {
-            Image(systemName: strategy == .fallback ? "arrow.down.circle" : "arrow.triangle.branch")
+            Image(minisSymbol: strategy == .fallback ? "arrow.down.circle" : "arrow.triangle.branch")
                 .font(.system(size: 8))
             Text(strategy == .fallback ? "FB" : "LB")
                 .font(.system(size: 9, weight: .medium, design: .rounded))
@@ -1163,7 +1163,7 @@ struct UnifiedModelPicker: View {
         let disabled = config.isDisabled?(entry) ?? false
 
         HStack(spacing: 10) {
-            Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
+            Image(minisSymbol: isActive ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 17))
                 .foregroundStyle(isActive ? Color.accentColor : Color(UIColor.quaternaryLabel))
 
@@ -1227,7 +1227,7 @@ struct UnifiedModelPicker: View {
                 Pasteboard.string = "entry:\(entry.compositeKey)"
                 MinisToast.show(AppLocalized("Copied: \(entry.model.displayName)"))
             } label: {
-                Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
+                Label(AppLocalized("Copy Shortcut Model ID"), minisSymbol: "link")
             }
         }
     }
@@ -1295,7 +1295,7 @@ struct UnifiedModelPicker: View {
     private func unavailableMemberRow(entryId: String, reason: String, group: ModelGroup) -> some View {
         let entry = store.entry(for: entryId)
         HStack(spacing: 10) {
-            Image(systemName: "circle")
+            Image(minisSymbol: "circle")
                 .font(.system(size: 17))
                 .foregroundStyle(Color(UIColor.quaternaryLabel))
 
@@ -1346,7 +1346,7 @@ struct UnifiedModelPicker: View {
                 Button {
                     removeDanglingMember(entryId, from: group)
                 } label: {
-                    Image(systemName: "minus.circle.fill")
+                    Image(minisSymbol: "minus.circle.fill")
                         .font(.system(size: 17))
                         .foregroundStyle(.red.opacity(0.8))
                 }
@@ -1391,7 +1391,7 @@ struct UnifiedModelPicker: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "chevron.down")
+                        Image(minisSymbol: "chevron.down")
                             .font(.system(size: 11, weight: .medium))
                         Text(AppLocalized("Show \(item.entries.count) models"))
                             .font(.caption)
@@ -1446,7 +1446,7 @@ struct UnifiedModelPicker: View {
                             }
                         }
                     } label: {
-                        Image(systemName: "chevron.down")
+                        Image(minisSymbol: "chevron.down")
                             .font(.system(size: 11, weight: .semibold))
                             .rotationEffect(.degrees(collapsed ? 0 : 180))
                             .foregroundStyle(.secondary)
@@ -1485,11 +1485,11 @@ struct UnifiedModelPicker: View {
         // Button nests correctly — a Button inside a Button's label doesn't route
         // taps in SwiftUI.
         return HStack(spacing: 10) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                Image(minisSymbol: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20))
                     .foregroundStyle(isSelected ? Color.accentColor : Color(UIColor.tertiaryLabel))
 
-                Image(systemName: traits.iconSymbol)
+                Image(minisSymbol: traits.iconSymbol)
                     .font(.system(size: 11))
                     .foregroundStyle(traits.tint)
                     .frame(width: 14)
@@ -1554,7 +1554,7 @@ struct UnifiedModelPicker: View {
                 Pasteboard.string = "entry:\(entry.compositeKey)"
                 MinisToast.show(AppLocalized("Copied: \(entry.model.displayName)"))
             } label: {
-                Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
+                Label(AppLocalized("Copy Shortcut Model ID"), minisSymbol: "link")
             }
         }
     }
@@ -1599,7 +1599,7 @@ struct UnifiedModelPicker: View {
     private var emptySection: some View {
         Section {
             VStack(spacing: 8) {
-                Image(systemName: searchText.isEmpty ? "cpu" : "magnifyingglass")
+                Image(minisSymbol: searchText.isEmpty ? "cpu" : "magnifyingglass")
                     .font(.system(size: 28))
                     .foregroundStyle(.quaternary)
                 Text(searchText.isEmpty ? "No models available" : "No results")

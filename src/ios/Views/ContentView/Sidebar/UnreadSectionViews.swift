@@ -39,7 +39,7 @@ struct UnreadSectionHeaderRow: View {
                     if unreadCount > 0 {
                         UnreadCountBadge(count: unreadCount)
                     }
-                    Image(systemName: "chevron.down")
+                    Image(minisSymbol: "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color(UIColor.tertiaryLabel))
                         .rotationEffect(.degrees(isCollapsed ? -90 : 0))
@@ -111,7 +111,7 @@ struct UnreadShowMoreRow: View {
             UnreadSectionModel.shared.expandAll()
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.down")
+                Image(minisSymbol: "chevron.down")
                     .font(.system(size: 12, weight: .semibold))
                 Text("Show \(hiddenCount) More")
                     .font(.system(size: 14, weight: .medium))
@@ -155,7 +155,7 @@ struct UnreadSourceLabel: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: systemImage)
+            Image(minisSymbol: systemImage)
                 .font(.system(size: 9))
             Group {
                 if isKey { Text(LocalizedStringKey(text)) } else { Text(verbatim: text) }

@@ -63,7 +63,7 @@ struct MicButton: View {
         let _ = wallpaperId
         let _ = wallpaperDimPercent
         let isDark = (colorScheme == .dark)
-        Image(systemName: isVoiceActive ? "keyboard" : "mic")
+        Image(minisSymbol: isVoiceActive ? "keyboard" : "mic")
             .font(.system(size: glyphSize, weight: .medium))
             .foregroundStyle(ChatColors.secondaryText)
             .frame(width: diameter, height: diameter)

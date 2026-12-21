@@ -99,7 +99,7 @@ def main():
             'MinisUICore.swift', 'MinisUIMapCore.swift', 'MinisUIMapData.swift',
             'MinisUIMapPack.swift', 'MinisUIMapView.swift',
         ]
-    ] + [UI.parent / 'Support/ChatColors.swift', OUT / 'ProductionRenderer.swift']
+    ] + [ROOT / 'src/ios/Shared/MinisIcons.swift', UI.parent / 'Support/ChatColors.swift', OUT / 'ProductionRenderer.swift']
     r = subprocess.run(
         ['xcrun', '--sdk', 'iphonesimulator', 'swiftc', '-swift-version', '5', '-sdk', sdk,
          '-target', f'{platform.machine()}-apple-ios16.0-simulator', '-parse-as-library',

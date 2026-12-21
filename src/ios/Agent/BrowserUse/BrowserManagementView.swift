@@ -94,7 +94,7 @@ struct BrowserManagementView: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label(profile.displayName, systemImage: profile.icon)
+                    Label(profile.displayName, minisSymbol: profile.icon)
                         .foregroundStyle(Color(UIColor.label))
                     Text(displayUA(for: profile))
                         .font(.system(size: 11, design: .monospaced))
@@ -103,7 +103,7 @@ struct BrowserManagementView: View {
                 }
                 Spacer()
                 if pool.userAgentProfile == profile {
-                    Image(systemName: "checkmark")
+                    Image(minisSymbol: "checkmark")
                         .foregroundStyle(Color.accentColor)
                 }
             }
@@ -112,7 +112,7 @@ struct BrowserManagementView: View {
             Button {
                 Pasteboard.string = displayUA(for: profile)
             } label: {
-                Label("Copy User Agent", systemImage: "doc.on.doc")
+                Label("Copy User Agent", minisSymbol: "doc.on.doc")
             }
         }
     }
@@ -127,11 +127,11 @@ struct BrowserManagementView: View {
                 }
             } label: {
                 HStack {
-                    Label("Custom", systemImage: "pencil.line")
+                    Label("Custom", minisSymbol: "pencil.line")
                         .foregroundStyle(Color(UIColor.label))
                     Spacer()
                     if isSelected {
-                        Image(systemName: "checkmark")
+                        Image(minisSymbol: "checkmark")
                             .foregroundStyle(Color.accentColor)
                     }
                 }
@@ -153,7 +153,7 @@ struct BrowserManagementView: View {
                 Button {
                     Pasteboard.string = customUA
                 } label: {
-                    Label("Copy User Agent", systemImage: "doc.on.doc")
+                    Label("Copy User Agent", minisSymbol: "doc.on.doc")
                 }
             }
         }
@@ -202,11 +202,11 @@ struct BrowserManagementView: View {
             withAnimation(NagramMotion.smoothFold) { showCustomViewportEditor = false }
         } label: {
             HStack {
-                Label("Default (auto by UA)", systemImage: "arrow.counterclockwise")
+                Label("Default (auto by UA)", minisSymbol: "arrow.counterclockwise")
                     .foregroundStyle(Color(UIColor.label))
                 Spacer()
                 if !isCustomViewportActive {
-                    Image(systemName: "checkmark")
+                    Image(minisSymbol: "checkmark")
                         .foregroundStyle(Color.accentColor)
                 }
             }
@@ -219,11 +219,11 @@ struct BrowserManagementView: View {
             commitCustomViewport()
         } label: {
             HStack {
-                Label("Custom", systemImage: "aspectratio")
+                Label("Custom", minisSymbol: "aspectratio")
                     .foregroundStyle(Color(UIColor.label))
                 Spacer()
                 if isCustomViewportActive {
-                    Image(systemName: "checkmark")
+                    Image(minisSymbol: "checkmark")
                         .foregroundStyle(Color.accentColor)
                 }
             }
@@ -302,7 +302,7 @@ struct BrowserManagementView: View {
 
     private func uaMismatchBanner(_ message: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(minisSymbol: "exclamationmark.triangle.fill")
                 .foregroundStyle(.yellow)
             Text(message)
                 .font(.caption)
@@ -381,7 +381,7 @@ struct BrowserManagementView: View {
             Button(role: .destructive) {
                 showClearConfirm = true
             } label: {
-                Label("Clear All Cookies", systemImage: "trash")
+                Label("Clear All Cookies", minisSymbol: "trash")
             }
             .disabled(cookieCount == 0)
         } header: {
@@ -412,7 +412,7 @@ struct BrowserManagementView: View {
                         Button(role: .destructive) {
                             clearCookies(for: group.domain)
                         } label: {
-                            Label("Delete", systemImage: "trash")
+                            Label("Delete", minisSymbol: "trash")
                         }
                     }
                 }

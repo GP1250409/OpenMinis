@@ -136,7 +136,7 @@ struct FaceIDProtectionSettingsView: View {
                                 }
                             }
                         } label: {
-                            Label("Remove All Locks", systemImage: "lock.open")
+                            Label("Remove All Locks", minisSymbol: "lock.open")
                         }
                     }
                 }

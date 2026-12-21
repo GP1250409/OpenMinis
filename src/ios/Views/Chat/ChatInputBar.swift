@@ -38,7 +38,7 @@ struct SwipeToSendHint: View {
             let chipBg = ChatColors.sendButton
             let chipFg = ChatThemeStore.current != nil ? ChatColors.onTint : Color(UIColor.systemBackground)
             HStack(spacing: 8) {
-                Image(systemName: "arrow.up.circle.fill")
+                Image(minisSymbol: "arrow.up.circle.fill")
                     .font(.system(size: 34))
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(chipFg, chipBg)
@@ -315,7 +315,7 @@ private struct AttachmentChip: View {
     private var failedChip: some View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 4) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(minisSymbol: "exclamationmark.triangle.fill")
                     .font(.system(size: 18))
                     .foregroundStyle(ChatColors.warning)
                 Text("Failed")
@@ -330,7 +330,7 @@ private struct AttachmentChip: View {
             Button {
                 onRemove()
             } label: {
-                Image(systemName: "xmark.circle.fill")
+                Image(minisSymbol: "xmark.circle.fill")
                     .font(.system(size: 18))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.5), radius: 2)
@@ -360,7 +360,7 @@ private struct AttachmentChip: View {
                         .shadow(color: .black.opacity(0.08), radius: 2, x: 0, y: 1)
 
                     if isVideo {
-                        Image(systemName: "play.fill")
+                        Image(minisSymbol: "play.fill")
                             .font(.system(size: 10))
                             .foregroundStyle(.white)
                             .padding(4)
@@ -373,7 +373,7 @@ private struct AttachmentChip: View {
                 Button {
                     onRemove()
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    Image(minisSymbol: "xmark.circle.fill")
                         .font(.system(size: 18))
                         .foregroundStyle(.white)
                         .shadow(color: .black.opacity(0.5), radius: 2)
@@ -447,7 +447,7 @@ private struct AttachmentChip: View {
     private var fileChip: some View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 2) {
-                Image(systemName: fileIconName)
+                Image(minisSymbol: fileIconName)
                     .font(.system(size: 20))
                     .foregroundStyle(ChatColors.secondaryText)
                     .frame(maxHeight: .infinity, alignment: .bottom)
@@ -470,7 +470,7 @@ private struct AttachmentChip: View {
             Button {
                 onRemove()
             } label: {
-                Image(systemName: "xmark.circle.fill")
+                Image(minisSymbol: "xmark.circle.fill")
                     .font(.system(size: 16))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.4), radius: 2)
@@ -517,7 +517,7 @@ struct PastedTextChipRow: View {
                 ForEach(pastedTexts) { entry in
                     ZStack(alignment: .topTrailing) {
                         VStack(spacing: 2) {
-                            Image(systemName: "doc.text")
+                            Image(minisSymbol: "doc.text")
                                 .font(.system(size: 20))
                                 .foregroundStyle(ChatColors.secondaryText)
                                 .frame(maxHeight: .infinity, alignment: .bottom)
@@ -546,7 +546,7 @@ struct PastedTextChipRow: View {
                         Button {
                             onRemove(entry.id)
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
+                            Image(minisSymbol: "xmark.circle.fill")
                                 .font(.system(size: 16))
                                 .foregroundStyle(.white)
                                 .shadow(color: .black.opacity(0.4), radius: 2)
@@ -758,7 +758,7 @@ private struct CodeBlockCopyButton: View {
                 copied = false
             }
         } label: {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            Image(minisSymbol: copied ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(copied ? .green : .white.opacity(0.5))
                 .animation(.easeInOut(duration: 0.2), value: copied)
@@ -888,7 +888,7 @@ struct UserAttachmentList: View {
             if let url = URL(string: meta.minisURL) { openURL(url) }
         } label: {
             VStack(spacing: 2) {
-                Image(systemName: "doc.text")
+                Image(minisSymbol: "doc.text")
                     .font(.system(size: 20))
                     .foregroundStyle(ChatColors.secondaryText)
                     .frame(maxHeight: .infinity, alignment: .bottom)
@@ -918,7 +918,7 @@ struct UserAttachmentList: View {
             if let url = URL(string: meta.minisURL) { openURL(url) }
         } label: {
             VStack(spacing: 2) {
-                Image(systemName: fileIconName(for: meta.fileName))
+                Image(minisSymbol: fileIconName(for: meta.fileName))
                     .font(.system(size: 20))
                     .foregroundStyle(ChatColors.secondaryText)
                     .frame(maxHeight: .infinity, alignment: .bottom)
@@ -983,7 +983,7 @@ private struct WebAppAddToHomeMenuModifier: ViewModifier {
                         resolvedHostURL = host
                         showAddSheet = true
                     } label: {
-                        Label("Add to Home Screen", systemImage: "rectangle.stack.badge.plus")
+                        Label("Add to Home Screen", minisSymbol: "rectangle.stack.badge.plus")
                     }
                 }
                 .sheet(isPresented: $showAddSheet) {
@@ -1022,7 +1022,7 @@ struct QueuedAttachmentPreview: View {
 
     private func placeholderTile(icon: String, fileName: String) -> some View {
         VStack(spacing: 4) {
-            Image(systemName: icon)
+            Image(minisSymbol: icon)
                 .font(.title3)
                 .foregroundStyle(ChatColors.secondaryText)
             Text(fileName)
@@ -1701,7 +1701,7 @@ class PastableUITextView: UITextView, UIDropInteractionDelegate {
         if UserDefaults.standard.integer(forKey: "returnKeyBehavior") == 1 {
             let insert = UICommand(
                 title: AppLocalized("Insert Line Break"),
-                image: UIImage(systemName: "return"),
+                image: UIImage.minisSymbol("return"),
                 action: #selector(insertLineBreakFromMenu(_:))
             )
             let menu = UIMenu(title: "", options: .displayInline, children: [insert])

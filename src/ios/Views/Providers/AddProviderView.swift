@@ -34,7 +34,7 @@ struct AIDataSharingConsentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("AI Data Sharing Notice", systemImage: "hand.raised.fill")
+                        Label("AI Data Sharing Notice", minisSymbol: "hand.raised.fill")
                             .font(.title2.bold())
                         Text("Please review how your data is handled before adding an AI provider.")
                             .font(.subheadline)
@@ -348,7 +348,7 @@ struct AddProviderView: View {
                     Button {
                         requestExit()
                     } label: {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -550,7 +550,7 @@ struct AddProviderView: View {
 
                         Spacer()
 
-                        Image(systemName: "chevron.right")
+                        Image(minisSymbol: "chevron.right")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
@@ -572,7 +572,7 @@ struct AddProviderView: View {
                 showImportFile = true
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "square.and.arrow.down")
+                    Image(minisSymbol: "square.and.arrow.down")
                         .font(.body)
                         .frame(width: 32, height: 32)
                         .foregroundStyle(Color.accentColor)
@@ -585,7 +585,7 @@ struct AddProviderView: View {
 
                     Spacer()
 
-                    Image(systemName: "chevron.right")
+                    Image(minisSymbol: "chevron.right")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -674,7 +674,7 @@ struct AddProviderView: View {
 
                 Spacer()
 
-                Image(systemName: "chevron.right")
+                Image(minisSymbol: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
@@ -690,7 +690,7 @@ struct AddProviderView: View {
                 .font(.system(size: mono.count > 1 ? 13 : 16, weight: .bold, design: .rounded))
                 .foregroundStyle(template.tint.color)
         } else {
-            Image(systemName: template.symbol ?? "server.rack")
+            Image(minisSymbol: template.symbol ?? "server.rack")
                 .font(.body)
                 .foregroundStyle(template.tint.color)
         }
@@ -832,7 +832,7 @@ struct AddProviderView: View {
                             selectedCredential = cred
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: cred == .apiKey ? "key" : "person.badge.shield.checkmark")
+                                Image(minisSymbol: cred == .apiKey ? "key" : "person.badge.shield.checkmark")
                                     .font(.body)
                                     .frame(width: 28)
                                     .foregroundStyle(Color(UIColor.label))
@@ -848,7 +848,7 @@ struct AddProviderView: View {
 
                                 Spacer()
 
-                                Image(systemName: "chevron.right")
+                                Image(minisSymbol: "chevron.right")
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
                             }
@@ -968,7 +968,7 @@ struct AddProviderView: View {
                         Button {
                             showApiKeyPlaintext.toggle()
                         } label: {
-                            Image(systemName: showApiKeyPlaintext ? "eye.slash" : "eye")
+                            Image(minisSymbol: showApiKeyPlaintext ? "eye.slash" : "eye")
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
@@ -987,7 +987,7 @@ struct AddProviderView: View {
                         if let url = templateKeyApplyURL {
                             Link(destination: url) {
                                 Label(AppLocalized("Get an API Key", comment: "Provider template key link"),
-                                      systemImage: "arrow.up.right.square")
+                                      minisSymbol: "arrow.up.right.square")
                             }
                             .font(.caption)
                         }
@@ -1039,7 +1039,7 @@ struct AddProviderView: View {
         Section {
             if pendingOAuthDone {
                 HStack {
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(minisSymbol: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                     Text("Authenticated")
                         .font(.body.weight(.medium))
@@ -1506,34 +1506,34 @@ struct AddProviderView: View {
     private func providerIcon(_ type: ProviderType) -> some View {
         switch type {
         case .anthropic:
-            Image(systemName: "sparkles")
+            Image(minisSymbol: "sparkles")
                 .foregroundStyle(.purple)
         case .gemini:
-            Image(systemName: "diamond")
+            Image(minisSymbol: "diamond")
                 .foregroundStyle(.blue)
         case .openAI:
-            Image(systemName: "circle.hexagongrid")
+            Image(minisSymbol: "circle.hexagongrid")
                 .foregroundStyle(.green)
         case .antigravity:
-            Image(systemName: "ant")
+            Image(minisSymbol: "ant")
                 .foregroundStyle(.orange)
         case .openRouter:
-            Image(systemName: "arrow.triangle.branch")
+            Image(minisSymbol: "arrow.triangle.branch")
                 .foregroundStyle(.cyan)
         case .openAIResponses:
-            Image(systemName: "arrow.trianglehead.2.counterclockwise")
+            Image(minisSymbol: "arrow.trianglehead.2.counterclockwise")
                 .foregroundStyle(.mint)
         case .xAI:
-            Image(systemName: "x.circle")
+            Image(minisSymbol: "x.circle")
                 .foregroundStyle(.gray)
         case .kimiCode:
-            Image(systemName: "moon.stars")
+            Image(minisSymbol: "moon.stars")
                 .foregroundStyle(.indigo)
         case .githubCopilot:
-            Image(systemName: "chevron.left.forwardslash.chevron.right")
+            Image(minisSymbol: "chevron.left.forwardslash.chevron.right")
                 .foregroundStyle(.primary)
         case .unsupported:
-            Image(systemName: "questionmark.circle")
+            Image(minisSymbol: "questionmark.circle")
                 .foregroundStyle(.gray)
         }
     }

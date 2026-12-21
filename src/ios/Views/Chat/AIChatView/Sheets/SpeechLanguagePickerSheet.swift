@@ -96,7 +96,7 @@ private struct SpeechLanguagePickerSheet: View {
                 }
                 Spacer()
                 if loc.identifier == speechManager.locale.identifier {
-                    Image(systemName: "checkmark")
+                    Image(minisSymbol: "checkmark")
                         .foregroundStyle(ChatColors.tint)
                         .fontWeight(.semibold)
                 }

@@ -94,7 +94,7 @@ struct QuotaDetailSheet: View {
                         Button {
                             Task { await refresh() }
                         } label: {
-                            Image(systemName: "arrow.clockwise")
+                            Image(minisSymbol: "arrow.clockwise")
                                 .font(.system(size: 15, weight: .medium))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }

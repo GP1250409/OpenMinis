@@ -58,14 +58,14 @@ struct CopilotDeviceLoginSheet: View {
                     awaitingBody(userCode: userCode, url: url)
 
                 case .success:
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(minisSymbol: "checkmark.circle.fill")
                         .font(.system(size: 48))
                         .foregroundStyle(.green)
                     Text(AppLocalized("Signed in"))
                         .font(.headline)
 
                 case let .failed(message):
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(minisSymbol: "exclamationmark.triangle.fill")
                         .font(.system(size: 40))
                         .foregroundStyle(.orange)
                     Text(message)
@@ -137,7 +137,7 @@ struct CopilotDeviceLoginSheet: View {
     private var consentBody: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Image(systemName: "exclamationmark.shield.fill")
+                Image(minisSymbol: "exclamationmark.shield.fill")
                     .font(.system(size: 44))
                     .foregroundStyle(.orange)
                 Text(AppLocalized("Notice regarding unofficial access"))
@@ -213,7 +213,7 @@ struct CopilotDeviceLoginSheet: View {
             HStack(spacing: 8) {
                 Text(userCode)
                     .font(.system(.title, design: .monospaced).weight(.semibold))
-                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                Image(minisSymbol: copied ? "checkmark" : "doc.on.doc")
                     .font(.body)
                     .foregroundStyle(.secondary)
             }
@@ -235,7 +235,7 @@ struct CopilotDeviceLoginSheet: View {
             copied = true
             if let u = URL(string: url) { presentSafari(u) }
         } label: {
-            Label(AppLocalized("Open verification page"), systemImage: "safari")
+            Label(AppLocalized("Open verification page"), minisSymbol: "safari")
         }
         .buttonStyle(.borderedProminent)
 

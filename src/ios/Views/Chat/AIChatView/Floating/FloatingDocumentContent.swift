@@ -227,7 +227,7 @@ final class FloatingQuickLookController: QLPreviewController, QLPreviewControlle
               !view.subviews.contains(where: { $0.tag == Self.floatTag }) else { return }
         var config: UIButton.Configuration
         if #available(iOS 26.0, *) { config = .glass() } else { config = .gray() }
-        config.image = UIImage(systemName: "pip.enter")
+        config.image = UIImage.minisSymbol("pip.enter")
         config.cornerStyle = .capsule
         let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.float() })
         button.tag = Self.floatTag
@@ -282,7 +282,7 @@ struct FloatingDocumentButton: View {
                                                   sessionId: sessionId ?? FloatingWindowStore.shared.activeSessionKey)
             if FloatingWindowStore.shared.openInActiveChat(content, after: 0.3) { dismiss() }
         } label: {
-            Image(systemName: "pip.enter")
+            Image(minisSymbol: "pip.enter")
         }
         .accessibilityLabel(AppLocalized("Floating Window"))
     }

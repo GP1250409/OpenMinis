@@ -51,7 +51,7 @@ struct GlobalAutoGroupingRow: View {
                     Circle()
                         .fill(Color(UIColor.tertiarySystemFill))
                         .frame(width: 40, height: 40)
-                    Image(systemName: "bolt.fill")
+                    Image(minisSymbol: "bolt.fill")
                         .foregroundStyle(isOn ? Color.accentColor : .secondary)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -123,7 +123,7 @@ struct FolderPickerSheet: View {
             List {
                 Section {
                     HStack {
-                        Image(systemName: "folder.badge.plus")
+                        Image(minisSymbol: "folder.badge.plus")
                             .foregroundStyle(Color.accentColor)
                         TextField("New Group Name", text: $newFolderName)
                             .focused($nameFieldFocused)
@@ -157,7 +157,7 @@ struct FolderPickerSheet: View {
                                 if suggesting {
                                     ProgressView().controlSize(.small)
                                 } else {
-                                    Image(systemName: "sparkles")
+                                    Image(minisSymbol: "sparkles")
                                         .foregroundStyle(Color.accentColor)
                                 }
                                 Text(suggestFailed ? "AI Suggest (failed — try again)" : "AI Suggest")
@@ -189,7 +189,7 @@ struct FolderPickerSheet: View {
                                         .foregroundStyle(.secondary)
                                 }
                             } icon: {
-                                Image(systemName: "exclamationmark.triangle.fill")
+                                Image(minisSymbol: "exclamationmark.triangle.fill")
                                     .foregroundStyle(.orange)
                             }
                         }
@@ -202,7 +202,7 @@ struct FolderPickerSheet: View {
                                 // Folder name is user data — interpolated, not a key.
                                 Text("Move into “\(merge.folderName)”?")
                             } icon: {
-                                Image(systemName: "sparkles")
+                                Image(minisSymbol: "sparkles")
                                     .foregroundStyle(Color.accentColor)
                             }
                         }
@@ -239,7 +239,7 @@ struct FolderPickerSheet: View {
                                     Circle()
                                         .fill(Color(UIColor.tertiarySystemFill))
                                         .frame(width: 40, height: 40)
-                                    Image(systemName: "folder.badge.minus")
+                                    Image(minisSymbol: "folder.badge.minus")
                                         .foregroundStyle(.secondary)
                                 }
                                 VStack(alignment: .leading, spacing: 2) {

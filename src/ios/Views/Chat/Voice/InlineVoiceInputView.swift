@@ -546,7 +546,7 @@ struct InlineVoiceInputView: View {
                     Button {
                         pasteFromPasteboard()
                     } label: {
-                        Label("Paste", systemImage: "doc.on.clipboard")
+                        Label("Paste", minisSymbol: "doc.on.clipboard")
                     }
                 }
         )
@@ -952,17 +952,17 @@ struct InlineVoiceInputView: View {
                                 viewModel.language = option.code
                             } label: {
                                 if viewModel.language == option.code {
-                                    Label(option.label, systemImage: "checkmark")
+                                    Label(option.label, minisSymbol: "checkmark")
                                 } else {
                                     Text(option.label)
                                 }
                             }
                         }
                     } label: {
-                        Label("Recognition Language", systemImage: "globe")
+                        Label("Recognition Language", minisSymbol: "globe")
                     }
                     Button { showModelSelector = true } label: {
-                        Label("Recognition Model", systemImage: "mic")
+                        Label("Recognition Model", minisSymbol: "mic")
                     }
                 }
         }
@@ -1216,7 +1216,7 @@ struct InlineVoiceInputView: View {
             // decides; this pill only states the last error.
             if let error = viewModel.transcribeError {
                 HStack(spacing: 5) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(minisSymbol: "exclamationmark.triangle.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(ChatColors.warning)
                     Text(error)
@@ -1277,7 +1277,7 @@ struct InlineVoiceInputView: View {
         return Button {
             withAnimation(NagramMotion.smoothFold) { expanded.toggle() }
         } label: {
-            Image(systemName: expanded ? "chevron.down" : "chevron.up")
+            Image(minisSymbol: expanded ? "chevron.down" : "chevron.up")
                 .font(.system(size: d >= 36 ? 15 : 14, weight: .semibold))
                 .foregroundStyle(ChatColors.secondaryText)
                 .frame(width: d, height: d)
@@ -1356,7 +1356,7 @@ struct InlineVoiceInputView: View {
                                 viewModel.clearTranscript()
                                 VoiceLog.log("cleared transcript via long-press")
                             } label: {
-                                Label(AppLocalized("Clear", comment: "Clear transcript context menu"), systemImage: "trash")
+                                Label(AppLocalized("Clear", comment: "Clear transcript context menu"), minisSymbol: "trash")
                             }
                         }
                         // [T-voice-scroll-gesture-priority] Same boundary probe as
@@ -1437,7 +1437,7 @@ struct InlineVoiceInputView: View {
                     .font(.caption2)
                     .foregroundStyle(ChatColors.secondaryText)
                     .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
+                Image(minisSymbol: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(ChatColors.tertiaryText)
             }
@@ -1460,7 +1460,7 @@ struct InlineVoiceInputView: View {
                     viewModel.language = opt.code
                 } label: {
                     if viewModel.language == opt.code {
-                        Label(opt.label, systemImage: "checkmark")
+                        Label(opt.label, minisSymbol: "checkmark")
                     } else {
                         Text(opt.label)
                     }
@@ -1470,7 +1470,7 @@ struct InlineVoiceInputView: View {
             // Globe-only, like the keyboard's language switch key. Matches the
             // other controls: black fill, white icon, subtle border.
             let d = ComposerGeometry.voiceTopButtonDiameter
-            Image(systemName: "globe")
+            Image(minisSymbol: "globe")
                 .font(.system(size: d >= 36 ? 17 : 16, weight: .medium))
                 .foregroundStyle(ChatColors.secondaryText)
                 .frame(width: d, height: d)
@@ -1529,7 +1529,7 @@ struct InlineVoiceInputView: View {
                 if isCorrecting {
                     ProgressView().controlSize(.small)
                 } else {
-                    Image(systemName: "sparkles")
+                    Image(minisSymbol: "sparkles")
                         .font(.system(size: d >= 36 ? 17 : 16, weight: .medium))
                         .foregroundStyle(ChatColors.secondaryText)
                 }
@@ -1668,7 +1668,7 @@ struct InlineVoiceInputView: View {
             viewModel.skipStalledTranscription()
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "forward.end.fill")
+                Image(minisSymbol: "forward.end.fill")
                     .font(.system(size: 10, weight: .semibold))
                 Text("Switch Model", comment: "Voice ASR stalled: short label of the button that retries on the next voice model")
                     .font(.caption.weight(.semibold))
@@ -1737,11 +1737,11 @@ struct InlineVoiceInputView: View {
                         .frame(width: renderedExpanded ? 38 : 26, height: renderedExpanded ? 24 : 18)
                 default:
                     if showCancelIcon {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.system(size: renderedExpanded ? 22 : 16, weight: .semibold))
                             .foregroundStyle(.black)
                     } else {
-                        Image(systemName: "mic.fill")
+                        Image(minisSymbol: "mic.fill")
                             .font(.system(size: renderedExpanded ? 24 : 18, weight: .medium))
                             .foregroundStyle(.black)
                     }
@@ -1974,7 +1974,7 @@ private struct VoiceDeleteButton: View {
         let _ = wallpaperId
         let _ = wallpaperDimPercent
         let isDark = (colorScheme == .dark)
-        Image(systemName: "delete.left.fill")
+        Image(minisSymbol: "delete.left.fill")
             .font(.system(size: 21, weight: .medium))
             .foregroundStyle(ChatColors.secondaryText)
             .frame(width: Self.diameter, height: Self.diameter)

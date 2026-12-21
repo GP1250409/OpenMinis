@@ -483,7 +483,7 @@ struct UsageStatsView: View {
         Section {
             if r.legacyTurnFinalRows > 0 {
                 Label("Older iOS records count only the final reply of each turn, so usage from before this update reads low.",
-                      systemImage: "info.circle")
+                      minisSymbol: "info.circle")
             }
             Text("Based on chats you still have; deleted chats are not counted.")
             Text("Excludes background calls such as titles and compaction.")

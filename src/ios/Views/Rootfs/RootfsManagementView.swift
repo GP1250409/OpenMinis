@@ -27,7 +27,7 @@ struct RootfsManagementView: View {
                     Spacer()
                     Text(viewModel.isInstalled ? "Installed" : "Not Installed")
                         .foregroundStyle(.secondary)
-                    Image(systemName: viewModel.isInstalled ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    Image(minisSymbol: viewModel.isInstalled ? "checkmark.circle.fill" : "xmark.circle.fill")
                         .foregroundColor(viewModel.isInstalled ? .green : .red)
                 }
 
@@ -73,7 +73,7 @@ struct RootfsManagementView: View {
                         Label {
                             Text("Show in Finder")
                         } icon: {
-                            Image(systemName: "macwindow")
+                            Image(minisSymbol: "macwindow")
                                 .font(.system(size: 9))
                                 .foregroundStyle(.white)
                                 .frame(width: 21, height: 21)

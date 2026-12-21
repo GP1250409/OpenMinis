@@ -164,7 +164,7 @@ struct BackupSettingsView: View {
                         Text("Unlimited").tag(BackupSettingsView.unlimitedTag)
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "doc.zipper")
+                            Image(minisSymbol: "doc.zipper")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .frame(width: 28, height: 28)
@@ -208,7 +208,7 @@ struct BackupSettingsView: View {
             Section {
                 Toggle(isOn: $encryptBackup.animation(NagramMotion.smoothFold)) {
                     HStack(spacing: 12) {
-                        Image(systemName: encryptBackup ? "lock.fill" : "lock.open.fill")
+                        Image(minisSymbol: encryptBackup ? "lock.fill" : "lock.open.fill")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 28, height: 28)
@@ -246,7 +246,7 @@ struct BackupSettingsView: View {
                     // moved from "my backup is useless" to "my keys are
                     // readable by anyone holding this file".
                     Label("This backup contains your API keys, OAuth tokens and environment variable values, and it is NOT encrypted — anyone with the file can read them. Turn on encryption to protect it.",
-                          systemImage: "exclamationmark.triangle.fill")
+                          minisSymbol: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 } else {
                     Text("Without encryption the backup is not protected — anyone with the file can read its contents.")
@@ -434,12 +434,12 @@ struct BackupSettingsView: View {
                         Button {
                             showShare = true
                         } label: {
-                            Label("Share…", systemImage: "square.and.arrow.up")
+                            Label("Share…", minisSymbol: "square.and.arrow.up")
                         }
                         Button {
                             showSaveToFiles = true
                         } label: {
-                            Label("Save to Files…", systemImage: "folder")
+                            Label("Save to Files…", minisSymbol: "folder")
                         }
                     }
 
@@ -448,7 +448,7 @@ struct BackupSettingsView: View {
                     // actionable if the user can see WHICH one failed.
                     ForEach(deliveryResults) { r in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: r.succeeded
+                            Image(minisSymbol: r.succeeded
                                   ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                                 .foregroundStyle(r.succeeded ? .green : .orange)
                             VStack(alignment: .leading, spacing: 2) {
@@ -657,7 +657,7 @@ struct BackupSettingsView: View {
         ForEach(transfer.destinations) { d in
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Image(systemName: d.error != nil ? "exclamationmark.triangle.fill"
+                    Image(minisSymbol: d.error != nil ? "exclamationmark.triangle.fill"
                           : d.finishedAt != nil ? "checkmark.circle.fill"
                           : "arrow.up.circle")
                         .foregroundStyle(d.error != nil ? .orange
@@ -688,7 +688,7 @@ struct BackupSettingsView: View {
             Label {
                 Text(note).font(.caption)
             } icon: {
-                Image(systemName: "sparkles").foregroundStyle(.green)
+                Image(minisSymbol: "sparkles").foregroundStyle(.green)
             }
             .foregroundStyle(.secondary)
         }
@@ -742,7 +742,7 @@ struct BackupSettingsView: View {
     private var deviceNameSection: some View {
         Section {
             HStack(spacing: 12) {
-                Image(systemName: DeviceInfo.isNativeMac ? "desktopcomputer" : "iphone")
+                Image(minisSymbol: DeviceInfo.isNativeMac ? "desktopcomputer" : "iphone")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 28, height: 28)
@@ -799,7 +799,7 @@ struct BackupSettingsView: View {
                         Button(role: .destructive) {
                             BackupHistory.shared.remove(r.id)
                         } label: {
-                            Label("Remove", systemImage: "trash")
+                            Label("Remove", minisSymbol: "trash")
                         }
                         // Continuing an interrupted run is now an explicit act
                         // on the run itself, so the user can see WHICH backup
@@ -811,7 +811,7 @@ struct BackupSettingsView: View {
                                 let t = Task { await runExport(resuming: true) }
                                 BackupRunController.shared.started(task: t)
                             } label: {
-                                Label("Resume", systemImage: "play.circle")
+                                Label("Resume", minisSymbol: "play.circle")
                             }
                             .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
                         }
@@ -856,7 +856,7 @@ struct BackupSettingsView: View {
                 // hidden link driven by state, so the label area pushes the
                 // detail view and the switch keeps its own hit area.
                 HStack(spacing: 12) {
-                    Image(systemName: RcloneBackendCatalog.backend(for: r.backend)?.icon
+                    Image(minisSymbol: RcloneBackendCatalog.backend(for: r.backend)?.icon
                           ?? "externaldrive.connected.to.line.below")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
@@ -889,7 +889,7 @@ struct BackupSettingsView: View {
                         RcloneRemoteStore.remove(name: r.name)
                         remotes = RcloneRemoteStore.remotes
                     } label: {
-                        Label("Remove", systemImage: "trash")
+                        Label("Remove", minisSymbol: "trash")
                     }
                 }
             }
@@ -915,7 +915,7 @@ struct BackupSettingsView: View {
                     // inside the Toggle, so no chevron pinched against the
                     // switch.
                     HStack(spacing: 12) {
-                        Image(systemName: "folder.fill")
+                        Image(minisSymbol: "folder.fill")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 28, height: 28)
@@ -943,7 +943,7 @@ struct BackupSettingsView: View {
                             BackupDestinations.forget(folder.id)
                             destinationIds = BackupDestinations.selectedIds
                         } label: {
-                            Label("Remove", systemImage: "trash")
+                            Label("Remove", minisSymbol: "trash")
                         }
                     }
                 }
@@ -957,7 +957,7 @@ struct BackupSettingsView: View {
                 showAddDestination = true
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "plus")
+                    Image(minisSymbol: "plus")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 28, height: 28)

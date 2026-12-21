@@ -42,14 +42,14 @@ struct KimiDeviceLoginSheet: View {
                     awaitingBody(userCode: userCode, url: url)
 
                 case .success:
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(minisSymbol: "checkmark.circle.fill")
                         .font(.system(size: 44))
                         .foregroundStyle(.green)
                     Text(AppLocalized("Signed in to Kimi Code"))
                         .font(.headline)
 
                 case let .failed(message):
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(minisSymbol: "exclamationmark.triangle.fill")
                         .font(.system(size: 44))
                         .foregroundStyle(.orange)
                     Text(message)
@@ -106,7 +106,7 @@ struct KimiDeviceLoginSheet: View {
             HStack(spacing: 8) {
                 Text(userCode)
                     .font(.system(.title, design: .monospaced).weight(.semibold))
-                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                Image(minisSymbol: copied ? "checkmark" : "doc.on.doc")
                     .font(.body)
                     .foregroundStyle(.secondary)
             }
@@ -119,7 +119,7 @@ struct KimiDeviceLoginSheet: View {
         Button {
             if let u = URL(string: url) { presentSafari(u) }
         } label: {
-            Label(AppLocalized("Open verification page"), systemImage: "safari")
+            Label(AppLocalized("Open verification page"), minisSymbol: "safari")
         }
         .buttonStyle(.borderedProminent)
 

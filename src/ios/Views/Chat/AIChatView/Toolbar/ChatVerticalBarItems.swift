@@ -60,12 +60,12 @@ struct ChatVerticalBarItems: View, Equatable {
                         PendingAskBarItem(sessionId: key.sessionId)
                         if key.showsScrollUp {
                             Button(action: onScrollUp) {
-                                Label("Previous Message", systemImage: "arrow.up.to.line")
+                                Label("Previous Message", minisSymbol: "arrow.up.to.line")
                             }
                         }
                         if key.showsScrollDown {
                             Button(action: onScrollDown) {
-                                Label("Scroll to Bottom", systemImage: "chevron.down")
+                                Label("Scroll to Bottom", minisSymbol: "chevron.down")
                             }
                         }
                         ReadRepliesBarItem(onSetEnabled: onSetReadReplies)
@@ -115,7 +115,7 @@ struct ReadRepliesBarItem: View {
                     Text("Read replies")
                 }
             } icon: {
-                Image(systemName: state.isMuted || !state.isEnabled ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                Image(minisSymbol: state.isMuted || !state.isEnabled ? "speaker.slash.fill" : "speaker.wave.2.fill")
                     .foregroundStyle(failureFlash ? Color.red : Color.primary)
             }
         }
@@ -166,12 +166,12 @@ struct ReadRepliesControlPanel: View {
                 showsModelPicker = true
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "waveform").foregroundStyle(.secondary)
+                    Image(minisSymbol: "waveform").foregroundStyle(.secondary)
                     Text(modelLabel.isEmpty ? "Voice" : modelLabel)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.up.chevron.down")
+                    Image(minisSymbol: "chevron.up.chevron.down")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }
@@ -186,13 +186,13 @@ struct ReadRepliesControlPanel: View {
                     Button {
                         state.togglePause()
                     } label: {
-                        state.speechPaused ? Label("Resume", systemImage: "play.fill")
-                                           : Label("Pause", systemImage: "pause.fill")
+                        state.speechPaused ? Label("Resume", minisSymbol: "play.fill")
+                                           : Label("Pause", minisSymbol: "pause.fill")
                     }
                     Button(role: .destructive) {
                         state.stop()
                     } label: {
-                        Label("Stop", systemImage: "stop.fill")
+                        Label("Stop", minisSymbol: "stop.fill")
                     }
                 }
                 .buttonStyle(.bordered)
@@ -214,7 +214,7 @@ struct ReadRepliesControlPanel: View {
                 Button {
                     state.isMuted.toggle()
                 } label: {
-                    Image(systemName: state.isMuted || state.readAloudVolume <= 0 ? "speaker.slash.fill" : "speaker.wave.1.fill")
+                    Image(minisSymbol: state.isMuted || state.readAloudVolume <= 0 ? "speaker.slash.fill" : "speaker.wave.1.fill")
                         .frame(width: 24, height: 28)
                         .contentShape(Rectangle())
                 }

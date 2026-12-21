@@ -71,7 +71,7 @@ struct NetworkSettingsView: View {
             }
             if let err = hub.lastError {
                 Section {
-                    Label(err, systemImage: "exclamationmark.triangle.fill")
+                    Label(err, minisSymbol: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                         .font(.footnote)
                 }
@@ -193,7 +193,7 @@ struct NetworkSettingsView: View {
                     }
                     .disabled(login.phase != .idle)
                     if let failure = login.failure {
-                        Label(failure, systemImage: "exclamationmark.triangle.fill")
+                        Label(failure, minisSymbol: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                             .font(.footnote)
                         // Fallback only: the page could not be opened in the app.
@@ -359,7 +359,7 @@ struct NetworkSettingsView: View {
                             Text(verbatim: "\(p.kind.label) · \(p.host):\(p.port)")
                                 .font(.caption).foregroundStyle(.secondary)
                             if alerts.failing[.proxy(id: p.id)] != nil {
-                                Label("Keeps failing", systemImage: "exclamationmark.triangle.fill")
+                                Label("Keeps failing", minisSymbol: "exclamationmark.triangle.fill")
                                     .font(.caption).foregroundStyle(.orange)
                             }
                         }
@@ -558,7 +558,7 @@ private struct AddProviderRoutesView: View {
                                 .foregroundStyle(.primary)
                             Spacer()
                             if selected.contains(instance.id) {
-                                Image(systemName: "checkmark")
+                                Image(minisSymbol: "checkmark")
                                     .foregroundStyle(Color.accentColor)
                                     .fontWeight(.semibold)
                             }
@@ -1088,7 +1088,7 @@ private struct TailscaleControlServerView: View {
                     .autocorrectionDisabled()
                     .onChange(of: draft) { _ in problem = nil }
                 if let problem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    Label(problem, minisSymbol: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                         .font(.footnote)
                 }
@@ -1209,7 +1209,7 @@ struct NetworkDiagnoseView: View {
             if let report {
                 ForEach(report.items) { item in
                     HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: icon(item.status))
+                        Image(minisSymbol: icon(item.status))
                             .foregroundStyle(color(item.status))
                             .frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
@@ -1274,7 +1274,7 @@ struct NetworkDiagnoseView: View {
     }
 
     private var diagnoseMenuIcon: some View {
-        Image(systemName: "ellipsis")
+        Image(minisSymbol: "ellipsis")
             .font(.system(size: 15, weight: .medium))
             .modifier(LiquidGlassNavBarIconChrome())
     }
@@ -1283,14 +1283,14 @@ struct NetworkDiagnoseView: View {
         Menu {
             Button {
                 run()
-            } label: { Label("Run Again", systemImage: "arrow.clockwise") }
+            } label: { Label("Run Again", minisSymbol: "arrow.clockwise") }
             .disabled(running)
             Button {
                 if let report {
                     Pasteboard.string = report.text
                     copied = true
                 }
-            } label: { Label(copied ? "Copied" : "Copy Report", systemImage: "doc.on.doc") }
+            } label: { Label(copied ? "Copied" : "Copy Report", minisSymbol: "doc.on.doc") }
             .disabled(report == nil)
         } label: {
             diagnoseMenuIcon

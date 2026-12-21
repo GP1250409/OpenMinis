@@ -330,7 +330,7 @@ extension ContentView {
             }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.down")
+                Image(minisSymbol: "chevron.down")
                     .font(.system(size: 12, weight: .semibold))
                 Text("Show \(min(group.hiddenMatchCount, Self.folderPageSize)) more (\(group.hiddenMatchCount) left)")
                     .font(.system(size: 14, weight: .medium))

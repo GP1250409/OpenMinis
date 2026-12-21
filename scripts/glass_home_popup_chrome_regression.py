@@ -33,12 +33,12 @@ assert 'showsShadow: shadowPolicy.showsShadow(in: colorScheme)' in icon
 assert 'if #available(iOS 26.0, *) {' in icon and '} else if glassEnabled {' in icon
 assert '.frame(width: diameter, height: diameter)' in icon and '.contentShape(Circle())' in icon
 assert home.count('shadowPolicy: .noneInLightMode') == 2
-for symbol, stop in [('Image(systemName: "gear")', '\n                }'),
+for symbol, stop in [('Image(minisSymbol: "gear")', '\n                }'),
                      ('Image(uiImage: icon)', '\n            }')]:
     site = section(home, symbol, stop)
     assert 'toolbarCapsuleDiameter' in site and 'shadowPolicy: .noneInLightMode' in site
-assert 'Image(systemName: "alarm")' in home
-alarm = section(home, 'Image(systemName: "alarm")', '\n                }')
+assert 'Image(minisSymbol: "alarm")' in home
+alarm = section(home, 'Image(minisSymbol: "alarm")', '\n                }')
 assert '.modifier(LiquidGlassNavBarIconChrome())' in alarm
 
 # Only the tool-status OUTLINE changes, not the thumbnail, pager or height.

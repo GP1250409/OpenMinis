@@ -16,7 +16,7 @@ struct AgentLiveActivityWidget: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 3) {
-                        Image(systemName: "sparkles")
+                        Image(minisSymbol: "sparkles")
                             .font(.caption2)
                         Text(context.state.soulName.isEmpty ? "Minis" : context.state.soulName)
                             .font(.caption.bold())
@@ -32,7 +32,7 @@ struct AgentLiveActivityWidget: Widget {
                         // tint: a failed / stopped / paused run is not green.
                         let outcome = context.state.sharedEndOutcome ?? .completed
                         HStack(spacing: 3) {
-                            Image(systemName: outcome.symbolName)
+                            Image(minisSymbol: outcome.symbolName)
                                 .font(.caption)
                                 .foregroundStyle(outcomeColor(outcome))
                             Text("\(context.state.sessions.count)")
@@ -60,7 +60,7 @@ struct AgentLiveActivityWidget: Widget {
                     if let session = context.state.currentSession {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 0) {
-                                Image(systemName: "bubble.left.fill")
+                                Image(minisSymbol: "bubble.left.fill")
                                     .font(.caption)
                                     .foregroundStyle(.blue)
                                     .padding(.trailing, 5)
@@ -110,7 +110,7 @@ struct AgentLiveActivityWidget: Widget {
                             }
                             if session.isCompleted {
                                 HStack(alignment: .top, spacing: 5) {
-                                    Image(systemName: session.endKind.symbolName)
+                                    Image(minisSymbol: session.endKind.symbolName)
                                         .font(.caption)
                                         .foregroundStyle(outcomeColor(session.endKind))
                                     if let line = finishedLine(session) {
@@ -132,7 +132,7 @@ struct AgentLiveActivityWidget: Widget {
                                 }
                             } else {
                                 HStack(spacing: 5) {
-                                    Image(systemName: session.toolIcon)
+                                    Image(minisSymbol: session.toolIcon)
                                         .font(.caption)
                                         .foregroundStyle(session.isScheduledWait ? .orange : .blue)
                                         .id(session.toolIcon)
@@ -164,7 +164,7 @@ struct AgentLiveActivityWidget: Widget {
                 }
             } compactLeading: {
                 HStack(spacing: 3) {
-                    Image(systemName: "list.bullet.circle")
+                    Image(minisSymbol: "list.bullet.circle")
                         .font(.callout)
                     Text("\(context.state.activeSessionCount)")
                         .font(.callout.bold())
@@ -200,7 +200,7 @@ struct AudioTogglePill: View {
         // play/pause reads as "media player". State-indicating (what IS happening),
         // matching the in-app capsule's speaker button — wave = not muted,
         // slash = muted.
-        Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+        Image(minisSymbol: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             .font(.caption2.bold())
             .foregroundStyle(glyphColor)
             // The two speaker glyphs have different intrinsic widths (the wave
@@ -253,7 +253,7 @@ struct AgentLockScreenView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 HStack(spacing: 3) {
-                    Image(systemName: "sparkles")
+                    Image(minisSymbol: "sparkles")
                         .font(.caption2)
                     Text(state.soulName.isEmpty ? "Minis" : state.soulName)
                         .font(.caption.bold())
@@ -303,7 +303,7 @@ struct AgentLockScreenView: View {
             if let session = state.currentSession {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
-                        Image(systemName: "bubble.left.fill")
+                        Image(minisSymbol: "bubble.left.fill")
                             .font(.caption)
                             .foregroundStyle(.blue)
                         Text(session.title)
@@ -346,7 +346,7 @@ struct AgentLockScreenView: View {
                     }
                     if session.isCompleted {
                         HStack(alignment: .top, spacing: 5) {
-                            Image(systemName: session.endKind.symbolName)
+                            Image(minisSymbol: session.endKind.symbolName)
                                 .font(.caption)
                                 .foregroundStyle(outcomeColor(session.endKind))
                             if let line = finishedLine(session) {
@@ -358,7 +358,7 @@ struct AgentLockScreenView: View {
                         }
                     } else {
                         HStack(spacing: 5) {
-                            Image(systemName: session.toolIcon)
+                            Image(minisSymbol: session.toolIcon)
                                 .font(.caption)
                                 .foregroundStyle(session.isScheduledWait ? .orange : .blue)
                                 .id(session.toolIcon)
@@ -434,14 +434,14 @@ struct MinimalIconView: View {
 
     var body: some View {
         if state.minimalShowsTool && !state.latestToolIcon.isEmpty {
-            Image(systemName: state.latestToolIcon)
+            Image(minisSymbol: state.latestToolIcon)
                 .font(.caption)
                 .foregroundStyle(.blue)
                 .id(state.latestToolIcon)
                 .transition(.opacity.animation(.easeInOut(duration: 0.35)))
         } else {
             ZStack {
-                Image(systemName: "list.bullet.circle")
+                Image(minisSymbol: "list.bullet.circle")
                     .font(.caption)
                 Text("\(state.activeSessionCount)")
                     .font(.system(size: 7, weight: .bold).monospacedDigit())
@@ -460,7 +460,7 @@ struct CompactTrailingView: View {
     var body: some View {
         let icon = state.currentSession?.toolIcon ?? "ellipsis.circle"
         let finished = state.currentSession.map { $0.isCompleted ? $0.endKind : nil } ?? nil
-        Image(systemName: icon)
+        Image(minisSymbol: icon)
             .font(.body)
             .foregroundStyle(finished.map(outcomeColor) ?? .blue)
             .id(icon)
@@ -612,7 +612,7 @@ func outcomeLabel(_ outcome: LiveSessionEndOutcome) -> String {
 struct StaleNotice: View {
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
+            Image(minisSymbol: "exclamationmark.arrow.triangle.2.circlepath")
                 .font(.caption2)
             Text(String(localized: "live_activity.stale",
                         defaultValue: "May be out of date. Open Minis to check.",

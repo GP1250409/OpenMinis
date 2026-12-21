@@ -283,7 +283,7 @@ enum NagramGroupedListStyler {
             addSubview(glassView)
 
             let cfg = UIImage.SymbolConfiguration(pointSize: 16.0, weight: .medium)
-            iconView.image = UIImage(systemName: "xmark", withConfiguration: cfg)?.withRenderingMode(.alwaysTemplate)
+            iconView.image = UIImage.minisSymbol("xmark", withConfiguration: cfg)?.withRenderingMode(.alwaysTemplate)
             iconView.contentMode = .center
             iconView.isUserInteractionEnabled = false
             addSubview(iconView)

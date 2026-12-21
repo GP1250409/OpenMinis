@@ -147,7 +147,7 @@ struct MirrorCategoryDetailView: View {
 
     private func mirrorRowStatic(_ mirror: MirrorEntry) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: vm.selectedMirrorId[category] == mirror.id ? "checkmark.circle.fill" : "circle")
+            Image(minisSymbol: vm.selectedMirrorId[category] == mirror.id ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(vm.selectedMirrorId[category] == mirror.id ? .blue : .secondary)
                 .frame(width: 20)
 
@@ -181,7 +181,7 @@ struct MirrorCategoryDetailView: View {
 
     private func mirrorRow(_ result: MirrorTestResult) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: vm.selectedMirrorId[category] == result.mirror.id ? "checkmark.circle.fill" : "circle")
+            Image(minisSymbol: vm.selectedMirrorId[category] == result.mirror.id ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(vm.selectedMirrorId[category] == result.mirror.id ? .blue : .secondary)
                 .frame(width: 20)
 

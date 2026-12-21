@@ -485,41 +485,41 @@ struct WebPreviewMoreMenu: View {
                 Button {
                     holder.stopLoading()
                 } label: {
-                    Label(AppLocalized("Stop"), systemImage: "xmark.circle")
+                    Label(AppLocalized("Stop"), minisSymbol: "xmark.circle")
                 }
             } else {
                 Button {
                     holder.reload()
                 } label: {
-                    Label(AppLocalized("Reload"), systemImage: "arrow.clockwise")
+                    Label(AppLocalized("Reload"), minisSymbol: "arrow.clockwise")
                 }
             }
             if let onExpand {
                 Button {
                     onExpand()
                 } label: {
-                    Label(AppLocalized("Fullscreen"), systemImage: "arrow.up.left.and.arrow.down.right")
+                    Label(AppLocalized("Fullscreen"), minisSymbol: "arrow.up.left.and.arrow.down.right")
                 }
             }
             if let onCollapse {
                 Button {
                     onCollapse()
                 } label: {
-                    Label(AppLocalized("Exit Fullscreen"), systemImage: "arrow.down.right.and.arrow.up.left")
+                    Label(AppLocalized("Exit Fullscreen"), minisSymbol: "arrow.down.right.and.arrow.up.left")
                 }
             }
             if let onFloat {
                 Button {
                     onFloat()
                 } label: {
-                    Label(AppLocalized("Floating Window"), systemImage: "pip.enter")
+                    Label(AppLocalized("Floating Window"), minisSymbol: "pip.enter")
                 }
             }
             if let onAddToHomeScreen {
                 Button {
                     onAddToHomeScreen()
                 } label: {
-                    Label(AppLocalized("Add to Home Screen"), systemImage: "rectangle.stack.badge.plus")
+                    Label(AppLocalized("Add to Home Screen"), minisSymbol: "rectangle.stack.badge.plus")
                 }
             }
             Button {
@@ -527,35 +527,35 @@ struct WebPreviewMoreMenu: View {
                 holder.setDesktopMode(desktopMode)
             } label: {
                 if desktopMode {
-                    Label(AppLocalized("Request Mobile Site"), systemImage: "iphone")
+                    Label(AppLocalized("Request Mobile Site"), minisSymbol: "iphone")
                 } else {
-                    Label(AppLocalized("Request Desktop Site"), systemImage: "desktopcomputer")
+                    Label(AppLocalized("Request Desktop Site"), minisSymbol: "desktopcomputer")
                 }
             }
             if allowOpenInSafari {
                 Button {
                     UIApplication.shared.open(url)
                 } label: {
-                    Label(AppLocalized("Open in Safari"), systemImage: "safari")
+                    Label(AppLocalized("Open in Safari"), minisSymbol: "safari")
                 }
             }
             Button {
                 holder.printPage()
             } label: {
-                Label(AppLocalized("Print"), systemImage: "printer")
+                Label(AppLocalized("Print"), minisSymbol: "printer")
             }
             Button {
                 showShareSheet = true
             } label: {
-                Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
+                Label(AppLocalized("Share"), minisSymbol: "square.and.arrow.up")
             }
             Button {
                 UIPasteboard.general.string = url.absoluteString
             } label: {
-                Label(AppLocalized("Copy Link"), systemImage: "doc.on.doc")
+                Label(AppLocalized("Copy Link"), minisSymbol: "doc.on.doc")
             }
         } label: {
-            Image(systemName: "ellipsis")
+            Image(minisSymbol: "ellipsis")
                 .font(.system(size: 15, weight: .medium))
                 .modifier(LiquidGlassNavBarIconChrome())
         }
@@ -1149,7 +1149,7 @@ struct MinisLinkPreviewView: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { pull.disarm(); dismiss() } label: {
-                            Image(systemName: "xmark")
+                            Image(minisSymbol: "xmark")
                                 .font(.system(size: 14, weight: .semibold))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }
@@ -1157,7 +1157,7 @@ struct MinisLinkPreviewView: View {
                     if canFloat {
                         ToolbarItem(placement: .primaryAction) {
                             Button { floatPage() } label: {
-                                Image(systemName: "pip.enter")
+                                Image(minisSymbol: "pip.enter")
                             }
                             .accessibilityLabel(AppLocalized("Floating Window"))
                         }
@@ -1237,7 +1237,7 @@ private struct WebPreviewFloatingMenuButton: View {
     }
 
     private var glassButtonLabel: some View {
-        Image(systemName: "ellipsis")
+        Image(minisSymbol: "ellipsis")
             .font(.system(size: 18, weight: .semibold))
             .foregroundStyle(Color(UIColor.label))
             .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
@@ -1271,29 +1271,29 @@ private struct WebPreviewFloatingMenuButton: View {
         Menu {
             if canExitFullscreen {
                 Button(action: onExitFullscreen) {
-                    Label(AppLocalized("Exit Fullscreen"), systemImage: "arrow.down.right.and.arrow.up.left")
+                    Label(AppLocalized("Exit Fullscreen"), minisSymbol: "arrow.down.right.and.arrow.up.left")
                 }
             }
             if let onFloat {
                 Button(action: onFloat) {
-                    Label(AppLocalized("Floating Window"), systemImage: "pip.enter")
+                    Label(AppLocalized("Floating Window"), minisSymbol: "pip.enter")
                 }
             }
             Button(action: onReload) {
-                Label(AppLocalized("Reload"), systemImage: "arrow.clockwise")
+                Label(AppLocalized("Reload"), minisSymbol: "arrow.clockwise")
             }
             Button(action: onPrint) {
-                Label(AppLocalized("Print"), systemImage: "printer")
+                Label(AppLocalized("Print"), minisSymbol: "printer")
             }
             Button(action: onShare) {
-                Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
+                Label(AppLocalized("Share"), minisSymbol: "square.and.arrow.up")
             }
             Divider()
             Button(role: .destructive, action: onClose) {
-                Label(AppLocalized("Close"), systemImage: "xmark")
+                Label(AppLocalized("Close"), minisSymbol: "xmark")
             }
         } label: {
-            Image(systemName: "ellipsis")
+            Image(minisSymbol: "ellipsis")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)

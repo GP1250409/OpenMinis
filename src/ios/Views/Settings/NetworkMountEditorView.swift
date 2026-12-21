@@ -120,7 +120,7 @@ struct NetworkMountEditorView: View {
                         }
                         Spacer()
                         if backend?.type == b.type {
-                            Image(systemName: "checkmark").foregroundStyle(.blue)
+                            Image(minisSymbol: "checkmark").foregroundStyle(.blue)
                         }
                     }
                 }
@@ -233,10 +233,10 @@ struct NetworkMountEditorView: View {
             if let r = testResult, currentConfigTested {
                 if r.ok {
                     Label(String(format: AppLocalized("Connected. %d items at the top level."), r.entries ?? 0),
-                          systemImage: "checkmark.circle.fill")
+                          minisSymbol: "checkmark.circle.fill")
                         .foregroundStyle(.green).font(.footnote)
                 } else if r.cert == nil {
-                    Label(Self.describe(r), systemImage: "xmark.octagon.fill")
+                    Label(Self.describe(r), minisSymbol: "xmark.octagon.fill")
                         .foregroundStyle(.red).font(.footnote)
                 }
             }
@@ -590,14 +590,14 @@ struct NetworkMountRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: RcloneBackendCatalog.backend(for: entry.remoteType)?.icon ?? "network")
+            Image(minisSymbol: RcloneBackendCatalog.backend(for: entry.remoteType)?.icon ?? "network")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.blue)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(entry.name).font(.body)
-                    Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary)
+                    Image(minisSymbol: "lock.fill").font(.caption2).foregroundStyle(.secondary)
                         .accessibilityLabel(Text(AppLocalized("Read-only")))
                 }
                 Text(entry.displaySource).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)

@@ -49,7 +49,7 @@ extension AIChatView {
                 ChatWallpaperBackdropView()
                     .ignoresSafeArea()
                 VStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.circle.fill")
+                    Image(minisSymbol: "exclamationmark.circle.fill")
                         .font(.title2)
                         .foregroundStyle(ChatColors.danger)
                     Text(msg)
@@ -121,7 +121,7 @@ extension AIChatView {
         // the reason. With a multi-line body the icon and the dismiss button must
         // sit at the top rather than float against the vertical centre.
         HStack(alignment: .top, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(minisSymbol: "exclamationmark.triangle.fill")
                 .font(.caption)
                 .foregroundStyle(ChatColors.danger)
             Text(error)
@@ -132,7 +132,7 @@ extension AIChatView {
                 .textSelection(.enabled)
             Spacer()
             Button { vm.errorMessage = nil } label: {
-                Image(systemName: "xmark")
+                Image(minisSymbol: "xmark")
                     .font(.caption)
                     .foregroundStyle(ChatColors.secondaryText)
                     // [T-error-card] A ~14 pt glyph was the whole target. The
@@ -256,7 +256,7 @@ extension AIChatView {
         VStack(spacing: 0) {
             Divider()
             HStack {
-                Image(systemName: "eye")
+                Image(minisSymbol: "eye")
                     .foregroundStyle(ChatColors.secondaryText)
                 Text("Read-only session from another device")
                     .font(.subheadline)
@@ -277,7 +277,7 @@ extension AIChatView {
                         }
                     }
                 } label: {
-                    Label("Fork to Continue", systemImage: "arrow.branch")
+                    Label("Fork to Continue", minisSymbol: "arrow.branch")
                         .font(.subheadline.weight(.medium))
                 }
                 .buttonStyle(.borderedProminent)

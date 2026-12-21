@@ -627,7 +627,7 @@ final class ImageAttachment: NSTextAttachment {
         container.addSubview(bg)
 
         let iconConfig = UIImage.SymbolConfiguration(pointSize: 32, weight: .light)
-        let icon = UIImageView(image: UIImage(systemName: "photo", withConfiguration: iconConfig))
+        let icon = UIImageView(image: UIImage.minisSymbol("photo", withConfiguration: iconConfig))
         icon.tintColor = .tertiaryLabel
         icon.sizeToFit()
         icon.center = CGPoint(x: bg.bounds.midX, y: bg.bounds.midY - 12)

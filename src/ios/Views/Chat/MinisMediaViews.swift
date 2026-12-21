@@ -428,7 +428,7 @@ private struct MinisFileChipView: View {
             showShareSheet = true
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: minisFileIcon(for: ext))
+                Image(minisSymbol: minisFileIcon(for: ext))
                     .font(.system(size: 13))
                     .foregroundColor(ChatColors.accent)
                 Text(filename)
@@ -547,7 +547,7 @@ struct AsyncVideoTile: View {
                     attachmentPlaceholderTile(icon: "film", size: tileSize)
                 }
 
-                Image(systemName: "play.fill")
+                Image(minisSymbol: "play.fill")
                     .font(.system(size: 10))
                     .foregroundStyle(.white)
                     .padding(4)
@@ -589,7 +589,7 @@ struct AsyncVideoTile: View {
 /// Shared placeholder tile for image/video attachments.
 private func attachmentPlaceholderTile(icon: String, size: CGFloat) -> some View {
     VStack(spacing: 4) {
-        Image(systemName: icon)
+        Image(minisSymbol: icon)
             .font(.system(size: 22))
             .foregroundStyle(ChatColors.tertiaryText)
     }
@@ -738,7 +738,7 @@ private struct MinisImageView: View {
                             AsyncImagePreviewView(url: url)
                         }
                 case .failure:
-                    Label("Image failed to load", systemImage: "photo")
+                    Label("Image failed to load", minisSymbol: "photo")
                         .foregroundColor(ChatColors.secondaryText)
                 default:
                     ProgressView()
@@ -771,7 +771,7 @@ private struct MinisImageView: View {
                 if loadAttempt > 0 {
                     ProgressView()
                 } else {
-                    Image(systemName: "photo")
+                    Image(minisSymbol: "photo")
                         .font(.system(size: 28))
                 }
                 Text(url.lastPathComponent)
@@ -870,7 +870,7 @@ struct MinisImageFilePreviewView: View {
             }
             .overlay(alignment: .topLeading) {
                 Button { dismiss() } label: {
-                    Image(systemName: "xmark")
+                    Image(minisSymbol: "xmark")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.white)
                         .frame(
@@ -931,7 +931,7 @@ struct PreviewCopyAllButton: View {
                 copied = false
             }
         } label: {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            Image(minisSymbol: copied ? "checkmark" : "doc.on.doc")
         }
         .disabled(text.isEmpty)
         .accessibilityLabel(copied ? AppLocalized("Copied") : AppLocalized("Copy All"))
@@ -990,7 +990,7 @@ struct MinisTextPreviewView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.system(size: 14, weight: .semibold))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -1017,14 +1017,14 @@ struct MinisTextPreviewView: View {
                         Button {
                             PrintHelper.printText(text, jobName: fileURL.lastPathComponent)
                         } label: {
-                            Label(AppLocalized("Print"), systemImage: "printer")
+                            Label(AppLocalized("Print"), minisSymbol: "printer")
                         }
                         .disabled(text.isEmpty)
                         Button { showShareSheet = true } label: {
-                            Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
+                            Label(AppLocalized("Share"), minisSymbol: "square.and.arrow.up")
                         }
                     } label: {
-                        Image(systemName: "ellipsis")
+                        Image(minisSymbol: "ellipsis")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -1302,7 +1302,7 @@ struct MinisMarkdownPreviewView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .cancellationAction) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.system(size: 14, weight: .semibold))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -1311,7 +1311,7 @@ struct MinisMarkdownPreviewView: View {
                             isLoading = true
                             history.removeLast()
                         } label: {
-                            Image(systemName: "chevron.backward")
+                            Image(minisSymbol: "chevron.backward")
                         }
                         .accessibilityLabel(AppLocalized("Back"))
                     }
@@ -1343,21 +1343,21 @@ struct MinisMarkdownPreviewView: View {
                         Button {
                             PrintHelper.printText(markdownContent, jobName: currentURL.lastPathComponent)
                         } label: {
-                            Label(AppLocalized("Print"), systemImage: "printer")
+                            Label(AppLocalized("Print"), minisSymbol: "printer")
                         }
                         .disabled(markdownContent.isEmpty)
                         Button { showShareSheet = true } label: {
-                            Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
+                            Label(AppLocalized("Share"), minisSymbol: "square.and.arrow.up")
                         }
                         Button {
                             VoiceOutputPlayer.shared.stopAll()
                             VoiceOutputPlayer.shared.enqueueSegmented(markdownContent, sessionId: VoiceOutputPlayer.manualOwnerId)
                         } label: {
-                            Label(AppLocalized("Read Aloud"), systemImage: "speaker.wave.2")
+                            Label(AppLocalized("Read Aloud"), minisSymbol: "speaker.wave.2")
                         }
                         .disabled(markdownContent.isEmpty)
                     } label: {
-                        Image(systemName: "ellipsis")
+                        Image(minisSymbol: "ellipsis")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -1508,7 +1508,7 @@ struct MinisHTMLPreviewView: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { pull.disarm(); dismiss() } label: {
-                            Image(systemName: "xmark")
+                            Image(minisSymbol: "xmark")
                                 .font(.system(size: 14, weight: .semibold))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }
@@ -1530,7 +1530,7 @@ struct MinisHTMLPreviewView: View {
                     if FloatingWindowStore.shared.canFloatInActiveChat {
                         ToolbarItem(placement: .primaryAction) {
                             Button { floatPage() } label: {
-                                Image(systemName: "pip.enter")
+                                Image(minisSymbol: "pip.enter")
                             }
                             .accessibilityLabel(AppLocalized("Floating Window"))
                         }

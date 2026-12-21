@@ -86,12 +86,12 @@ struct FloatingBubbleView: UIViewRepresentable {
                 self?.parent.makePreview()
             }, actionProvider: { [weak self] _ in
                 let open = UIAction(title: AppLocalized("Open"),
-                                    image: UIImage(systemName: "arrow.up.left.and.arrow.down.right")) { _ in
+                                    image: UIImage.minisSymbol("arrow.up.left.and.arrow.down.right")) { _ in
                     self?.parent.onOpen()
                 }
                 // Same path as the window's close button: the content stops
                 // (a video, an apple-player session) and the window is gone.
-                let close = UIAction(title: AppLocalized("Close"), image: UIImage(systemName: "xmark"),
+                let close = UIAction(title: AppLocalized("Close"), image: UIImage.minisSymbol("xmark"),
                                      attributes: .destructive) { _ in
                     self?.parent.onClose()
                 }
@@ -183,7 +183,7 @@ final class FloatingBubbleUIView: UIView {
     func show(symbol: String) {
         guard symbol != self.symbol else { return }
         self.symbol = symbol
-        symbolView.image = UIImage(systemName: symbol,
+        symbolView.image = UIImage.minisSymbol(symbol,
                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
     }
 }
@@ -256,7 +256,7 @@ private struct FloatingPreviewPlaceholder: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: symbol)
+            Image(minisSymbol: symbol)
                 .font(.system(size: 34, weight: .semibold))
                 .foregroundStyle(Color.accentColor)
             Text(title)

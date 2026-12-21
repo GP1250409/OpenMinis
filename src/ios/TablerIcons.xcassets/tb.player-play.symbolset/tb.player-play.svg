@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg height="600" width="800" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <g id="Notes" font-family="LucidaGrande, 'Lucida Grande', sans-serif" font-size="13">
+        <rect fill="white" height="600.0" width="800.0" x="0.0" y="0.0" />
+        <g font-size="13">
+            <text x="18.0" y="176.0">Small</text>
+            <text x="18.0" y="376.0">Medium</text>
+            <text x="18.0" y="576.0">Large</text>
+        </g>
+        <g font-size="9">
+            <text x="250.0" y="30.0">Ultralight</text>
+            <text x="450.0" y="30.0">Regular</text>
+            <text x="650.0" y="30.0">Black</text>
+            <text id="template-version" fill="#505050" text-anchor="end" x="785.0" y="575.0">Template v.3.0</text>
+        </g>
+    </g>
+    <g id="Guides" stroke="rgb(39, 170, 225)" stroke-width="0.5">
+        <path id="Capline-S" d="M18,76 l800,0" />
+        <path id="H-reference" d="M85,145.755 L87.685,145.755 L113.369,79.287 L114.052,79.287 L114.052,76 L112.148,76 L85,145.755 Z M95.693,121.536 L130.996,121.536 L130.263,119.313 L96.474,119.313 L95.693,121.536 Z M139.15,145.755 L141.787,145.755 L114.638,76 L113.466,76 L113.466,79.287 L139.15,145.755 Z" stroke="none" transform="translate(0,0)" />
+        <path id="Baseline-S" d="M18,146 l800,0" />
+        <path id="left-margin-Ultralight-S" d="M221.923,56 l0,110" />
+        <path id="right-margin-Ultralight-S" d="M308.077,56 l0,110" />
+        <path id="left-margin-Regular-S" d="M421.923,56 l0,110" />
+        <path id="right-margin-Regular-S" d="M508.077,56 l0,110" />
+        <path id="left-margin-Black-S" d="M621.923,56 l0,110" />
+        <path id="right-margin-Black-S" d="M708.077,56 l0,110" />
+        <path id="Capline-M" d="M18,276 l800,0" />
+        <path id="Baseline-M" d="M18,346 l800,0" />
+        <path id="Capline-L" d="M18,476 l800,0" />
+        <path id="Baseline-L" d="M18,546 l800,0" />
+    </g>
+    <g id="Symbols">
+        <g id="Ultralight-S" transform="translate(0,0)">
+            <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M241.48,78.268 L241.676,77.484 C241.937,76.504 242.542,75.851 243.489,75.524 C244.436,75.197 245.335,75.263 246.184,75.72 L299.3,108.354 C300.28,109.073 300.77,109.955 300.77,111 C300.77,112.045 300.28,112.927 299.3,113.646 L246.184,146.28 C245.661,146.541 245.139,146.705 244.616,146.77 C243.767,146.77 243.048,146.476 242.46,145.888 C241.872,145.3 241.545,144.549 241.48,143.634 L241.48,78.366 Z M247.654,138.146 L291.852,111 L247.654,83.854 Z" />
+        </g>
+        <g id="Regular-S" transform="translate(0,0)">
+            <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M441.48,78.268 L441.676,77.484 C441.937,76.504 442.542,75.851 443.489,75.524 C444.436,75.197 445.335,75.263 446.184,75.72 L499.3,108.354 C500.28,109.073 500.77,109.955 500.77,111 C500.77,112.045 500.28,112.927 499.3,113.646 L446.184,146.28 C445.661,146.541 445.139,146.705 444.616,146.77 C443.767,146.77 443.048,146.476 442.46,145.888 C441.872,145.3 441.545,144.549 441.48,143.634 L441.48,78.366 Z M447.654,138.146 L491.852,111 L447.654,83.854 Z" />
+        </g>
+        <g id="Black-S" transform="translate(0,0)">
+            <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M641.48,78.268 L641.676,77.484 C641.937,76.504 642.542,75.851 643.489,75.524 C644.436,75.197 645.335,75.263 646.184,75.72 L699.3,108.354 C700.28,109.073 700.77,109.955 700.77,111 C700.77,112.045 700.28,112.927 699.3,113.646 L646.184,146.28 C645.661,146.541 645.139,146.705 644.616,146.77 C643.767,146.77 643.048,146.476 642.46,145.888 C641.872,145.3 641.545,144.549 641.48,143.634 L641.48,78.366 Z M647.654,138.146 L691.852,111 L647.654,83.854 Z" />
+        </g>
+    </g>
+</svg>

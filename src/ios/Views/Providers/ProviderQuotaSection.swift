@@ -59,7 +59,7 @@ struct ProviderQuotaSection: View {
                     Button {
                         Task { await manualRefresh() }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        Image(minisSymbol: "arrow.clockwise")
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(Text("Refresh quota"))
@@ -130,7 +130,7 @@ struct ProviderQuotaSection: View {
             Label {
                 Text(Self.message(for: err))
             } icon: {
-                Image(systemName: "exclamationmark.triangle")
+                Image(minisSymbol: "exclamationmark.triangle")
             }
             .font(.footnote)
             .foregroundStyle(.orange)
@@ -141,7 +141,7 @@ struct ProviderQuotaSection: View {
                 Label {
                     Text("Shared by all models on this account")
                 } icon: {
-                    Image(systemName: "person.2")
+                    Image(minisSymbol: "person.2")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -467,7 +467,7 @@ struct QuotaConsoleLinkRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Image(systemName: "arrow.up.right")
+                Image(minisSymbol: "arrow.up.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }

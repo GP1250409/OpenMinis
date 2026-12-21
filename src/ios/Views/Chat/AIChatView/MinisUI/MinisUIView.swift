@@ -521,7 +521,7 @@ private struct MUCallout: View {
         let icon = ["success": "checkmark.circle.fill", "warning": "exclamationmark.triangle.fill",
                     "danger": "xmark.circle.fill"][tone] ?? "info.circle.fill"
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: icon)
+            Image(minisSymbol: icon)
                 .font(.system(size: 13))
                 .foregroundStyle(look.accent.color)
                 .padding(.top, 1)
@@ -581,11 +581,11 @@ private struct MUStepper: View {
         HStack {
             Text(comp.str("label") ?? "").font(.system(size: 14))
             Spacer()
-            Button { ctx.set(name, .num(max(lo, v - step))) } label: { Image(systemName: "minus") }
+            Button { ctx.set(name, .num(max(lo, v - step))) } label: { Image(minisSymbol: "minus") }
                 .buttonStyle(MUSquareButtonStyle()).disabled(v <= lo)
             Text(MUStyle.numText(v)).font(.system(size: 15, weight: .semibold)).monospacedDigit()
                 .frame(minWidth: 36)
-            Button { ctx.set(name, .num(min(hi, v + step))) } label: { Image(systemName: "plus") }
+            Button { ctx.set(name, .num(min(hi, v + step))) } label: { Image(minisSymbol: "plus") }
                 .buttonStyle(MUSquareButtonStyle()).disabled(v >= hi)
         }
     }
@@ -644,7 +644,7 @@ private struct MUChoice: View {
                 let on = opt == selected
                 Button { ctx.set(name, .str(opt)) } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                        Image(minisSymbol: on ? "largecircle.fill.circle" : "circle")
                             .font(.system(size: 16))
                             .foregroundStyle(on ? ChatColors.tint : ChatColors.secondaryText)
                         Text(MUStyle.inline(opt)).font(.system(size: 14)).modifier(MUReadableText(color: ChatColors.primaryText))
@@ -1331,7 +1331,7 @@ private struct MUCheckToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 10) {
-                Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                Image(minisSymbol: configuration.isOn ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 18))
                     .foregroundStyle(configuration.isOn ? ChatColors.tint : ChatColors.secondaryText)
                 configuration.label

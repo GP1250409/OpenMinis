@@ -22,7 +22,7 @@ struct RetryMarkerButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.triangle.2.circlepath")
+            Image(minisSymbol: "arrow.triangle.2.circlepath")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(Color.black.opacity(0.75))
                 .padding(.horizontal, 7)
@@ -97,7 +97,7 @@ struct RetryLogSheet: View {
     private func row(_ e: RetryLogEvent) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: icon(e.kind))
+                Image(minisSymbol: icon(e.kind))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.orange)
                 Text(title(e.kind)).font(.subheadline.weight(.semibold))

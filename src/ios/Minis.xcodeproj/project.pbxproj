@@ -138,6 +138,10 @@
 		D5D51EAC0000000000000002 /* DsmlLeak.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5D51EAC0000000000000001 /* DsmlLeak.swift */; };
 		E51000001 /* MinisApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51000011 /* MinisApp.swift */; };
 		E51000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E51000013 /* Assets.xcassets */; };
+		E5TB00001 /* TablerIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5TB00011 /* TablerIcons.xcassets */; };
+		E5TB00002 /* TablerIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5TB00011 /* TablerIcons.xcassets */; };
+		E5TB00003 /* MinisIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5TB00012 /* MinisIcons.swift */; };
+		E5TB00004 /* MinisIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5TB00012 /* MinisIcons.swift */; };
 		E51000004 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E51000014 /* Preview Assets.xcassets */; };
 		E52000001 /* LLMTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52000011 /* LLMTypes.swift */; };
 		E52000002 /* LLMError.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52000012 /* LLMError.swift */; };
@@ -962,6 +966,8 @@
 		E51000010 /* MinisMod.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MinisMod.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E51000011 /* MinisApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinisApp.swift; sourceTree = "<group>"; };
 		E51000013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E5TB00011 /* TablerIcons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = TablerIcons.xcassets; sourceTree = "<group>"; };
+		E5TB00012 /* MinisIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinisIcons.swift; sourceTree = "<group>"; };
 		E51000014 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		E52000011 /* LLMTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMTypes.swift; sourceTree = "<group>"; };
 		E52000012 /* LLMError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMError.swift; sourceTree = "<group>"; };
@@ -1841,6 +1847,7 @@
 				E54000030 /* Debug */,
 				E5CR00100 /* Diagnostics */,
 				E51000013 /* Assets.xcassets */,
+				E5TB00011 /* TablerIcons.xcassets */,
 				E51000033 /* Preview Content */,
 				AA71B0212F44BEB200A28A5E /* Launch Screen.storyboard */,
 				AA26BD002F2E5F0A00AECF2D /* MinisApp-Bridging-Header.h */,
@@ -2234,6 +2241,7 @@
 				4D4146E2812D9970C100AB3A /* QuickActionModels.swift */,
 				4D414637E5058C9C21C0FC93 /* UnreadPartition.swift */,
 				4D41469891FB0BEF5C16EA13 /* LiveSessionModels.swift */,
+				E5TB00012 /* MinisIcons.swift */,
 				4D41467F38394CE82699E142 /* BundleLanguageOverride.swift */,
 				4D4146B79A190472DC6C5097 /* QuickActionRouter+ShortcutItems.swift */,
 				4D41467E5FF4E485232C7C31 /* ShareFeedbackToast.swift */,
@@ -3156,6 +3164,7 @@
 				E5V000002 /* AlternateIcons in Resources */,
 				AA71B0222F44BEB200A28A5E /* Launch Screen.storyboard in Resources */,
 				E51000003 /* Assets.xcassets in Resources */,
+				E5TB00001 /* TablerIcons.xcassets in Resources */,
 				E5PV00001 /* PrivacyInfo.xcprivacy in Resources */,
 				E5LC00001 /* Localizable.xcstrings in Resources */,
 				E5IP00001 /* InfoPlist.strings in Resources */,
@@ -3190,6 +3199,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E5LC00003 /* Localizable.xcstrings in Resources */,
+				E5TB00002 /* TablerIcons.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3835,6 +3845,7 @@
 				4D4142BE92BC3D1F7ACC559C /* CrashDiagnostics.swift in Sources */,
 				4D414299AEA7401523427567 /* BrowserHistoryView.swift in Sources */,
 				4D41428E2134FA9BF57D8AB3 /* LiveSessionModels.swift in Sources */,
+				E5TB00003 /* MinisIcons.swift in Sources */,
 				4D41423F2EDC0790C4A9DE62 /* BundleLanguageOverride.swift in Sources */,
 				4D41429118F6EFBFE3C2867F /* ScrollMetricsRecorder.swift in Sources */,
 				4D41421C4B380D386F3D6738 /* MarkdownSegments.swift in Sources */,
@@ -3894,6 +3905,7 @@
 				E5H000003 /* AgentActivityAttributes.swift in Sources */,
 				E5AT00003 /* AudioTogglePlaybackIntent.swift in Sources */,
 				4D41446430CACCC82E6841D4 /* LiveSessionModels.swift in Sources */,
+				E5TB00004 /* MinisIcons.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -62,12 +62,12 @@ struct ProviderInstancesView: View {
                                 Button(role: .destructive) {
                                     pendingDeleteInstance = instance
                                 } label: {
-                                    Label("Delete", systemImage: "trash")
+                                    Label("Delete", minisSymbol: "trash")
                                 }
                                 Button {
                                     editingInstanceId = instance.id
                                 } label: {
-                                    Label("Edit", systemImage: "pencil")
+                                    Label("Edit", minisSymbol: "pencil")
                                 }
                                 .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
                             }
@@ -88,7 +88,7 @@ struct ProviderInstancesView: View {
                     if foldedShadowDuplicates {
                         // Non-destructive hint: same MiMo service configured twice.
                         HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "info.circle")
+                            Image(minisSymbol: "info.circle")
                                 .foregroundStyle(.secondary)
                             Text("A voice service is configured more than once. Voice is merged into a single row here; you can delete the extra provider above if you want.",
                                  comment: "Duplicate voice provider hint")
@@ -116,7 +116,7 @@ struct ProviderInstancesView: View {
             if store.instances.isEmpty {
                 Section {
                     VStack(spacing: 8) {
-                        Image(systemName: "key.slash")
+                        Image(minisSymbol: "key.slash")
                             .font(.system(size: 32))
                             .foregroundStyle(.quaternary)
                         Text("No providers configured")
@@ -158,12 +158,12 @@ struct ProviderInstancesView: View {
                     Button {
                         showAddProvider = true
                     } label: {
-                        Label(AppLocalized("Add Provider"), systemImage: "plus")
+                        Label(AppLocalized("Add Provider"), minisSymbol: "plus")
                     }
                     Button {
                         showImportFile = true
                     } label: {
-                        Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
+                        Label(AppLocalized("Import Provider"), minisSymbol: "square.and.arrow.down")
                     }
                     if #available(iOS 17.0, *), iCloudSyncEnabled {
                         Divider()
@@ -171,11 +171,11 @@ struct ProviderInstancesView: View {
                             Task { await forceSyncProviders() }
                         } label: {
                             Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                                  minisSymbol: "arrow.triangle.2.circlepath.icloud")
                         }
                     }
                 } label: {
-                    Image(systemName: "plus")
+                    Image(minisSymbol: "plus")
                 }
             } else if liquidGlassEnabled {
                 LiquidGlassAnchorMenuButton(
@@ -200,7 +200,7 @@ struct ProviderInstancesView: View {
                         return sections
                     }
                 ) {
-                    Image(systemName: "plus")
+                    Image(minisSymbol: "plus")
                         .font(.system(size: 16, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
                 }
@@ -209,12 +209,12 @@ struct ProviderInstancesView: View {
                     Button {
                         showAddProvider = true
                     } label: {
-                        Label(AppLocalized("Add Provider"), systemImage: "plus")
+                        Label(AppLocalized("Add Provider"), minisSymbol: "plus")
                     }
                     Button {
                         showImportFile = true
                     } label: {
-                        Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
+                        Label(AppLocalized("Import Provider"), minisSymbol: "square.and.arrow.down")
                     }
                     if #available(iOS 17.0, *), iCloudSyncEnabled {
                         Divider()
@@ -222,11 +222,11 @@ struct ProviderInstancesView: View {
                             Task { await forceSyncProviders() }
                         } label: {
                             Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                                  minisSymbol: "arrow.triangle.2.circlepath.icloud")
                         }
                     }
                 } label: {
-                    Image(systemName: "plus")
+                    Image(minisSymbol: "plus")
                 }
             }
         }
@@ -454,7 +454,7 @@ private struct ShadowVoiceRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "waveform")
+            Image(minisSymbol: "waveform")
                 .foregroundStyle(.secondary)
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {

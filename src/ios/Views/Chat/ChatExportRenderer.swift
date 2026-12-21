@@ -247,7 +247,7 @@ struct ChatShareCellContent: View {
                     .padding(.horizontal, 16)
             }
         case .note:
-            Label(message.error ?? "", systemImage: "exclamationmark.triangle")
+            Label(message.error ?? "", minisSymbol: "exclamationmark.triangle")
                 .font(.footnote)
                 .foregroundStyle(ChatColors.danger)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -350,7 +350,7 @@ private struct ChatExportHeaderView: View {
     @MainActor private static let defaultSparkle: UIImage? = {
         let points = avatarSize * glyphScale
         let renderer = ImageRenderer(content:
-            Image(systemName: "sparkles")
+            Image(minisSymbol: "sparkles")
                 .font(.system(size: points, weight: .semibold))
                 .foregroundStyle(LinearGradient(
                     colors: [Color(red: 0.72, green: 0.69, blue: 0.59),

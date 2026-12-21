@@ -32,7 +32,7 @@ struct ModelGroupsView: View {
             if store.modelGroups.isEmpty {
                 Section {
                     VStack(spacing: 8) {
-                        Image(systemName: "square.stack.3d.up")
+                        Image(minisSymbol: "square.stack.3d.up")
                             .font(.system(size: 32))
                             .foregroundStyle(.quaternary)
                         Text("No model groups")
@@ -73,12 +73,12 @@ struct ModelGroupsView: View {
                             Button(role: .destructive) {
                                 pendingDeleteGroup = group
                             } label: {
-                                Label("Delete", systemImage: "trash")
+                                Label("Delete", minisSymbol: "trash")
                             }
                             Button {
                                 editingGroupId = group.id
                             } label: {
-                                Label("Edit", systemImage: "pencil")
+                                Label("Edit", minisSymbol: "pencil")
                             }
                             .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
                         }
@@ -182,7 +182,7 @@ struct ModelGroupsView: View {
                         showCreateGroup = true
                         newGroupName = ""
                     } label: {
-                        Label(AppLocalized("New Group"), systemImage: "plus")
+                        Label(AppLocalized("New Group"), minisSymbol: "plus")
                     }
                     if #available(iOS 17.0, *), iCloudSyncEnabled {
                         Divider()
@@ -190,11 +190,11 @@ struct ModelGroupsView: View {
                             Task { await forceSyncGroups() }
                         } label: {
                             Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                                  minisSymbol: "arrow.triangle.2.circlepath.icloud")
                         }
                     }
                 } label: {
-                    Image(systemName: "plus")
+                    Image(minisSymbol: "plus")
                 }
             } else if liquidGlassEnabled {
                 LiquidGlassAnchorMenuButton(
@@ -216,7 +216,7 @@ struct ModelGroupsView: View {
                         return sections
                     }
                 ) {
-                    Image(systemName: "plus")
+                    Image(minisSymbol: "plus")
                         .font(.system(size: 16, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
                 }
@@ -226,7 +226,7 @@ struct ModelGroupsView: View {
                         showCreateGroup = true
                         newGroupName = ""
                     } label: {
-                        Label(AppLocalized("New Group"), systemImage: "plus")
+                        Label(AppLocalized("New Group"), minisSymbol: "plus")
                     }
                     if #available(iOS 17.0, *), iCloudSyncEnabled {
                         Divider()
@@ -234,11 +234,11 @@ struct ModelGroupsView: View {
                             Task { await forceSyncGroups() }
                         } label: {
                             Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
+                                  minisSymbol: "arrow.triangle.2.circlepath.icloud")
                         }
                     }
                 } label: {
-                    Image(systemName: "plus")
+                    Image(minisSymbol: "plus")
                 }
             }
         }
@@ -393,35 +393,35 @@ private struct GroupRow: View {
     private func modalityIcon(_ modality: ModelModality) -> some View {
         switch modality {
         case .videoOutput:
-            Image(systemName: "video.badge.plus")
+            Image(minisSymbol: "video.badge.plus")
                 .font(.caption).foregroundStyle(.tint)
                 .accessibilityLabel(AppLocalized("Video generation"))
         case .imageOutput:
-            Image(systemName: "photo.badge.plus")
+            Image(minisSymbol: "photo.badge.plus")
                 .font(.caption).foregroundStyle(.tint)
                 .accessibilityLabel(AppLocalized("Image generation"))
         case .audioOutput:
-            Image(systemName: "speaker.wave.2")
+            Image(minisSymbol: "speaker.wave.2")
                 .font(.caption).foregroundStyle(.tint)
                 .accessibilityLabel(AppLocalized("Speech output"))
         case .audioInput:
-            Image(systemName: "waveform.badge.mic")
+            Image(minisSymbol: "waveform.badge.mic")
                 .font(.caption).foregroundStyle(.secondary)
                 .accessibilityLabel(AppLocalized("Speech transcription"))
         case .videoInput:
-            Image(systemName: "video")
+            Image(minisSymbol: "video")
                 .font(.caption).foregroundStyle(.secondary)
                 .accessibilityLabel(AppLocalized("Video input"))
         case .imageInput:
-            Image(systemName: "photo")
+            Image(minisSymbol: "photo")
                 .font(.caption).foregroundStyle(.secondary)
                 .accessibilityLabel(AppLocalized("Image input"))
         case .pdfInput:
-            Image(systemName: "doc")
+            Image(minisSymbol: "doc")
                 .font(.caption).foregroundStyle(.secondary)
                 .accessibilityLabel(AppLocalized("PDF input"))
         case .textOutput:
-            Image(systemName: "text.alignleft")
+            Image(minisSymbol: "text.alignleft")
                 .font(.caption).foregroundStyle(.secondary)
                 .accessibilityLabel(AppLocalized("Text generation"))
         default:
@@ -455,7 +455,7 @@ private struct GroupRow: View {
             }
 
             HStack(spacing: 6) {
-                Image(systemName: group.strategy == .fallback ? "arrow.down.circle" : "arrow.triangle.branch")
+                Image(minisSymbol: group.strategy == .fallback ? "arrow.down.circle" : "arrow.triangle.branch")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Text(group.strategy == .fallback ? "Fallback" : "Load Balance")

@@ -234,7 +234,7 @@ struct AlarmListView: View {
             Group {
                 if vm.alarms.isEmpty && !vm.isLoading {
                     VStack(spacing: 12) {
-                        Image(systemName: "alarm")
+                        Image(minisSymbol: "alarm")
                             .font(.system(size: 48, weight: .thin))
                             .foregroundStyle(.secondary)
                         Text("No Alarms")
@@ -337,15 +337,15 @@ private struct AlarmRowView: View {
         switch alarm.state {
         case "alerting":
             if #available(iOS 17.0, *) {
-                Image(systemName: "bell.fill")
+                Image(minisSymbol: "bell.fill")
                     .foregroundStyle(.orange)
                     .symbolEffect(.pulse)
             } else {
-                Image(systemName: "bell.fill")
+                Image(minisSymbol: "bell.fill")
                     .foregroundStyle(.orange)
             }
         case "countdown":
-            Image(systemName: "timer")
+            Image(minisSymbol: "timer")
                 .foregroundStyle(.blue)
         default:
             EmptyView()

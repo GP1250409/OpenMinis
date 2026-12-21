@@ -402,7 +402,7 @@ struct NagramChatBackCapsuleButton: UIViewRepresentable {
             addSubview(glassView)
 
             let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-            chevronView.image = UIImage(systemName: "chevron.left", withConfiguration: cfg)
+            chevronView.image = UIImage.minisSymbol("chevron.left", withConfiguration: cfg)
             chevronView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
             chevronView.contentMode = .center
             chevronView.isUserInteractionEnabled = false
@@ -597,19 +597,19 @@ private struct ChatTrailingMenu: View, Equatable {
         #endif
         return Menu {
             Button { onNewChat() } label: {
-                Label(AppLocalized("New Chat"), systemImage: "square.and.pencil")
+                Label(AppLocalized("New Chat"), minisSymbol: "square.and.pencil")
             }
 
             Divider()
 
             // [T-chat-menu-compact-entry] Compact above Clear Chat.
             Button { onCompact() } label: {
-                Label(AppLocalized("Compact Messages"), systemImage: "arrow.down.right.and.arrow.up.left")
+                Label(AppLocalized("Compact Messages"), minisSymbol: "arrow.down.right.and.arrow.up.left")
             }
             .disabled(messagesEmpty)
 
             Button(role: .destructive) { onClearChat() } label: {
-                Label(AppLocalized("Clear Chat"), systemImage: "trash")
+                Label(AppLocalized("Clear Chat"), minisSymbol: "trash")
             }
             .disabled(messagesEmpty)
 
@@ -619,12 +619,12 @@ private struct ChatTrailingMenu: View, Equatable {
             // iCloud Sync toggle on.
             if #available(iOS 17.0, *), iCloudSyncEnabled {
                 Button { onForceSync() } label: {
-                    Label(AppLocalized("Force iCloud Sync"), systemImage: "icloud.and.arrow.up")
+                    Label(AppLocalized("Force iCloud Sync"), minisSymbol: "icloud.and.arrow.up")
                 }
                 .disabled(!hasSession || isForcePulling)
 
                 Button { onForcePull() } label: {
-                    Label(AppLocalized("Force Pull Messages"), systemImage: "icloud.and.arrow.down")
+                    Label(AppLocalized("Force Pull Messages"), minisSymbol: "icloud.and.arrow.down")
                 }
                 .disabled(!hasSession || isForcePulling)
 
@@ -632,30 +632,30 @@ private struct ChatTrailingMenu: View, Equatable {
             }
 
             Button { onOpenTerminal() } label: {
-                Label(AppLocalized("Open Terminal"), systemImage: "terminal")
+                Label(AppLocalized("Open Terminal"), minisSymbol: "terminal")
             }
 
             Button { onOpenBrowser() } label: {
-                Label(AppLocalized("Open Browser"), systemImage: "globe")
+                Label(AppLocalized("Open Browser"), minisSymbol: "globe")
             }
 
             Button { onBrowseFiles() } label: {
-                Label(AppLocalized("Browse Chat Files"), systemImage: "folder")
+                Label(AppLocalized("Browse Chat Files"), minisSymbol: "folder")
             }
 
             Divider()
 
             Button { onSkills() } label: {
-                Label(AppLocalized("Skills in Session"), systemImage: "puzzlepiece.extension")
+                Label(AppLocalized("Skills in Session"), minisSymbol: "puzzlepiece.extension")
             }
 
             Button { onMCPs() } label: {
-                Label(AppLocalized("MCPs in Session"), systemImage: "wrench.and.screwdriver")
+                Label(AppLocalized("MCPs in Session"), minisSymbol: "wrench.and.screwdriver")
             }
 
             if memoryEnabled {
                 Button { onMemories() } label: {
-                    Label(AppLocalized("Memories in Session"), systemImage: "brain.head.profile")
+                    Label(AppLocalized("Memories in Session"), minisSymbol: "brain.head.profile")
                 }
             }
 
@@ -663,7 +663,7 @@ private struct ChatTrailingMenu: View, Equatable {
                 get: { speakEnabled },
                 set: { setSpeakEnabled($0) }
             )) {
-                Label(AppLocalized("Speak Responses"), systemImage: "speaker.wave.2")
+                Label(AppLocalized("Speak Responses"), minisSymbol: "speaker.wave.2")
             }
 
             // [T-keepawake-submenu] One "Keep Screen On" row opening a submenu
@@ -675,17 +675,17 @@ private struct ChatTrailingMenu: View, Equatable {
                         get: { keepAwakeEnabled },
                         set: { setKeepAwake($0) }
                     )) {
-                        Label(AppLocalized("Keep Screen On"), systemImage: "sun.max")
+                        Label(AppLocalized("Keep Screen On"), minisSymbol: "sun.max")
                     }
                     Toggle(isOn: Binding(
                         get: { screenSaverNowEnabled },
                         set: { setScreenSaverNow($0) }
                     )) {
-                        Label(AppLocalized("Use Screen Saver"), systemImage: "moon.stars")
+                        Label(AppLocalized("Use Screen Saver"), minisSymbol: "moon.stars")
                     }
                 } label: {
                     Label(AppLocalized("Keep Screen On"),
-                          systemImage: keepAwakeEnabled || screenSaverNowEnabled ? "sun.max.fill" : "sun.max")
+                          minisSymbol: keepAwakeEnabled || screenSaverNowEnabled ? "sun.max.fill" : "sun.max")
                 }
             }
 
@@ -699,7 +699,7 @@ private struct ChatTrailingMenu: View, Equatable {
                         get: { enhancedCacheEnabled },
                         set: { setEnhancedCache($0) }
                     )) {
-                        Label(AppLocalized("Enhanced Cache"), systemImage: "clock.arrow.circlepath")
+                        Label(AppLocalized("Enhanced Cache"), minisSymbol: "clock.arrow.circlepath")
                     }
                 }
 
@@ -713,7 +713,7 @@ private struct ChatTrailingMenu: View, Equatable {
                     )) {
                         // [T-codex-speed-icons] Same outline bolt as Fast in
                         // the Speed submenu; the switch itself is unchanged.
-                        Label(AppLocalized("Enable Fast Mode"), systemImage: SpeedTier.fast.symbol)
+                        Label(AppLocalized("Enable Fast Mode"), minisSymbol: SpeedTier.fast.symbol)
                     }
                 } else if showFastModeToggle {
                     Menu {
@@ -722,7 +722,7 @@ private struct ChatTrailingMenu: View, Equatable {
                             set: { setSpeedTier($0) }
                         )) {
                             ForEach(SpeedTier.allCases, id: \.self) { tier in
-                                Label(tier.title, systemImage: tier.symbol).tag(tier)
+                                Label(tier.title, minisSymbol: tier.symbol).tag(tier)
                             }
                         } label: { EmptyView() }
                     } label: {
@@ -732,7 +732,7 @@ private struct ChatTrailingMenu: View, Equatable {
                             Text(AppLocalized("Fast Mode"))
                             Text(verbatim: speedTier.title)
                         } icon: {
-                            Image(systemName: SpeedTier.entrySymbol)
+                            Image(minisSymbol: SpeedTier.entrySymbol)
                         }
                     }
                 }
@@ -741,7 +741,7 @@ private struct ChatTrailingMenu: View, Equatable {
             Divider()
 
             Button { onTokenUsage() } label: {
-                Label(AppLocalized("Token Usage"), systemImage: "number")
+                Label(AppLocalized("Token Usage"), minisSymbol: "number")
             }
 
             #if DEBUG
@@ -749,15 +749,15 @@ private struct ChatTrailingMenu: View, Equatable {
 
             Button { onCopyRequests() } label: {
                 let n = LastAPIRequestBody.shared.getAll().count
-                Label("Copy Requests (\(n))", systemImage: "arrow.up.doc")
+                Label("Copy Requests (\(n))", minisSymbol: "arrow.up.doc")
             }
 
             Button { onCopySessionData() } label: {
-                Label("Copy Session Data", systemImage: "tray.and.arrow.up")
+                Label("Copy Session Data", minisSymbol: "tray.and.arrow.up")
             }
             #endif
         } label: {
-            Image(systemName: "ellipsis")
+            Image(minisSymbol: "ellipsis")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(ChatColors.primaryText)
         }
@@ -973,7 +973,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     func makeUIView(context: Context) -> UIButton {
         let button = HitPaddedButton(type: .system)
         let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        button.setImage(UIImage(systemName: "ellipsis", withConfiguration: cfg), for: .normal)
+        button.setImage(UIImage.minisSymbol("ellipsis", withConfiguration: cfg), for: .normal)
         button.tintColor = ChatColors.primaryTextUIColor
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = AppLocalized("More options")
@@ -1021,14 +1021,14 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
 
         var firstGroup: [UIMenuElement] = [
             UIAction(title: AppLocalized("New Chat"),
-                     image: UIImage(systemName: "square.and.pencil")) { _ in coordinator.parent.onNewChat() },
+                     image: UIImage.minisSymbol("square.and.pencil")) { _ in coordinator.parent.onNewChat() },
         ]
         if !omitBarItems {
             firstGroup.append(UIAction(title: AppLocalized("Share Chat…"),
-                                       image: UIImage(systemName: "square.and.arrow.up"),
+                                       image: UIImage.minisSymbol("square.and.arrow.up"),
                                        attributes: key.messagesEmpty ? [.disabled] : []) { _ in coordinator.parent.onShare() })
             firstGroup.append(UIAction(title: AppLocalized("Search in Chat"),
-                                       image: UIImage(systemName: "magnifyingglass"),
+                                       image: UIImage.minisSymbol("magnifyingglass"),
                                        attributes: key.messagesEmpty ? [.disabled] : []) { _ in coordinator.parent.onSearchInChat() })
         }
         groups.append(UIMenu(options: .displayInline, children: firstGroup))
@@ -1039,10 +1039,10 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         // sync rows (user-requested layout).
         groups.append(UIMenu(options: .displayInline, children: [
             UIAction(title: AppLocalized("Compact Messages"),
-                     image: UIImage(systemName: "arrow.down.right.and.arrow.up.left"),
+                     image: UIImage.minisSymbol("arrow.down.right.and.arrow.up.left"),
                      attributes: key.messagesEmpty ? [.disabled] : []) { _ in coordinator.parent.onCompact() },
             UIAction(title: AppLocalized("Clear Chat"),
-                     image: UIImage(systemName: "trash"),
+                     image: UIImage.minisSymbol("trash"),
                      attributes: key.messagesEmpty ? [.destructive, .disabled] : [.destructive]) { _ in coordinator.parent.onClearChat() },
         ]))
 
@@ -1052,35 +1052,35 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             let disabled: UIMenuElement.Attributes = (!key.hasSession || key.isForcePulling) ? [.disabled] : []
             groups.append(UIMenu(options: .displayInline, children: [
                 UIAction(title: AppLocalized("Force iCloud Sync"),
-                         image: UIImage(systemName: "icloud.and.arrow.up"),
+                         image: UIImage.minisSymbol("icloud.and.arrow.up"),
                          attributes: disabled) { _ in coordinator.parent.onForceSync() },
                 UIAction(title: AppLocalized("Force Pull Messages"),
-                         image: UIImage(systemName: "icloud.and.arrow.down"),
+                         image: UIImage.minisSymbol("icloud.and.arrow.down"),
                          attributes: disabled) { _ in coordinator.parent.onForcePull() },
             ]))
         }
 
         groups.append(UIMenu(options: .displayInline, children: [
             UIAction(title: AppLocalized("Open Terminal"),
-                     image: UIImage(systemName: "terminal")) { _ in coordinator.parent.onOpenTerminal() },
+                     image: UIImage.minisSymbol("terminal")) { _ in coordinator.parent.onOpenTerminal() },
             UIAction(title: AppLocalized("Open Browser"),
-                     image: UIImage(systemName: "globe")) { _ in coordinator.parent.onOpenBrowser() },
+                     image: UIImage.minisSymbol("globe")) { _ in coordinator.parent.onOpenBrowser() },
             UIAction(title: AppLocalized("Browse Chat Files"),
-                     image: UIImage(systemName: "folder")) { _ in coordinator.parent.onBrowseFiles() },
+                     image: UIImage.minisSymbol("folder")) { _ in coordinator.parent.onBrowseFiles() },
         ]))
 
         var sessionGroup: [UIMenuElement] = [
             UIAction(title: AppLocalized("Skills in Session"),
-                     image: UIImage(systemName: "puzzlepiece.extension")) { _ in coordinator.parent.onSkills() },
+                     image: UIImage.minisSymbol("puzzlepiece.extension")) { _ in coordinator.parent.onSkills() },
             UIAction(title: AppLocalized("MCPs in Session"),
-                     image: UIImage(systemName: "wrench.and.screwdriver")) { _ in coordinator.parent.onMCPs() },
+                     image: UIImage.minisSymbol("wrench.and.screwdriver")) { _ in coordinator.parent.onMCPs() },
         ]
         if key.memoryEnabled {
             sessionGroup.append(UIAction(title: AppLocalized("Memories in Session"),
-                                         image: UIImage(systemName: "brain.head.profile")) { _ in coordinator.parent.onMemories() })
+                                         image: UIImage.minisSymbol("brain.head.profile")) { _ in coordinator.parent.onMemories() })
         }
         sessionGroup.append(UIAction(title: AppLocalized("Speak Responses"),
-                                     image: UIImage(systemName: "speaker.wave.2"),
+                                     image: UIImage.minisSymbol("speaker.wave.2"),
                                      state: key.speakEnabled ? .on : .off) { _ in
             coordinator.parent.setSpeakEnabled(!key.speakEnabled)
         })
@@ -1096,15 +1096,15 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             let keepAwakeOn = key.keepAwakeEnabled || key.screenSaverNowEnabled
             let keepAwakeMenu = UIMenu(
                 title: AppLocalized("Keep Screen On"),
-                image: UIImage(systemName: keepAwakeOn ? "sun.max.fill" : "sun.max"),
+                image: UIImage.minisSymbol(keepAwakeOn ? "sun.max.fill" : "sun.max"),
                 children: [
                     UIAction(title: AppLocalized("Keep Screen On"),
-                             image: UIImage(systemName: "sun.max"),
+                             image: UIImage.minisSymbol("sun.max"),
                              state: key.keepAwakeEnabled ? .on : .off) { _ in
                         coordinator.parent.setKeepAwake(!key.keepAwakeEnabled)
                     },
                     UIAction(title: AppLocalized("Use Screen Saver"),
-                             image: UIImage(systemName: "moon.stars"),
+                             image: UIImage.minisSymbol("moon.stars"),
                              state: key.screenSaverNowEnabled ? .on : .off) { _ in
                         coordinator.parent.setScreenSaverNow(!key.screenSaverNowEnabled)
                     },
@@ -1120,7 +1120,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         var modelControlGroup: [UIMenuElement] = []
         if key.showEnhancedCacheToggle {
             modelControlGroup.append(UIAction(title: AppLocalized("Enhanced Cache"),
-                                              image: UIImage(systemName: "clock.arrow.circlepath"),
+                                              image: UIImage.minisSymbol("clock.arrow.circlepath"),
                                               state: key.enhancedCacheEnabled ? .on : .off) { _ in
                 coordinator.parent.setEnhancedCache(!key.enhancedCacheEnabled)
             })
@@ -1136,21 +1136,21 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             let fastOn = key.speedTier != .standard
             // [T-codex-speed-icons] Outline bolt, as Fast in the Speed submenu.
             modelControlGroup.append(UIAction(title: AppLocalized("Enable Fast Mode"),
-                                              image: UIImage(systemName: SpeedTier.fast.symbol),
+                                              image: UIImage.minisSymbol(SpeedTier.fast.symbol),
                                               state: fastOn ? .on : .off) { _ in
                 coordinator.parent.setSpeedTier(fastOn ? .standard : .fast)
             })
         } else if key.showFastModeToggle {
             let tiers = SpeedTier.allCases.map { tier in
                 UIAction(title: tier.title,
-                         image: UIImage(systemName: tier.symbol),
+                         image: UIImage.minisSymbol(tier.symbol),
                          state: key.speedTier == tier ? .on : .off) { _ in
                     coordinator.parent.setSpeedTier(tier)
                 }
             }
             // [T-fast-mode-menu-name] Same entry name as the SwiftUI menu.
             let speedMenu = UIMenu(title: AppLocalized("Fast Mode"),
-                                   image: UIImage(systemName: SpeedTier.entrySymbol),
+                                   image: UIImage.minisSymbol(SpeedTier.entrySymbol),
                                    options: .singleSelection,
                                    children: tiers)
             speedMenu.subtitle = key.speedTier.title
@@ -1162,7 +1162,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
 
         var tailGroup: [UIMenuElement] = [
             UIAction(title: AppLocalized("Token Usage"),
-                     image: UIImage(systemName: "number")) { _ in coordinator.parent.onTokenUsage() },
+                     image: UIImage.minisSymbol("number")) { _ in coordinator.parent.onTokenUsage() },
         ]
         #if DEBUG
         tailGroup.append(UIDeferredMenuElement.uncached { completion in
@@ -1173,9 +1173,9 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
             let n = LastAPIRequestBody.shared.getAll().count
             completion([
                 UIAction(title: "Copy Requests (\(n))",
-                         image: UIImage(systemName: "arrow.up.doc")) { _ in coordinator.parent.onCopyRequests() },
+                         image: UIImage.minisSymbol("arrow.up.doc")) { _ in coordinator.parent.onCopyRequests() },
                 UIAction(title: "Copy Session Data",
-                         image: UIImage(systemName: "tray.and.arrow.up")) { _ in coordinator.parent.onCopySessionData() },
+                         image: UIImage.minisSymbol("tray.and.arrow.up")) { _ in coordinator.parent.onCopySessionData() },
             ])
         })
         #endif
@@ -1473,7 +1473,7 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
         init(menu: ChatTrailingMenuButton) {
             inner = ChatTrailingMenuButton.Coordinator(parent: menu)
             let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-            item = ChatNavMenuOwnedItem(image: UIImage(systemName: "ellipsis", withConfiguration: cfg), menu: nil)
+            item = ChatNavMenuOwnedItem(image: UIImage.minisSymbol("ellipsis", withConfiguration: cfg), menu: nil)
             // Same colour as ChatTrailingMenuButton. A bar item otherwise takes
             // the app tint; iOS 26's glass hides that, iOS 16-18 would show it.
             item.tintColor = ChatColors.primaryTextUIColor
@@ -1495,11 +1495,11 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
             // so they always see the page's current closures.
             searchItem = ChatNavMenuOwnedItem(
                 title: AppLocalized("Search in Chat"),
-                image: UIImage(systemName: "magnifyingglass", withConfiguration: cfg),
+                image: UIImage.minisSymbol("magnifyingglass", withConfiguration: cfg),
                 primaryAction: UIAction { [inner] _ in inner.parent.onSearchInChat() })
             shareItem = ChatNavMenuOwnedItem(
                 title: AppLocalized("Share Chat…"),
-                image: UIImage(systemName: "square.and.arrow.up", withConfiguration: cfg),
+                image: UIImage.minisSymbol("square.and.arrow.up", withConfiguration: cfg),
                 primaryAction: UIAction { [inner] _ in inner.parent.onShare() })
             for extra in [searchItem, shareItem] {
                 extra.tintColor = ChatColors.primaryTextUIColor

@@ -90,7 +90,7 @@ struct LazyLongTextView: View {
                 } label: {
                     Label(
                         String(format: AppLocalized("Load %d more lines"), next * Self.chunkLines),
-                        systemImage: "chevron.down"
+                        minisSymbol: "chevron.down"
                     )
                     .font(.callout.weight(.medium))
                 }

@@ -32,7 +32,7 @@ private struct OffloadPermissionDialogContent: View {
                 VStack(spacing: 0) {
                     // Header
                     VStack(spacing: 8) {
-                        Image(systemName: "shield.lefthalf.filled")
+                        Image(minisSymbol: "shield.lefthalf.filled")
                             .font(.system(size: 36))
                             .foregroundStyle(ChatColors.warning)
 

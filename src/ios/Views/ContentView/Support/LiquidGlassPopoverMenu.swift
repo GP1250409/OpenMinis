@@ -1486,7 +1486,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
             // when expanded inline), leaving the title text strictly left-aligned
             // with sibling rows above and below — matching stock iOS UIMenu.
             let chevCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-            let chev = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: chevCfg))
+            let chev = UIImageView(image: UIImage.minisSymbol("chevron.right", withConfiguration: chevCfg))
             chev.tintColor = primaryColor
             chev.contentMode = .scaleAspectFit
             chev.frame = CGRect(x: 14, y: (height - 16) * 0.5, width: 16, height: 16)
@@ -1494,7 +1494,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
             leadingIndicator = chev
         } else if item.isSelected {
             let checkCfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-            let check = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: checkCfg))
+            let check = UIImageView(image: UIImage.minisSymbol("checkmark", withConfiguration: checkCfg))
             check.tintColor = primaryColor
             check.contentMode = .scaleAspectFit
             check.frame = CGRect(x: 14, y: (height - 16) * 0.5, width: 16, height: 16)
@@ -1534,7 +1534,7 @@ private final class NagramMenuPageView: UIView, UIGestureRecognizerDelegate {
 
         if let sym = item.systemImage {
             let iconCfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .regular)
-            let iv = UIImageView(image: UIImage(systemName: sym, withConfiguration: iconCfg))
+            let iv = UIImageView(image: UIImage.minisSymbol(sym, withConfiguration: iconCfg))
             iv.tintColor = primaryColor
             iv.contentMode = .scaleAspectFit
             iv.frame = CGRect(x: maxWidth - 36, y: (height - 20) * 0.5, width: 20, height: 20)
@@ -2252,7 +2252,7 @@ final class LiquidGlassSessionDragBridge {
                 : NagramOpticsThemeBridge.controlTintColor()
             let config = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
             let symbolName = isIntoFolder ? "plus" : "arrow.up.right"
-            session.badgeImageView.image = UIImage(systemName: symbolName, withConfiguration: config)
+            session.badgeImageView.image = UIImage.minisSymbol(symbolName, withConfiguration: config)
             UIView.animate(
                 withDuration: reduceMotion ? 0.08 : 0.18,
                 delay: 0,

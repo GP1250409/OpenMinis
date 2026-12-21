@@ -67,7 +67,7 @@ struct QuotaSectionHeaderBadge: View {
                         Text(text)
                             .lineLimit(1)
                         if onTap != nil {
-                            Image(systemName: "chevron.right")
+                            Image(minisSymbol: "chevron.right")
                                 .font(.system(size: 8, weight: .semibold))
                         }
                     }
@@ -116,12 +116,12 @@ struct ModelQuotaMemberPill: View {
                 Button(action: onTap) {
                     HStack(spacing: 2) {
                         if pill.isManual {
-                            Image(systemName: "hand.point.up.left.fill")
+                            Image(minisSymbol: "hand.point.up.left.fill")
                                 .font(.system(size: 7))
                         }
                         Text(pill.text)
                             .lineLimit(1)
-                        Image(systemName: "chevron.right")
+                        Image(minisSymbol: "chevron.right")
                             .font(.system(size: 6, weight: .semibold))
                     }
                     .font(.system(size: 9, weight: .medium).monospacedDigit())
@@ -179,7 +179,7 @@ struct ModelQuotaHintView: View {
         switch hint {
         case .modelSpecific(let status, let detail, let isManual):
             HStack(spacing: 2) {
-                Image(systemName: QuotaHintStyle.icon(status))
+                Image(minisSymbol: QuotaHintStyle.icon(status))
                     .font(.system(size: 9))
                 Text(detail ?? QuotaHintStyle.word(status))
                     .font(.system(size: 9, weight: .medium).monospacedDigit())

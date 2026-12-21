@@ -267,7 +267,7 @@ private struct LazyRevealChunks<ChunkView: View>: View {
             Button {
                 revealed = min(revealed + LazyRenderTuning.batchChunks, chunks.count)
             } label: {
-                Label("Load more (\(nextBatch * LazyRenderTuning.chunkLines) lines)", systemImage: "chevron.down")
+                Label("Load more (\(nextBatch * LazyRenderTuning.chunkLines) lines)", minisSymbol: "chevron.down")
                     .font(.system(size: 13, weight: .medium))
             }
             Button {
@@ -875,12 +875,12 @@ extension FloatingToolBar {
                         Self.setToolPreviewTrailing(!trailing)
                     } label: {
                         Label(toRight ? AppLocalized("Move Preview to Right") : AppLocalized("Move Preview to Left"),
-                              systemImage: trailing ? "arrow.left.to.line" : "arrow.right.to.line")
+                              minisSymbol: trailing ? "arrow.left.to.line" : "arrow.right.to.line")
                     }
                     Button(role: .destructive) {
                         Self.closeToolPreview()
                     } label: {
-                        Label(AppLocalized("Close Preview Window"), systemImage: "eye.slash")
+                        Label(AppLocalized("Close Preview Window"), minisSymbol: "eye.slash")
                     }
                 }
                 // 10 pt in from its side, plus the drag towards the other one.
@@ -1207,7 +1207,7 @@ struct ToolLiveSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.system(size: 15, weight: .semibold))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -1347,7 +1347,7 @@ struct ToolLiveSheet: View {
             navCopyDone = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { navCopyDone = false }
         } label: {
-            Image(systemName: navCopyDone ? "checkmark" : "doc.on.doc")
+            Image(minisSymbol: navCopyDone ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 15, weight: navCopyDone ? .semibold : .medium))
                 .foregroundStyle(navCopyDone ? ChatColors.success : ChatColors.primaryText)
                 .modifier(LiquidGlassNavBarIconChrome(foregroundTint: navCopyDone ? ChatColors.success : nil))
@@ -1362,10 +1362,10 @@ struct ToolLiveSheet: View {
                 activeSheet = .takeoverBrowser
             } label: {
                 ZStack {
-                    Image(systemName: "hand.point.up.left")
+                    Image(minisSymbol: "hand.point.up.left")
                         .font(.system(size: 14, weight: .semibold))
                         .offset(x: -2, y: -1)
-                    Image(systemName: "globe")
+                    Image(minisSymbol: "globe")
                         .font(.system(size: 8.5, weight: .bold))
                         .offset(x: 5.5, y: 5.5)
                 }
@@ -1424,7 +1424,7 @@ struct ToolLiveSheet: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    Image(minisSymbol: "arrow.clockwise")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(HelperAccent.color)
                         .modifier(LiquidGlassNavBarIconChrome(
@@ -1465,7 +1465,7 @@ struct ToolLiveSheet: View {
                 let title = block.toolSummary ?? block.toolDescription
                 activeSheet = .agentTranscript(HelperSheetTarget(id: childId, title: title))
             } label: {
-                Image(systemName: "text.bubble")
+                Image(minisSymbol: "text.bubble")
                     .font(.system(size: 15, weight: .medium))
                     .modifier(LiquidGlassNavBarIconChrome())
             }
@@ -1528,25 +1528,25 @@ struct ToolLiveSheet: View {
     @ViewBuilder
     private var toolIcon: some View {
         switch block.kind {
-        case .shellTool: Image(systemName: "terminal")
-        case .fileReadTool: Image(systemName: "doc.text")
-        case .fileWriteTool: Image(systemName: "doc.text.fill")
-        case .fileEditTool: Image(systemName: "square.and.pencil")
-        case .browserTool: Image(systemName: "globe")
-        case .readImageTool: Image(systemName: "photo")
-        case .memoryTool: Image(systemName: "brain.head.profile")
-        case .delegateTool: Image(systemName: HelperAccent.icon)
-        case .userAskTool: Image(systemName: "questionmark.bubble")
-        case .genuiTool: Image(systemName: "rectangle.3.group")
-        case .info: Image(systemName: "arrow.triangle.2.circlepath")
-        case .text: Image(systemName: "text.alignleft")
+        case .shellTool: Image(minisSymbol: "terminal")
+        case .fileReadTool: Image(minisSymbol: "doc.text")
+        case .fileWriteTool: Image(minisSymbol: "doc.text.fill")
+        case .fileEditTool: Image(minisSymbol: "square.and.pencil")
+        case .browserTool: Image(minisSymbol: "globe")
+        case .readImageTool: Image(minisSymbol: "photo")
+        case .memoryTool: Image(minisSymbol: "brain.head.profile")
+        case .delegateTool: Image(minisSymbol: HelperAccent.icon)
+        case .userAskTool: Image(minisSymbol: "questionmark.bubble")
+        case .genuiTool: Image(minisSymbol: "rectangle.3.group")
+        case .info: Image(minisSymbol: "arrow.triangle.2.circlepath")
+        case .text: Image(minisSymbol: "text.alignleft")
         case .thinking:
             // [T-thinking-icon-size] ThinkingIcon is a bitmap asset (48 pt at
             // 1x), not an SF Symbol: the `.font(.system(size: 14))` the call
             // sites apply sizes every other case here but not this one, so
             // unsized it drew at 48 pt inside the 32 pt circle. Size it like
             // the asset's other uses (ThinkingBlockView, the level sheet).
-            Image("ThinkingIcon")
+            Image(minisAsset: "ThinkingIcon")
                 .resizable()
                 .scaledToFit()
                 .frame(width: 18, height: 18)
@@ -1719,7 +1719,7 @@ struct ToolLiveSheet: View {
                     .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                     .contextMenu {
                         Button { UIPasteboard.general.image = image } label: {
-                            Label("Copy Image", systemImage: "doc.on.doc")
+                            Label("Copy Image", minisSymbol: "doc.on.doc")
                         }
                     }
                     .padding(.horizontal, 12)
@@ -1730,7 +1730,7 @@ struct ToolLiveSheet: View {
                         VStack(spacing: 0) {
                             // Title bar
                             HStack(spacing: 6) {
-                                Image(systemName: "globe")
+                                Image(minisSymbol: "globe")
                                     .font(.system(size: 12))
                                     .foregroundStyle(ChatColors.secondaryText)
                                 Text("Result")
@@ -1811,7 +1811,7 @@ struct ToolLiveSheet: View {
                     VStack(spacing: 0) {
                         // Title bar
                         HStack(spacing: 6) {
-                            Image(systemName: "globe")
+                            Image(minisSymbol: "globe")
                                 .font(.system(size: 12))
                                 .foregroundStyle(ChatColors.secondaryText)
                             Text("Result")
@@ -1933,7 +1933,7 @@ struct ToolLiveSheet: View {
     /// Minimal info stub for file_read in snapshot view — avoids duplicating content already shown in chat.
     private func fileReadInfoView(fileName: String, charCount: Int) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "doc.text")
+            Image(minisSymbol: "doc.text")
                 .font(.system(size: 12))
                 .foregroundStyle(ChatColors.secondaryText)
             Text(fileName)
@@ -2013,7 +2013,7 @@ struct ToolLiveSheet: View {
                         VStack(spacing: 0) {
                         // Title bar — filename + byte size only
                         HStack(spacing: 6) {
-                            Image(systemName: "square.and.pencil")
+                            Image(minisSymbol: "square.and.pencil")
                                 .font(.system(size: 12))
                                 .foregroundStyle(ChatColors.warning)
                             Text(fileName)
@@ -2211,7 +2211,7 @@ struct ToolLiveSheet: View {
         VStack(spacing: 0) {
             // Title bar
             HStack(spacing: 6) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
+                Image(minisSymbol: "chevron.left.forwardslash.chevron.right")
                     .font(.system(size: 11))
                     .foregroundStyle(ChatColors.warning.opacity(0.7))
                 Text("JavaScript")
@@ -2261,7 +2261,7 @@ struct ToolLiveSheet: View {
                 VStack(spacing: 0) {
                     // Title bar
                     HStack(spacing: 6) {
-                        Image(systemName: "brain.head.profile")
+                        Image(minisSymbol: "brain.head.profile")
                             .font(.system(size: 12))
                             .foregroundStyle(.pink.opacity(0.6))
                         Text(action)
@@ -2336,7 +2336,7 @@ struct ToolLiveSheet: View {
                 VStack(spacing: 0) {
                     // Title bar
                     HStack(spacing: 6) {
-                        Image(systemName: failed ? "exclamationmark.triangle.fill" : "photo")
+                        Image(minisSymbol: failed ? "exclamationmark.triangle.fill" : "photo")
                             .font(.system(size: 12))
                             .foregroundStyle(failed ? ChatColors.danger : ChatColors.secondaryText)
                         Text(fileName)
@@ -2371,7 +2371,7 @@ struct ToolLiveSheet: View {
 
                 if !path.isEmpty {
                     HStack(spacing: 6) {
-                        Image(systemName: "info.circle")
+                        Image(minisSymbol: "info.circle")
                             .font(.system(size: 12))
                             .foregroundStyle(ChatColors.secondaryText)
                         Text(path)
@@ -2417,7 +2417,7 @@ struct ToolLiveSheet: View {
                 VStack(spacing: 0) {
                     // Title bar
                     HStack(spacing: 6) {
-                        Image(systemName: isRead ? "doc.text" : "doc.text.fill")
+                        Image(minisSymbol: isRead ? "doc.text" : "doc.text.fill")
                             .font(.system(size: 12))
                             .foregroundStyle(ChatColors.secondaryText)
                         Text(fileName)
@@ -2474,7 +2474,7 @@ struct ToolLiveSheet: View {
                 }()
                 if let fullPath = footerPath {
                     HStack(spacing: 6) {
-                        Image(systemName: "info.circle")
+                        Image(minisSymbol: "info.circle")
                             .font(.system(size: 12))
                             .foregroundStyle(ChatColors.secondaryText)
                         Text(fullPath)
@@ -2560,7 +2560,7 @@ struct ToolLiveSheet: View {
                 Button {
                     revealedChunkCount = min(revealedChunkCount + Self.lazyRenderBatchChunks, totalChunks)
                 } label: {
-                    Label("Load more (\(nextBatch * Self.lazyRenderChunkLines) lines)", systemImage: "chevron.down")
+                    Label("Load more (\(nextBatch * Self.lazyRenderChunkLines) lines)", minisSymbol: "chevron.down")
                         .font(.system(size: 13, weight: .medium))
                 }
                 Button {
@@ -2791,7 +2791,7 @@ struct ToolLiveSheet: View {
                             .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
                             .contextMenu {
                                 Button { UIPasteboard.general.image = img } label: {
-                                    Label("Copy Image", systemImage: "doc.on.doc")
+                                    Label("Copy Image", minisSymbol: "doc.on.doc")
                                 }
                             }
                             .padding(.horizontal, 12)
@@ -2827,7 +2827,7 @@ struct ToolLiveSheet: View {
                     }
                     Spacer()
                     VStack(spacing: 8) {
-                        Image(systemName: "globe")
+                        Image(minisSymbol: "globe")
                             .font(.system(size: 32))
                             .foregroundStyle(ChatColors.tertiaryText)
                         Text("Loading...")
@@ -2903,7 +2903,7 @@ struct ToolLiveSheet: View {
                     Button {
                         if currentIdx > 0 { withAnimation { currentIdx -= 1 } }
                     } label: {
-                        Image(systemName: "backward.end.fill")
+                        Image(minisSymbol: "backward.end.fill")
                             .font(.system(size: compact40ptEnabled ? 15 : 16, weight: .semibold))
                             .foregroundStyle(ChatColors.primaryText)
                             .opacity(canGoBack ? 1.0 : 0.35)
@@ -2942,7 +2942,7 @@ struct ToolLiveSheet: View {
                     Button {
                         if currentIdx < toolBlocks.count - 1 { withAnimation { currentIdx += 1 } }
                     } label: {
-                        Image(systemName: "forward.end.fill")
+                        Image(minisSymbol: "forward.end.fill")
                             .font(.system(size: compact40ptEnabled ? 15 : 16, weight: .semibold))
                             .foregroundStyle(ChatColors.primaryText)
                             .opacity(canGoForward ? 1.0 : 0.35)
@@ -2986,7 +2986,7 @@ struct ToolLiveSheet: View {
                     Button {
                         if currentIdx > 0 { withAnimation { currentIdx -= 1 } }
                     } label: {
-                        Image(systemName: "backward.end.fill")
+                        Image(minisSymbol: "backward.end.fill")
                             .font(.system(size: 18))
                             .foregroundStyle(currentIdx > 0 ? ChatColors.primaryText : ChatColors.tertiaryText)
                     }
@@ -3014,7 +3014,7 @@ struct ToolLiveSheet: View {
                     Button {
                         if currentIdx < toolBlocks.count - 1 { withAnimation { currentIdx += 1 } }
                     } label: {
-                        Image(systemName: "forward.end.fill")
+                        Image(minisSymbol: "forward.end.fill")
                             .font(.system(size: 18))
                             .foregroundStyle(currentIdx < toolBlocks.count - 1 ? ChatColors.primaryText : ChatColors.tertiaryText)
                     }
@@ -3037,15 +3037,15 @@ struct ToolLiveSheet: View {
                 .scaleEffect(0.7)
                 .frame(width: 20, height: 20)
         case .success:
-            Image(systemName: "checkmark.circle.fill")
+            Image(minisSymbol: "checkmark.circle.fill")
                 .font(.system(size: 18))
                 .foregroundStyle(ChatColors.success)
         case .failed:
-            Image(systemName: "xmark.circle.fill")
+            Image(minisSymbol: "xmark.circle.fill")
                 .font(.system(size: 18))
                 .foregroundStyle(ChatColors.danger)
         case .cancelled:
-            Image(systemName: "stop.circle.fill")
+            Image(minisSymbol: "stop.circle.fill")
                 .font(.system(size: 18))
                 .foregroundStyle(ChatColors.caution)
         case nil:
@@ -3413,7 +3413,7 @@ private struct ToolPreviewThumbnail: View {
             } else {
                 ZStack {
                     Color(red: 0.12, green: 0.12, blue: 0.14)
-                    Image(systemName: "globe")
+                    Image(minisSymbol: "globe")
                         .font(.system(size: 16))
                         .foregroundStyle(.white.opacity(0.2))
                 }
@@ -3625,7 +3625,7 @@ private struct ToolStatusBar: View {
             .contentShape(Rectangle())
             .contextMenu {
                 Toggle(isOn: FloatingToolBar.toolPreviewBinding) {
-                    Label(AppLocalized("Tool Preview Window"), systemImage: "rectangle.inset.topleft.filled")
+                    Label(AppLocalized("Tool Preview Window"), minisSymbol: "rectangle.inset.topleft.filled")
                 }
             } preview: {
                 MessageContextMenuPreview(text: title)
@@ -3721,7 +3721,7 @@ private struct ToolStatusBar: View {
                              enabled: Bool,
                              step: @escaping () -> Void,
                              jump: @escaping () -> Void) -> some View {
-        Image(systemName: glyph)
+        Image(minisSymbol: glyph)
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(enabled ? ChatColors.primaryText : ChatColors.tertiaryText)
             .frame(width: 20, height: 20)
@@ -3748,15 +3748,15 @@ private struct ToolStatusBar: View {
                 .scaleEffect(0.6)
                 .frame(width: 16, height: 16)
         case .success:
-            Image(systemName: "checkmark.circle.fill")
+            Image(minisSymbol: "checkmark.circle.fill")
                 .font(.system(size: 15))
                 .foregroundStyle(ChatColors.success)
         case .failed:
-            Image(systemName: "xmark.circle.fill")
+            Image(minisSymbol: "xmark.circle.fill")
                 .font(.system(size: 15))
                 .foregroundStyle(ChatColors.danger)
         case .cancelled:
-            Image(systemName: "stop.circle.fill")
+            Image(minisSymbol: "stop.circle.fill")
                 .font(.system(size: 15))
                 .foregroundStyle(ChatColors.caution)
         case nil:

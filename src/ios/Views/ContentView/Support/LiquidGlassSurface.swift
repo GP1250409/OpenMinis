@@ -837,7 +837,7 @@ struct NagramNavBarIconCapsuleButton: UIViewRepresentable {
             switch icon {
             case .symbol(let name, let pointSize, let weight):
                 let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-                iconView.image = UIImage(systemName: name, withConfiguration: cfg)
+                iconView.image = UIImage.minisSymbol(name, withConfiguration: cfg)
             case .templateImage(let image):
                 iconView.image = image.withRenderingMode(.alwaysTemplate)
             }
@@ -1967,7 +1967,7 @@ struct LiquidGlassFloatingActionCircle: View {
     var body: some View {
         let _ = chatThemeId
         let resolvedForeground = foregroundColor ?? Color(NagramOpticsThemeBridge.primaryTextColor())
-        Image(systemName: systemName)
+        Image(minisSymbol: systemName)
             .font(.system(size: 20, weight: .medium))
             .foregroundStyle(isDisabled ? Color(NagramOpticsThemeBridge.tertiaryTextColor()) : resolvedForeground)
             .frame(

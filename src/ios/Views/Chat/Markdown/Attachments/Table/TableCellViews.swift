@@ -222,7 +222,7 @@ final class TableCellTextView: UITextView, UITextViewDelegate {
             children.append(
                 UICommand(
                     title: AppLocalized("Add to Chat Input"),
-                    image: UIImage(systemName: "text.insert"),
+                    image: UIImage.minisSymbol("text.insert"),
                     action: #selector(addSelectionToChatInput(_:))
                 )
             )
@@ -231,7 +231,7 @@ final class TableCellTextView: UITextView, UITextViewDelegate {
             children.append(
                 UICommand(
                     title: AppLocalized("Copy Table"),
-                    image: UIImage(systemName: "tablecells"),
+                    image: UIImage.minisSymbol("tablecells"),
                     action: #selector(copyTable)
                 )
             )
@@ -240,7 +240,7 @@ final class TableCellTextView: UITextView, UITextViewDelegate {
                 children.append(
                     UICommand(
                         title: AppLocalized("Copy Table Image"),
-                        image: UIImage(systemName: "tablecells.badge.ellipsis"),
+                        image: UIImage.minisSymbol("tablecells.badge.ellipsis"),
                         action: #selector(copyTableImage)
                     )
                 )
@@ -251,7 +251,7 @@ final class TableCellTextView: UITextView, UITextViewDelegate {
             children.append(
                 UICommand(
                     title: AppLocalized("Read Selected Aloud"),
-                    image: UIImage(systemName: "speaker.wave.2"),
+                    image: UIImage.minisSymbol("speaker.wave.2"),
                     action: #selector(readSelectedAloud)
                 )
             )
@@ -259,7 +259,7 @@ final class TableCellTextView: UITextView, UITextViewDelegate {
         children.append(
             UICommand(
                 title: AppLocalized("Read All Aloud"),
-                image: UIImage(systemName: "play.circle"),
+                image: UIImage.minisSymbol("play.circle"),
                 action: #selector(readAllAloud)
             )
         )

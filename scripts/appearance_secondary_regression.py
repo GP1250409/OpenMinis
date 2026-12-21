@@ -80,8 +80,8 @@ def run_source_checks() -> tuple[str, str, str, str]:
     checks += 1
 
     gray_menus = re.findall(r'\.pickerStyle\(\.menu\)\s*\.tint\(Color\(uiColor: \.secondaryLabel\)\)', appearance)
-    assert len(gray_menus) == 8, f'Expected 8 menu pickers with secondaryLabel tint, got {len(gray_menus)}'
-    assert appearance.count(secondary_tint) == 8, 'secondaryLabel tint must stay local to the 8 pickers'
+    assert len(gray_menus) == 9, f'Expected 9 menu pickers with secondaryLabel tint, got {len(gray_menus)}'
+    assert appearance.count(secondary_tint) == 9, 'secondaryLabel tint must stay local to the 9 pickers'
     assert '.fill(Color.accentColor)' in appearance
     checks += 1
 
@@ -265,6 +265,7 @@ final class ViewModelCache {
         IOS / 'Views/ContentView/Support/NagramOptics.swift',
         UI.parent / 'Support/ChatWallpaper.swift',
         IOS / 'Shared/FontSettings.swift',
+        IOS / 'Shared/MinisIcons.swift',
         IOS / 'Shared/AppLocalization.swift',
         IOS / 'Shared/BundleLanguageOverride.swift',
         IOS / 'Shared/Platform/SettingsList.swift',

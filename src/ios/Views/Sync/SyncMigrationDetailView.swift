@@ -161,7 +161,7 @@ struct SyncMigrationDetailView: View {
                                     if #available(iOS 17.0, *) { SyncCore.shared.resume() }
                                     Task { await refresh() }
                                 } label: {
-                                    Image(systemName: "play.fill")
+                                    Image(minisSymbol: "play.fill")
                                         .font(.caption2.weight(.semibold))
                                         .frame(width: 16, height: 16)
                                 }
@@ -171,7 +171,7 @@ struct SyncMigrationDetailView: View {
                                 Button {
                                     showPauseDialog = true
                                 } label: {
-                                    Image(systemName: "pause.fill")
+                                    Image(minisSymbol: "pause.fill")
                                         .font(.caption2.weight(.semibold))
                                         .frame(width: 16, height: 16)
                                 }
@@ -319,7 +319,7 @@ struct SyncMigrationDetailView: View {
                     // letting a throttled wait read as "stuck".
                     if m.isSuspended {
                         HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "pause.circle.fill")
+                            Image(minisSymbol: "pause.circle.fill")
                                 .foregroundStyle(.orange)
                             // [#475] Only Phase 3 suspends after a 30-minute
                             // window; a v1ZoneDelete suspension is iCloud not
@@ -385,7 +385,7 @@ struct SyncMigrationDetailView: View {
                         // the button and show a green confirmation
                         // instead. Survives relaunches via @AppStorage.
                         HStack(spacing: 8) {
-                            Image(systemName: "checkmark.seal.fill")
+                            Image(minisSymbol: "checkmark.seal.fill")
                                 .foregroundStyle(.green)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("V1 zone deleted")
@@ -636,7 +636,7 @@ struct SyncMigrationDetailView: View {
             // row silently stayed and the user was left retrying forever.
             if let zoneDeleteError {
                 HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(minisSymbol: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
                     Text(zoneDeleteError)
@@ -652,7 +652,7 @@ struct SyncMigrationDetailView: View {
                     if zonesLoading {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "arrow.clockwise")
+                        Image(minisSymbol: "arrow.clockwise")
                     }
                     Text("Refresh")
                 }
@@ -686,7 +686,7 @@ struct SyncMigrationDetailView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if row.isOwn {
-                        Image(systemName: "person.crop.circle.fill")
+                        Image(minisSymbol: "person.crop.circle.fill")
                             .font(.caption2)
                             .foregroundStyle(.blue)
                     }
@@ -703,7 +703,7 @@ struct SyncMigrationDetailView: View {
                 Button(role: .destructive) {
                     pendingZoneDelete = row
                 } label: {
-                    Image(systemName: "trash")
+                    Image(minisSymbol: "trash")
                 }
                 .buttonStyle(.borderless)
                 // The default _defaultZone is system-managed and can't
@@ -893,7 +893,7 @@ struct SyncMigrationDetailView: View {
     @ViewBuilder
     private var upgradeTipsBanner: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "lightbulb.fill")
+            Image(minisSymbol: "lightbulb.fill")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 4) {
@@ -908,7 +908,7 @@ struct SyncMigrationDetailView: View {
             Button {
                 tipsDismissed = true
             } label: {
-                Image(systemName: "xmark")
+                Image(minisSymbol: "xmark")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 20, height: 20)
@@ -932,7 +932,7 @@ struct SyncMigrationDetailView: View {
         titleColor: Color? = nil
     ) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: systemImage)
+            Image(minisSymbol: systemImage)
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 20, height: 20)
@@ -1153,7 +1153,7 @@ private struct PauseSyncSheet: View {
                                 Text(pauseLabel(hours))
                                     .foregroundStyle(.primary)
                                 Spacer()
-                                Image(systemName: "chevron.right")
+                                Image(minisSymbol: "chevron.right")
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
                             }

@@ -314,7 +314,7 @@ struct AppearanceMenuSettingsSections: View {
                     Text("Preview")
                         .foregroundStyle(.primary)
                     Spacer()
-                    Image(systemName: "chevron.right")
+                    Image(minisSymbol: "chevron.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(isPreviewExpanded ? 90 : 0))
@@ -424,6 +424,9 @@ struct AppearanceSettingsView: View {
     @AppStorage("liquidGlassLegacyEnabled") private var liquidGlassLegacyEnabled: Bool = true
     @AppStorage("compact40ptChromeEnabled") private var compact40ptChromeEnabled: Bool = false
     @AppStorage("compact40ptIconEnabled") private var compact40ptIconEnabled: Bool = false
+    /// [MOD tabler-icons] Literal key matching `MinisIcons.defaultsKey` so this
+    /// file stays standalone-compilable in settings harnesses.
+    @AppStorage("minisIconStyle") private var minisIconStyle: String = "tabler"
     /// [MOD ios16-liquid-glass] Literal keys matching `NagramOpticsThemeBridge`
     /// custom Liquid Glass mode (`"system"` / `"custom"`) and tint strength (`0...100`).
     @AppStorage("nagramGlassTransparencyMode") private var glassTransparencyMode: String = "system"
@@ -670,6 +673,37 @@ struct AppearanceSettingsView: View {
             }
 
             Section {
+                Picker(
+                    isZhLocale ? "图标风格" : "Icon Style",
+                    selection: Binding(
+                        get: { minisIconStyle == "system" ? "system" : "tabler" },
+                        set: { newValue in
+                            guard minisIconStyle != newValue else { return }
+                            minisIconStyle = newValue
+                            UserDefaults(suiteName: "group.com.minismod")?.set(newValue, forKey: "minisIconStyle")
+                            NotificationCenter.default.post(
+                                name: Notification.Name("MinisIconStyleDidChange"),
+                                object: nil
+                            )
+                        }
+                    )
+                ) {
+                    Text(isZhLocale ? "Tabler 极简" : "Tabler Minimal").tag("tabler")
+                    Text(isZhLocale ? "系统 SF Symbols" : "System SF Symbols").tag("system")
+                }
+                .pickerStyle(.menu)
+                .tint(Color(uiColor: .secondaryLabel))
+            } header: {
+                Text(isZhLocale ? "图标" : "Icons")
+            } footer: {
+                Text(
+                    isZhLocale
+                        ? "默认使用 Tabler 1.5px 极简线性与实心图标（含定制思考与终端图标）；可随时切回系统 SF Symbols。"
+                        : "Uses minimalist 1.5px Tabler Icons (with custom Thinking and Terminal glyphs) by default; switch back to Apple SF Symbols anytime."
+                )
+            }
+
+            Section {
                 Toggle(isZhLocale ? "最近与置顶悬浮胶囊" : "Recent & Pinned Capsule",
                        isOn: $recentPinnedCapsuleEnabled)
             } header: {
@@ -706,7 +740,7 @@ struct AppearanceSettingsView: View {
                                     .fill(ChatColors.background)
                                     .frame(width: 60, height: 82)
                                     .overlay {
-                                        Image(systemName: "circle.slash")
+                                        Image(minisSymbol: "circle.slash")
                                             .font(.system(size: 18, weight: .medium))
                                             .foregroundStyle(.secondary)
                                     }
@@ -738,7 +772,7 @@ struct AppearanceSettingsView: View {
                                             .fill(Color(.tertiarySystemFill))
                                             .frame(width: 60, height: 82)
                                     }
-                                    Image(systemName: "photo.badge.plus")
+                                    Image(minisSymbol: "photo.badge.plus")
                                         .font(.system(size: 17, weight: .semibold))
                                         .foregroundStyle(wallpaperStore.customImage != nil ? .white : .primary)
                                         .padding(6)
@@ -1172,7 +1206,7 @@ struct AppIconSettingsView: View {
                                 }
                                 Spacer()
                                 if appIconMode == option.id {
-                                    Image(systemName: "checkmark.circle.fill")
+                                    Image(minisSymbol: "checkmark.circle.fill")
                                         .foregroundStyle(appTheme.controlTint)
                                         .font(.title3)
                                 }
@@ -1234,7 +1268,7 @@ struct LanguageSettingsView: View {
                             if !lang.flag.isEmpty {
                                 Text(lang.flag).font(.title2)
                             } else {
-                                Image(systemName: "globe")
+                                Image(minisSymbol: "globe")
                                     .font(.title3)
                                     .foregroundStyle(appTheme.textSecondary)
                                     .frame(width: 28)
@@ -1244,7 +1278,7 @@ struct LanguageSettingsView: View {
                                 .foregroundStyle(appTheme.textPrimary)
                             Spacer()
                             if appLanguage == lang.id {
-                                Image(systemName: "checkmark")
+                                Image(minisSymbol: "checkmark")
                                     .foregroundStyle(appTheme.controlTint)
                                     .fontWeight(.semibold)
                             }

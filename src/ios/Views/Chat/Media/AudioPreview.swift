@@ -94,7 +94,7 @@ struct MinisAudioPreviewView: View {
             Button {
                 dismiss()
             } label: {
-                Image(systemName: "xmark")
+                Image(minisSymbol: "xmark")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(iconColor)
                     .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
@@ -111,7 +111,7 @@ struct MinisAudioPreviewView: View {
                         dismiss()
                     }
                 } label: {
-                    Image(systemName: "pip.enter")
+                    Image(minisSymbol: "pip.enter")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(iconColor)
                         .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
@@ -124,7 +124,7 @@ struct MinisAudioPreviewView: View {
             Button {
                 showSavePicker = true
             } label: {
-                Image(systemName: "square.and.arrow.down")
+                Image(minisSymbol: "square.and.arrow.down")
                     .offset(y: -1)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(iconColor)
@@ -136,7 +136,7 @@ struct MinisAudioPreviewView: View {
             Button {
                 showShareSheet = true
             } label: {
-                Image(systemName: "square.and.arrow.up")
+                Image(minisSymbol: "square.and.arrow.up")
                     .offset(y: -1)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(iconColor)
@@ -167,7 +167,7 @@ struct MinisAudioPreviewView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 20)
                     .fill(ChatColors.secondaryBg)
-                Image(systemName: "waveform")
+                Image(minisSymbol: "waveform")
                     .font(.system(size: 64, weight: .light))
                     .foregroundStyle(ChatColors.tint.opacity(0.8))
             }
@@ -247,21 +247,21 @@ struct MinisAudioPreviewView: View {
     private var controlRow: some View {
         HStack(spacing: 40) {
             Button { player.skip(by: -10) } label: {
-                Image(systemName: "gobackward.10")
+                Image(minisSymbol: "gobackward.10")
                     .font(.system(size: 28, weight: .medium))
                     .foregroundColor(artworkImage != nil ? .white : ChatColors.primaryText)
             }
             .buttonStyle(.plain)
 
             Button { player.togglePlayPause() } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                Image(minisSymbol: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 44, weight: .medium))
                     .foregroundColor(artworkImage != nil ? .white : ChatColors.primaryText)
             }
             .buttonStyle(.plain)
 
             Button { player.skip(by: 10) } label: {
-                Image(systemName: "goforward.10")
+                Image(minisSymbol: "goforward.10")
                     .font(.system(size: 28, weight: .medium))
                     .foregroundColor(artworkImage != nil ? .white : ChatColors.primaryText)
             }
@@ -287,7 +287,7 @@ struct MinisAudioPreviewView: View {
                     Button {
                         player.setRate(r)
                     } label: {
-                        if player.rate == r { Label(rateDisplayLabel(r), systemImage: "checkmark") }
+                        if player.rate == r { Label(rateDisplayLabel(r), minisSymbol: "checkmark") }
                         else { Text(rateDisplayLabel(r)) }
                     }
                 }
@@ -298,7 +298,7 @@ struct MinisAudioPreviewView: View {
                             ? Color.white.opacity(0.2)
                             : ChatColors.secondaryBg)
                         .frame(width: 44, height: 44)
-                    Image(systemName: "speedometer")
+                    Image(minisSymbol: "speedometer")
                         .font(.system(size: 22, weight: .medium))
                         .foregroundColor(artworkImage != nil ? .white : ChatColors.primaryText)
                         .frame(width: 44, height: 44)
@@ -328,7 +328,7 @@ struct MinisAudioPreviewView: View {
                             ? Color.white.opacity(0.2)
                             : ChatColors.secondaryBg)
                         .frame(width: 44, height: 44)
-                    Image(systemName: "pip")
+                    Image(minisSymbol: "pip")
                         .font(.system(size: 17, weight: .medium))
                         .foregroundColor(artworkImage != nil ? .white : ChatColors.primaryText)
                 }
@@ -414,7 +414,7 @@ private struct CircleIconButton: View {
     let icon: String
     let hasArtwork: Bool
     var body: some View {
-        Image(systemName: icon)
+        Image(minisSymbol: icon)
             .font(.system(size: 16, weight: .medium))
             .foregroundColor(hasArtwork ? .white : ChatColors.secondaryText)
             .frame(width: 36, height: 36)

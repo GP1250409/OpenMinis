@@ -84,7 +84,7 @@ struct SessionOverrideEmptyCard: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: systemImage)
+            Image(minisSymbol: systemImage)
                 .font(.system(size: 36))
                 .foregroundStyle(.tertiary)
             Text(title)

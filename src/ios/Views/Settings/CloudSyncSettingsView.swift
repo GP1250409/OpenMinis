@@ -93,7 +93,7 @@ struct CloudSyncSettingsView: View {
         switch engine.syncStatus {
         case .idle:
             HStack(spacing: 4) {
-                Image(systemName: "checkmark.circle.fill")
+                Image(minisSymbol: "checkmark.circle.fill")
                 Text("Up to date")
             }
             .foregroundStyle(.green)
@@ -108,7 +108,7 @@ struct CloudSyncSettingsView: View {
             }
         case .error(let msg):
             HStack(spacing: 4) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(minisSymbol: "exclamationmark.triangle.fill")
                 Text(msg)
                     .lineLimit(1)
             }
@@ -116,7 +116,7 @@ struct CloudSyncSettingsView: View {
             .font(.caption)
         case .disabled:
             HStack(spacing: 4) {
-                Image(systemName: "minus.circle.fill")
+                Image(minisSymbol: "minus.circle.fill")
                 Text("Disabled")
             }
             .foregroundStyle(.secondary)
@@ -397,7 +397,7 @@ private struct DeviceSyncSection: View {
                 set: { engine.setDeviceSyncEnabled(device.id, enabled: $0) }
             )) {
                 HStack {
-                    Image(systemName: deviceIcon)
+                    Image(minisSymbol: deviceIcon)
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(device.deviceName)
@@ -479,7 +479,7 @@ struct RemoteDeviceSessionsView: View {
                             Button {
                                 forkSession(session)
                             } label: {
-                                Label("Fork", systemImage: "arrow.branch")
+                                Label("Fork", minisSymbol: "arrow.branch")
                                     .font(.caption)
                             }
                             .buttonStyle(.bordered)
@@ -490,7 +490,7 @@ struct RemoteDeviceSessionsView: View {
                         Button {
                             forkSession(session)
                         } label: {
-                            Label("Fork Session", systemImage: "arrow.branch")
+                            Label("Fork Session", minisSymbol: "arrow.branch")
                         }
                     }
                 }
@@ -558,7 +558,7 @@ struct RemoteSkillsListView: View {
                         Spacer()
 
                         if copiedIds.contains(skill.id) {
-                            Image(systemName: "checkmark.circle.fill")
+                            Image(minisSymbol: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                         } else {
                             Button {
@@ -617,7 +617,7 @@ struct RemoteMemoriesListView: View {
                         Spacer()
 
                         if copiedIds.contains(memory.id) {
-                            Image(systemName: "checkmark.circle.fill")
+                            Image(minisSymbol: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                         } else {
                             Button {

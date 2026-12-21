@@ -56,7 +56,7 @@ struct OnboardingModelSelectionView: View {
                     // the store exactly as one added later would.
                     Section {
                         VStack(alignment: .leading, spacing: 10) {
-                            Label("Could not fetch the model list automatically.", systemImage: "exclamationmark.triangle")
+                            Label("Could not fetch the model list automatically.", minisSymbol: "exclamationmark.triangle")
                                 .font(.subheadline)
                             // The detail line is the provider's own error; skip it
                             // when all we have is the generic headline again.
@@ -69,7 +69,7 @@ struct OnboardingModelSelectionView: View {
                                 Button {
                                     fetchMissingModels()
                                 } label: {
-                                    Label("Retry", systemImage: "arrow.clockwise")
+                                    Label("Retry", minisSymbol: "arrow.clockwise")
                                 }
                                 .buttonStyle(.bordered)
                                 manualAddButton
@@ -155,7 +155,7 @@ struct OnboardingModelSelectionView: View {
             Button {
                 manualAddTarget = ManualAddTarget(instanceId: only.id)
             } label: {
-                Label("Add Model Manually", systemImage: "plus")
+                Label("Add Model Manually", minisSymbol: "plus")
             }
             .buttonStyle(.bordered)
         } else if !targets.isEmpty {
@@ -174,7 +174,7 @@ struct OnboardingModelSelectionView: View {
                         ]
                     }
                 ) {
-                    Label("Add Model Manually", systemImage: "plus")
+                    Label("Add Model Manually", minisSymbol: "plus")
                 }
                 .buttonStyle(.bordered)
             } else {
@@ -192,7 +192,7 @@ struct OnboardingModelSelectionView: View {
                 Button(inst.label) { manualAddTarget = ManualAddTarget(instanceId: inst.id) }
             }
         } label: {
-            Label("Add Model Manually", systemImage: "plus")
+            Label("Add Model Manually", minisSymbol: "plus")
         }
         .buttonStyle(.bordered)
     }

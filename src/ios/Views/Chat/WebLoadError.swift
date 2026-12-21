@@ -109,7 +109,7 @@ struct WebLoadErrorOverlay: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: error.systemImage)
+            Image(minisSymbol: error.systemImage)
                 .font(.system(size: 44, weight: .regular))
                 .foregroundStyle(.secondary)
             Text(error.title)
@@ -121,7 +121,7 @@ struct WebLoadErrorOverlay: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: onRetry) {
-                Label(AppLocalized("Try Again"), systemImage: "arrow.clockwise")
+                Label(AppLocalized("Try Again"), minisSymbol: "arrow.clockwise")
                     .font(.subheadline.weight(.medium))
             }
             .buttonStyle(.borderedProminent)

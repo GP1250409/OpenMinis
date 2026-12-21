@@ -34,7 +34,7 @@ struct EmptyChatDirectoryTimeline: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "lightbulb")
+                Image(minisSymbol: "lightbulb")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(ChatColors.secondaryText)
                 Text("Workspace layout")
@@ -53,7 +53,7 @@ struct EmptyChatDirectoryTimeline: View {
                 Spacer()
                 Button(action: onBrowse) {
                     HStack(spacing: 4) {
-                        Image(systemName: "folder")
+                        Image(minisSymbol: "folder")
                             .font(.system(size: 10, weight: .semibold))
                         Text("Browse Chat Files")
                             .font(.system(size: 11, weight: .semibold))

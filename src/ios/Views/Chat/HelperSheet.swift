@@ -182,7 +182,7 @@ struct HelperTranscriptPage: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "chevron.left")
+                        Image(minisSymbol: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -193,7 +193,7 @@ struct HelperTranscriptPage: View {
                         Button {
                             childVM?.cancel()
                         } label: {
-                            Image(systemName: "stop.circle")
+                            Image(minisSymbol: "stop.circle")
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(ChatColors.danger)
                                 .modifier(LiquidGlassNavBarIconChrome())
@@ -326,7 +326,7 @@ struct HelperTranscriptPage: View {
                 if isRunning {
                     ReattachingSpinner(size: 12, lineWidth: 1.8, color: HelperAccent.color)
                 } else {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(ChatColors.success).font(.system(size: 13))
+                    Image(minisSymbol: "checkmark.circle.fill").foregroundStyle(ChatColors.success).font(.system(size: 13))
                 }
                 Text(AgentJobRegistry.childSessionTitle(target.title))
                     .font(.system(size: 15, weight: .semibold))

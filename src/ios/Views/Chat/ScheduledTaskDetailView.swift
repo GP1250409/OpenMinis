@@ -98,7 +98,7 @@ struct ScheduledTaskDetailView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { dismiss() } label: {
-                            Image(systemName: "xmark")
+                            Image(minisSymbol: "xmark")
                                 .font(.system(size: 14, weight: .semibold))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }
@@ -170,7 +170,7 @@ struct ScheduledTaskDetailView: View {
 
     private var headerCard: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: ScheduledAccent.icon)
+            Image(minisSymbol: ScheduledAccent.icon)
                 .font(.system(size: LiquidGlassChromeSizeSettings.isCompact40ptNow ? 18 : 19, weight: .semibold))
                 .foregroundStyle(ScheduledAccent.color)
                 .frame(
@@ -253,7 +253,7 @@ struct ScheduledTaskDetailView: View {
                     HStack(spacing: 4) {
                         Text(String(store.callback.jobId.prefix(8)))
                             .font(.subheadline.monospaced())
-                        Image(systemName: "doc.on.doc").font(.caption)
+                        Image(minisSymbol: "doc.on.doc").font(.caption)
                     }
                     .foregroundStyle(.primary)
                 }
@@ -274,7 +274,7 @@ struct ScheduledTaskDetailView: View {
                     Pasteboard.string = store.prompt
                     flash(AppLocalized("Copied"))
                 } label: {
-                    Image(systemName: "doc.on.doc")
+                    Image(minisSymbol: "doc.on.doc")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -352,7 +352,7 @@ struct ScheduledTaskDetailView: View {
             }
             Spacer()
             if r.isOtherSession, r.sessionId != nil {
-                Image(systemName: "chevron.right")
+                Image(minisSymbol: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
@@ -376,12 +376,12 @@ struct ScheduledTaskDetailView: View {
                 #if os(iOS)
                 if usesLegacyGlass {
                     Button(role: .destructive) { confirmCancel = true } label: {
-                        Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                        Label(AppLocalized("Cancel scheduled task"), minisSymbol: "calendar.badge.minus")
                     }
                     .buttonStyle(LiquidGlassProminentPillButtonStyle(tint: ChatColors.danger))
                 } else if usesGlassCards {
                     Button(role: .destructive) { confirmCancel = true } label: {
-                        Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                        Label(AppLocalized("Cancel scheduled task"), minisSymbol: "calendar.badge.minus")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(ChatColors.danger)
                             .frame(maxWidth: .infinity)
@@ -391,7 +391,7 @@ struct ScheduledTaskDetailView: View {
                     .buttonStyle(.plain)
                 } else {
                     Button(role: .destructive) { confirmCancel = true } label: {
-                        Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                        Label(AppLocalized("Cancel scheduled task"), minisSymbol: "calendar.badge.minus")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(cardBackground)
@@ -399,7 +399,7 @@ struct ScheduledTaskDetailView: View {
                 }
                 #else
                 Button(role: .destructive) { confirmCancel = true } label: {
-                    Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                    Label(AppLocalized("Cancel scheduled task"), minisSymbol: "calendar.badge.minus")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(cardBackground)
@@ -412,7 +412,7 @@ struct ScheduledTaskDetailView: View {
                     Pasteboard.string = store.prompt
                     flash(AppLocalized("Copied"))
                 } label: {
-                    Label(AppLocalized("Copy prompt"), systemImage: "doc.on.doc")
+                    Label(AppLocalized("Copy prompt"), minisSymbol: "doc.on.doc")
                         .font(.body.weight(.medium))
                         .foregroundStyle(ChatColors.primaryText)
                         .frame(maxWidth: .infinity)
@@ -425,7 +425,7 @@ struct ScheduledTaskDetailView: View {
                     Pasteboard.string = store.prompt
                     flash(AppLocalized("Copied"))
                 } label: {
-                    Label(AppLocalized("Copy prompt"), systemImage: "doc.on.doc")
+                    Label(AppLocalized("Copy prompt"), minisSymbol: "doc.on.doc")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(cardBackground)
@@ -437,7 +437,7 @@ struct ScheduledTaskDetailView: View {
                 Pasteboard.string = store.prompt
                 flash(AppLocalized("Copied"))
             } label: {
-                Label(AppLocalized("Copy prompt"), systemImage: "doc.on.doc")
+                Label(AppLocalized("Copy prompt"), minisSymbol: "doc.on.doc")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                     .background(cardBackground)
@@ -503,7 +503,7 @@ struct ScheduledTaskDetailView: View {
     }
 
     private func sectionTitle(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
+        Label(title, minisSymbol: systemImage)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.primary)
             .labelStyle(.titleAndIcon)
@@ -536,9 +536,9 @@ struct ScheduledTaskDetailView: View {
             Circle().fill(ScheduledAccent.color).frame(width: 8, height: 8)
                 .modifier(PulseModifier())
         } else if r.ok == false {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(ChatColors.danger).font(.subheadline)
+            Image(minisSymbol: "xmark.circle.fill").foregroundStyle(ChatColors.danger).font(.subheadline)
         } else {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(ChatColors.success).font(.subheadline)
+            Image(minisSymbol: "checkmark.circle.fill").foregroundStyle(ChatColors.success).font(.subheadline)
         }
     }
 
@@ -858,7 +858,7 @@ struct ScheduledPillFace: View {
                 .trim(from: 0, to: ringFraction)
                 .stroke(ScheduledAccent.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Image(systemName: glyph)
+            Image(minisSymbol: glyph)
                 .font(.system(size: ringSize * 0.46, weight: .semibold))
                 .foregroundStyle(ScheduledAccent.color)
         }
@@ -1063,11 +1063,11 @@ struct ScheduledTaskBanner: View {
     private func menu(jobId: String, phase: ScheduledBannerModel.Phase, run: Int) -> some View {
         if runNowOffered(jobId: jobId, phase: phase) {
             Button { runNow(jobId, run: run) } label: {
-                Label(AppLocalized("Run Now"), systemImage: "play.fill")
+                Label(AppLocalized("Run Now"), minisSymbol: "play.fill")
             }
         }
         Button { hide() } label: {
-            Label(AppLocalized("Hide This Countdown"), systemImage: "eye.slash")
+            Label(AppLocalized("Hide This Countdown"), minisSymbol: "eye.slash")
         }
         // The menu's items are built as it opens, so this is the moment
         // it appears: one medium tap, like the composer's other press-and-
@@ -1075,10 +1075,10 @@ struct ScheduledTaskBanner: View {
         // switch; the app has no switch of its own.
         .onAppear { menuDidOpen() }
         Button { skipNext(jobId) } label: {
-            Label(AppLocalized("Skip Next Run"), systemImage: "forward.end")
+            Label(AppLocalized("Skip Next Run"), minisSymbol: "forward.end")
         }
         Button(role: .destructive) { confirmCancelAll = true } label: {
-            Label(AppLocalized("Cancel All Scheduled Tasks"), systemImage: "xmark.circle")
+            Label(AppLocalized("Cancel All Scheduled Tasks"), minisSymbol: "xmark.circle")
         }
     }
 

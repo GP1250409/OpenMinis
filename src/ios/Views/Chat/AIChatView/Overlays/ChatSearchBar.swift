@@ -34,7 +34,7 @@ struct ChatSearchBar: View {
     var body: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
+                Image(minisSymbol: "magnifyingglass")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(ChatColors.secondaryText)
                 TextField(AppLocalized("Search this chat"), text: $search.query)
@@ -57,7 +57,7 @@ struct ChatSearchBar: View {
                         search.query = ""
                         fieldFocused = true
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
+                        Image(minisSymbol: "xmark.circle.fill")
                             .font(.system(size: 14))
                             .foregroundStyle(ChatColors.tertiaryText)
                     }
@@ -84,7 +84,7 @@ struct ChatSearchBar: View {
                 onDone()
             } label: {
                 if usesLegacyGlassChrome {
-                    Image(systemName: "xmark")
+                    Image(minisSymbol: "xmark")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(ChatColors.primaryText)
                         .frame(width: 32, height: 32)
@@ -163,7 +163,7 @@ struct ChatSearchBar: View {
 
     private func navButton(systemName: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemName)
+            Image(minisSymbol: systemName)
                 .font(.system(size: 15, weight: .semibold))
                 .frame(width: 30, height: 36)
                 .contentShape(Rectangle())

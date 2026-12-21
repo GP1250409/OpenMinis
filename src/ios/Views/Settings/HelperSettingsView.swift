@@ -62,7 +62,7 @@ struct HelperSettingsView: View {
                 Button {
                     editorTarget = SubAgentEditorTarget(definition: nil)
                 } label: {
-                    Label(AppLocalized("Add Sub Agent"), systemImage: "plus.circle")
+                    Label(AppLocalized("Add Sub Agent"), minisSymbol: "plus.circle")
                 }
                 .disabled(!store.canAddSubAgent)
             } header: {
@@ -133,7 +133,7 @@ struct HelperSettingsView: View {
                     .foregroundStyle(.tertiary)
             }
             Spacer()
-            Image(systemName: "chevron.right")
+            Image(minisSymbol: "chevron.right")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }

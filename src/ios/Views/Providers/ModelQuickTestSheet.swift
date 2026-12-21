@@ -70,7 +70,7 @@ struct ModelQuickTestSheet: View {
                     Button {
                         model.runAll()
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        Image(minisSymbol: "arrow.clockwise")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -85,7 +85,7 @@ struct ModelQuickTestSheet: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image(systemName: "bolt.badge.checkmark")
+            Image(minisSymbol: "bolt.badge.checkmark")
                 .font(.title3)
                 .foregroundStyle(.tint)
                 .frame(width: 34, height: 34)
@@ -388,7 +388,7 @@ private struct TestCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: run.kind.icon).foregroundStyle(.tint)
+                Image(minisSymbol: run.kind.icon).foregroundStyle(.tint)
                 Text(run.kind.title).font(.subheadline.weight(.semibold))
                 Spacer()
                 statusBadge
@@ -423,10 +423,10 @@ private struct TestCard: View {
         case .running:
             ProgressView()
         case .failure:
-            Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+            Image(minisSymbol: "xmark.octagon.fill").foregroundStyle(.red)
         default:
             HStack(spacing: 4) {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
+                Image(minisSymbol: "checkmark.seal.fill").foregroundStyle(.green)
                 if run.elapsed > 0 {
                     Text(String(format: "%.1fs", run.elapsed))
                         .font(.caption2).foregroundStyle(.tertiary)
@@ -458,7 +458,7 @@ private struct TestCard: View {
             Button {
                 onPlay(data)
             } label: {
-                Label("Play", systemImage: "play.circle.fill").font(.title3)
+                Label("Play", minisSymbol: "play.circle.fill").font(.title3)
             }
             .buttonStyle(.borderless)
 

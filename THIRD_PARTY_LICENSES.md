@@ -112,6 +112,8 @@ from pinned upstream sources via `python3 scripts/generate_map_packs.py`.
   from the retained PDF, not a claim of official published hex values. The two ten-stop
   diverging palettes and China topology are explicitly project adaptations.
 
+- **Tabler Icons** (`@tabler/icons-webfont` v3.60.0, stroke-width 1.5 / 300): MIT License — Copyright (c) 2020-2026 Paweł Kuna. Bundled as custom SF Symbol templates in `src/ios/TablerIcons.xcassets` and mapped via `src/ios/Shared/MinisIcons.swift`.
+
 ## Removed / historical
 
 - **swift-markdown-ui** (MIT) — formerly vendored under `deps/swift-markdown-ui`; no longer referenced by the Xcode project or imported by any source file, and is not part of the open-source tree.

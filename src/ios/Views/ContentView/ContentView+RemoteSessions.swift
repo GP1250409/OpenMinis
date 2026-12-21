@@ -64,13 +64,13 @@ extension ContentView {
                                     }
                                 }
                             } label: {
-                                Label("Fork Session", systemImage: "arrow.branch")
+                                Label("Fork Session", minisSymbol: "arrow.branch")
                             }
                         }
                     }
                 }
             } header: {
-                Label(entry.name, systemImage: "iphone")
+                Label(entry.name, minisSymbol: "iphone")
             }
         }
     }

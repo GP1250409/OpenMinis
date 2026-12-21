@@ -212,7 +212,7 @@ struct NetworkAlertBanner: View {
                 center.openSettings()
             } label: {
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(minisSymbol: "exclamationmark.triangle.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.top, 1)
@@ -235,7 +235,7 @@ struct NetworkAlertBanner: View {
             Button {
                 center.dismissBanner()
             } label: {
-                Image(systemName: "xmark")
+                Image(minisSymbol: "xmark")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(0.9))
                     .padding(6)
@@ -266,7 +266,7 @@ struct NetworkFailureNote: View {
             Label {
                 Text("\(event.failures) connections in a row failed (\(NetworkAlertCenter.reason(event.failureClass))).")
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Image(minisSymbol: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             }
             .font(.subheadline.weight(.medium))
             if !event.detail.isEmpty {

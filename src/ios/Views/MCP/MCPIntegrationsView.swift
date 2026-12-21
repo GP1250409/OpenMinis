@@ -47,14 +47,14 @@ struct MCPIntegrationsView: View {
                         Button {
                             toolsServer = server
                         } label: {
-                            Label(AppLocalized("Refresh Tools"), systemImage: "arrow.clockwise")
+                            Label(AppLocalized("Refresh Tools"), minisSymbol: "arrow.clockwise")
                         }
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
                         Button {
                             toolsServer = server
                         } label: {
-                            Label(AppLocalized("Tools"), systemImage: "arrow.clockwise")
+                            Label(AppLocalized("Tools"), minisSymbol: "arrow.clockwise")
                         }
                         .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
                     }
@@ -107,7 +107,7 @@ struct MCPIntegrationsView: View {
                         ]
                     }
                 ) {
-                    Image(systemName: "plus")
+                    Image(minisSymbol: "plus")
                         .font(.system(size: 16, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
                 }
@@ -136,15 +136,15 @@ struct MCPIntegrationsView: View {
             Button {
                 showAddForm = true
             } label: {
-                Label(AppLocalized("Add Server"), systemImage: "plus")
+                Label(AppLocalized("Add Server"), minisSymbol: "plus")
             }
             Button {
                 showJSONImport = true
             } label: {
-                Label(AppLocalized("Import JSON"), systemImage: "doc.text")
+                Label(AppLocalized("Import JSON"), minisSymbol: "doc.text")
             }
         } label: {
-            Image(systemName: "plus")
+            Image(minisSymbol: "plus")
                 .font(.system(size: 16, weight: .medium))
                 .modifier(LiquidGlassNavBarIconChrome())
         }
@@ -152,7 +152,7 @@ struct MCPIntegrationsView: View {
 
     private var emptyState: some View {
         VStack(spacing: 12) {
-            Image(systemName: "puzzlepiece.extension")
+            Image(minisSymbol: "puzzlepiece.extension")
                 .font(.system(size: 44))
                 .foregroundStyle(.secondary)
             Text("No MCP Servers")
@@ -195,7 +195,7 @@ struct MCPIntegrationsView: View {
                 }
             }
             Spacer()
-            Image(systemName: "chevron.right")
+            Image(minisSymbol: "chevron.right")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }
@@ -230,7 +230,7 @@ struct MCPToolsSheet: View {
                         Label {
                             Text(errorText)
                         } icon: {
-                            Image(systemName: "exclamationmark.triangle")
+                            Image(minisSymbol: "exclamationmark.triangle")
                                 .foregroundStyle(.orange)
                         }
                         .font(.subheadline)
@@ -262,7 +262,7 @@ struct MCPToolsSheet: View {
                     Button {
                         Task { await refresh() }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        Image(minisSymbol: "arrow.clockwise")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }

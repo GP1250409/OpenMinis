@@ -95,7 +95,7 @@ private struct ProviderImportSheet: View {
     var body: some View {
         VStack(spacing: 20) {
             VStack(spacing: 8) {
-                Image(systemName: "doc.badge.gearshape")
+                Image(minisSymbol: "doc.badge.gearshape")
                     .font(.system(size: 40))
                     .foregroundStyle(.tint)
                     .padding(.top, 8)

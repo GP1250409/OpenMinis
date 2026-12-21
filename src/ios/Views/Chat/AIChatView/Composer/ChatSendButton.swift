@@ -183,7 +183,7 @@ struct ChatSendButton: View {
     /// and "42pt glyph in its own bounds" (legacy) differ by two arguments
     /// only.
     private func stateGlyph(_ systemName: String, color: Color) -> some View {
-        Image(systemName: systemName)
+        Image(minisSymbol: systemName)
             .font(.system(size: glyphDiameter))
             .frame(width: glyphDiameter, height: glyphDiameter)
             .foregroundStyle(color)

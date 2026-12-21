@@ -612,7 +612,7 @@ final class StablePinnedTitle: ObservableObject {
     /// only VISIBLE copy of that header (the SwiftUI one is at opacity 0.001
     /// for the probe), so the chevron has to be painted here too or the
     /// expand affordance would disappear exactly when it is needed.
-    private let chevron = UIImageView(image: UIImage(systemName: "chevron.down"))
+    private let chevron = UIImageView(image: UIImage.minisSymbol("chevron.down"))
     private var chevronAngle: CGFloat = 0
     private var queued = false
     private var themeObserver: NSObjectProtocol?
@@ -874,7 +874,7 @@ struct PinnedSectionHeaderRow: View {
                 // Scope the animation strictly to the chevron glyph so the
                 // header title never participates in layout/position/opacity
                 // transitions during expand or collapse.
-                Image(systemName: "chevron.down")
+                Image(minisSymbol: "chevron.down")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(appTheme.textTertiary)
                     .rotationEffect(.degrees(state.isCollapsed ? -90 : 0))
@@ -982,7 +982,7 @@ struct RecentSectionHeaderRow: View {
                     RecentUnreadBadge(count: unreadCount)
                 }
                 if folds {
-                    Image(systemName: "chevron.down")
+                    Image(minisSymbol: "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(appTheme.textTertiary)
                         .rotationEffect(.degrees(state.isCollapsed ? -90 : 0))

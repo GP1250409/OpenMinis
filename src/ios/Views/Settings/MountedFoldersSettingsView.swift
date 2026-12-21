@@ -49,7 +49,7 @@ struct MountedFoldersSettingsView: View {
             } else if model.entries.isEmpty && network.entries.isEmpty {
                 Section {
                     VStack(spacing: 10) {
-                        Image(systemName: "externaldrive.badge.plus")
+                        Image(minisSymbol: "externaldrive.badge.plus")
                             .font(.system(size: 40))
                             .foregroundStyle(.secondary)
                         Text("No mounted folders")
@@ -122,18 +122,18 @@ struct MountedFoldersSettingsView: View {
                 Button {
                     showingPicker = true
                 } label: {
-                    Label(AppLocalized("Folder From Files"), systemImage: "folder.badge.plus")
+                    Label(AppLocalized("Folder From Files"), minisSymbol: "folder.badge.plus")
                 }
                 .disabled(model.isAtCapacity || model.waitingForProtectedData || network.waitingForProtectedData)
                 Button {
                     showingNetworkEditor = true
                 } label: {
-                    Label(AppLocalized("Network Disk"), systemImage: "network")
+                    Label(AppLocalized("Network Disk"), minisSymbol: "network")
                 }
                 .disabled(network.entries.count >= NetworkMountStore.maxCount
                           || model.waitingForProtectedData || network.waitingForProtectedData)
             } label: {
-                Image(systemName: "plus")
+                Image(minisSymbol: "plus")
                     .font(.system(size: 16, weight: .medium))
                     .modifier(LiquidGlassNavBarIconChrome())
             }
@@ -253,7 +253,7 @@ struct MountedFoldersSettingsView: View {
             Button(role: .destructive) {
                 model.remove(id: entry.id)
             } label: {
-                Label("Remove", systemImage: "trash")
+                Label("Remove", minisSymbol: "trash")
             }
         }
     }
@@ -270,7 +270,7 @@ struct MountedFoldersSettingsView: View {
             Button {
                 reauthorizing = entry
             } label: {
-                Label(AppLocalized("Re-select Folder"), systemImage: "folder.badge.questionmark")
+                Label(AppLocalized("Re-select Folder"), minisSymbol: "folder.badge.questionmark")
                     .font(.subheadline.weight(.medium))
             }
             .buttonStyle(.borderless)
@@ -279,7 +279,7 @@ struct MountedFoldersSettingsView: View {
             Button(role: .destructive) {
                 model.remove(id: entry.id)
             } label: {
-                Label("Remove", systemImage: "trash")
+                Label("Remove", minisSymbol: "trash")
             }
         }
     }
@@ -299,7 +299,7 @@ struct MountedFoldersSettingsView: View {
                     Button(role: .destructive) {
                         network.remove(id: entry.id)
                     } label: {
-                        Label("Remove", systemImage: "trash")
+                        Label("Remove", minisSymbol: "trash")
                     }
                 }
             }
@@ -415,7 +415,7 @@ struct MountedFoldersSettingsView: View {
 private struct InfoBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Mount external folders", systemImage: "info.circle")
+            Label("Mount external folders", minisSymbol: "info.circle")
                 .font(.subheadline.weight(.semibold))
             Text("Picked folders are bind-mounted at /var/minis/mounts/<name>. You can browse them in Browse Files and read/write them directly from the iSH shell, just like /var/minis/shared. Up to 10 folders can be mounted at a time.")
                 .font(.caption)
@@ -432,7 +432,7 @@ private struct ReauthorizationBanner: View {
     var body: some View {
         Section {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(minisSymbol: "exclamationmark.triangle.fill")
                     .font(.title3)
                     .foregroundStyle(.red)
                 VStack(alignment: .leading, spacing: 4) {
@@ -483,7 +483,7 @@ private struct MountedFolderRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Image(systemName: "folder.fill")
+                Image(minisSymbol: "folder.fill")
                     .foregroundStyle(.blue)
                 Text(entry.name)
                     .font(.body.weight(.medium))
@@ -491,7 +491,7 @@ private struct MountedFolderRow: View {
                 Spacer()
             }
             if state.needsReauthorization {
-                Label(AppLocalized("Needs re-authorization"), systemImage: "exclamationmark.circle.fill")
+                Label(AppLocalized("Needs re-authorization"), minisSymbol: "exclamationmark.circle.fill")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.red)
             }

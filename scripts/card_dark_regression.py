@@ -37,7 +37,7 @@ if '--source-only' in sys.argv:
 if sys.platform!='darwin': raise SystemExit('CARD_DARK_REQUIRES_MACOS')
 APP.mkdir(exist_ok=True)
 sdk=run(['xcrun','--sdk','iphonesimulator','--show-sdk-path']).strip()
-sources=[UI/n for n in ['MinisUICore.swift','MinisUIMapCore.swift','MinisUIMapData.swift','MinisUIMapPack.swift','MinisUIMapView.swift']]+[UI.parent/'Support/ChatColors.swift',OUT/'ProductionRenderer.swift']
+sources=[UI/n for n in ['MinisUICore.swift','MinisUIMapCore.swift','MinisUIMapData.swift','MinisUIMapPack.swift','MinisUIMapView.swift']]+[ROOT/'src/ios/Shared/MinisIcons.swift',UI.parent/'Support/ChatColors.swift',OUT/'ProductionRenderer.swift']
 if BASELINE:
     sources=[(OUT/p.name if p.name in ['MinisUIMapView.swift','ChatColors.swift'] else p) for p in sources]
 cmd=['xcrun','--sdk','iphonesimulator','swiftc','-swift-version','5','-sdk',sdk,'-target',f'{platform.machine()}-apple-ios16.0-simulator','-parse-as-library',*map(str,sources),'-o',str(APP/'CardDark')]

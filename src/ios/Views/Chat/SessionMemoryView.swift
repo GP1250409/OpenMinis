@@ -68,7 +68,7 @@ struct SessionMemoryView: View {
 
     private func row(name: String, detail: String, icon: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: icon)
+            Image(minisSymbol: icon)
                 .foregroundStyle(.pink)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
@@ -291,7 +291,7 @@ private struct MemoryContentView: View {
                             editedContent = content
                             isEditing = true
                         } label: {
-                            Image(systemName: "pencil")
+                            Image(minisSymbol: "pencil")
                                 .font(.system(size: 15, weight: .medium))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }
@@ -382,7 +382,7 @@ private struct MemoryWriteDetailView: View {
                             editedContent = item.writtenContent ?? ""
                             isEditing = true
                         } label: {
-                            Image(systemName: "pencil")
+                            Image(minisSymbol: "pencil")
                                 .font(.system(size: 15, weight: .medium))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }
@@ -390,7 +390,7 @@ private struct MemoryWriteDetailView: View {
                     Button {
                         showRevokeAlert = true
                     } label: {
-                        Image(systemName: "arrow.uturn.backward")
+                        Image(minisSymbol: "arrow.uturn.backward")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -498,7 +498,7 @@ private struct MemoryGetDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let kw = item.keywords, !kw.isEmpty {
                     HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass")
+                        Image(minisSymbol: "magnifyingglass")
                             .foregroundStyle(.secondary)
                         Text(kw)
                             .font(.subheadline.bold())

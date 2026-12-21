@@ -71,7 +71,7 @@ struct ToolsSettingsView: View {
                  accent: Color = Color.accentColor, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
             HStack(spacing: Self.toolIconSpacing) {
-                Image(systemName: icon)
+                Image(minisSymbol: icon)
                     .font(.system(size: iconSize))
                     .foregroundStyle(isOn.wrappedValue ? accent : Color.secondary)
                     .frame(width: Self.toolIconColumn)

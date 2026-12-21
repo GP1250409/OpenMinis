@@ -182,7 +182,7 @@ extension AIChatView {
                 // doesn't linger over an empty composer. [T-ios-moveto-empty-content]
                 if hasInjectedShareContent && hasMovableShareContent {
                     Button { showMoveToSheet = true } label: {
-                        Label("Move to…", systemImage: "arrow.right.circle")
+                        Label("Move to…", minisSymbol: "arrow.right.circle")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(ChatColors.secondaryText)
                             .padding(.horizontal, 8)
