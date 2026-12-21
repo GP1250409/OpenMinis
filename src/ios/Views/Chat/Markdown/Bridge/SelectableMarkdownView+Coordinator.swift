@@ -228,10 +228,10 @@ extension SelectableMarkdownView {
         func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
             switch textItem.content {
             case .link(let url):
-                let copyAction = UIAction(title: AppLocalized("Copy Link"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                let copyAction = UIAction(title: AppLocalized("Copy Link"), image: UIImage.minisSymbol("doc.on.doc")) { _ in
                     UIPasteboard.general.string = url.absoluteString
                 }
-                let openAction = UIAction(title: AppLocalized("Open in Safari"), image: UIImage(systemName: "safari")) { _ in
+                let openAction = UIAction(title: AppLocalized("Open in Safari"), image: UIImage.minisSymbol("safari")) { _ in
                     UIApplication.shared.open(url)
                 }
                 // [FEAT-261108-03] A web page, or a minis:// image / video /
@@ -251,7 +251,7 @@ extension SelectableMarkdownView {
                 } else if let tableAttach = attachment as? TableAttachment {
                     let copyTableAction = UIAction(
                         title: AppLocalized("Copy Table"),
-                        image: UIImage(systemName: "tablecells")
+                        image: UIImage.minisSymbol("tablecells")
                     ) { _ in
                         UIPasteboard.general.string = tableAttach.plainText()
                     }
@@ -266,10 +266,10 @@ extension SelectableMarkdownView {
                 // [T-image-save-original] `image` is the display decode (≤2048 px);
                 // copy and save the original file behind it.
                 let source = ImageExport.Source.markdown(imageAttach.source)
-                let copyAction = UIAction(title: AppLocalized("Copy Image"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                let copyAction = UIAction(title: AppLocalized("Copy Image"), image: UIImage.minisSymbol("doc.on.doc")) { _ in
                     Task { await ImageExport.copy(source: source, displayed: image) }
                 }
-                let saveAction = UIAction(title: AppLocalized("Save to Camera Roll"), image: UIImage(systemName: "square.and.arrow.down")) { _ in
+                let saveAction = UIAction(title: AppLocalized("Save to Camera Roll"), image: UIImage.minisSymbol("square.and.arrow.down")) { _ in
                     ImageExport.saveToPhotos(source: source, displayed: image) { _ in }
                 }
                 let menu = UIMenu(children: [copyAction, saveAction]

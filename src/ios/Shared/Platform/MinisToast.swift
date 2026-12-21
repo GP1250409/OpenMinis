@@ -52,7 +52,7 @@ enum MinisToast {
         label.numberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
 
-        let check = UIImageView(image: UIImage(systemName: systemImage))
+        let check = UIImageView(image: UIImage.minisSymbol(systemImage))
         check.tintColor = usesLegacyGlass ? ChatColors.primaryTextUIColor : .white
         check.contentMode = .scaleAspectFit
         check.translatesAutoresizingMaskIntoConstraints = false

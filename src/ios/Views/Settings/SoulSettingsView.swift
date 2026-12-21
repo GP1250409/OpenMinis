@@ -75,7 +75,7 @@ struct SoulSettingsView: View {
                 Button(role: .destructive) {
                     showRestoreConfirm = true
                 } label: {
-                    Label(AppLocalized("Restore Default"), systemImage: "arrow.uturn.backward")
+                    Label(AppLocalized("Restore Default"), minisSymbol: "arrow.uturn.backward")
                 }
 
                 // Force iCloud Sync — re-marks SOUL.md dirty and asks
@@ -88,7 +88,7 @@ struct SoulSettingsView: View {
                         Task { await forceSyncSoul() }
                     } label: {
                         HStack {
-                            Label(AppLocalized("Force iCloud Sync"), systemImage: "icloud.and.arrow.up")
+                            Label(AppLocalized("Force iCloud Sync"), minisSymbol: "icloud.and.arrow.up")
                             Spacer()
                             if showForceSyncDone {
                                 Text(AppLocalized("Queued"))
@@ -184,7 +184,7 @@ struct SoulSettingsView: View {
                     // floating over it. Compositing it ourselves also lets the
                     // badge keep a contrasting ring against a dark icon image.
                     .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "pencil")
+                        Image(minisSymbol: "pencil")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(Color.white)
                             .frame(width: 18, height: 18)
@@ -268,7 +268,7 @@ struct SoulSettingsView: View {
         let check = SoulStore.isOverLimit(bodyText)
         return HStack(spacing: 6) {
             if check.isOverLimit {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(minisSymbol: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
             }
             switch check {

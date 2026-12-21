@@ -214,7 +214,7 @@ struct PendingAskJumpButton: View {
                     NotificationCenter.default.post(name: .jumpToPendingAsk, object: nil, userInfo: ["sessionId": sessionId])
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: UserAskPendingIndex.glyph)
+                        Image(minisSymbol: UserAskPendingIndex.glyph)
                             .font(.system(size: 13, weight: .semibold))
                         Text(verbatim: ordinal.map { "\($0.index)/\($0.count)" } ?? "\(ids.count)")
                             .font(.system(size: 13, weight: .semibold).monospacedDigit())
@@ -284,7 +284,7 @@ struct PendingAskBarItem: View {
                 Label {
                     Text(AppLocalized("Questions Waiting")) + Text(verbatim: " · \(count)")
                 } icon: {
-                    Image(systemName: UserAskPendingIndex.glyph)
+                    Image(minisSymbol: UserAskPendingIndex.glyph)
                 }
             }
             .accessibilityLabel(String(format: AppLocalized("%lld questions waiting"), Int64(count)))

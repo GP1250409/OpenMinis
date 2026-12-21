@@ -151,7 +151,7 @@ struct SkillsManagementView: View {
                         ]
                     }
                 ) {
-                    Image(systemName: "arrow.up.arrow.down")
+                    Image(minisSymbol: "arrow.up.arrow.down")
                         .font(.system(size: 15, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
                 }
@@ -184,7 +184,7 @@ struct SkillsManagementView: View {
                         return sections
                     }
                 ) {
-                    Image(systemName: "plus")
+                    Image(minisSymbol: "plus")
                         .font(.system(size: 16, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
                 }
@@ -229,11 +229,11 @@ struct SkillsManagementView: View {
             } label: {
                 Label(
                     sortAscending ? "Ascending" : "Descending",
-                    systemImage: sortAscending ? "arrow.up" : "arrow.down"
+                    minisSymbol: sortAscending ? "arrow.up" : "arrow.down"
                 )
             }
         } label: {
-            Image(systemName: "arrow.up.arrow.down")
+            Image(minisSymbol: "arrow.up.arrow.down")
                 .font(.system(size: 15, weight: .medium))
                 .modifier(LiquidGlassNavBarIconChrome())
         }
@@ -244,23 +244,23 @@ struct SkillsManagementView: View {
             Button {
                 showImportSheet = true
             } label: {
-                Label(AppLocalized("Import Skill"), systemImage: "square.and.arrow.down")
+                Label(AppLocalized("Import Skill"), minisSymbol: "square.and.arrow.down")
             }
             Button {
                 showSkillsBrowser = true
             } label: {
-                Label(AppLocalized("Minis Skills"), systemImage: "globe")
+                Label(AppLocalized("Minis Skills"), minisSymbol: "globe")
             }
             if #available(iOS 17.0, *), iCloudSyncEnabled {
                 Divider()
                 Button {
                     forceSyncAllSkills()
                 } label: {
-                    Label(AppLocalized("Force iCloud Sync All"), systemImage: "icloud.and.arrow.up")
+                    Label(AppLocalized("Force iCloud Sync All"), minisSymbol: "icloud.and.arrow.up")
                 }
             }
         } label: {
-            Image(systemName: "plus")
+            Image(minisSymbol: "plus")
                 .font(.system(size: 16, weight: .medium))
                 .modifier(LiquidGlassNavBarIconChrome())
         }
@@ -286,19 +286,19 @@ struct SkillsManagementView: View {
     private func importSourceBadge(_ source: SkillImportSource) -> some View {
         switch source {
         case .url:
-            Image(systemName: "link")
+            Image(minisSymbol: "link")
                 .font(.caption2)
                 .foregroundStyle(.blue)
         case .file:
-            Image(systemName: "doc")
+            Image(minisSymbol: "doc")
                 .font(.caption2)
                 .foregroundStyle(.orange)
         case .bundled:
-            Image(systemName: "shippingbox")
+            Image(minisSymbol: "shippingbox")
                 .font(.caption2)
                 .foregroundStyle(.green)
         case .session:
-            Image(systemName: "bubble.left.and.text.bubble.right")
+            Image(minisSymbol: "bubble.left.and.text.bubble.right")
                 .font(.caption2)
                 .foregroundStyle(.purple)
         }
@@ -330,14 +330,14 @@ struct SkillSourceURLContextMenu: ViewModifier {
                         Haptics.notify(.success)
                         onCopied()
                     } label: {
-                        Label(title, systemImage: "link")
+                        Label(title, minisSymbol: "link")
                     }
                 }
                 if let reveal {
                     Button {
                         AppLifecycle.revealInFinder(reveal)
                     } label: {
-                        Label(AppLocalized("Show in Finder"), systemImage: "folder")
+                        Label(AppLocalized("Show in Finder"), minisSymbol: "folder")
                     }
                 }
             }
@@ -633,10 +633,10 @@ private struct SkillPromptLengthNote: View {
         if descOver || trigOver {
             VStack(alignment: .leading, spacing: 2) {
                 if descOver {
-                    Label("Description \(descCount)/\(descLimit)", systemImage: "exclamationmark.triangle")
+                    Label("Description \(descCount)/\(descLimit)", minisSymbol: "exclamationmark.triangle")
                 }
                 if trigOver {
-                    Label("Triggers \(trigCount)/\(trigLimit)", systemImage: "exclamationmark.triangle")
+                    Label("Triggers \(trigCount)/\(trigLimit)", minisSymbol: "exclamationmark.triangle")
                 }
                 if explains {
                     Text("The model only sees the first \(descLimit) characters of the description and \(trigLimit) of the triggers. The rest is cut off.")
@@ -741,7 +741,7 @@ private struct SkillDetailView: View {
                                 editingName = skill.name == SkillStore.defaultSkillName ? "" : skill.name
                                 isEditingName = true
                             } label: {
-                                Image(systemName: "pencil")
+                                Image(minisSymbol: "pencil")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -807,7 +807,7 @@ private struct SkillDetailView: View {
                     if case .url = skill.importSource {
                         Button { updateFromURL() } label: {
                             HStack {
-                                Label("Update from URL", systemImage: "arrow.triangle.2.circlepath")
+                                Label("Update from URL", minisSymbol: "arrow.triangle.2.circlepath")
                                 Spacer()
                                 if isUpdating {
                                     ProgressView()
@@ -894,7 +894,7 @@ private struct SkillDetailView: View {
                                 Text(relativePath)
                                     .font(.system(.subheadline, design: .monospaced))
                             } icon: {
-                                Image(systemName: fileIcon(for: relativePath))
+                                Image(minisSymbol: fileIcon(for: relativePath))
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -914,7 +914,7 @@ private struct SkillDetailView: View {
                     } label: {
                         HStack {
                             Spacer()
-                            Label(AppLocalized("Delete Skill"), systemImage: "trash")
+                            Label(AppLocalized("Delete Skill"), minisSymbol: "trash")
                             Spacer()
                         }
                     }
@@ -927,7 +927,7 @@ private struct SkillDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .nagramSettingsTrailingBar {
             Button { shareSkill() } label: {
-                Image(systemName: "square.and.arrow.up")
+                Image(minisSymbol: "square.and.arrow.up")
                     .font(.system(size: 15, weight: .medium))
                     .modifier(LiquidGlassNavBarIconChrome())
             }
@@ -1255,19 +1255,19 @@ struct MinisSkillsBrowserView: View {
                 Text(AppLocalized("Importing…"))
                     .foregroundStyle(.white)
             case .success(let name):
-                Image(systemName: "checkmark.circle.fill")
+                Image(minisSymbol: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                 Text(AppLocalized("\(name) imported"))
                     .foregroundStyle(.white)
                     .lineLimit(1)
             case .error(let msg):
-                Image(systemName: "xmark.circle.fill")
+                Image(minisSymbol: "xmark.circle.fill")
                     .foregroundStyle(.red)
                 Text(msg)
                     .foregroundStyle(.white)
                     .lineLimit(2)
             case .hint(let msg):
-                Image(systemName: "info.circle.fill")
+                Image(minisSymbol: "info.circle.fill")
                     .foregroundStyle(.blue)
                 Text(msg)
                     .foregroundStyle(.white)
@@ -1529,7 +1529,7 @@ private struct ActivityView: View {
     var body: some View {
         let url = activityItems.compactMap { $0 as? URL }.first
         VStack(alignment: .leading, spacing: 12) {
-            if let url { Label(url.lastPathComponent, systemImage: "doc.zipper").font(.headline) }
+            if let url { Label(url.lastPathComponent, minisSymbol: "doc.zipper").font(.headline) }
             HStack {
                 if let url {
                     ShareLink(item: url)

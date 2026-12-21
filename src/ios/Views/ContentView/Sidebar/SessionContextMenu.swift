@@ -47,57 +47,57 @@ struct SessionContextMenu: View, Equatable {
             actions.send(key.unread ? .markRead(key.sid) : .markUnread(key.sid))
         } label: {
             Label(LocalizedStringKey(key.unread ? "Mark as Read" : "Mark as Unread"),
-                  systemImage: key.unread ? "envelope.open" : "envelope.badge")
+                  minisSymbol: key.unread ? "envelope.open" : "envelope.badge")
         }
         Button {
             actions.send(.togglePin(key.sid))
         } label: {
             Label(LocalizedStringKey(key.pinned ? "Unpin" : "Pin"),
-                  systemImage: key.pinned ? "pin.slash" : "pin")
+                  minisSymbol: key.pinned ? "pin.slash" : "pin")
         }
         Menu {
             Button {
                 actions.send(.exportJSON(key.sid))
             } label: {
-                Label("JSON", systemImage: "doc.text")
+                Label("JSON", minisSymbol: "doc.text")
             }
             Button {
                 actions.send(.exportText(key.sid))
             } label: {
-                Label("Plain Text", systemImage: "text.alignleft")
+                Label("Plain Text", minisSymbol: "text.alignleft")
             }
         } label: {
-            Label("Export", systemImage: "square.and.arrow.up")
+            Label("Export", minisSymbol: "square.and.arrow.up")
         }
         Button {
             actions.send(.editTitle(key.sid))
         } label: {
-            Label("Edit Title & Category", systemImage: "square.and.pencil")
+            Label("Edit Title & Category", minisSymbol: "square.and.pencil")
         }
         Button {
             actions.send(.regenerateTitle(key.sid))
         } label: {
-            Label("Regenerate Title", systemImage: "arrow.triangle.2.circlepath")
+            Label("Regenerate Title", minisSymbol: "arrow.triangle.2.circlepath")
         }
         if BiometricAuth.isAvailable {
             if SessionLockStore.shared.isLocked(key.sid) {
                 Button {
                     actions.send(.unlockSession(key.sid))
                 } label: {
-                    Label("Remove \(BiometricAuth.biometryDisplayName) Lock", systemImage: "lock.open")
+                    Label("Remove \(BiometricAuth.biometryDisplayName) Lock", minisSymbol: "lock.open")
                 }
             } else if SessionLockStore.shared.globalEnabled {
                 Button {
                     actions.send(.lockSession(key.sid))
                 } label: {
-                    Label(ContentView.lockWithBiometryLabel(), systemImage: "lock.fill")
+                    Label(ContentView.lockWithBiometryLabel(), minisSymbol: "lock.fill")
                 }
             }
         }
         Button {
             actions.send(.duplicate(key.sid))
         } label: {
-            Label("Duplicate", systemImage: "doc.on.doc")
+            Label("Duplicate", minisSymbol: "doc.on.doc")
         }
         // Single Button that opens the shared folder-picker sheet. Deliberately
         // NOT an inline submenu of folder names: this menu body is the
@@ -114,7 +114,7 @@ struct SessionContextMenu: View, Equatable {
             // looked up in Localizable.xcstrings (a plain String would bypass
             // localization entirely).
             Label(LocalizedStringKey(key.filed ? "Change Group" : "Move to Group"),
-                  systemImage: key.filed ? "folder.badge.gearshape" : "folder")
+                  minisSymbol: key.filed ? "folder.badge.gearshape" : "folder")
         }
         // [FEAT-261104-01] Auto-grouping filed this chat: say so, and offer
         // the one-tap way out (which also counts as the user's own move).
@@ -126,7 +126,7 @@ struct SessionContextMenu: View, Equatable {
                     Text("Remove from Group")
                     Text("Added by Auto-Grouping")
                 } icon: {
-                    Image(systemName: "folder.badge.minus")
+                    Image(minisSymbol: "folder.badge.minus")
                 }
             }
         }
@@ -134,18 +134,18 @@ struct SessionContextMenu: View, Equatable {
             Button {
                 actions.send(.forceSync(key.sid))
             } label: {
-                Label("Force iCloud Sync", systemImage: "icloud.and.arrow.up")
+                Label("Force iCloud Sync", minisSymbol: "icloud.and.arrow.up")
             }
             Button {
                 actions.send(.forcePull(key.sid))
             } label: {
-                Label("Force Pull Messages", systemImage: "icloud.and.arrow.down")
+                Label("Force Pull Messages", minisSymbol: "icloud.and.arrow.down")
             }
         }
         Button {
             actions.send(.select(key.sid))
         } label: {
-            Label("Select", systemImage: "checkmark.circle")
+            Label("Select", minisSymbol: "checkmark.circle")
         }
         Button {
             let title = (key.title ?? "Untitled").prefix(60)
@@ -155,12 +155,12 @@ struct SessionContextMenu: View, Equatable {
                 UIApplication.shared.open(url)
             }
         } label: {
-            Label("Report Content", systemImage: "exclamationmark.bubble")
+            Label("Report Content", minisSymbol: "exclamationmark.bubble")
         }
         Button(role: .destructive) {
             actions.send(.delete(key.sid))
         } label: {
-            Label("Delete", systemImage: "trash")
+            Label("Delete", minisSymbol: "trash")
         }
     }
 

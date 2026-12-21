@@ -315,7 +315,7 @@ struct SubAgentStatChips: View {
 
     private func chip(_ symbol: String, _ text: String, tint: Color? = nil, label: String? = nil) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+            Image(minisSymbol: symbol).font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(tint ?? ChatColors.secondaryText)
             // Proportional with fixed-width digits: a monospaced face spread
             // "6 次工具调用" out with double-width gaps around the number.
@@ -437,7 +437,7 @@ struct SubAgentToolTimelineCard: View {
                     ChipFlow(spacing: 6) {
                         ForEach(Array(split.enumerated()), id: \.offset) { _, entry in
                             HStack(spacing: 4) {
-                                Image(systemName: HelperAccent.symbol(forTool: entry.tool))
+                                Image(minisSymbol: HelperAccent.symbol(forTool: entry.tool))
                                     .font(.system(size: 9, weight: .semibold))
                                 Text("\(HelperAccent.displayName(forTool: entry.tool)) ×\(entry.count)")
                                     .font(.system(size: 10, weight: .medium))
@@ -473,7 +473,7 @@ struct SubAgentToolTimelineCard: View {
                 .frame(width: 14, height: 16)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Image(systemName: HelperAccent.symbol(forTool: call.tool))
+                    Image(minisSymbol: HelperAccent.symbol(forTool: call.tool))
                         .font(.system(size: 10, weight: .semibold))
                     Text(HelperAccent.displayName(forTool: call.tool))
                         .font(.system(size: 12, weight: .semibold))
@@ -504,11 +504,11 @@ struct SubAgentToolTimelineCard: View {
         case .running:
             ReattachingSpinner(size: 11, lineWidth: 1.6, color: HelperAccent.color)
         case .ok:
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(ChatColors.success)
+            Image(minisSymbol: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(ChatColors.success)
         case .failed:
-            Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(ChatColors.danger)
+            Image(minisSymbol: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(ChatColors.danger)
         case .cancelled:
-            Image(systemName: "minus.circle.fill").font(.system(size: 12))
+            Image(minisSymbol: "minus.circle.fill").font(.system(size: 12))
                 .foregroundStyle(ChatColors.tertiaryText)
         }
     }
@@ -555,7 +555,7 @@ struct SubAgentActionsCard: View {
                                 focused = false
                             }
                         } label: {
-                            Image(systemName: "arrow.up.circle.fill")
+                            Image(minisSymbol: "arrow.up.circle.fill")
                                 .font(.system(size: 26))
                                 .foregroundStyle(isBlank ? ChatColors.tertiaryText : HelperAccent.color)
                         }
@@ -572,7 +572,7 @@ struct SubAgentActionsCard: View {
                 }
                 Button(role: .destructive) { confirmStop = true } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "stop.circle.fill")
+                        Image(minisSymbol: "stop.circle.fill")
                         Text(AppLocalized("Stop agent"))
                     }
                     .font(.system(size: 13, weight: .semibold))

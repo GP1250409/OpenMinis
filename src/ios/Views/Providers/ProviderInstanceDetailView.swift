@@ -58,7 +58,7 @@ struct ProviderInstanceDetailView: View {
             Button {
                 showExportShare = true
             } label: {
-                Image(systemName: "square.and.arrow.up")
+                Image(minisSymbol: "square.and.arrow.up")
                     .font(.system(size: 15, weight: .medium))
                     .modifier(LiquidGlassNavBarIconChrome())
             }
@@ -398,7 +398,7 @@ struct ProviderInstanceDetailView: View {
                                     .frame(width: 28, height: 26)
                             } else {
                                 HStack(spacing: 4) {
-                                    Image(systemName: "arrow.clockwise")
+                                    Image(minisSymbol: "arrow.clockwise")
                                     Text("Refresh")
                                 }
                                 .font(.caption)
@@ -417,7 +417,7 @@ struct ProviderInstanceDetailView: View {
                     // Refresh: what was found, or why the list did not change.
                     if let outcome = refreshOutcome {
                         let summary = ModelRefreshSummary(outcome)
-                        Label(summary.text, systemImage: summary.systemImage)
+                        Label(summary.text, minisSymbol: summary.systemImage)
                             .font(.caption)
                             .foregroundStyle(summary.isProblem ? .orange : .green)
                             .textSelection(.enabled)
@@ -457,7 +457,7 @@ struct ProviderInstanceDetailView: View {
                         ShadowVoiceProviderDetailView(instanceId: instance.id)
                     } label: {
                         HStack {
-                            Label("Voice Service", systemImage: "waveform")
+                            Label("Voice Service", minisSymbol: "waveform")
                             Spacer()
                             if store.isVoiceShadowDisabled(instance.id) {
                                 Text("Hidden", comment: "Voice shadow disabled badge")
@@ -548,7 +548,7 @@ struct ProviderInstanceDetailView: View {
             Button {
                 showKeyRevealed.toggle()
             } label: {
-                Image(systemName: showKeyRevealed ? "eye.slash" : "eye")
+                Image(minisSymbol: showKeyRevealed ? "eye.slash" : "eye")
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
@@ -558,7 +558,7 @@ struct ProviderInstanceDetailView: View {
                 Button {
                     Pasteboard.string = key
                 } label: {
-                    Label("Copy API Key", systemImage: "doc.on.doc")
+                    Label("Copy API Key", minisSymbol: "doc.on.doc")
                 }
             }
         }
@@ -927,7 +927,7 @@ struct ProviderInstanceDetailView: View {
                 Button {
                     showAddCustomModel = true
                 } label: {
-                    Label("Add Custom Model", systemImage: "plus.circle")
+                    Label("Add Custom Model", minisSymbol: "plus.circle")
                         .font(.subheadline)
                 }
             }
@@ -949,7 +949,7 @@ struct ProviderInstanceDetailView: View {
                     modelEntryRow(entry, isHidden: true)
                 }
             } label: {
-                Label(AppLocalized("Hidden models (\(split.hidden.count))"), systemImage: "eye.slash")
+                Label(AppLocalized("Hidden models (\(split.hidden.count))"), minisSymbol: "eye.slash")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -983,7 +983,7 @@ struct ProviderInstanceDetailView: View {
                 updated.isHidden = !entry.isHidden
                 store.updateEntry(updated)
             } label: {
-                Image(systemName: entry.isHidden ? "eye.slash" : "eye")
+                Image(minisSymbol: entry.isHidden ? "eye.slash" : "eye")
                     .font(.caption)
                     .foregroundStyle(entry.isHidden ? .tertiary : .secondary)
             }
@@ -993,14 +993,14 @@ struct ProviderInstanceDetailView: View {
             Button {
                 pendingDeleteModelEntry = entry
             } label: {
-                Image(systemName: "trash")
+                Image(minisSymbol: "trash")
                     .font(.caption)
                     .foregroundStyle(.red)
             }
             .buttonStyle(.plain)
             .frame(minWidth: 22, minHeight: 22)
 
-            Image(systemName: "chevron.right")
+            Image(minisSymbol: "chevron.right")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.tertiary)
         }
@@ -1013,7 +1013,7 @@ struct ProviderInstanceDetailView: View {
                 Pasteboard.string = "entry:\(entry.compositeKey)"
                 MinisToast.show(AppLocalized("Copied: \(entry.model.displayName)"))
             } label: {
-                Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
+                Label(AppLocalized("Copy Shortcut Model ID"), minisSymbol: "link")
             }
         }
     }
@@ -1030,44 +1030,44 @@ struct ProviderInstanceDetailView: View {
         return HStack(spacing: 3) {
             // Input modalities (muted/secondary).
             if modality.contains(.imageInput) {
-                Image(systemName: "photo")
+                Image(minisSymbol: "photo")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(AppLocalized("Image input"))
             }
             if modality.contains(.pdfInput) {
-                Image(systemName: "doc")
+                Image(minisSymbol: "doc")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(AppLocalized("PDF input"))
             }
             if modality.contains(.audioInput) {
-                Image(systemName: "waveform")
+                Image(minisSymbol: "waveform")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(AppLocalized("Audio input"))
             }
             if modality.contains(.videoInput) {
-                Image(systemName: "video")
+                Image(minisSymbol: "video")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(AppLocalized("Video input"))
             }
             // Output modalities (tinted, generate-style glyphs).
             if modality.contains(.imageOutput) {
-                Image(systemName: "photo.badge.plus")
+                Image(minisSymbol: "photo.badge.plus")
                     .font(.caption2)
                     .foregroundStyle(.tint)
                     .accessibilityLabel(AppLocalized("Image output"))
             }
             if modality.contains(.audioOutput) {
-                Image(systemName: "speaker.wave.2")
+                Image(minisSymbol: "speaker.wave.2")
                     .font(.caption2)
                     .foregroundStyle(.tint)
                     .accessibilityLabel(AppLocalized("Audio output"))
             }
             if modality.contains(.videoOutput) {
-                Image(systemName: "video.badge.plus")
+                Image(minisSymbol: "video.badge.plus")
                     .font(.caption2)
                     .foregroundStyle(.tint)
                     .accessibilityLabel(AppLocalized("Video output"))
@@ -1421,7 +1421,7 @@ struct AddCustomModelSheet: View {
                         auditionEntry = makeAuditionEntry()
                     } label: {
                         Label(AppLocalized("Test Voice", comment: "Add Custom Voice: synthesize a sample with this voice before saving"),
-                              systemImage: "play.circle")
+                              minisSymbol: "play.circle")
                     }
                     .disabled(modelId.trimmingCharacters(in: .whitespaces).isEmpty)
                 } footer: {
@@ -1795,7 +1795,7 @@ struct ModelEntryDetailSheet: View {
                                 .foregroundStyle(.secondary)
                             Spacer()
                             if supportsThinking {
-                                Label(AppLocalized("Supported"), systemImage: "checkmark.circle.fill")
+                                Label(AppLocalized("Supported"), minisSymbol: "checkmark.circle.fill")
                                     .foregroundStyle(.green)
                                     .labelStyle(.titleAndIcon)
                             } else if entry.baseModel.supportsReasoning == false {
@@ -1851,7 +1851,7 @@ struct ModelEntryDetailSheet: View {
                             showResetAlert = true
                         } label: {
                             HStack {
-                                Image(systemName: "arrow.counterclockwise")
+                                Image(minisSymbol: "arrow.counterclockwise")
                                 Text(AppLocalized("Reset to Default"))
                             }
                         }
@@ -1868,7 +1868,7 @@ struct ModelEntryDetailSheet: View {
                         AppLogger(category: "QuickTest").info("[QuickTest] button tapped model=\(entry.model.id)")
                         showQuickTest = true
                     } label: {
-                        Label(AppLocalized("Quick Test"), systemImage: "bolt.badge.checkmark")
+                        Label(AppLocalized("Quick Test"), minisSymbol: "bolt.badge.checkmark")
                     }
                     .buttonStyle(.borderless)
                 } footer: {
@@ -2011,7 +2011,7 @@ struct ModelEntryDetailSheet: View {
             }
             if maxTokensExceedsApiLimit, let apiMax = entry.baseModel.maxOutputTokens {
                 HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(minisSymbol: "exclamationmark.triangle.fill")
                     Text(String(
                         localized: "Above the provider's reported limit of \(apiMax) — the API may reject requests."
                     ))

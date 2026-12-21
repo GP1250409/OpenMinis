@@ -129,7 +129,7 @@ struct SessionStackRow: View {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 menuActions.send(.delete(session.id))
             } label: {
-                Label(AppLocalized("Delete"), systemImage: "trash")
+                Label(AppLocalized("Delete"), minisSymbol: "trash")
             }
         }
     }
@@ -315,7 +315,7 @@ struct SessionSplitRow: View {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     menuActions.send(.delete(menuSid))
                 } label: {
-                    Label(AppLocalized("Delete"), systemImage: "trash")
+                    Label(AppLocalized("Delete"), minisSymbol: "trash")
                 }
             }
         }

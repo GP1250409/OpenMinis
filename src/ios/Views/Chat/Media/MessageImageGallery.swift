@@ -372,13 +372,13 @@ struct MessageImageGallery: View {
                 Group {
                     switch saveStatus {
                     case .idle:
-                        Image(systemName: "square.and.arrow.down").offset(y: -1)
+                        Image(minisSymbol: "square.and.arrow.down").offset(y: -1)
                     case .saving:
                         ProgressView().tint(.white)
                     case .saved:
-                        Image(systemName: "checkmark").foregroundStyle(ChatColors.success)
+                        Image(minisSymbol: "checkmark").foregroundStyle(ChatColors.success)
                     case .failed:
-                        Image(systemName: "exclamationmark.triangle")
+                        Image(minisSymbol: "exclamationmark.triangle")
                     }
                 }
                 .font(.body.weight(.semibold))
@@ -418,7 +418,7 @@ struct MessageImageGallery: View {
 
     @ViewBuilder
     private func chromeIcon(_ name: String, tint: Color? = nil) -> some View {
-        Image(systemName: name)
+        Image(minisSymbol: name)
             .font(.body.weight(.semibold))
             .foregroundStyle(tint ?? Color.white)
             .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)

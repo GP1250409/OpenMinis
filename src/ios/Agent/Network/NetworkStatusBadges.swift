@@ -212,7 +212,7 @@ struct NetworkStatusBadges: View {
 
     private func label(for pill: Pill, compact: Bool) -> some View {
         HStack(spacing: 3) {
-            Image(systemName: pill.symbol)
+            Image(minisSymbol: pill.symbol)
                 .font(.system(size: 8, weight: .semibold))
             if !compact {
                 Text(verbatim: pill.name)

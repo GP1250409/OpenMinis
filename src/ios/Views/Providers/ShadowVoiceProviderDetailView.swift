@@ -83,7 +83,7 @@ struct ShadowVoiceProviderDetailView: View {
                         showAddCustomVoice = true
                     } label: {
                         Label(AppLocalized("Add Custom Voice", comment: "Title of the form that adds a custom voice id"),
-                              systemImage: "plus.circle")
+                              minisSymbol: "plus.circle")
                     }
                 } header: {
                     Text(AppLocalized("Text to Speech", comment: "TTS section"))
@@ -134,7 +134,7 @@ struct ShadowVoiceProviderDetailView: View {
                 Text(entry.baseModel.displayName)
                     .foregroundStyle(Color(UIColor.label))
                 Spacer()
-                Image(systemName: "bolt.fill")
+                Image(minisSymbol: "bolt.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }

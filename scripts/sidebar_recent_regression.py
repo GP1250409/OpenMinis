@@ -151,7 +151,9 @@ def source_checks():
     stable = surfaces[surfaces.index('final class StablePinnedTitle'):
                       surfaces.index('/// [T-pinned-section-collapse] Fold state')]
     for glyph in ('Image(systemName: "clock.arrow.circlepath")',
+                  'Image(minisSymbol: "clock.arrow.circlepath")',
                   'Image(systemName: "pin.fill")',
+                  'Image(minisSymbol: "pin.fill")',
                   'enum PinnedTitlePin', 'PinnedTitlePin.'):
         assert glyph not in surfaces, f'the bucket title glyph must be gone: {glyph!r}'
         checks += 1
@@ -159,7 +161,7 @@ def source_checks():
     # that ever used one there.
     for row, name in ((pin_row, 'pinned'), (recent_row, 'recent')):
         assert '.overlay(alignment: .leading)' not in row, f'{name}: no leading overlay may come back'
-        images = re.findall(r'Image\(systemName: "([^"]+)"\)', row)
+        images = re.findall(r'Image\((?:systemName|minisSymbol): "([^"]+)"\)', row)
         assert images == ['chevron.down'], f'{name}: the fold chevron is the only glyph left, got {images}'
         checks += 1
     # …and the sticky copy paints no glyph either, while still drawing the
@@ -238,9 +240,9 @@ def source_checks():
     for key, old in [('enabledKey','sidebarRecentSectionEnabled'),('maxVisibleKey','sidebarRecentSectionCount')]:
         assert f'd.object(forKey: Self.{key}) == nil' in store and f'd.object(forKey: "{old}")' in store
         assert f'd.set(old, forKey: Self.{key})' in store
-    # The appearance gate counts the eight gray menu pickers (Capsule Size and Icon Size are independent).
+    # The appearance gate counts the nine gray menu pickers (Capsule Size, Icon Size, and Icon Style are independent).
     assert len(re.findall(r'\.pickerStyle\(\.menu\)\s*\.tint\(Color\(uiColor: \.secondaryLabel\)\)',
-                          settings)) == 8, 'the eight gray menu pickers must stay exactly eight'
+                          settings)) == 9, 'the nine gray menu pickers must stay exactly nine'
     checks += 1
 
     # --- catalog: every new key is translated, the footer key matches the view -

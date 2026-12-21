@@ -89,7 +89,7 @@ struct AudioPiPCapsule: View {
             Button {
                 player.showFullPreview = true
             } label: {
-                Image(systemName: "waveform")
+                Image(minisSymbol: "waveform")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(width: 36, height: 40)
@@ -101,7 +101,7 @@ struct AudioPiPCapsule: View {
             Button {
                 player.togglePlayPause()
             } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                Image(minisSymbol: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 36, height: 40)
@@ -113,7 +113,7 @@ struct AudioPiPCapsule: View {
             Button {
                 player.stop()
             } label: {
-                Image(systemName: "xmark")
+                Image(minisSymbol: "xmark")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
                     .frame(width: 36, height: 40)
@@ -191,7 +191,7 @@ struct MinisAudioPlayerView: View {
     private var audioControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                Image(systemName: "waveform")
+                Image(minisSymbol: "waveform")
                     .font(.caption2)
                 Text(url.lastPathComponent)
                     .lineLimit(1)
@@ -200,7 +200,7 @@ struct MinisAudioPlayerView: View {
                 Button {
                     showPreview = true
                 } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    Image(minisSymbol: "arrow.up.left.and.arrow.down.right")
                         .font(.caption2)
                         .foregroundColor(ChatColors.secondaryText)
                 }
@@ -216,7 +216,7 @@ struct MinisAudioPlayerView: View {
                         player.play(url: fileURL)
                     }
                 } label: {
-                    Image(systemName: isActive && player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                    Image(minisSymbol: isActive && player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.title2)
                         .foregroundColor(.accentColor)
                 }

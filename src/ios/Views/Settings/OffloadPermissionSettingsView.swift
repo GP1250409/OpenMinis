@@ -15,7 +15,7 @@ struct OffloadPermissionSettingsView: View {
                 NavigationLink {
                     EnhancedBackgroundSettingsView()
                 } label: {
-                    Label("Background", systemImage: "location.circle.fill")
+                    Label("Background", minisSymbol: "location.circle.fill")
                 }
             }
             #endif
@@ -43,7 +43,7 @@ struct OffloadPermissionSettingsView: View {
                 } label: {
                     Label(AppLocalized("Clear Collected Data",
                                  comment: "Permissions: wipe voice-correction learning data"),
-                          systemImage: "trash")
+                          minisSymbol: "trash")
                 }
             } header: {
                 Text("Voice Correction Learning")

@@ -55,7 +55,7 @@ struct RuntimeJITSettingsSection: View {
     var body: some View {
         Section {
             Toggle(isOn: Binding(get: { model.enabled }, set: { model.setEnabled($0) })) {
-                Label("Runtime JIT", systemImage: "bolt.circle")
+                Label("Runtime JIT", minisSymbol: "bolt.circle")
             }
             HStack {
                 Text("Status")
@@ -224,7 +224,7 @@ struct AOJITSettingsSection: View {
     var body: some View {
         Section {
             Toggle(isOn: Binding(get: { model.enabled }, set: { model.setEnabled($0) })) {
-                Label("AOJIT Optimization", systemImage: "bolt.horizontal.circle")
+                Label("AOJIT Optimization", minisSymbol: "bolt.horizontal.circle")
             }
             if model.enabled {
                 ForEach(AOJITImage.catalog) { image in

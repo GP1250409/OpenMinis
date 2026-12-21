@@ -47,7 +47,7 @@ struct MCPJSONImportSheet: View {
                             .font(.subheadline.weight(.semibold))
                         ForEach(parsed) { server in
                             HStack(spacing: 8) {
-                                Image(systemName: server.isSTDIO ? "terminal" : "globe")
+                                Image(minisSymbol: server.isSTDIO ? "terminal" : "globe")
                                     .foregroundStyle(.secondary)
                                 Text(server.id)
                                 Spacer()

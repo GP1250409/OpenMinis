@@ -124,7 +124,7 @@ struct ConfigAuditView: View {
                     Text(displayJSON(entry.oldValueJSON))
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
-                    Image(systemName: "arrow.right")
+                    Image(minisSymbol: "arrow.right")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                     Text(displayJSON(entry.newValueJSON))
@@ -141,7 +141,7 @@ struct ConfigAuditView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
                 } icon: {
-                    Image(systemName: "text.quote")
+                    Image(minisSymbol: "text.quote")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -152,7 +152,7 @@ struct ConfigAuditView: View {
                     revert(entry)
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: "arrow.uturn.backward")
+                        Image(minisSymbol: "arrow.uturn.backward")
                         Text("Revert")
                     }
                     .font(.caption)
@@ -162,7 +162,7 @@ struct ConfigAuditView: View {
                 .disabled(revertingId == entry.id)
                 .padding(.top, 2)
             } else if entry.status == .reverted {
-                Label("Reverted", systemImage: "arrow.uturn.backward.circle.fill")
+                Label("Reverted", minisSymbol: "arrow.uturn.backward.circle.fill")
                     .font(.caption2)
                     .foregroundStyle(.purple)
                     .padding(.top, 2)

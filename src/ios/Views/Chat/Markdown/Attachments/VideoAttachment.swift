@@ -264,7 +264,7 @@ final class VideoAttachment: NSTextAttachment {
 
         // Play icon
         let iconConfig = UIImage.SymbolConfiguration(pointSize: 44, weight: .regular)
-        let playIcon = UIImageView(image: UIImage(systemName: "play.circle.fill", withConfiguration: iconConfig))
+        let playIcon = UIImageView(image: UIImage.minisSymbol("play.circle.fill", withConfiguration: iconConfig))
         playIcon.tintColor = .white.withAlphaComponent(0.9)
         playIcon.sizeToFit()
         playIcon.center = CGPoint(x: maxWidth / 2, y: h / 2)
@@ -273,7 +273,7 @@ final class VideoAttachment: NSTextAttachment {
         // Filename label with film icon
         let filename = source.components(separatedBy: "/").last ?? source
         let filmIconCfg = UIImage.SymbolConfiguration(pointSize: 10, weight: .regular)
-        let filmIcon = UIImageView(image: UIImage(systemName: "film", withConfiguration: filmIconCfg))
+        let filmIcon = UIImageView(image: UIImage.minisSymbol("film", withConfiguration: filmIconCfg))
         filmIcon.tintColor = .secondaryLabel
         filmIcon.frame = CGRect(x: 0, y: h + 6, width: 14, height: 12)
         container.addSubview(filmIcon)
@@ -308,7 +308,7 @@ final class VideoAttachment: NSTextAttachment {
         container.addSubview(bg)
 
         let iconConfig = UIImage.SymbolConfiguration(pointSize: 44, weight: .regular)
-        let icon = UIImageView(image: UIImage(systemName: "play.circle.fill", withConfiguration: iconConfig))
+        let icon = UIImageView(image: UIImage.minisSymbol("play.circle.fill", withConfiguration: iconConfig))
         icon.tintColor = .tertiaryLabel
         icon.sizeToFit()
         icon.center = CGPoint(x: bg.bounds.midX, y: bg.bounds.midY - 12)

@@ -53,7 +53,7 @@ struct DeleteConfirmSheet: View {
                                         .foregroundStyle(.primary)
                                     ForEach(info.fileNames, id: \.self) { name in
                                         HStack(spacing: 6) {
-                                            Image(systemName: "doc")
+                                            Image(minisSymbol: "doc")
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
                                             Text(name)

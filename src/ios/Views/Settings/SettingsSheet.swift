@@ -130,7 +130,7 @@ struct SettingsSheet: View {
                                 Button {
                                     Haptics.impact(.light); dismiss()
                                 } label: {
-                                    Image(systemName: "chevron.left")
+                                    Image(minisSymbol: "chevron.left")
                                         .font(.system(size: 16, weight: .semibold))
                                         .modifier(LiquidGlassNavBarIconChrome())
                                 }

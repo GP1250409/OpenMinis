@@ -23,7 +23,7 @@ import SwiftUI
 struct PulseRotateIcon: View {
     @State private var rotation: Double = 0
     var body: some View {
-        Image(systemName: "arrow.triangle.2.circlepath")
+        Image(minisSymbol: "arrow.triangle.2.circlepath")
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.primary)
             .rotationEffect(.degrees(rotation))
@@ -67,7 +67,7 @@ struct ForceSyncToastBanner: View {
     let text: String
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "icloud.and.arrow.up")
+            Image(minisSymbol: "icloud.and.arrow.up")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
             Text(text)

@@ -62,7 +62,7 @@ extension ContentView {
             }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: selectedIds.contains(session.id) ? "checkmark.circle.fill" : "circle")
+                Image(minisSymbol: selectedIds.contains(session.id) ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 22))
                     .foregroundStyle(selectedIds.contains(session.id)
                         ? Color(NagramOpticsThemeBridge.controlTintColor())
@@ -97,7 +97,7 @@ extension ContentView {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: allSelected ? "checkmark.circle.fill" : "circle")
+                    Image(minisSymbol: allSelected ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 18))
                         .foregroundStyle(allSelected
                             ? Color(NagramOpticsThemeBridge.controlTintColor())
@@ -299,7 +299,7 @@ extension ContentView {
                             ZStack {
                                 FolderCardRing()
                                     .frame(width: 14, height: 14)
-                                Image(systemName: UserAskPendingIndex.glyph)
+                                Image(minisSymbol: UserAskPendingIndex.glyph)
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundStyle(.white)
                                     .frame(width: 12, height: 12)
@@ -311,7 +311,7 @@ extension ContentView {
                             ZStack {
                                 FolderCardRing()
                                     .frame(width: 14, height: 14)
-                                Image(systemName: "exclamationmark.circle.fill")
+                                Image(minisSymbol: "exclamationmark.circle.fill")
                                     .font(.system(size: 12))
                                     .foregroundStyle(.orange)
                             }
@@ -383,11 +383,11 @@ extension ContentView {
                     }
                     HStack(spacing: 4) {
                         if group.isFolderPinned {
-                            Image(systemName: "pin.fill")
+                            Image(minisSymbol: "pin.fill")
                                 .font(.system(size: 10))
                                 .foregroundStyle(Color(NagramOpticsThemeBridge.tertiaryTextColor()))
                         }
-                        Image(systemName: "chevron.down")
+                        Image(minisSymbol: "chevron.down")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Color(NagramOpticsThemeBridge.tertiaryTextColor()))
                             .rotationEffect(.degrees(group.isCollapsed ? -90 : 0))
@@ -607,31 +607,31 @@ extension ContentView {
                 }
             } label: {
                 Label(LocalizedStringKey(folder.isPinned ? "Unpin" : "Pin"),
-                      systemImage: folder.isPinned ? "pin.slash" : "pin")
+                      minisSymbol: folder.isPinned ? "pin.slash" : "pin")
             }
             Button {
                 renameFolderText = folder.name
                 renameFolderDesc = folder.desc ?? ""
                 folderToRename = folder
             } label: {
-                Label("Edit Group", systemImage: "square.and.pencil")
+                Label("Edit Group", minisSymbol: "square.and.pencil")
             }
             Button {
                 newChatInFolder(fid)
             } label: {
-                Label("New Chat in Group", systemImage: "plus.bubble")
+                Label("New Chat in Group", minisSymbol: "plus.bubble")
             }
             Divider()
             Button {
                 folderToDissolve = folder
             } label: {
-                Label("Dissolve Group", systemImage: "folder.badge.minus")
+                Label("Dissolve Group", minisSymbol: "folder.badge.minus")
             }
             Divider()
             Button(role: .destructive) {
                 requestDeleteFolderWithSessions(folder)
             } label: {
-                Label("Delete Group & \(group.totalCount) Sessions", systemImage: "trash")
+                Label("Delete Group & \(group.totalCount) Sessions", minisSymbol: "trash")
             }
         }
     }

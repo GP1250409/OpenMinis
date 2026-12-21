@@ -92,7 +92,7 @@ struct FileBrowserView: View {
             } else if viewModel.items.isEmpty {
                 Spacer()
                 VStack(spacing: 12) {
-                    Image(systemName: "folder")
+                    Image(minisSymbol: "folder")
                         .font(.system(size: 48))
                         .foregroundColor(.secondary)
                     Text("Empty folder")
@@ -151,7 +151,7 @@ struct FileBrowserView: View {
         // [T-ios-copy-abs-path-copied-toast] Self-dismissing "Copied" capsule.
         .overlay(alignment: .bottom) {
             if copiedToast {
-                Label(AppLocalized("Copied"), systemImage: "checkmark.circle.fill")
+                Label(AppLocalized("Copied"), minisSymbol: "checkmark.circle.fill")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
@@ -349,7 +349,7 @@ struct FileBrowserView: View {
                 Button {
                     viewModel.goBack()
                 } label: {
-                    Label("Go to Parent Folder", systemImage: "arrow.up.doc")
+                    Label("Go to Parent Folder", minisSymbol: "arrow.up.doc")
                 }
                 Divider()
             }
@@ -357,7 +357,7 @@ struct FileBrowserView: View {
                 Button {
                     showImportPicker = true
                 } label: {
-                    Label("Import File", systemImage: "plus")
+                    Label("Import File", minisSymbol: "plus")
                 }
                 Divider()
             }
@@ -373,16 +373,16 @@ struct FileBrowserView: View {
             } label: {
                 Label(
                     sortAscending ? "Ascending" : "Descending",
-                    systemImage: sortAscending ? "arrow.up" : "arrow.down"
+                    minisSymbol: sortAscending ? "arrow.up" : "arrow.down"
                 )
             }
             Toggle(isOn: $foldersFirst) {
-                Label("Folders First", systemImage: "folder")
+                Label("Folders First", minisSymbol: "folder")
             }
             Toggle(isOn: $showHidden) {
                 Label(
                     showHidden ? "Hide Hidden Files" : "Show Hidden Files",
-                    systemImage: showHidden ? "eye.slash" : "eye"
+                    minisSymbol: showHidden ? "eye.slash" : "eye"
                 )
             }
         } label: {
@@ -391,11 +391,11 @@ struct FileBrowserView: View {
                 return liquidGlassEnabled
             }()
             if usesLegacyGlass {
-                Image(systemName: "ellipsis")
+                Image(minisSymbol: "ellipsis")
                     .font(.system(size: 16, weight: .semibold))
                     .modifier(LiquidGlassNavBarIconChrome())
             } else {
-                Image(systemName: "ellipsis.circle")
+                Image(minisSymbol: "ellipsis.circle")
             }
         }
     }
@@ -566,7 +566,7 @@ private struct MarkdownFilePreview: View {
                     Button {
                         renderMode = (renderMode == .rendered) ? .source : .rendered
                     } label: {
-                        Image(systemName: renderMode == .rendered
+                        Image(minisSymbol: renderMode == .rendered
                               ? "chevron.left.forwardslash.chevron.right"
                               : "doc.richtext")
                             .font(.system(size: 15, weight: .medium))
@@ -680,7 +680,7 @@ private struct FileLoadErrorView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle")
+            Image(minisSymbol: "exclamationmark.triangle")
                 .font(.system(size: 48))
                 .foregroundStyle(.secondary)
             Text("Could not read file")
@@ -760,7 +760,7 @@ private struct FileInfoView: View {
         List {
             Section {
                 VStack(spacing: 12) {
-                    Image(systemName: item.iconName)
+                    Image(minisSymbol: item.iconName)
                         .font(.system(size: 48))
                         .foregroundStyle(.secondary)
                     Text("Preview not available")
@@ -816,7 +816,7 @@ private struct FileBrowserRow: View {
                     Button(role: .destructive) {
                         itemToDelete = item
                     } label: {
-                        Label("Delete", systemImage: "trash")
+                        Label("Delete", minisSymbol: "trash")
                     }
                 }
             }
@@ -861,21 +861,21 @@ private struct FileBrowserRow: View {
     @ViewBuilder
     private var actions: some View {
         Button(action: copyAbsolutePath) {
-            Label(AppLocalized("Copy Absolute Path"), systemImage: "document.on.clipboard")
+            Label(AppLocalized("Copy Absolute Path"), minisSymbol: "document.on.clipboard")
         }
         // [T-netmount-p2] A network disk is read-only, and its files
         // have no local URL to copy, move, export or open as a WebApp.
         if !item.isRemote {
             Button { onCopy() } label: {
-                Label("Copy to…", systemImage: "doc.on.doc")
+                Label("Copy to…", minisSymbol: "doc.on.doc")
             }
             Button { onMove() } label: {
-                Label("Move to…", systemImage: "folder")
+                Label("Move to…", minisSymbol: "folder")
             }
             Divider()
             if !item.isDirectory {
                 Button { onExport() } label: {
-                    Label("Export", systemImage: "square.and.arrow.up")
+                    Label("Export", minisSymbol: "square.and.arrow.up")
                 }
                 if isHTML {
                     // WebApp entry point — file browser surfaces both
@@ -884,14 +884,14 @@ private struct FileBrowserRow: View {
                     Button {
                         showAddWebApp = true
                     } label: {
-                        Label("Add to Home Screen", systemImage: "rectangle.stack.badge.plus")
+                        Label("Add to Home Screen", minisSymbol: "rectangle.stack.badge.plus")
                     }
                 }
             }
             Button(role: .destructive) {
                 itemToDelete = item
             } label: {
-                Label("Delete", systemImage: "trash")
+                Label("Delete", minisSymbol: "trash")
             }
         }
     }
@@ -946,7 +946,7 @@ struct FileItemRow<Actions: View>: View {
             Spacer(minLength: 8)
 
             if item.isDirectory {
-                Image(systemName: "chevron.right")
+                Image(minisSymbol: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
             } else {
@@ -982,7 +982,7 @@ struct FileItemRow<Actions: View>: View {
 
     private var icon: some View {
         let kind = item.iconKind
-        return Image(systemName: kind.symbol)
+        return Image(minisSymbol: kind.symbol)
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(kind.tint)
             .frame(width: Self.iconSize, height: Self.iconSize)
@@ -992,7 +992,7 @@ struct FileItemRow<Actions: View>: View {
             )
             .overlay(alignment: .bottomTrailing) {
                 if item.isSymlink {
-                    Image(systemName: "arrow.turn.right.down")
+                    Image(minisSymbol: "arrow.turn.right.down")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 15, height: 15)
@@ -1005,7 +1005,7 @@ struct FileItemRow<Actions: View>: View {
 
     /// A round, lightly filled button face; the hit area stays 44x44.
     private func roundButtonLabel(_ systemName: String) -> some View {
-        Image(systemName: systemName)
+        Image(minisSymbol: systemName)
             .font(.subheadline.weight(.medium))
             // Color.secondary, not the hierarchical `.secondary`: inside a
             // borderless button the latter resolves against the button's
@@ -1857,7 +1857,7 @@ private struct DirectoryPickerView: View {
             if items.isEmpty {
                 Spacer()
                 VStack(spacing: 12) {
-                    Image(systemName: "folder")
+                    Image(minisSymbol: "folder")
                         .font(.system(size: 48))
                         .foregroundColor(.secondary)
                     Text("Empty folder")
@@ -1868,14 +1868,14 @@ private struct DirectoryPickerView: View {
                 List {
                     ForEach(items) { item in
                         HStack(spacing: 12) {
-                            Image(systemName: "folder.fill")
+                            Image(minisSymbol: "folder.fill")
                                 .font(.title2)
                                 .foregroundColor(.blue)
                             Text(item.name)
                                 .font(.body)
                                 .lineLimit(1)
                             Spacer()
-                            Image(systemName: "chevron.right")
+                            Image(minisSymbol: "chevron.right")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -2093,7 +2093,7 @@ struct PathBreadcrumbBar: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
                     Button(action: onUp) {
-                        Label(AppLocalized("Up"), systemImage: "arrow.up")
+                        Label(AppLocalized("Up"), minisSymbol: "arrow.up")
                             .labelStyle(.titleAndIcon)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(canGoUp ? Color.accentColor : Color.secondary)
@@ -2118,7 +2118,7 @@ struct PathBreadcrumbBar: View {
                             foldedCapsule(indices)
                         }
                         if slot != slots.last {
-                            Image(systemName: "chevron.right")
+                            Image(minisSymbol: "chevron.right")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
                                 .accessibilityHidden(true)
@@ -2174,7 +2174,7 @@ struct PathBreadcrumbBar: View {
         } content: {
             ForEach(indices, id: \.self) { index in
                 Button { onTap(index) } label: {
-                    Label(components[index], systemImage: "folder")
+                    Label(components[index], minisSymbol: "folder")
                 }
             }
         } label: {
@@ -2185,7 +2185,7 @@ struct PathBreadcrumbBar: View {
                 .font(.subheadline)
                 .hidden()
                 .overlay {
-                    Image(systemName: "ellipsis")
+                    Image(minisSymbol: "ellipsis")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                 }

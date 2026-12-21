@@ -78,10 +78,10 @@ struct MemoryManagementView: View {
                         }
                     } label: {
                         Label(AppLocalized("Force iCloud Sync"),
-                              systemImage: "arrow.triangle.2.circlepath.icloud")
+                              minisSymbol: "arrow.triangle.2.circlepath.icloud")
                     }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Image(minisSymbol: "ellipsis")
                         .font(.system(size: 15, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome())
                 }

@@ -418,7 +418,7 @@ struct ChatMessageRow: View {
                         .scaleEffect(0.6)
                         .frame(width: 12, height: 12)
                 } else {
-                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    Image(minisSymbol: "arrow.down.right.and.arrow.up.left")
                         .font(.system(size: 10))
                 }
                 SearchHighlightText(message.content, key: searchKey())
@@ -432,7 +432,7 @@ struct ChatMessageRow: View {
                             showCompactSummary = true
                         }
                     } label: {
-                        Image(systemName: "info.circle")
+                        Image(minisSymbol: "info.circle")
                             .font(.system(size: 12))
                     }
                     .buttonStyle(.plain)
@@ -463,7 +463,7 @@ struct ChatMessageRow: View {
                         .scaleEffect(0.6)
                         .frame(width: 12, height: 12)
                 } else if let icon {
-                    Image(systemName: icon)
+                    Image(minisSymbol: icon)
                         .font(.system(size: 10))
                 }
                 SearchHighlightText(message.content, key: searchKey())
@@ -532,7 +532,7 @@ struct ChatMessageRow: View {
                                     Button {
                                         onWithdraw()
                                     } label: {
-                                        Image(systemName: "xmark.circle.fill")
+                                        Image(minisSymbol: "xmark.circle.fill")
                                             .font(.system(size: 22))
                                             .foregroundStyle(ChatColors.danger)
                                     }
@@ -618,7 +618,7 @@ struct ChatMessageRow: View {
         VStack(alignment: .leading, spacing: 8) {
             // Assistant label
             HStack(spacing: 6) {
-                Image(systemName: "sparkles")
+                Image(minisSymbol: "sparkles")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(
                         LinearGradient(
@@ -755,18 +755,18 @@ struct ChatMessageRow: View {
                         Button {
                             UIPasteboard.general.string = fullReplyText
                         } label: {
-                            Label("Copy All", systemImage: "doc.on.doc")
+                            Label("Copy All", minisSymbol: "doc.on.doc")
                         }
                         Button {
                             UIPasteboard.general.string = fullReplyText
                         } label: {
-                            Label(AppLocalized("Copy as Markdown"), systemImage: "text.quote")
+                            Label(AppLocalized("Copy as Markdown"), minisSymbol: "text.quote")
                         }
                         if let onReadAloud {
                             Button {
                                 onReadAloud()
                             } label: {
-                                Label(AppLocalized("Read from Start"), systemImage: "play.circle")
+                                Label(AppLocalized("Read from Start"), minisSymbol: "play.circle")
                             }
                             // Greyed out while streaming so it can't clash with the
                             // live streaming TTS of the same reply.
@@ -776,7 +776,7 @@ struct ChatMessageRow: View {
                             Button {
                                 onShareMessages()
                             } label: {
-                                Label(AppLocalized("Share Chat…"), systemImage: "square.and.arrow.up")
+                                Label(AppLocalized("Share Chat…"), minisSymbol: "square.and.arrow.up")
                             }
                         }
                         // [T-in-chat-search]
@@ -784,7 +784,7 @@ struct ChatMessageRow: View {
                             Button {
                                 open(nil)
                             } label: {
-                                Label(AppLocalized("Search in Chat"), systemImage: "magnifyingglass")
+                                Label(AppLocalized("Search in Chat"), minisSymbol: "magnifyingglass")
                             }
                         }
                         if let onCompact {
@@ -792,7 +792,7 @@ struct ChatMessageRow: View {
                             Button(role: .destructive) {
                                 onCompact()
                             } label: {
-                                Label("Compact Above", systemImage: "arrow.down.right.and.arrow.up.left")
+                                Label("Compact Above", minisSymbol: "arrow.down.right.and.arrow.up.left")
                             }
                         }
                     }
@@ -819,7 +819,7 @@ struct ChatMessageRow: View {
     @ViewBuilder
     private func usageCapsule(_ usage: TokenUsage) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "speedometer")
+            Image(minisSymbol: "speedometer")
                 .font(.system(size: 9))
             Text(usageSummary(usage))
                 .font(.system(size: 10, design: .monospaced))
@@ -877,7 +877,7 @@ struct ChatMessageRow: View {
     private func inlineError(_ error: String) -> some View {
         HStack(alignment: .center, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(minisSymbol: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(ChatColors.danger)
                 // [T-error-detail-visible issue #368] Was lineLimit(2), which
@@ -922,7 +922,7 @@ struct ChatMessageRow: View {
             } else if let onRetry {
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
+                        Image(minisSymbol: "arrow.clockwise")
                             .font(.caption.weight(.semibold))
                         Text("Retry")
                             .font(.caption.weight(.semibold))
@@ -944,7 +944,7 @@ struct ChatMessageRow: View {
     private var resumeBanner: some View {
         HStack(alignment: .center, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "pause.circle.fill")
+                Image(minisSymbol: "pause.circle.fill")
                     .font(.caption)
                     .foregroundStyle(ChatColors.warning)
                 Text("Interrupted — tap Resume to continue")
@@ -957,7 +957,7 @@ struct ChatMessageRow: View {
             if let onResume {
                 Button(action: onResume) {
                     HStack(spacing: 4) {
-                        Image(systemName: "play.fill")
+                        Image(minisSymbol: "play.fill")
                             .font(.caption.weight(.semibold))
                         Text("Resume")
                             .font(.caption.weight(.semibold))
@@ -1098,28 +1098,28 @@ private struct UserMessageContextMenuModifier: ViewModifier {
                     Button {
                         UIPasteboard.general.string = messageContent
                     } label: {
-                        Label("Copy", systemImage: "doc.on.doc")
+                        Label("Copy", minisSymbol: "doc.on.doc")
                     }
                     if let onEdit {
                         Button(action: onEdit) {
-                            Label("Edit", systemImage: "square.and.pencil")
+                            Label("Edit", minisSymbol: "square.and.pencil")
                         }
                     }
                     if let onRetry {
                         Button(action: onRetry) {
-                            Label("Retry", systemImage: "arrow.counterclockwise")
+                            Label("Retry", minisSymbol: "arrow.counterclockwise")
                         }
                     }
                     if let onShareMessages {
                         Divider()
                         Button(action: onShareMessages) {
-                            Label(AppLocalized("Share Chat…"), systemImage: "square.and.arrow.up")
+                            Label(AppLocalized("Share Chat…"), minisSymbol: "square.and.arrow.up")
                         }
                     }
                     if let onSearchInChat {
                         if onShareMessages == nil { Divider() }
                         Button(action: onSearchInChat) {
-                            Label(AppLocalized("Search in Chat"), systemImage: "magnifyingglass")
+                            Label(AppLocalized("Search in Chat"), minisSymbol: "magnifyingglass")
                         }
                     }
                     if onDeleteFrom != nil || onCompact != nil {
@@ -1127,12 +1127,12 @@ private struct UserMessageContextMenuModifier: ViewModifier {
                     }
                     if let onDeleteFrom {
                         Button(role: .destructive, action: onDeleteFrom) {
-                            Label("Delete From Here", systemImage: "trash")
+                            Label("Delete From Here", minisSymbol: "trash")
                         }
                     }
                     if let onCompact {
                         Button(role: .destructive, action: onCompact) {
-                            Label("Compact Above", systemImage: "arrow.down.right.and.arrow.up.left")
+                            Label("Compact Above", minisSymbol: "arrow.down.right.and.arrow.up.left")
                         }
                     }
                 } preview: {
@@ -1163,7 +1163,7 @@ private struct CopyErrorContextMenuModifier: ViewModifier {
                 Button {
                     UIPasteboard.general.string = errorText
                 } label: {
-                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
+                    Label(AppLocalized("Copy Error"), minisSymbol: "doc.on.doc")
                 }
             }
         }

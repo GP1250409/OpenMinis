@@ -54,7 +54,7 @@ struct EnvironmentVariablesView: View {
             } else if store.entries.isEmpty {
                 Section {
                     VStack(spacing: 8) {
-                        Image(systemName: "terminal")
+                        Image(minisSymbol: "terminal")
                             .font(.largeTitle)
                             .foregroundStyle(.secondary)
                         Text("No Environment Variables")
@@ -103,12 +103,12 @@ struct EnvironmentVariablesView: View {
                     Button {
                         startImport(text: Pasteboard.string ?? "", fileName: nil)
                     } label: {
-                        Label(AppLocalized("Paste", comment: "Env var import source"), systemImage: "doc.on.clipboard")
+                        Label(AppLocalized("Paste", comment: "Env var import source"), minisSymbol: "doc.on.clipboard")
                     }
                     Button {
                         showingImportFile = true
                     } label: {
-                        Label(AppLocalized("Choose File…", comment: "Env var import source"), systemImage: "doc")
+                        Label(AppLocalized("Choose File…", comment: "Env var import source"), minisSymbol: "doc")
                     }
                 } header: {
                     Text(AppLocalized("Import", comment: "Env var import menu"))
@@ -117,11 +117,11 @@ struct EnvironmentVariablesView: View {
                 Button {
                     showingExport = true
                 } label: {
-                    Label(AppLocalized("Export", comment: "Env var export button"), systemImage: "square.and.arrow.up")
+                    Label(AppLocalized("Export", comment: "Env var export button"), minisSymbol: "square.and.arrow.up")
                 }
                 .disabled(store.waitingForProtectedData || store.entries.isEmpty)
             } label: {
-                Label(AppLocalized("More"), systemImage: "ellipsis")
+                Label(AppLocalized("More"), minisSymbol: "ellipsis")
                     .labelStyle(.iconOnly)
                     .font(.system(size: 16, weight: .medium))
                     .modifier(LiquidGlassNavBarIconChrome())
@@ -130,7 +130,7 @@ struct EnvironmentVariablesView: View {
             Button {
                 showingAddSheet = true
             } label: {
-                Label(AppLocalized("Add Variable"), systemImage: "plus")
+                Label(AppLocalized("Add Variable"), minisSymbol: "plus")
                     .labelStyle(.iconOnly)
                     .font(.system(size: 16, weight: .medium))
                     .modifier(LiquidGlassNavBarIconChrome())
@@ -303,7 +303,7 @@ struct EnvironmentVariablesView: View {
                         revealedKeys.insert(entry.id)
                     }
                 } label: {
-                    Image(systemName: isRevealed ? "eye.slash" : "eye")
+                    Image(minisSymbol: isRevealed ? "eye.slash" : "eye")
                         .font(.system(size: 14))
                         .foregroundStyle(.secondary)
                 }
@@ -316,7 +316,7 @@ struct EnvironmentVariablesView: View {
                         withAnimation { if copiedId == entry.id { copiedId = nil } }
                     }
                 } label: {
-                    Image(systemName: copiedId == entry.id ? "checkmark" : "doc.on.clipboard")
+                    Image(minisSymbol: copiedId == entry.id ? "checkmark" : "doc.on.clipboard")
                         .font(.system(size: 13))
                         .foregroundStyle(copiedId == entry.id ? .green : .secondary)
                 }
@@ -336,13 +336,13 @@ struct EnvironmentVariablesView: View {
             Button(role: .destructive) {
                 store.delete(id: entry.id)
             } label: {
-                Label(AppLocalized("Delete"), systemImage: "trash")
+                Label(AppLocalized("Delete"), minisSymbol: "trash")
             }
             Button {
                 store.setEnabled(id: entry.id, !isEnabled)
             } label: {
                 Label(isEnabled ? AppLocalized("Disable") : AppLocalized("Enable"),
-                      systemImage: isEnabled ? "pause.circle" : "play.circle")
+                      minisSymbol: isEnabled ? "pause.circle" : "play.circle")
             }
             .tint(isEnabled ? .gray : .green)
         }
@@ -452,7 +452,7 @@ private struct EnvVarFormSheet: View {
                                     DispatchQueue.main.async { focusedField = .value }
                                 }
                             } label: {
-                                Image(systemName: valueHidden ? "eye" : "eye.slash")
+                                Image(minisSymbol: valueHidden ? "eye" : "eye.slash")
                                     .font(.system(size: 14))
                                     .foregroundStyle(.secondary)
                             }
@@ -728,12 +728,12 @@ private struct EnvVarExportSheet: View {
                     Button {
                         request(.file)
                     } label: {
-                        Label(AppLocalized("Save to File…", comment: "Env var export destination"), systemImage: "square.and.arrow.down.on.square")
+                        Label(AppLocalized("Save to File…", comment: "Env var export destination"), minisSymbol: "square.and.arrow.down.on.square")
                     }
                     Button {
                         request(.clipboard)
                     } label: {
-                        Label(AppLocalized("Copy to Clipboard", comment: "Env var export destination"), systemImage: "doc.on.doc")
+                        Label(AppLocalized("Copy to Clipboard", comment: "Env var export destination"), minisSymbol: "doc.on.doc")
                     }
                 } footer: {
                     Text(AppLocalized("The clipboard copy stays on this device and is cleared after 2 minutes.", comment: "Env var export clipboard note"))

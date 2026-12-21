@@ -116,7 +116,7 @@ struct ISHTerminalView: View {
         // safe area, so a bottom toast would sit under the keyboard.
         .overlay(alignment: .top) {
             if copiedToast {
-                Label(AppLocalized("Copied"), systemImage: "checkmark.circle.fill")
+                Label(AppLocalized("Copied"), minisSymbol: "checkmark.circle.fill")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
@@ -137,7 +137,7 @@ struct ISHTerminalView: View {
             if showCloseButton {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome(foregroundTint: .white))
                             .environment(\.colorScheme, .dark)
@@ -148,7 +148,7 @@ struct ISHTerminalView: View {
                 Button {
                     viewModel.clearScreen()
                 } label: {
-                    Image(systemName: "paintbrush")
+                    Image(minisSymbol: "paintbrush")
                         .font(.system(size: 15, weight: .medium))
                         .modifier(LiquidGlassNavBarIconChrome(foregroundTint: .white))
                         .environment(\.colorScheme, .dark)
@@ -543,7 +543,7 @@ struct QuickCommandButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: icon)
+                Image(minisSymbol: icon)
                     .font(.caption)
                 Text(label)
                     .font(.caption)

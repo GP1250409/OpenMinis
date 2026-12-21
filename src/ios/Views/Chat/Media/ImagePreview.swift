@@ -34,7 +34,7 @@ struct ZoomableImageView: View {
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .contextMenu {
                     Button { UIPasteboard.general.image = image } label: {
-                        Label("Copy Image", systemImage: "doc.on.doc")
+                        Label("Copy Image", minisSymbol: "doc.on.doc")
                     }
                 }
                 .scaleEffect(scale)
@@ -460,7 +460,7 @@ struct ImagePreviewView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.white)
                             .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
@@ -474,7 +474,7 @@ struct ImagePreviewView: View {
                         Button {
                             floatImage()
                         } label: {
-                            Image(systemName: "pip.enter")
+                            Image(minisSymbol: "pip.enter")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(.white)
                                 .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
@@ -492,7 +492,7 @@ struct ImagePreviewView: View {
                             copyDone = false
                         }
                     } label: {
-                        Image(systemName: copyDone ? "checkmark" : "doc.on.doc")
+                        Image(minisSymbol: copyDone ? "checkmark" : "doc.on.doc")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(copyDone ? Color.green : Color.white)
                             .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
@@ -507,16 +507,16 @@ struct ImagePreviewView: View {
                         Group {
                             switch saveStatus {
                             case .idle:
-                                Image(systemName: "square.and.arrow.down")
+                                Image(minisSymbol: "square.and.arrow.down")
                                     .offset(y: -1)
                             case .saving:
                                 ProgressView()
                                     .tint(.white)
                             case .saved:
-                                Image(systemName: "checkmark")
+                                Image(minisSymbol: "checkmark")
                                     .foregroundStyle(ChatColors.success)
                             case .failed:
-                                Image(systemName: "exclamationmark.triangle")
+                                Image(minisSymbol: "exclamationmark.triangle")
                             }
                         }
                         .font(.body.weight(.semibold))
@@ -533,7 +533,7 @@ struct ImagePreviewView: View {
                             PrintHelper.printImage(printable, jobName: AppLocalized("Image"))
                         }
                     } label: {
-                        Image(systemName: "printer")
+                        Image(minisSymbol: "printer")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.white)
                             .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
@@ -547,7 +547,7 @@ struct ImagePreviewView: View {
                             showShareSheet = shareURL != nil
                         }
                     } label: {
-                        Image(systemName: "square.and.arrow.up")
+                        Image(minisSymbol: "square.and.arrow.up")
                             .offset(y: -1)
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.white)
@@ -620,7 +620,7 @@ struct AsyncImagePreviewView: View {
                 Button {
                     dismiss()
                 } label: {
-                    Image(systemName: "xmark")
+                    Image(minisSymbol: "xmark")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.white)
                         .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)

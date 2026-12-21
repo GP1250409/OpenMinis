@@ -2189,7 +2189,7 @@ struct BackgroundInterruptionBanner: View {
 
     private var bannerContent: some View {
         HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(minisSymbol: "exclamationmark.triangle.fill")
                 .foregroundColor(.white)
                 .font(.title3)
 

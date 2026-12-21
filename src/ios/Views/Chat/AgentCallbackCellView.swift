@@ -277,7 +277,7 @@ struct AgentCallbackCellView: View {
         HStack(spacing: 10) {
             ZStack {
                 Circle().fill(accent.opacity(0.15))
-                Image(systemName: icon)
+                Image(minisSymbol: icon)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(accent)
             }
@@ -296,7 +296,7 @@ struct AgentCallbackCellView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Image(systemName: "chevron.right")
+            Image(minisSymbol: "chevron.right")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(ChatColors.tertiaryText)
         }
@@ -387,7 +387,7 @@ private struct AgentCallbackContextMenuModifier: ViewModifier {
                                                        reason: "user cancelled via card",
                                                        silent: false)
                     } label: {
-                        Label(AppLocalized("Cancel scheduled task"), systemImage: "calendar.badge.minus")
+                        Label(AppLocalized("Cancel scheduled task"), minisSymbol: "calendar.badge.minus")
                     }
                 }
                 Button {
@@ -398,7 +398,7 @@ private struct AgentCallbackContextMenuModifier: ViewModifier {
                     Label(callback.kind == .scheduled
                             ? AppLocalized("Copy prompt")
                             : AppLocalized("Copy result"),
-                          systemImage: "doc.on.doc")
+                          minisSymbol: "doc.on.doc")
                 }
             }
         }

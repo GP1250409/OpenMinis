@@ -166,6 +166,7 @@ sources = [
     IOS / 'Agent/MessageList/CollectionViewMessageListV3/Cells/MessageListV3Cells.swift',
     IOS / 'Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedToolGroupV3.swift',
     IOS / 'Views/Chat/AIChatView/Support/ChatColors.swift',
+    IOS / 'Shared/MinisIcons.swift',
     OUT / 'ProductionLivePlaceholderPolicy.swift',
     OUT / 'ProductionToolGroupRow.swift',
     ROOT / 'scripts/toolfold-uikit-tests/ToolGroupToggleEntryStage.swift',

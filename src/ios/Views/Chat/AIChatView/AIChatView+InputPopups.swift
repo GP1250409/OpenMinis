@@ -361,7 +361,7 @@ extension AIChatView {
 
         var body: some View {
             HStack(spacing: 10) {
-                Image(systemName: iconName)
+                Image(minisSymbol: iconName)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(isSelected ? ChatColors.onTint : ChatColors.secondaryText)
                     .frame(width: 20)
@@ -480,11 +480,11 @@ extension AIChatView {
                 HStack(spacing: 10) {
                     Group {
                         if cmd.id == "thinking" {
-                            Image("ThinkingIcon")
+                            Image(minisAsset: "ThinkingIcon")
                                 .resizable()
                                 .frame(width: 16, height: 16)
                         } else {
-                            Image(systemName: cmd.icon)
+                            Image(minisSymbol: cmd.icon)
                                 .font(.system(size: 15, weight: .medium))
                                 .symbolRenderingMode(.hierarchical)
                         }
@@ -526,7 +526,7 @@ extension AIChatView {
                     // [T-ios-voiceover-labels] Status glyph, not a control:
                     // give it the on/off meaning in words instead of letting
                     // VoiceOver read "checkmark circle fill" / "slash circle".
-                    Image(systemName: memoryEnabled ? "checkmark.circle.fill" : "slash.circle")
+                    Image(minisSymbol: memoryEnabled ? "checkmark.circle.fill" : "slash.circle")
                         .font(.system(size: 16))
                         .foregroundStyle(memoryEnabled ? (isSelected ? ChatColors.onTint : ChatColors.success) : (isSelected ? ChatColors.onTint.opacity(0.6) : .secondary))
                         .accessibilityLabel(Text(
@@ -567,7 +567,7 @@ extension AIChatView {
                             .font(.system(size: 11, weight: isHighlighted ? .semibold : .medium))
                             .lineLimit(1)
                         if isClampedHighlight {
-                            Image(systemName: "arrow.up")
+                            Image(minisSymbol: "arrow.up")
                                 .font(.system(size: 8, weight: .bold))
                         }
                     }

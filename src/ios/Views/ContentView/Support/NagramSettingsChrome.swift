@@ -54,7 +54,7 @@ struct NagramSettingsIconBadge: View {
                 style: .continuous
             )
             .fill(color.gradient)
-            Image(systemName: systemName)
+            Image(minisSymbol: systemName)
                 .font(.system(size: symbolSize, weight: .semibold))
                 .foregroundStyle(.white)
         }
@@ -79,7 +79,7 @@ struct NagramSettingsAssetIconBadge: View {
                 style: .continuous
             )
             .fill(color.gradient)
-            Image(assetName)
+            Image(minisAsset: assetName)
                 .resizable()
                 .renderingMode(.template)
                 .scaledToFit()
@@ -1042,7 +1042,7 @@ final class NagramSettingsBackCapsuleButton: UIControl {
         container.backgroundColor = .clear
         container.isUserInteractionEnabled = false
         let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        let img = UIImageView(image: UIImage(systemName: "chevron.left", withConfiguration: cfg))
+        let img = UIImageView(image: UIImage.minisSymbol("chevron.left", withConfiguration: cfg))
         img.tintColor = NagramOpticsThemeBridge.primaryTextColor()
         img.contentMode = .center
         img.isUserInteractionEnabled = false
@@ -1084,7 +1084,7 @@ final class NagramSettingsBackCapsuleButton: UIControl {
         addSubview(glassView)
 
         let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        chevronView.image = UIImage(systemName: "chevron.left", withConfiguration: cfg)
+        chevronView.image = UIImage.minisSymbol("chevron.left", withConfiguration: cfg)
         chevronView.tintColor = NagramOpticsThemeBridge.primaryTextColor()
         chevronView.contentMode = .center
         chevronView.isUserInteractionEnabled = false
@@ -8431,17 +8431,12 @@ final class NagramMainNavPlatterCoordinator {
             let container = UIView(frame: CGRect(origin: .zero, size: size))
             container.backgroundColor = .clear
             container.isUserInteractionEnabled = false
-            if let raw = UIImage(named: "TerminalCircle") {
-                let side: CGFloat = 24.0
-                let scaled = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
-                    raw.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
-                }.withRenderingMode(.alwaysTemplate)
-                let iv = UIImageView(image: scaled)
-                iv.tintColor = NagramOpticsThemeBridge.primaryTextColor()
-                iv.contentMode = .center
-                iv.frame = CGRect(origin: .zero, size: size)
-                container.addSubview(iv)
-            }
+            let icon = MinisIcons.terminalCircleToolbarImage(pointSize: 20)
+            let iv = UIImageView(image: icon)
+            iv.tintColor = NagramOpticsThemeBridge.primaryTextColor()
+            iv.contentMode = .center
+            iv.frame = CGRect(origin: .zero, size: size)
+            container.addSubview(iv)
             return container
         default:
             return makeSymbolContentView(systemName: "circle", pointSize: 15, weight: .medium, size: size)
@@ -8458,7 +8453,7 @@ final class NagramMainNavPlatterCoordinator {
         container.backgroundColor = .clear
         container.isUserInteractionEnabled = false
         let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-        let iv = UIImageView(image: UIImage(systemName: systemName, withConfiguration: cfg))
+        let iv = UIImageView(image: UIImage.minisSymbol(systemName, withConfiguration: cfg))
         iv.tintColor = NagramOpticsThemeBridge.primaryTextColor()
         iv.contentMode = .center
         iv.isUserInteractionEnabled = false

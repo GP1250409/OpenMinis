@@ -681,22 +681,22 @@ struct MessageListTestView: View {
                             }
                         }
                     } label: {
-                        Label("Built-in Sample", systemImage: "doc.text")
+                        Label("Built-in Sample", minisSymbol: "doc.text")
                     }
                     Button {
                         showPasteSheet = true
                     } label: {
-                        Label("Paste Session JSON", systemImage: "doc.on.clipboard")
+                        Label("Paste Session JSON", minisSymbol: "doc.on.clipboard")
                     }
                     Button {
                         if let str = UIPasteboard.general.string {
                             simulator.loadSessionData(str)
                         }
                     } label: {
-                        Label("From Clipboard", systemImage: "arrow.down.doc")
+                        Label("From Clipboard", minisSymbol: "arrow.down.doc")
                     }
                 } label: {
-                    Label("Load", systemImage: "tray.and.arrow.down")
+                    Label("Load", minisSymbol: "tray.and.arrow.down")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(Color.blue.opacity(0.15)).clipShape(Capsule())
@@ -705,7 +705,7 @@ struct MessageListTestView: View {
                 // Playback controls
                 if simulator.state == .playing {
                     Button { simulator.pause() } label: {
-                        Image(systemName: "pause.fill")
+                        Image(minisSymbol: "pause.fill")
                     }
                     .accessibilityIdentifier("pauseButton")
                     .font(.caption.weight(.semibold))
@@ -713,7 +713,7 @@ struct MessageListTestView: View {
                     .background(Color.secondary.opacity(0.12)).clipShape(Capsule())
                 } else {
                     Button { simulator.play() } label: {
-                        Image(systemName: "play.fill")
+                        Image(minisSymbol: "play.fill")
                     }
                     .accessibilityIdentifier("playButton")
                     .font(.caption.weight(.semibold))
@@ -722,7 +722,7 @@ struct MessageListTestView: View {
                 }
 
                 Button { simulator.loadAllInstantly() } label: {
-                    Image(systemName: "forward.end.fill")
+                    Image(minisSymbol: "forward.end.fill")
                 }
                 .accessibilityIdentifier("loadAllButton")
                 .font(.caption.weight(.semibold))
@@ -730,7 +730,7 @@ struct MessageListTestView: View {
                 .background(Color.secondary.opacity(0.12)).clipShape(Capsule())
 
                 Button { simulator.reset() } label: {
-                    Image(systemName: "arrow.counterclockwise")
+                    Image(minisSymbol: "arrow.counterclockwise")
                 }
                 .accessibilityIdentifier("resetButton")
                 .font(.caption.weight(.semibold))
@@ -743,7 +743,7 @@ struct MessageListTestView: View {
                 Button {
                     simulator.vm.forceScrollToBottom.send()
                 } label: {
-                    Image(systemName: "arrow.down.to.line")
+                    Image(minisSymbol: "arrow.down.to.line")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .background(Color.orange.opacity(0.15)).clipShape(Capsule())

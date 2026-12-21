@@ -351,7 +351,7 @@ extension AIChatView {
                                                     instanceId: currentEntry?.providerInstanceId,
                                                     modelId: currentEntry?.baseModel.id)
                                 if isGroupBound {
-                                    Image(systemName: "square.stack.3d.up")
+                                    Image(minisSymbol: "square.stack.3d.up")
                                         .font(.system(size: 8))
                                         .foregroundStyle(ChatColors.tertiaryText)
                                 }
@@ -360,7 +360,7 @@ extension AIChatView {
                                     .foregroundStyle(ChatColors.secondaryText)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
-                                Image(systemName: "chevron.down")
+                                Image(minisSymbol: "chevron.down")
                                     .font(.system(size: 8, weight: .semibold))
                                     .foregroundStyle(ChatColors.tertiaryText)
                             }
@@ -420,7 +420,7 @@ extension AIChatView {
                             // font stands well above the letters beside it and reads
                             // as a stray, oversized mark in this small row.
                             if let symbol = displayedSpeedTier.badgeSymbol {
-                                Image(systemName: symbol)
+                                Image(minisSymbol: symbol)
                                     .resizable()
                                     .scaledToFit()
                                     .frame(height: ceil(UIFont.systemFont(ofSize: 9).capHeight))
@@ -549,7 +549,7 @@ extension AIChatView {
         return HStack(spacing: 4) {
             ModelQuotaStatusDot(isAuthed: isAuthed, instanceId: instanceId, modelId: modelId)
             if let symbol = tier.badgeSymbol {
-                Image(systemName: symbol)
+                Image(minisSymbol: symbol)
                     .resizable()
                     .scaledToFit()
                     .frame(height: ceil(UIFont.systemFont(ofSize: 10).capHeight))
@@ -580,7 +580,7 @@ extension AIChatView {
         let level = vm.currentThinkingLevel
         // Keep the glyph smaller than the model text, and dim it when Off.
         let label = HStack(spacing: compactGlass ? 2.5 : 2) {
-            Image("ThinkingIcon")
+            Image(minisAsset: "ThinkingIcon")
                 .resizable()
                 .frame(width: compactGlass ? 7 : 6, height: compactGlass ? 7 : 6)
                 .opacity(level.isEnabled ? 1.0 : 0.4)

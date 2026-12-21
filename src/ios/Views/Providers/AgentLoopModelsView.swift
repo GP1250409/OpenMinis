@@ -68,7 +68,7 @@ struct AgentLoopModelsSection: View {
                         return [LiquidGlassMenuSection(items: items)]
                     }
                 ) {
-                    Label("Add Models or Groups", systemImage: "plus.circle")
+                    Label("Add Models or Groups", minisSymbol: "plus.circle")
                         .font(.subheadline)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -88,17 +88,17 @@ struct AgentLoopModelsSection: View {
             Button {
                 showAddModels = true
             } label: {
-                Label("Add Models", systemImage: "cpu")
+                Label("Add Models", minisSymbol: "cpu")
             }
             if !availableGroups.isEmpty {
                 Button {
                     showAddGroups = true
                 } label: {
-                    Label("Add Group", systemImage: "square.stack.3d.up")
+                    Label("Add Group", minisSymbol: "square.stack.3d.up")
                 }
             }
         } label: {
-            Label("Add Models or Groups", systemImage: "plus.circle")
+            Label("Add Models or Groups", minisSymbol: "plus.circle")
                 .font(.subheadline)
         }
     }
@@ -107,7 +107,7 @@ struct AgentLoopModelsSection: View {
 
     private func groupRow(_ group: ModelGroup) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "square.stack.3d.up.fill")
+            Image(minisSymbol: "square.stack.3d.up.fill")
                 .font(.caption)
                 .foregroundStyle(Color(NagramOpticsThemeBridge.controlTintColor()))
                 .frame(width: 16)
@@ -266,7 +266,7 @@ struct AddAgentLoopGroupsSheet: View {
                     toggleSelection(group.id)
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: selectedGroupIds.contains(group.id) ? "checkmark.circle.fill" : "circle")
+                        Image(minisSymbol: selectedGroupIds.contains(group.id) ? "checkmark.circle.fill" : "circle")
                             .font(.system(size: 20))
                             .foregroundStyle(selectedGroupIds.contains(group.id) ? Color.accentColor : Color(UIColor.tertiaryLabel))
 

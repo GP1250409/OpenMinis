@@ -12,7 +12,7 @@ struct ICloudBackupView: View {
             Section {
                 if !manager.isICloudAvailable {
                     HStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.icloud")
+                        Image(minisSymbol: "exclamationmark.icloud")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundColor(.white)
                             .frame(width: 30, height: 30)
@@ -23,7 +23,7 @@ struct ICloudBackupView: View {
                     }
                 } else {
                     HStack(spacing: 12) {
-                        Image(systemName: "checkmark.icloud.fill")
+                        Image(minisSymbol: "checkmark.icloud.fill")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundColor(.white)
                             .frame(width: 30, height: 30)
@@ -42,7 +42,7 @@ struct ICloudBackupView: View {
                             performBackup(category: category)
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: category.systemImage)
+                                Image(minisSymbol: category.systemImage)
                                     .font(.system(size: 15, weight: .medium))
                                     .foregroundColor(.white)
                                     .frame(width: 30, height: 30)
@@ -153,7 +153,7 @@ struct ICloudBackupView: View {
 
     private func backupRow(_ entry: ICloudBackupManager.BackupEntry) -> some View {
         HStack {
-            Image(systemName: entry.category.systemImage)
+            Image(minisSymbol: entry.category.systemImage)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundColor(.white)
                 .frame(width: 30, height: 30)
@@ -175,14 +175,14 @@ struct ICloudBackupView: View {
             Button(role: .destructive) {
                 deleteBackup(entry)
             } label: {
-                Label("Delete", systemImage: "trash")
+                Label("Delete", minisSymbol: "trash")
             }
         }
         .swipeActions(edge: .leading) {
             Button {
                 showRestoreConfirm = entry
             } label: {
-                Label("Restore", systemImage: "arrow.counterclockwise")
+                Label("Restore", minisSymbol: "arrow.counterclockwise")
             }
             .tint(Color(NagramOpticsThemeBridge.controlTintColor()))
         }
@@ -190,14 +190,14 @@ struct ICloudBackupView: View {
             Button {
                 showRestoreConfirm = entry
             } label: {
-                Label("Restore", systemImage: "arrow.counterclockwise")
+                Label("Restore", minisSymbol: "arrow.counterclockwise")
             }
             .disabled(manager.isRestoring || manager.isBackingUp)
 
             Button(role: .destructive) {
                 deleteBackup(entry)
             } label: {
-                Label("Delete", systemImage: "trash")
+                Label("Delete", minisSymbol: "trash")
             }
         }
     }

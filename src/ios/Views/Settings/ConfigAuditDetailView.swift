@@ -49,7 +49,7 @@ struct ConfigAuditDetailView: View {
                         .textSelection(.enabled)
                 } else {
                     Label("This record predates readable descriptions, so only the raw change is shown.",
-                          systemImage: "clock.arrow.circlepath")
+                          minisSymbol: "clock.arrow.circlepath")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -66,13 +66,13 @@ struct ConfigAuditDetailView: View {
                     Button(role: .destructive) {
                         confirmRevert = true
                     } label: {
-                        Label("Revert This Change", systemImage: "arrow.uturn.backward")
+                        Label("Revert This Change", minisSymbol: "arrow.uturn.backward")
                     }
                     .disabled(reverting)
                 }
             } else if status == .reverted {
                 Section {
-                    Label("Reverted", systemImage: "arrow.uturn.backward.circle.fill")
+                    Label("Reverted", minisSymbol: "arrow.uturn.backward.circle.fill")
                         .foregroundStyle(.purple)
                 }
             }

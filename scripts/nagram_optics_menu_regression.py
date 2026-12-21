@@ -459,7 +459,7 @@ def check_wiring_contracts():
          and 'reloadAsync()' in skill_store
          and '.task { await store.reloadAsync() }' in skills_mgmt
          and '.task { await store.reloadAsync() }' in session_skills
-         and 'Image(systemName: "xmark")' in chat_search_bar
+         and 'Image(minisSymbol: "xmark")' in chat_search_bar
          and 'usesLegacyGlassChrome' in chat_search_bar
          and 'solidTopAlphaOverride' in settings_chrome
          and '.navigationBarTitleDisplayMode(.inline)' in skills_mgmt,

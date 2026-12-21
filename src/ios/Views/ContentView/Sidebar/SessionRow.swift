@@ -166,7 +166,7 @@ struct FolderComposedIcon: View {
                     let side = cell.side * scale
                     ZStack {
                         Circle().fill(glyph.color.opacity(0.22))
-                        Image(systemName: glyph.systemName)
+                        Image(minisSymbol: glyph.systemName)
                             .font(.system(size: side * 0.5, weight: .semibold))
                             .foregroundStyle(glyph.color)
                     }
@@ -839,17 +839,17 @@ struct SessionRow: View, Equatable {
                     // [FIX-261026-07] The title and tag give way first.
                     .fixedSize()
                 if isVisuallyLocked {
-                    Image(systemName: "lock.fill")
+                    Image(minisSymbol: "lock.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(appTheme.textTertiary)
                 } else if session.isPinned {
-                    Image(systemName: "pin.fill")
+                    Image(minisSymbol: "pin.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(appTheme.textTertiary)
                 } else if session.isAutoFiled {
                     // [FEAT-261104-01] Put in its group by auto-grouping; the
                     // row menu says so and offers Remove from Group.
-                    Image(systemName: "bolt.fill")
+                    Image(minisSymbol: "bolt.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(appTheme.textTertiary)
                         .accessibilityLabel(Text("Added by Auto-Grouping"))
@@ -879,7 +879,7 @@ struct SessionRow: View, Equatable {
     }
 
     private func badgeCircle(icon: String, color: Color, iconSize: CGFloat = 9, size: CGFloat = 16) -> some View {
-        Image(systemName: icon)
+        Image(minisSymbol: icon)
             .font(.system(size: iconSize, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
@@ -965,7 +965,7 @@ struct SessionRow: View, Equatable {
     private var providerIcon: some View {
         let icon = categoryIcon
         let size: CGFloat = ((icon.systemName == "bubble.left.fill" || icon.systemName == "terminal.fill") ? 18 : 20) * min(1.0, fontSettings.scaledApp(1.0))
-        Image(systemName: icon.systemName)
+        Image(minisSymbol: icon.systemName)
             .font(.system(size: size))
             .foregroundStyle(icon.color)
     }
@@ -1095,7 +1095,7 @@ struct RemoteSessionRow: View {
                 .background(iconColor.opacity(0.18))
                 .clipShape(Circle())
                 .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "icloud.fill")
+                    Image(minisSymbol: "icloud.fill")
                         .font(.system(size: 7, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 16, height: 16)
@@ -1132,7 +1132,7 @@ struct RemoteSessionRow: View {
     private var providerIcon: some View {
         let icon = categoryIcon
         let size: CGFloat = ((icon.systemName == "bubble.left.fill" || icon.systemName == "terminal.fill") ? 18 : 20) * min(1.0, fontSettings.scaledApp(1.0))
-        Image(systemName: icon.systemName)
+        Image(minisSymbol: icon.systemName)
             .font(.system(size: size))
             .foregroundStyle(icon.color)
     }

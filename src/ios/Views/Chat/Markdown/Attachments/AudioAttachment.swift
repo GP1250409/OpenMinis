@@ -83,7 +83,7 @@ final class AudioAttachment: NSTextAttachment {
         let filename = rawFilename.components(separatedBy: "?").first ?? rawFilename
 
         // Waveform icon + filename
-        let waveIcon = UIImageView(image: UIImage(systemName: "waveform"))
+        let waveIcon = UIImageView(image: UIImage.minisSymbol("waveform"))
         waveIcon.tintColor = .secondaryLabel
         waveIcon.frame = CGRect(x: 10, y: 8, width: 14, height: 14)
         bg.addSubview(waveIcon)
@@ -99,7 +99,7 @@ final class AudioAttachment: NSTextAttachment {
         // Play button
         let iconConfig = UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
         let playBtn = UIButton(type: .system)
-        playBtn.setImage(UIImage(systemName: "play.circle.fill", withConfiguration: iconConfig), for: .normal)
+        playBtn.setImage(UIImage.minisSymbol("play.circle.fill", withConfiguration: iconConfig), for: .normal)
         playBtn.tintColor = ChatMarkdownColors.accent ?? .systemOrange
         playBtn.frame = CGRect(x: 10, y: 30, width: 30, height: 30)
         bg.addSubview(playBtn)
@@ -123,7 +123,7 @@ final class AudioAttachment: NSTextAttachment {
         // Expand button (top-right)
         let expandBtn = UIButton(type: .system)
         let expandConfig = UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)
-        expandBtn.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right", withConfiguration: expandConfig), for: .normal)
+        expandBtn.setImage(UIImage.minisSymbol("arrow.up.left.and.arrow.down.right", withConfiguration: expandConfig), for: .normal)
         expandBtn.tintColor = .secondaryLabel
         expandBtn.frame = CGRect(x: maxW - 28, y: 6, width: 22, height: 22)
         bg.addSubview(expandBtn)
@@ -205,7 +205,7 @@ private final class InlineAudioController: NSObject {
                     guard let self, let url = self.fileURL else { return }
                     let isActive = activeURL == url
                     let icon = isActive && playing ? "pause.circle.fill" : "play.circle.fill"
-                    self.playButton?.setImage(UIImage(systemName: icon, withConfiguration: iconConfig), for: .normal)
+                    self.playButton?.setImage(UIImage.minisSymbol(icon, withConfiguration: iconConfig), for: .normal)
                 }
                 .store(in: &self.cancellables)
 

@@ -37,7 +37,7 @@ extension ContentView {
         return VStack(spacing: 32) {
             Spacer()
             // App icon / hero
-            Image(systemName: "sparkles")
+            Image(minisSymbol: "sparkles")
                 .font(.system(size: 56))
                 .foregroundStyle(.tint)
                 .padding(.bottom, 4)
@@ -112,7 +112,7 @@ extension ContentView {
                 Button {
                     showRestoreBackup = true
                 } label: {
-                    Label("Have a backup? Restore from it", systemImage: "clock.arrow.circlepath")
+                    Label("Have a backup? Restore from it", minisSymbol: "clock.arrow.circlepath")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -176,7 +176,7 @@ extension ContentView {
                         .fill(isDone ? Color.green : Color(NagramOpticsThemeBridge.controlTintColor()))
                         .frame(width: 32, height: 32)
                     if isDone {
-                        Image(systemName: "checkmark")
+                        Image(minisSymbol: "checkmark")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundColor(.white)
                     } else {
@@ -198,7 +198,7 @@ extension ContentView {
                 Spacer()
 
                 if !isDone {
-                    Image(systemName: "chevron.right")
+                    Image(minisSymbol: "chevron.right")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }

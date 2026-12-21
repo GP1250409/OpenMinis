@@ -82,7 +82,7 @@ extension ContentView {
     private var searchClearButton: some View {
         if #available(iOS 26.0, *) {
             Button { dismissSearch() } label: {
-                Image(systemName: "xmark")
+                Image(minisSymbol: "xmark")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
                     // [T-ios-search-bar-glass-hit-hole] The frame alone was not
@@ -108,7 +108,7 @@ extension ContentView {
 
         var body: some View {
             Button(action: action) {
-                Image(systemName: liquidGlassEnabled ? "xmark" : "xmark.circle.fill")
+                Image(minisSymbol: liquidGlassEnabled ? "xmark" : "xmark.circle.fill")
                     .font(liquidGlassEnabled ? .system(size: 13, weight: .semibold) : nil)
                     .foregroundStyle(.secondary)
                     .frame(width: 32, height: 44)
@@ -127,7 +127,7 @@ extension ContentView {
             Button { [fabActions] in
                 fabActions.send(.openSearch)
             } label: {
-                Label("Search chats...", systemImage: "magnifyingglass")
+                Label("Search chats...", minisSymbol: "magnifyingglass")
             }
         }
     }
@@ -147,7 +147,7 @@ extension ContentView {
             Button { [actions] in
                 actions.send(.newChat)
             } label: {
-                Label("New Chat", systemImage: "square.and.pencil")
+                Label("New Chat", minisSymbol: "square.and.pencil")
             }
         } else {
             Menu {
@@ -156,12 +156,12 @@ extension ContentView {
                         Button { [actions] in
                             actions.send(.newChatInGroup(group.id))
                         } label: {
-                            Label(group.name, systemImage: "square.stack.3d.up")
+                            Label(group.name, minisSymbol: "square.stack.3d.up")
                         }
                     }
                 }
             } label: {
-                Label("New Chat", systemImage: "square.and.pencil")
+                Label("New Chat", minisSymbol: "square.and.pencil")
             } primaryAction: { [actions] in
                 actions.send(.newChat)
             }
@@ -183,7 +183,7 @@ extension ContentView {
     /// The inline search bar, at the bottom of the list while searching.
     private var searchBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
+            Image(minisSymbol: "magnifyingglass")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.secondary)
             TextField("Search chats...", text: $searchText)
@@ -231,7 +231,7 @@ extension ContentView {
         }
 
         var body: some View {
-            Image(systemName: {
+            Image(minisSymbol: {
                 if #available(iOS 17.0, *) { return "bubble.left.and.text.bubble.right" }
                 return "plus.message.fill"
             }())
@@ -245,7 +245,7 @@ extension ContentView {
         @Environment(\.appTheme) private var appTheme
 
         var body: some View {
-            Image(systemName: "magnifyingglass")
+            Image(minisSymbol: "magnifyingglass")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(appTheme.textPrimary)
         }
@@ -459,7 +459,7 @@ extension ContentView {
                     let barWidth: CGFloat = geo.size.width - edgePad * 2 - fabSize - gap
 
                     HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
+                        Image(minisSymbol: "magnifyingglass")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.secondary)
                         TextField("Search chats...", text: $searchText)
@@ -559,7 +559,7 @@ private struct NewChatFABContextMenuModifier: ViewModifier {
                                 Button { [fabActions] in
                                     fabActions.send(.newChatInGroup(group.id))
                                 } label: {
-                                    Label(group.name, systemImage: "square.stack.3d.up")
+                                    Label(group.name, minisSymbol: "square.stack.3d.up")
                                 }
                             }
                         }

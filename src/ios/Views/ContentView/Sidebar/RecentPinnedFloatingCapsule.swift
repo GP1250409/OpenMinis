@@ -1102,7 +1102,7 @@ struct RecentPinnedFloatingCapsule: View {
                         lineWidth: 0.6
                     )
             }
-            Image(systemName: icon.systemName)
+            Image(minisSymbol: icon.systemName)
                 .font(.system(size: RecentPinnedCapsuleMetrics.avatarIconFontSize, weight: .semibold))
                 .foregroundStyle(icon.color.opacity(dim ? RecentSectionPlanner.dimOpacity : 1.0))
         }
@@ -1484,7 +1484,7 @@ struct RecentPinnedFullListView: View {
                                     Haptics.impact(.medium)
                                     menuActions.send(.delete(session.id))
                                 } label: {
-                                    Label(AppLocalized("Delete"), systemImage: "trash")
+                                    Label(AppLocalized("Delete"), minisSymbol: "trash")
                                 }
                             }
                         }
@@ -1553,7 +1553,7 @@ struct RecentPinnedFullListView: View {
                     Button {
                         onMarkAllRead()
                     } label: {
-                        Image(systemName: "checkmark.circle")
+                        Image(minisSymbol: "checkmark.circle")
                             .modifier(LiquidGlassNavBarIconChrome())
                             .modifier(HomeWallpaperTintEnvironmentModifier())
                     }
@@ -1567,7 +1567,7 @@ struct RecentPinnedFullListView: View {
                         Haptics.impact(.light)
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .modifier(LiquidGlassNavBarIconChrome())
                             .modifier(HomeWallpaperTintEnvironmentModifier())
                     }

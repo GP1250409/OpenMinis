@@ -274,7 +274,7 @@ struct ExportPreviewSheet: View {
                 LiquidGlassFloatingActionCircle(systemName: icon)
             } else {
                 VStack(spacing: 4) {
-                    Image(systemName: icon)
+                    Image(minisSymbol: icon)
                         .font(.system(size: 20))
                     Text(label)
                         .font(.caption2)

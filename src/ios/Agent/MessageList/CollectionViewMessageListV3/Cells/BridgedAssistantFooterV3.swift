@@ -36,7 +36,7 @@ private struct FooterErrorContextMenuModifier: ViewModifier {
                 Button {
                     UIPasteboard.general.string = errorText
                 } label: {
-                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
+                    Label(AppLocalized("Copy Error"), minisSymbol: "doc.on.doc")
                 }
             }
         }
@@ -161,7 +161,7 @@ struct BridgedAssistantFooterV3: View {
                             .map(\.content).joined(separator: "\n\n")
                         UIPasteboard.general.string = text
                     } label: {
-                        Label(AppLocalized("Copy All"), systemImage: "doc.on.doc")
+                        Label(AppLocalized("Copy All"), minisSymbol: "doc.on.doc")
                     }
                     Button {
                         let text = message.blocks
@@ -169,13 +169,13 @@ struct BridgedAssistantFooterV3: View {
                             .map(\.content).joined(separator: "\n\n")
                         UIPasteboard.general.string = text
                     } label: {
-                        Label(AppLocalized("Copy as Markdown"), systemImage: "text.quote")
+                        Label(AppLocalized("Copy as Markdown"), minisSymbol: "text.quote")
                     }
                     if let onReadAloud = bridge.onReadAloud {
                         Button {
                             onReadAloud()
                         } label: {
-                            Label(AppLocalized("Read from Start"), systemImage: "play.circle")
+                            Label(AppLocalized("Read from Start"), minisSymbol: "play.circle")
                         }
                         // Greyed out while streaming so it can't clash with the
                         // live streaming TTS of the same reply.
@@ -185,7 +185,7 @@ struct BridgedAssistantFooterV3: View {
                         Button {
                             onShareMessages()
                         } label: {
-                            Label(AppLocalized("Share Chat…"), systemImage: "square.and.arrow.up")
+                            Label(AppLocalized("Share Chat…"), minisSymbol: "square.and.arrow.up")
                         }
                     }
                     // [T-in-chat-search]
@@ -193,7 +193,7 @@ struct BridgedAssistantFooterV3: View {
                         Button {
                             open(nil)
                         } label: {
-                            Label(AppLocalized("Search in Chat"), systemImage: "magnifyingglass")
+                            Label(AppLocalized("Search in Chat"), minisSymbol: "magnifyingglass")
                         }
                     }
                     if let onForceSync = bridge.onForceSync {
@@ -201,7 +201,7 @@ struct BridgedAssistantFooterV3: View {
                         Button {
                             onForceSync()
                         } label: {
-                            Label(AppLocalized("Force Sync"), systemImage: "arrow.triangle.2.circlepath.icloud")
+                            Label(AppLocalized("Force Sync"), minisSymbol: "arrow.triangle.2.circlepath.icloud")
                         }
                     }
                     if let onCompact = bridge.onCompact {
@@ -209,7 +209,7 @@ struct BridgedAssistantFooterV3: View {
                         Button(role: .destructive) {
                             onCompact()
                         } label: {
-                            Label(AppLocalized("Compact Above"), systemImage: "arrow.down.right.and.arrow.up.left")
+                            Label(AppLocalized("Compact Above"), minisSymbol: "arrow.down.right.and.arrow.up.left")
                         }
                     }
                 } preview: {
@@ -228,7 +228,7 @@ struct BridgedAssistantFooterV3: View {
     private func inlineError(_ error: String) -> some View {
         HStack(alignment: .center, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(minisSymbol: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(ChatColors.danger)
                 SearchHighlightText(error, key: ChatSearchUnitKey(messageId: message.id, blockId: nil, field: .footerError))
                     .font(.caption).foregroundStyle(ChatColors.danger).lineLimit(2)
@@ -249,7 +249,7 @@ struct BridgedAssistantFooterV3: View {
             } else if let onRetry = bridge.onRetry {
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise").font(.caption.weight(.semibold))
+                        Image(minisSymbol: "arrow.clockwise").font(.caption.weight(.semibold))
                         Text(AppLocalized("Retry")).font(.caption.weight(.semibold))
                     }
                     .foregroundStyle(ChatColors.primaryText)
@@ -265,14 +265,14 @@ struct BridgedAssistantFooterV3: View {
     private var resumeBanner: some View {
         HStack(alignment: .center, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "pause.circle.fill").font(.caption).foregroundStyle(ChatColors.warning)
+                Image(minisSymbol: "pause.circle.fill").font(.caption).foregroundStyle(ChatColors.warning)
                 Text(AppLocalized("Interrupted — tap Resume to continue")).font(.caption).foregroundStyle(ChatColors.secondaryText)
             }
             Spacer()
             if let onResume = bridge.onResume {
                 Button(action: onResume) {
                     HStack(spacing: 4) {
-                        Image(systemName: "play.fill").font(.caption.weight(.semibold))
+                        Image(minisSymbol: "play.fill").font(.caption.weight(.semibold))
                         Text(AppLocalized("Resume")).font(.caption.weight(.semibold))
                     }
                     .foregroundStyle(.white)
@@ -288,7 +288,7 @@ struct BridgedAssistantFooterV3: View {
     @ViewBuilder
     private func usageCapsule(_ usage: TokenUsage) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "speedometer").font(.system(size: 9))
+            Image(minisSymbol: "speedometer").font(.system(size: 9))
             Text(usageSummary(usage)).font(.system(size: 10, design: .monospaced))
         }
         .foregroundStyle(ChatColors.tertiaryText)

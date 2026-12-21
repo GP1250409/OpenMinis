@@ -79,7 +79,7 @@ struct MoveToSessionSheet: View {
                         dismiss()
                         onSelect(newId)
                     } label: {
-                        Label(AppLocalized("New Chat"), systemImage: "plus.bubble")
+                        Label(AppLocalized("New Chat"), minisSymbol: "plus.bubble")
                     }
                 }
 

@@ -40,7 +40,7 @@ extension ContentView {
                     )
                 } else {
                     VStack(spacing: 4) {
-                        Image(systemName: "folder")
+                        Image(minisSymbol: "folder")
                             .font(.system(size: 20))
                         Text("Move")
                             .font(.caption2)
@@ -71,7 +71,7 @@ extension ContentView {
                         )
                     } else {
                         VStack(spacing: 4) {
-                            Image(systemName: syncIcon)
+                            Image(minisSymbol: syncIcon)
                                 .font(.system(size: 20))
                             Text("Force Sync")
                                 .font(.caption2)
@@ -104,7 +104,7 @@ extension ContentView {
                     )
                 } else {
                     VStack(spacing: 4) {
-                        Image(systemName: "trash")
+                        Image(minisSymbol: "trash")
                             .font(.system(size: 20))
                         Text("Delete")
                             .font(.caption2)
@@ -138,7 +138,7 @@ extension ContentView {
                 )
             } else {
                 VStack(spacing: 4) {
-                    Image(systemName: "square.and.arrow.up")
+                    Image(minisSymbol: "square.and.arrow.up")
                         .font(.system(size: 20))
                     Text("Export")
                         .font(.caption2)
@@ -179,10 +179,10 @@ extension ContentView {
         private var nativeMenu: some View {
             Menu {
                 Button(action: onExportJSON) {
-                    Label("JSON", systemImage: "doc.text")
+                    Label("JSON", minisSymbol: "doc.text")
                 }
                 Button(action: onExportPlainText) {
-                    Label("Plain Text", systemImage: "text.alignleft")
+                    Label("Plain Text", minisSymbol: "text.alignleft")
                 }
             } label: {
                 buttonLabel

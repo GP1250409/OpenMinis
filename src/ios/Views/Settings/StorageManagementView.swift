@@ -899,7 +899,7 @@ struct StorageManagementView: View {
                                 .controlSize(.small)
                             Text("Clearing…")
                         } else {
-                            Label("Clear Logs & Caches", systemImage: "trash")
+                            Label("Clear Logs & Caches", minisSymbol: "trash")
                         }
                     }
                 }
@@ -919,7 +919,7 @@ struct StorageManagementView: View {
                                 .controlSize(.small)
                             Text("Clearing…")
                         } else {
-                            Label("Clear Temporary Files", systemImage: "trash")
+                            Label("Clear Temporary Files", minisSymbol: "trash")
                         }
                     }
                 }
@@ -969,7 +969,7 @@ struct StorageManagementView: View {
                     guard !isSelecting, vm.processingIds.isEmpty, !vm.isCleaningOrphans, !vm.isClearingTemporaryFiles else { return }
                     vm.load()
                 } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
+                    Label("Refresh", minisSymbol: "arrow.clockwise")
                 }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(vm.isLoading)
@@ -1091,7 +1091,7 @@ struct StorageManagementView: View {
             }
         } else {
             HStack {
-                Label("Clean Up Orphaned Session Files", systemImage: "trash")
+                Label("Clean Up Orphaned Session Files", minisSymbol: "trash")
                 Spacer()
                 Text(vm.format(vm.orphanedSessionSize))
                     .foregroundStyle(.secondary)
@@ -1110,7 +1110,7 @@ struct StorageManagementView: View {
                 if selected { selection.remove(session.id) } else { selection.insert(session.id) }
             } label: {
                 HStack {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    Image(minisSymbol: selected ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(selected ? Color.accentColor : Color.secondary)
                         .font(.title3)
                     sessionLabel(session, busy: busy)
@@ -1132,13 +1132,13 @@ struct StorageManagementView: View {
                 Button {
                     confirm(.clearFiles, [session.id])
                 } label: {
-                    Label("Clear Files", systemImage: "xmark.bin")
+                    Label("Clear Files", minisSymbol: "xmark.bin")
                 }
                 .disabled(session.totalSize == 0)
                 Button(role: .destructive) {
                     confirm(.delete, [session.id])
                 } label: {
-                    Label("Delete", systemImage: "trash")
+                    Label("Delete", minisSymbol: "trash")
                 }
             }
             #else
@@ -1148,13 +1148,13 @@ struct StorageManagementView: View {
                 Button {
                     confirm(.delete, [session.id])
                 } label: {
-                    Label("Delete", systemImage: "trash")
+                    Label("Delete", minisSymbol: "trash")
                 }
                 .tint(.red)
                 Button {
                     confirm(.clearFiles, [session.id])
                 } label: {
-                    Label("Clear Files", systemImage: "xmark.bin")
+                    Label("Clear Files", minisSymbol: "xmark.bin")
                 }
                 .tint(.orange)
                 .disabled(session.totalSize == 0)
@@ -1347,7 +1347,7 @@ struct SessionStorageDetailView: View {
                         MacStorageSupport.showInFinder(minisURL)
                     } label: {
                         HStack {
-                            Label("Show in Finder", systemImage: "folder")
+                            Label("Show in Finder", minisSymbol: "folder")
                             Spacer()
                             Text(formatter.string(fromByteCount: currentMinisSize))
                                 .foregroundStyle(.secondary)
@@ -1358,7 +1358,7 @@ struct SessionStorageDetailView: View {
                         FileBrowserView(rootPath: minisURL)
                     } label: {
                         HStack {
-                            Label("Browse Files", systemImage: "folder")
+                            Label("Browse Files", minisSymbol: "folder")
                             Spacer()
                             Text(formatter.string(fromByteCount: currentMinisSize))
                                 .foregroundStyle(.secondary)
@@ -1381,7 +1381,7 @@ struct SessionStorageDetailView: View {
                                 .controlSize(.small)
                             Text("Clearing…")
                         } else {
-                            Label("Clear Session Files", systemImage: "trash")
+                            Label("Clear Session Files", minisSymbol: "trash")
                         }
                         Spacer()
                         if !isClearing {

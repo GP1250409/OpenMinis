@@ -25,7 +25,7 @@ struct CrashDiagnosticsView: View {
                     export()
                 } label: {
                     HStack {
-                        Label("Export Diagnostics", systemImage: "square.and.arrow.up")
+                        Label("Export Diagnostics", minisSymbol: "square.and.arrow.up")
                         Spacer()
                         if exporting { ProgressView() }
                     }
@@ -36,7 +36,7 @@ struct CrashDiagnosticsView: View {
                 Button {
                     if let url = CrashDiagnostics.latestCrashSummary() { exportURL = url } else { noCrashReport = true }
                 } label: {
-                    Label("Share Latest Crash Summary", systemImage: "doc.text")
+                    Label("Share Latest Crash Summary", minisSymbol: "doc.text")
                 }
             } footer: {
                 Text("A zip of the breadcrumbs, crash contexts, MetricKit reports and the last 2 MB of the log. Keys, tokens, URL parameters, e-mail addresses and request bodies are removed first.")
@@ -82,7 +82,7 @@ struct CrashDiagnosticsView: View {
         Section {
             Toggle("Do Not Start the Shell Runtime", isOn: $shellRuntimeOff)
             if ISHKernel.isShellRuntimeDisabledForDiagnostics() {
-                Label("Off in this run", systemImage: "info.circle")
+                Label("Off in this run", minisSymbol: "info.circle")
                     .foregroundStyle(.secondary)
             }
         } header: {
@@ -96,7 +96,7 @@ struct CrashDiagnosticsView: View {
             // [FEAT-261107-07] Off automatically for this run (the user's
             // switch is left as it is; it still wins when it is off).
             if CrashSignalHandler.guardPagesMode() == 2 && !guardPagesOff {
-                Label("Turned off automatically: Minis crashed on a guard page", systemImage: "exclamationmark.triangle")
+                Label("Turned off automatically: Minis crashed on a guard page", minisSymbol: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
                 if guardAutoOffCleared {
                     Text("Guard pages turn back on the next time Minis opens.")

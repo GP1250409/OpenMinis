@@ -130,7 +130,7 @@ final class AccordionHostingCell: UICollectionViewCell, UIGestureRecognizerDeleg
         swipeDeleteButton.backgroundColor = .systemRed
         swipeDeleteButton.tintColor = .white
         let iconConfig = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
-        swipeDeleteButton.setImage(UIImage(systemName: "trash", withConfiguration: iconConfig), for: .normal)
+        swipeDeleteButton.setImage(UIImage.minisSymbol("trash", withConfiguration: iconConfig), for: .normal)
         swipeDeleteButton.isHidden = true
         swipeDeleteButton.isUserInteractionEnabled = false
         swipeDeleteButton.addTarget(self, action: #selector(handleSwipeDeleteButton), for: .touchUpInside)
@@ -1661,7 +1661,7 @@ private struct AccordionMiniBarView: View {
             .buttonStyle(.plain)
 
             Button(action: onCollapse) {
-                Image(systemName: "chevron.up")
+                Image(minisSymbol: "chevron.up")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(appTheme.textSecondary)
                     .frame(width: 32, height: 32)

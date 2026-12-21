@@ -502,7 +502,7 @@ struct SpeechPlayerControl: View {
             if isPaused { return "play.fill" }
             return "speaker.wave.2.fill"
         }()
-        Image(systemName: iconName)
+        Image(minisSymbol: iconName)
             .font(.system(size: size, weight: .medium))
             .foregroundStyle(tint)
             .opacity(state.isMuted ? 0.55 : 1.0)
@@ -576,7 +576,7 @@ struct SpeechPlayerControl: View {
             Button {
                 state.isMuted.toggle(); bumpIdle()
             } label: {
-                Image(systemName: state.isMuted || state.readAloudVolume <= 0 ? "speaker.slash.fill" : "speaker.wave.1.fill")
+                Image(minisSymbol: state.isMuted || state.readAloudVolume <= 0 ? "speaker.slash.fill" : "speaker.wave.1.fill")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(ChatColors.secondaryText)
                     .frame(width: 20, height: 24)
@@ -638,14 +638,14 @@ struct SpeechPlayerControl: View {
                 showModelSelector = true; bumpIdle()
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "waveform")
+                    Image(minisSymbol: "waveform")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(ChatColors.secondaryText)
                     Text(modelLabel.isEmpty ? "Voice" : modelLabel)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(ChatColors.primaryText)
                         .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
+                    Image(minisSymbol: "chevron.up.chevron.down")
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(ChatColors.tertiaryText)
                 }
@@ -676,7 +676,7 @@ struct SpeechPlayerControl: View {
             Button {
                 state.disable()
             } label: {
-                Image(systemName: "xmark")
+                Image(minisSymbol: "xmark")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(ChatColors.secondaryText)
                     .frame(width: 44, height: 44)

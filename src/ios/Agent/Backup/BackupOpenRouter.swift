@@ -118,7 +118,7 @@ struct HandoffPackageUnsupportedView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                Image(systemName: "doc.badge.ellipsis")
+                Image(minisSymbol: "doc.badge.ellipsis")
                     .font(.system(size: 44))
                     .foregroundStyle(.secondary)
                 Text("Can't Open This File")

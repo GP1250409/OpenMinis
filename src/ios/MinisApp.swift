@@ -39,6 +39,7 @@ struct MinisApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @AppStorage("appLanguage") private var appLanguage: String = ""
+    @AppStorage(MinisIcons.defaultsKey) private var minisIconStyle: String = MinisIconStyle.tabler.rawValue
     @StateObject private var shareCoordinator = ShareCoordinator.shared
     @ObservedObject private var fontSettings = FontSettings.shared
     @ObservedObject private var themeStore = AppThemeStore.shared
@@ -258,7 +259,7 @@ struct MinisApp: App {
                 // lookups but does not invalidate the existing view tree.
                 // Re-keying the root drops + re-mounts every descendant,
                 // re-running their bodies under the new languageBundle.
-                .id(appLanguage)
+                .id("\(appLanguage)-\(minisIconStyle)")
                 // Confirmation gate for every minis-config write. Mounted
                 // at the root so the sheet appears regardless of which
                 // screen is active when the agent triggers a change.

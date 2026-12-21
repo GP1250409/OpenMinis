@@ -59,7 +59,7 @@ struct SessionEditSheet: View {
                                 editCategory = cat.key
                             } label: {
                                 VStack(spacing: 6) {
-                                    Image(systemName: cat.icon)
+                                    Image(minisSymbol: cat.icon)
                                         .font(.system(size: LiquidGlassChromeSizeSettings.isCompact40ptIconNow ? 18 : 20))
                                         .foregroundStyle(editCategory == cat.key ? .white : cat.color)
                                         .frame(
@@ -90,7 +90,7 @@ struct SessionEditSheet: View {
                                 SpinningRing(color: .accentColor)
                                     .frame(width: 18, height: 18)
                             } else {
-                                Image(systemName: "arrow.triangle.2.circlepath")
+                                Image(minisSymbol: "arrow.triangle.2.circlepath")
                             }
                             Text("Regenerate Title")
                         }

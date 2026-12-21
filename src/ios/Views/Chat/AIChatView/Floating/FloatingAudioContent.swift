@@ -90,7 +90,7 @@ private struct FloatingAudioBar: View {
                 if isThis { player.togglePlayPause() } else { player.play(url: fileURL) }
             } label: {
                 // Same glass disc as the window's close button.
-                Image(systemName: isThis && player.isPlaying ? "pause.fill" : "play.fill")
+                Image(minisSymbol: isThis && player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.primary)
                     .frame(width: FloatingChromeMetrics.buttonDiameter, height: FloatingChromeMetrics.buttonDiameter)

@@ -164,7 +164,7 @@ struct EnvVarImportPreview: View {
                 Button {
                     picked[row.id] = !isChecked(row)
                 } label: {
-                    Image(systemName: isChecked(row) ? "checkmark.circle.fill" : "circle")
+                    Image(minisSymbol: isChecked(row) ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
                         .foregroundStyle(selectable(row) ? Color.accentColor : Color.secondary.opacity(0.4))
                 }
@@ -186,7 +186,7 @@ struct EnvVarImportPreview: View {
                             Button {
                                 if revealed.contains(row.id) { revealed.remove(row.id) } else { revealed.insert(row.id) }
                             } label: {
-                                Image(systemName: revealed.contains(row.id) ? "eye.slash" : "eye").font(.caption)
+                                Image(minisSymbol: revealed.contains(row.id) ? "eye.slash" : "eye").font(.caption)
                             }
                             .buttonStyle(.borderless)
                         }
@@ -208,7 +208,7 @@ struct EnvVarImportPreview: View {
                     Button {
                         if expanded.contains(row.id) { expanded.remove(row.id) } else { expanded.insert(row.id) }
                     } label: {
-                        Image(systemName: expanded.contains(row.id) ? "chevron.up" : "chevron.down").font(.footnote)
+                        Image(minisSymbol: expanded.contains(row.id) ? "chevron.up" : "chevron.down").font(.footnote)
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(AppLocalized("Compare", comment: "Env var import conflict"))
@@ -217,7 +217,7 @@ struct EnvVarImportPreview: View {
             if row.status == .conflict, expanded.contains(row.id) {
                 HStack(spacing: 6) {
                     Text(display(existing[row.key] ?? "", id: row.id))
-                    Image(systemName: "arrow.right")
+                    Image(minisSymbol: "arrow.right")
                     Text(display(row.value, id: row.id))
                 }
                 .font(.system(.caption, design: .monospaced))

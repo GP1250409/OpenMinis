@@ -91,7 +91,7 @@ struct SessionLockGateOverlay: View {
                 }
 
             VStack(spacing: 18) {
-                Image(systemName: "lock.fill")
+                Image(minisSymbol: "lock.fill")
                     .font(.system(size: 56, weight: .light))
                     .foregroundStyle(ChatColors.secondaryText)
 
@@ -112,7 +112,7 @@ struct SessionLockGateOverlay: View {
                     Label(attemptFailed
                           ? AppLocalized("Try again")
                           : AppLocalized("Unlock"),
-                          systemImage: "faceid")
+                          minisSymbol: "faceid")
                         .font(.system(size: 16, weight: .semibold))
                         .padding(.horizontal, 22).padding(.vertical, 10)
                         .background(.tint, in: Capsule())

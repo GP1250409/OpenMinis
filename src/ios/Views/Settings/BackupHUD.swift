@@ -17,7 +17,7 @@ struct BackupHUD: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: isError ? "exclamationmark.triangle.fill"
+            Image(minisSymbol: isError ? "exclamationmark.triangle.fill"
                                       : "checkmark.circle.fill")
                 .foregroundStyle(isError ? .orange : .green)
             Text(text)

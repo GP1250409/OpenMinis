@@ -18,7 +18,7 @@ struct SharedFoldersSettingsView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Shared folders", systemImage: "info.circle")
+                    Label("Shared folders", minisSymbol: "info.circle")
                         .font(.subheadline.weight(.semibold))
                     Text("These directories appear in iOS Files under On My iPhone → Minis. Tap a row to see details, browse, or toggle visibility.")
                         .font(.caption)

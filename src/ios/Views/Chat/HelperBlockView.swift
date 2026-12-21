@@ -235,7 +235,7 @@ struct HelperBlockView: View {
                     ZStack {
                         Circle().fill(HelperAccent.color.opacity(resuming ? 0.25 : 1))
                             .frame(width: 24, height: 24)
-                        Image(systemName: "arrow.clockwise")
+                        Image(minisSymbol: "arrow.clockwise")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(.white)
                     }
@@ -245,7 +245,7 @@ struct HelperBlockView: View {
                 .disabled(resuming)
                 .accessibilityLabel(AppLocalized("Resume sub agent"))
             }
-            Image(systemName: "chevron.right")
+            Image(minisSymbol: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(ChatColors.tertiaryText)
         }
@@ -273,11 +273,11 @@ struct HelperBlockView: View {
                 // Queued is not a failure — it is waiting its turn, and an
                 // exclamation mark read as something having gone wrong. Pause
                 // matches the accent colour `statusColor` already gives it.
-                Image(systemName: Self.finishedGlyph(status))
+                Image(minisSymbol: Self.finishedGlyph(status))
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(HelperBlockInfo.statusColor(status))
             } else {
-                Image(systemName: HelperAccent.glyph).font(.system(size: 13)).foregroundStyle(HelperAccent.color)
+                Image(minisSymbol: HelperAccent.glyph).font(.system(size: 13)).foregroundStyle(HelperAccent.color)
             }
         }
     }
@@ -306,7 +306,7 @@ struct HelperBlockView: View {
             HStack(spacing: 6) {
                 if let tool {
                     HStack(spacing: 3) {
-                        Image(systemName: HelperAccent.symbol(forTool: tool)).font(.system(size: 10, weight: .semibold))
+                        Image(minisSymbol: HelperAccent.symbol(forTool: tool)).font(.system(size: 10, weight: .semibold))
                         Text(HelperAccent.displayName(forTool: tool)).font(.system(size: 11, weight: .semibold))
                     }
                     .foregroundStyle(HelperAccent.color)
@@ -371,10 +371,10 @@ struct HelperBlockView: View {
                         .fixedSize()
                 }
                 if escalation {
-                    Image(systemName: "arrow.up.circle").font(.system(size: 11)).foregroundStyle(ChatColors.warning)
+                    Image(minisSymbol: "arrow.up.circle").font(.system(size: 11)).foregroundStyle(ChatColors.warning)
                 }
                 if background {
-                    Image(systemName: "arrow.turn.down.left").font(.system(size: 10)).foregroundStyle(ChatColors.tertiaryText)
+                    Image(minisSymbol: "arrow.turn.down.left").font(.system(size: 10)).foregroundStyle(ChatColors.tertiaryText)
                 }
             }
         }
@@ -404,7 +404,7 @@ struct HelperThumbnailView: View {
         }()
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 3) {
-                Image(systemName: HelperAccent.glyph).font(.system(size: 7, weight: .bold))
+                Image(minisSymbol: HelperAccent.glyph).font(.system(size: 7, weight: .bold))
                 Text(AppLocalized("Agent")).font(.system(size: 6, weight: .bold))
             }
             .foregroundStyle(HelperAccent.color)
@@ -417,7 +417,7 @@ struct HelperThumbnailView: View {
             case .running(let tool, let activity, let clock):
                 if let tool {
                     HStack(spacing: 2) {
-                        Image(systemName: HelperAccent.symbol(forTool: tool)).font(.system(size: 6, weight: .bold))
+                        Image(minisSymbol: HelperAccent.symbol(forTool: tool)).font(.system(size: 6, weight: .bold))
                         Text(HelperAccent.displayName(forTool: tool)).font(.system(size: 6, weight: .semibold))
                     }
                     .foregroundStyle(HelperAccent.color)
@@ -438,7 +438,7 @@ struct HelperThumbnailView: View {
                 // working one. The detail sheet carries the sentence.
                 HStack(spacing: 2) {
                     if info.model?.modelGroupUnavailable == true {
-                        Image(systemName: "exclamationmark.triangle.fill")
+                        Image(minisSymbol: "exclamationmark.triangle.fill")
                             .font(.system(size: 6, weight: .bold))
                             .foregroundStyle(ChatColors.caution.opacity(0.9))
                     }
@@ -542,7 +542,7 @@ struct HelperDetailCard: View {
                         VStack(alignment: .leading, spacing: 6) {
                             if let tool {
                                 HStack(spacing: 6) {
-                                    Image(systemName: HelperAccent.symbol(forTool: tool)).font(.system(size: 13, weight: .semibold))
+                                    Image(minisSymbol: HelperAccent.symbol(forTool: tool)).font(.system(size: 13, weight: .semibold))
                                     Text(HelperAccent.displayName(forTool: tool)).font(.system(size: 14, weight: .semibold))
                                 }
                                 .foregroundStyle(HelperAccent.color)
@@ -716,7 +716,7 @@ struct HelperDetailCard: View {
                             // now would not affect the run.
                             if let level = r.badge {
                                 HStack(spacing: 2) {
-                                    Image("ThinkingIcon")
+                                    Image(minisAsset: "ThinkingIcon")
                                         .resizable()
                                         .frame(width: 6, height: 6)
                                         .opacity(level.isEnabled ? 1.0 : 0.4)
@@ -1006,7 +1006,7 @@ struct AgentDetailCard<Trailing: View, Content: View>: View {
         let cardShape = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: icon)
+                Image(minisSymbol: icon)
                     .font(.system(size: 12))
                     .foregroundStyle(iconTint ?? ChatColors.secondaryText)
                 Text(title)

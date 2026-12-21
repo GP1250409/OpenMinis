@@ -45,7 +45,7 @@ struct MinisVideoPlayerView: View {
                     Image(uiImage: thumb)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                    Image(systemName: "play.circle.fill")
+                    Image(minisSymbol: "play.circle.fill")
                         .font(.system(size: 48))
                         .foregroundStyle(.white.opacity(0.9))
                         .shadow(radius: 4)
@@ -61,7 +61,7 @@ struct MinisVideoPlayerView: View {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(ChatColors.secondaryBg)
                     VStack(spacing: 8) {
-                        Image(systemName: "play.circle.fill")
+                        Image(minisSymbol: "play.circle.fill")
                             .font(.system(size: 48))
                             .foregroundStyle(.secondary)
                         Text(url.lastPathComponent)
@@ -76,7 +76,7 @@ struct MinisVideoPlayerView: View {
 
             if thumbnail != nil {
                 HStack(spacing: 4) {
-                    Image(systemName: "film")
+                    Image(minisSymbol: "film")
                         .font(.caption2)
                     Text(url.lastPathComponent)
                         .lineLimit(1)
@@ -256,7 +256,7 @@ struct MinisVideoFullscreenPlayer: View {
                             player?.pause()
                             dismiss()
                         } label: {
-                            Image(systemName: "xmark")
+                            Image(minisSymbol: "xmark")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(.white)
                                 .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
@@ -270,7 +270,7 @@ struct MinisVideoFullscreenPlayer: View {
                             Button {
                                 floatVideo()
                             } label: {
-                                Image(systemName: "pip.enter")
+                                Image(minisSymbol: "pip.enter")
                                     .font(.body.weight(.semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: LiquidGlassChromeSizeSettings.controlDiameter, height: LiquidGlassChromeSizeSettings.controlDiameter)
@@ -285,16 +285,16 @@ struct MinisVideoFullscreenPlayer: View {
                             Group {
                                 switch saveStatus {
                                 case .idle:
-                                    Image(systemName: "square.and.arrow.down")
+                                    Image(minisSymbol: "square.and.arrow.down")
                                         .offset(y: -1)
                                 case .saving:
                                     ProgressView()
                                         .tint(.white)
                                 case .saved:
-                                    Image(systemName: "checkmark")
+                                    Image(minisSymbol: "checkmark")
                                         .foregroundStyle(ChatColors.success)
                                 case .failed:
-                                    Image(systemName: "exclamationmark.triangle")
+                                    Image(minisSymbol: "exclamationmark.triangle")
                                 }
                             }
                             .font(.body.weight(.semibold))
@@ -307,7 +307,7 @@ struct MinisVideoFullscreenPlayer: View {
                         Button {
                             showShareSheet = true
                         } label: {
-                            Image(systemName: "square.and.arrow.up")
+                            Image(minisSymbol: "square.and.arrow.up")
                                 .offset(y: -1)
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(.white)
@@ -343,7 +343,7 @@ struct MinisVideoFullscreenPlayer: View {
                             }
                             scheduleHide()
                         } label: {
-                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                            Image(minisSymbol: isPlaying ? "pause.fill" : "play.fill")
                                 .font(.title2)
                                 .foregroundStyle(.white)
                                 .frame(width: 44, height: 44)

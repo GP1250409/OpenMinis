@@ -46,11 +46,11 @@ extension AIChatView {
                 attachmentMenuIcon
             }
             .confirmationDialog("Add Attachment", isPresented: $showAttachmentMenu) {
-                Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
-                Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
-                Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
+                Button { showCamera = true } label: { Label("Take Photo", minisSymbol: "camera") }
+                Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", minisSymbol: "photo.on.rectangle") }
+                Button { showDocumentPicker = true } label: { Label("Add File", minisSymbol: "doc") }
                 if composerCompactEnabled && !voiceInputActive {
-                    Button { toggleVoiceInput() } label: { Label("Voice Input", systemImage: "mic") }
+                    Button { toggleVoiceInput() } label: { Label("Voice Input", minisSymbol: "mic") }
                 }
             }
         }
@@ -71,7 +71,7 @@ extension AIChatView {
     private var attachmentMenuIcon: some View {
         // [T-ios-voiceover-labels] Labelled on the shared `icon` so all branches
         // announce the same thing; otherwise VoiceOver reads "plus".
-        Image(systemName: "plus")
+        Image(minisSymbol: "plus")
             .font(.system(size: composerControlIconSize, weight: .medium))
             .foregroundStyle(ChatColors.secondaryText)
             .frame(width: composerControlDiameter, height: composerControlDiameter)
@@ -85,11 +85,11 @@ extension AIChatView {
 
     private var attachmentNativeMenu: some View {
         Menu {
-            Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
-            Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", systemImage: "photo.on.rectangle") }
-            Button { showDocumentPicker = true } label: { Label("Add File", systemImage: "doc") }
+            Button { showCamera = true } label: { Label("Take Photo", minisSymbol: "camera") }
+            Button { showPhotoPicker = true } label: { Label("Choose Photos & Videos", minisSymbol: "photo.on.rectangle") }
+            Button { showDocumentPicker = true } label: { Label("Add File", minisSymbol: "doc") }
             if composerCompactEnabled && !voiceInputActive {
-                Button { toggleVoiceInput() } label: { Label("Voice Input", systemImage: "mic") }
+                Button { toggleVoiceInput() } label: { Label("Voice Input", minisSymbol: "mic") }
             }
         } label: {
             attachmentMenuIcon
@@ -249,7 +249,7 @@ extension AIChatView {
                 // and the row carries visible text — so it is pure decoration
                 // for VoiceOver and would otherwise be read as
                 // "speaker wave 2 fill".
-                Image(systemName: (on && !muted) ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                Image(minisSymbol: (on && !muted) ? "speaker.wave.2.fill" : "speaker.slash.fill")
                     .font(.system(size: 12))
                     .frame(width: 16)
                     .accessibilityHidden(true)
@@ -778,7 +778,7 @@ extension AIChatView {
 
     private func compactRoundButton(_ icon: String, label: StaticString, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon)
+            Image(minisSymbol: icon)
                 .font(.system(size: composerControlIconSize, weight: .medium))
                 .foregroundStyle(ChatColors.secondaryText)
                 .frame(width: composerControlDiameter, height: composerControlDiameter)
@@ -890,7 +890,7 @@ extension AIChatView {
     }
 
     private var composerPickerChevron: some View {
-        Image(systemName: "chevron.down")
+        Image(minisSymbol: "chevron.down")
             .font(.system(size: 9, weight: .semibold))
             .foregroundStyle(ChatColors.tertiaryText)
             .accessibilityHidden(true)

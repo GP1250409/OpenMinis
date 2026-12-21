@@ -208,7 +208,7 @@ struct SidebarTopSearchBar: View {
                             .strokeBorder(idleStrokeColor, lineWidth: 0.5)
                     )
                 HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
+                    Image(minisSymbol: "magnifyingglass")
                         .font(.system(size: 16, weight: .medium))
                     Text(AppLocalized("Search"))
                         .font(.system(size: 17, weight: .regular))
@@ -232,7 +232,7 @@ struct SidebarTopSearchBar: View {
     private var activeBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
+                Image(minisSymbol: "magnifyingglass")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(appTheme.textSecondary)
                 TextField(AppLocalized("Search"), text: $searchText)
@@ -247,7 +247,7 @@ struct SidebarTopSearchBar: View {
                         searchText = ""
                         onSearchChanged()
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
+                        Image(minisSymbol: "xmark.circle.fill")
                             .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(appTheme.textTertiary)
                             .frame(width: 28, height: 36)
@@ -265,7 +265,7 @@ struct SidebarTopSearchBar: View {
             .contentShape(Capsule(style: .circular))
 
             Button(action: onDismiss) {
-                Image(systemName: "xmark")
+                Image(minisSymbol: "xmark")
                     .font(.system(size: 17, weight: .regular))
                     .modifier(
                         LiquidGlassNavBarIconChrome(

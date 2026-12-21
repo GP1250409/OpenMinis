@@ -173,7 +173,7 @@ struct BrowserSheetView: View {
                         // The selected tab's own profile - what the page on
                         // screen was loaded with - not the global default,
                         // which only says what the NEXT tab will get.
-                        Image(systemName: UserAgentProfile.panelProfile(
+                        Image(minisSymbol: UserAgentProfile.panelProfile(
                             activeTab: pool.activeManager?.currentProfile,
                             globalDefault: pool.userAgentProfile).icon)
                             .font(.system(size: 12))
@@ -189,7 +189,7 @@ struct BrowserSheetView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: 8) {
                         Button(action: newReaderTab) {
-                            Image(systemName: "plus")
+                            Image(minisSymbol: "plus")
                                 .font(.system(size: 15, weight: .medium))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }
@@ -198,7 +198,7 @@ struct BrowserSheetView: View {
                         Button {
                             showHistory = true
                         } label: {
-                            Image(systemName: "clock.arrow.circlepath")
+                            Image(minisSymbol: "clock.arrow.circlepath")
                                 .font(.system(size: 15, weight: .medium))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }
@@ -217,7 +217,7 @@ struct BrowserSheetView: View {
                     if !usesFloatingChrome {
                         Spacer()
                         Button { addressFocused = false } label: {
-                            Image(systemName: "keyboard.chevron.compact.down")
+                            Image(minisSymbol: "keyboard.chevron.compact.down")
                         }
                     }
                 }
@@ -498,13 +498,13 @@ struct BrowserSheetView: View {
     private var readerMoreMenu: some View {
         if #available(iOS 26.0, *) {
             Menu {
-                Button { newReaderTab() } label: { Label("New Tab", systemImage: "plus") }
+                Button { newReaderTab() } label: { Label("New Tab", minisSymbol: "plus") }
                     .disabled(pool.tabs.count >= BrowserTabPool.maxTabs)
-                Button { showReaderTabs() } label: { Label("Tabs", systemImage: "square.on.square") }
-                Button { showTabOverview = true } label: { Label("Tab Overview", systemImage: "square.grid.2x2") }
+                Button { showReaderTabs() } label: { Label("Tabs", minisSymbol: "square.on.square") }
+                Button { showTabOverview = true } label: { Label("Tab Overview", minisSymbol: "square.grid.2x2") }
                 Divider()
                 Button { enterReaderFullscreen() } label: {
-                    Label("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
+                    Label("Fullscreen", minisSymbol: "arrow.up.left.and.arrow.down.right")
                 }
             } label: {
                 BrowserReaderCircleIcon(symbol: "ellipsis")
@@ -591,7 +591,7 @@ struct BrowserSheetView: View {
                                 Text(verbatim: tabLabel(for: tab)).lineLimit(1)
                                 Spacer(minLength: 8)
                                 if tab.id == pool.selectedTabId {
-                                    Image(systemName: "checkmark")
+                                    Image(minisSymbol: "checkmark")
                                         .foregroundStyle(appTheme.controlTint)
                                 }
                             }
@@ -604,7 +604,7 @@ struct BrowserSheetView: View {
                             guard !readerBusy else { return }
                             _ = pool.closeTab(id: tab.id)
                         } label: {
-                            Image(systemName: "xmark")
+                            Image(minisSymbol: "xmark")
                                 .foregroundStyle(.secondary)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
@@ -746,14 +746,14 @@ struct BrowserSheetView: View {
     private var bottomBar: some View {
         HStack(spacing: 0) {
             Button { pool.touchActivity(); manager?.goBack() } label: {
-                Image(systemName: "chevron.backward")
+                Image(minisSymbol: "chevron.backward")
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .disabled(!(manager?.canGoBack ?? false))
             .accessibilityLabel(Text("Back"))
 
             Button { pool.touchActivity(); manager?.goForward() } label: {
-                Image(systemName: "chevron.forward")
+                Image(minisSymbol: "chevron.forward")
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .disabled(!(manager?.canGoForward ?? false))
@@ -762,11 +762,11 @@ struct BrowserSheetView: View {
             Group {
                 if let url = manager.flatMap({ URL(string: $0.currentURL) }), url.scheme?.hasPrefix("http") == true {
                     ShareLink(item: url) {
-                        Image(systemName: "square.and.arrow.up")
+                        Image(minisSymbol: "square.and.arrow.up")
                             .frame(maxWidth: .infinity, minHeight: 32)
                     }
                 } else {
-                    Image(systemName: "square.and.arrow.up")
+                    Image(minisSymbol: "square.and.arrow.up")
                         .frame(maxWidth: .infinity, minHeight: 32)
                         .foregroundStyle(.tertiary)
                 }
@@ -788,7 +788,7 @@ struct BrowserSheetView: View {
                 addressFocused = false
                 isFullscreen = true
             } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                Image(minisSymbol: "arrow.up.left.and.arrow.down.right")
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .accessibilityLabel(Text("Full Screen"))
@@ -934,7 +934,7 @@ private struct BrowserFullscreenPage: View {
                 BrowserTakeoverControl(onHandBack: onHandBack, overPage: true)
             }
             Button(action: onExit) {
-                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                Image(minisSymbol: "arrow.down.right.and.arrow.up.left")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(
@@ -1112,7 +1112,7 @@ struct BrowserAgentActivityCard: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: activity?.action.activitySymbol ?? "sparkles")
+                Image(minisSymbol: activity?.action.activitySymbol ?? "sparkles")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.tint)
                     .frame(width: 30, height: 30)
@@ -1145,7 +1145,7 @@ struct BrowserAgentActivityCard: View {
                 }
             } else if let onTakeover {
                 Button(action: onTakeover) {
-                    Label("Take Over", systemImage: "hand.raised.fill")
+                    Label("Take Over", minisSymbol: "hand.raised.fill")
                         .font(.system(size: 13, weight: .semibold))
                         .padding(.horizontal, 6)
                 }
@@ -1205,7 +1205,7 @@ struct BrowserTakeoverControl: View {
         HStack(spacing: 0) {
             Button(action: toggleHint) {
                 HStack(spacing: 6) {
-                    Image(systemName: "hand.raised.fill")
+                    Image(minisSymbol: "hand.raised.fill")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.orange)
                     if showsHint {
@@ -1226,7 +1226,7 @@ struct BrowserTakeoverControl: View {
             .accessibilityValue(Text("Minis is paused"))
 
             Button(action: onHandBack) {
-                Image(systemName: "arrow.uturn.backward")
+                Image(minisSymbol: "arrow.uturn.backward")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 38, height: 38)
@@ -1274,7 +1274,7 @@ struct BrowserSiteIcon: View {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(host.isEmpty ? Color.secondary.opacity(0.25) : Self.color(for: host))
             if host.isEmpty {
-                Image(systemName: "globe")
+                Image(minisSymbol: "globe")
                     .font(.system(size: size * 0.6, weight: .semibold))
                     .foregroundStyle(.secondary)
             } else {
@@ -1320,7 +1320,7 @@ struct BrowserTabStrip: View {
                             .id(tab.id)
                     }
                     Button(action: onNewTab) {
-                        Image(systemName: "plus")
+                        Image(minisSymbol: "plus")
                             .font(.system(size: 13, weight: .semibold))
                             .frame(width: 30, height: 30)
                             .background(Color(UIColor.tertiarySystemFill), in: Circle())
@@ -1366,7 +1366,7 @@ private struct BrowserTabChip: View {
             }
             if canClose {
                 Button(action: onClose) {
-                    Image(systemName: "xmark")
+                    Image(minisSymbol: "xmark")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.secondary)
                         .frame(width: 18, height: 18)
@@ -1412,7 +1412,7 @@ struct BrowserAddressField: View {
     var body: some View {
         HStack(spacing: 6) {
             if !focused.wrappedValue {
-                Image(systemName: isSecure ? "lock.fill" : "globe")
+                Image(minisSymbol: isSecure ? "lock.fill" : "globe")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
@@ -1448,7 +1448,7 @@ struct BrowserAddressField: View {
             if focused.wrappedValue {
                 if !text.isEmpty {
                     Button { text = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
+                        Image(minisSymbol: "xmark.circle.fill")
                             .font(.system(size: 14))
                             .foregroundStyle(.tertiary)
                     }
@@ -1458,7 +1458,7 @@ struct BrowserAddressField: View {
                 Button {
                     if manager.isLoading { manager.stopLoading() } else { onReload() }
                 } label: {
-                    Image(systemName: manager.isLoading ? "xmark" : "arrow.clockwise")
+                    Image(minisSymbol: manager.isLoading ? "xmark" : "arrow.clockwise")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 24, height: 24)
@@ -1918,7 +1918,7 @@ private struct BrowserReaderCircleIcon: View {
     let symbol: String
 
     var body: some View {
-        Image(systemName: symbol)
+        Image(minisSymbol: symbol)
             .font(.system(size: 17, weight: .semibold))
             .frame(width: BrowserReaderChrome.controlSize, height: BrowserReaderChrome.controlSize)
             .contentShape(Rectangle())
@@ -1978,7 +1978,7 @@ private struct BrowserReaderBottomBar: View {
             guard !disabled, !unavailable else { return }
             action()
         } label: {
-            Image(systemName: symbol)
+            Image(minisSymbol: symbol)
                 .font(.system(size: 18, weight: .medium))
                 .frame(maxWidth: .infinity)
                 .frame(height: BrowserReaderChrome.toolbarHeight)
@@ -2028,7 +2028,7 @@ struct BrowserTabOverview: View {
                         onNewTab()
                         dismiss()
                     } label: {
-                        Image(systemName: "plus")
+                        Image(minisSymbol: "plus")
                             .font(.system(size: 16, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -2081,7 +2081,7 @@ private struct BrowserTabCard: View {
                 )
                 if canClose {
                     Button(action: onClose) {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 22, height: 22)
@@ -2159,7 +2159,7 @@ struct BrowserDownloadFloatingButton: View {
             let badge = center.badgeCount(for: sessionId)
             let downloading = items.contains { $0.state == .downloading }
             Button(action: action) {
-                Image(systemName: "arrow.down.circle")
+                Image(minisSymbol: "arrow.down.circle")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(FloatingCircleButtonSurface.glyphStyle)
                     .modifier(DownloadPulseModifier(active: downloading, legacyPulse: $legacyPulse))
@@ -2232,7 +2232,7 @@ struct BrowserDownloadPanelSheet: View {
                     .sorted { $0.startedAt > $1.startedAt }
                 if items.isEmpty {
                     VStack(spacing: 12) {
-                        Image(systemName: "arrow.down.circle")
+                        Image(minisSymbol: "arrow.down.circle")
                             .font(.system(size: 42))
                             .foregroundStyle(.secondary)
                         Text("No downloads", comment: "Empty downloads panel")
@@ -2350,18 +2350,18 @@ private struct BrowserDownloadPanelRow: View {
             switch entry.state {
             case .downloading:
                 Button(action: onCancel) {
-                    Image(systemName: "xmark.circle.fill")
+                    Image(minisSymbol: "xmark.circle.fill")
                         .font(.system(size: 20))
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             case .completed:
-                Image(systemName: "chevron.right")
+                Image(minisSymbol: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.tertiary)
             case .failed:
                 Button(action: onClear) {
-                    Image(systemName: "trash")
+                    Image(minisSymbol: "trash")
                         .font(.system(size: 15))
                         .foregroundStyle(.secondary)
                 }
@@ -2376,7 +2376,7 @@ private struct BrowserDownloadPanelRow: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if entry.state != .downloading {
                 Button(role: .destructive, action: onClear) {
-                    Label(AppLocalized("Clear"), systemImage: "trash")
+                    Label(AppLocalized("Clear"), minisSymbol: "trash")
                 }
             }
         }
@@ -2385,14 +2385,14 @@ private struct BrowserDownloadPanelRow: View {
     @ViewBuilder private var stateIcon: some View {
         switch entry.state {
         case .downloading:
-            Image(systemName: "arrow.down.circle")
+            Image(minisSymbol: "arrow.down.circle")
                 .foregroundStyle(appTheme.controlTint)
                 .symbolEffectPulseIfAvailable()
         case .completed:
-            Image(systemName: "checkmark.circle.fill")
+            Image(minisSymbol: "checkmark.circle.fill")
                 .foregroundStyle(.green)
         case .failed:
-            Image(systemName: "xmark.circle.fill")
+            Image(minisSymbol: "xmark.circle.fill")
                 .foregroundStyle(.red)
         }
     }
@@ -2439,7 +2439,7 @@ struct BrowserDownloadCardRow: View {
 
             if let onDismiss {
                 Button(action: onDismiss) {
-                    Image(systemName: "xmark")
+                    Image(minisSymbol: "xmark")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .padding(6)
@@ -2462,14 +2462,14 @@ struct BrowserDownloadCardRow: View {
     @ViewBuilder private var stateIcon: some View {
         switch entry.state {
         case .downloading:
-            Image(systemName: "arrow.down.circle")
+            Image(minisSymbol: "arrow.down.circle")
                 .foregroundStyle(appTheme.controlTint)
                 .symbolEffectPulseIfAvailable()
         case .completed:
-            Image(systemName: "checkmark.circle.fill")
+            Image(minisSymbol: "checkmark.circle.fill")
                 .foregroundStyle(.green)
         case .failed:
-            Image(systemName: "xmark.circle.fill")
+            Image(minisSymbol: "xmark.circle.fill")
                 .foregroundStyle(.red)
         }
     }

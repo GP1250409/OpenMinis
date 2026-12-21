@@ -119,7 +119,7 @@ struct ThinkingFullSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { onClose() } label: {
-                        Image(systemName: "xmark")
+                        Image(minisSymbol: "xmark")
                             .font(.system(size: 16, weight: .semibold))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -132,7 +132,7 @@ struct ThinkingFullSheet: View {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                     } label: {
                         Label(copied ? "Copied" : "Copy All",
-                              systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
+                              minisSymbol: copied ? "checkmark.circle.fill" : "doc.on.doc")
                             .labelStyle(.titleAndIcon)
                             .font(.system(size: 14, weight: .medium))
                             .modifier(LiquidGlassNavBarPillChrome(foregroundTint: copied ? .green : nil))
@@ -185,7 +185,7 @@ struct ThinkingFullSheet: View {
         return Button {
             loadMore(chunks, auto: false)
         } label: {
-            Label("Showing \(shown) of \(text.count) characters - load more", systemImage: "chevron.down")
+            Label("Showing \(shown) of \(text.count) characters - load more", minisSymbol: "chevron.down")
                 .font(.system(size: 13, weight: .medium))
         }
         .padding(.vertical, 14)

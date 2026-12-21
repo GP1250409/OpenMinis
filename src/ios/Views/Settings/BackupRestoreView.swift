@@ -540,7 +540,7 @@ struct BackupRestoreView: View {
         Label {
             text
         } icon: {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(minisSymbol: "exclamationmark.triangle.fill")
         }
         .font(.caption)
         .foregroundStyle(.orange)
@@ -933,7 +933,7 @@ struct FolderPackageListView: View {
                 // Hand-rolled rather than ContentUnavailableView: the
                 // deployment target is iOS 16 and that is iOS 17+.
                 VStack(spacing: 10) {
-                    Image(systemName: "externaldrive.badge.questionmark")
+                    Image(minisSymbol: "externaldrive.badge.questionmark")
                         .font(.system(size: 40))
                         .foregroundStyle(.secondary)
                     Text("No .minisbak files in this folder.")
@@ -973,7 +973,7 @@ struct FolderPackageListView: View {
                     Button(role: .destructive) {
                         pendingDelete = pkg
                     } label: {
-                        Label(AppLocalized("Delete"), systemImage: "trash")
+                        Label(AppLocalized("Delete"), minisSymbol: "trash")
                     }
                 }
             }
@@ -1085,7 +1085,7 @@ struct ServerRestorePickerSheet: View {
                     Button {
                         showAddServer = true
                     } label: {
-                        Label("Add Server…", systemImage: "plus")
+                        Label("Add Server…", minisSymbol: "plus")
                     }
                 } footer: {
                     Text("Add the server your backups were saved to. Servers added here are also available as backup destinations.")
@@ -1339,7 +1339,7 @@ struct ServerPackageListView: View {
                 Button {
                     goUp()
                 } label: {
-                    Image(systemName: "chevron.backward")
+                    Image(minisSymbol: "chevron.backward")
                         .font(.body.weight(.semibold))
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
@@ -1355,7 +1355,7 @@ struct ServerPackageListView: View {
                         HStack(spacing: 2) {
                             crumb(title: remote.name, target: "", isLast: path.isEmpty)
                             ForEach(Array(crumbs.enumerated()), id: \.offset) { i, c in
-                                Image(systemName: "chevron.compact.right")
+                                Image(minisSymbol: "chevron.compact.right")
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
                                 crumb(title: c.name, target: c.path,
@@ -1448,14 +1448,14 @@ struct ServerPackageListView: View {
                                 Text(e.name).lineLimit(1).truncationMode(.middle)
                                     .foregroundStyle(.primary)
                             } icon: {
-                                Image(systemName: "folder.fill")
+                                Image(minisSymbol: "folder.fill")
                                     .foregroundStyle(.tint)
                             }
                             Spacer(minLength: 8)
                             // Kept so a folder still reads as "opens
                             // something" now that it is a Button rather than
                             // a NavigationLink drawing this for us.
-                            Image(systemName: "chevron.right")
+                            Image(minisSymbol: "chevron.right")
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(.tertiary)
                         }
@@ -1489,7 +1489,7 @@ struct ServerPackageListView: View {
                         Button(role: .destructive) {
                             pendingConfirm = .delete(e.asPackage)
                         } label: {
-                            Label(AppLocalized("Delete"), systemImage: "trash")
+                            Label(AppLocalized("Delete"), minisSymbol: "trash")
                         }
                         .disabled(downloadingKey != nil || loading)
                     }

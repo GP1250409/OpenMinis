@@ -245,7 +245,7 @@ struct BackupDestinationDetailView: View {
                 LabeledContent("Name") {
                     HStack(spacing: 6) {
                         Text(current.name).foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right")
+                        Image(minisSymbol: "chevron.right")
                             .font(.caption2).foregroundStyle(.tertiary)
                     }
                 }
@@ -261,7 +261,7 @@ struct BackupDestinationDetailView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.head)
-                        Image(systemName: "chevron.right")
+                        Image(minisSymbol: "chevron.right")
                             .font(.caption2).foregroundStyle(.tertiary)
                     }
                 }
@@ -349,7 +349,7 @@ struct BackupDestinationDetailView: View {
             // crush the button's own label. The thing that went wrong is also
             // what the user needs to read, so it gets the width.
             if !testOK, let testResult {
-                Label(testResult, systemImage: "exclamationmark.triangle.fill")
+                Label(testResult, minisSymbol: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.orange)
             }
@@ -398,7 +398,7 @@ struct BackupDestinationDetailView: View {
                         Button(role: .destructive) {
                             pendingDelete = p
                         } label: {
-                            Label(AppLocalized("Delete"), systemImage: "trash")
+                            Label(AppLocalized("Delete"), minisSymbol: "trash")
                         }
                     }
                 }
@@ -480,7 +480,7 @@ struct BackupDestinationDetailView: View {
                         Button(role: .destructive) {
                             pendingFolderDelete = p
                         } label: {
-                            Label(AppLocalized("Delete"), systemImage: "trash")
+                            Label(AppLocalized("Delete"), minisSymbol: "trash")
                         }
                     }
                 }
@@ -602,7 +602,7 @@ struct RcloneFolderBrowser: View {
                             let parent = (currentDir as NSString).deletingLastPathComponent
                             Task { await list(parent == "." ? "" : parent) }
                         } label: {
-                            Label("Up one level", systemImage: "arrow.up.left")
+                            Label("Up one level", minisSymbol: "arrow.up.left")
                         }
                     }
                     if isListing {
@@ -618,14 +618,14 @@ struct RcloneFolderBrowser: View {
                                     Task { await list(e.path) }
                                 } label: {
                                     HStack {
-                                        Label(e.name, systemImage: "folder.fill")
+                                        Label(e.name, minisSymbol: "folder.fill")
                                         Spacer()
-                                        Image(systemName: "chevron.right")
+                                        Image(minisSymbol: "chevron.right")
                                             .font(.caption2).foregroundStyle(.tertiary)
                                     }
                                 }
                             } else {
-                                Label(e.name, systemImage: "doc")
+                                Label(e.name, minisSymbol: "doc")
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -645,7 +645,7 @@ struct RcloneFolderBrowser: View {
                             newFolderName = ""
                             showNewFolder = true
                         } label: {
-                            Label("New Folder", systemImage: "folder.badge.plus")
+                            Label("New Folder", minisSymbol: "folder.badge.plus")
                                 .labelStyle(.iconOnly)
                                 .font(.system(size: 13, weight: .semibold))
                                 .modifier(LiquidGlassSectionHeaderIconChrome(diameter: 28))

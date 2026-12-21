@@ -57,7 +57,7 @@ struct GroupSlotPicker: View {
             Spacer()
             Text(selectedName)
                 .foregroundStyle(.secondary)
-            Image(systemName: "chevron.up.chevron.down")
+            Image(minisSymbol: "chevron.up.chevron.down")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -85,7 +85,7 @@ struct GroupSlotPicker: View {
                 selection = nil
             } label: {
                 if selection == nil {
-                    Label(AppLocalized("None", comment: "No group selected"), systemImage: "checkmark")
+                    Label(AppLocalized("None", comment: "No group selected"), minisSymbol: "checkmark")
                 } else {
                     Text("None", comment: "No group selected")
                 }
@@ -95,7 +95,7 @@ struct GroupSlotPicker: View {
                     selection = group.id
                 } label: {
                     if selection == group.id {
-                        Label(group.name, systemImage: "checkmark")
+                        Label(group.name, minisSymbol: "checkmark")
                     } else {
                         Text(group.name)
                     }
@@ -106,7 +106,7 @@ struct GroupSlotPicker: View {
             Button {
                 showCreate = true
             } label: {
-                Label("Create group from models…", systemImage: "plus.rectangle.on.folder")
+                Label("Create group from models…", minisSymbol: "plus.rectangle.on.folder")
             }
         } label: {
             slotLabel

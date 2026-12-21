@@ -62,7 +62,7 @@ struct SplitDetailPlaceholder: View {
 
     private func message(symbol: String, title: LocalizedStringKey, detail: LocalizedStringKey) -> some View {
         VStack(spacing: 12) {
-            Image(systemName: symbol)
+            Image(minisSymbol: symbol)
                 .font(.system(size: 48))
                 .foregroundStyle(.secondary)
             Text(title)

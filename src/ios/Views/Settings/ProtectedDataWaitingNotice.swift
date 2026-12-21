@@ -7,7 +7,7 @@ struct ProtectedDataWaitingNotice: View {
     var body: some View {
         Section {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "lock.shield")
+                Image(minisSymbol: "lock.shield")
                     .font(.title3)
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 4) {

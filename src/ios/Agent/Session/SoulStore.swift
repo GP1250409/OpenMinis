@@ -487,7 +487,7 @@ struct SoulIconView: View {
         } else if icon.isEmpty, let gradient = sparkleGradient {
             // Default: keep the SF Symbol so the chat header's existing
             // gradient treatment is untouched for users who never set one.
-            Image(systemName: "sparkles")
+            Image(minisSymbol: "sparkles")
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(gradient)
         } else {

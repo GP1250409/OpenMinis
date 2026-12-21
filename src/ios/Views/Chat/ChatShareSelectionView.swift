@@ -179,7 +179,7 @@ struct ChatShareSelectionView: View {
                     Button {
                         showOptions = true
                     } label: {
-                        Label(String(format: AppLocalized("Share (%lld)"), selection.count), systemImage: "square.and.arrow.up")
+                        Label(String(format: AppLocalized("Share (%lld)"), selection.count), minisSymbol: "square.and.arrow.up")
                     }
                     .buttonStyle(LiquidGlassProminentPillButtonStyle(tint: ChatColors.tint, foreground: ChatColors.onTint))
                     .disabled(selection.isEmpty)
@@ -189,7 +189,7 @@ struct ChatShareSelectionView: View {
                     Button {
                         showOptions = true
                     } label: {
-                        Label(String(format: AppLocalized("Share (%lld)"), selection.count), systemImage: "square.and.arrow.up")
+                        Label(String(format: AppLocalized("Share (%lld)"), selection.count), minisSymbol: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                     }
@@ -226,7 +226,7 @@ struct ChatShareSelectionView: View {
                 if isOn {
                     // Small, tucked into the 16pt side margin and centred on the row's
                     // height, so it marks the row without covering the reply's text.
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(minisSymbol: "checkmark.circle.fill")
                         .font(.system(size: 13))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(ChatColors.onTint, ChatColors.tint)
@@ -240,12 +240,12 @@ struct ChatShareSelectionView: View {
                 Button {
                     selection = ChatShareCells.setBelow(cell.id, in: cells, selected: selection, on: true)
                 } label: {
-                    Label(AppLocalized("Select All Below"), systemImage: "arrow.down.to.line")
+                    Label(AppLocalized("Select All Below"), minisSymbol: "arrow.down.to.line")
                 }
                 Button {
                     selection = ChatShareCells.setBelow(cell.id, in: cells, selected: selection, on: false)
                 } label: {
-                    Label(AppLocalized("Deselect All Below"), systemImage: "arrow.down.to.line.compact")
+                    Label(AppLocalized("Deselect All Below"), minisSymbol: "arrow.down.to.line.compact")
                 }
             }
             .background(GeometryReader { g in
@@ -355,7 +355,7 @@ struct ChatShareSelectionView: View {
     /// variants look), for glyphs that have no system slash variant.
     private func floatingLabel(_ title: String, systemImage: String, struck: Bool = false) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: systemImage)
+            Image(minisSymbol: systemImage)
                 .mask {
                     ZStack {
                         Rectangle()
@@ -592,7 +592,7 @@ private struct ChatSharePreviewSheet: View {
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: icon)
+                Image(minisSymbol: icon)
                     .font(.system(size: 20))
                     .frame(height: 26)
                 Text(label)
@@ -672,7 +672,7 @@ private struct ChatSharePreviewSheet: View {
                     // in SwiftUI when the sheet re-anchors.
                     if let target = ChatShareLinkTarget.resolve(current: rendered[key]?.url, last: lastShareURL) {
                         ShareLink(item: target.url) {
-                            Image(systemName: "square.and.arrow.up")
+                            Image(minisSymbol: "square.and.arrow.up")
                                 .font(.system(size: 15, weight: .medium))
                                 .modifier(LiquidGlassNavBarIconChrome())
                         }
@@ -963,7 +963,7 @@ private struct ChatShareFormatSwitch: View {
         return Button {
             select(value)
         } label: {
-            Label(title, systemImage: icon)
+            Label(title, minisSymbol: icon)
                 .font(.footnote.weight(isOn ? .semibold : .medium))
                 .foregroundStyle(isOn ? ChatColors.tint : ChatColors.primaryText)
                 .lineLimit(1)

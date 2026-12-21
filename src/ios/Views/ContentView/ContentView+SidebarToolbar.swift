@@ -121,17 +121,17 @@ extension ContentView {
     private func titleSyncIndicator(for state: SyncSubtitleState?) -> some View {
         switch state {
         case .none, .upToDate:
-            Image(systemName: "checkmark.circle.fill")
+            Image(minisSymbol: "checkmark.circle.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.green)
         case .paused:
-            Image(systemName: "pause.circle.fill")
+            Image(minisSymbol: "pause.circle.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.orange)
         case .migrating, .syncing:
             PulseRotateIcon()
         case .waiting:
-            Image(systemName: "clock")
+            Image(minisSymbol: "clock")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
         }
@@ -142,14 +142,14 @@ extension ContentView {
         HStack(spacing: 5) {
             switch state {
             case .paused:
-                Image(systemName: "pause.circle.fill")
+                Image(minisSymbol: "pause.circle.fill")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text("Sync paused")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             case .migrating(let pct, let byType):
-                Image(systemName: "arrow.triangle.2.circlepath")
+                Image(minisSymbol: "arrow.triangle.2.circlepath")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text("\(pct)%")
@@ -159,21 +159,21 @@ extension ContentView {
                     syncTypeChip(label: byType[i].label, count: byType[i].count)
                 }
             case .syncing(let byType):
-                Image(systemName: "arrow.triangle.2.circlepath")
+                Image(minisSymbol: "arrow.triangle.2.circlepath")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
                 ForEach(byType.indices, id: \.self) { i in
                     syncTypeChip(label: byType[i].label, count: byType[i].count)
                 }
             case .upToDate:
-                Image(systemName: "checkmark.circle.fill")
+                Image(minisSymbol: "checkmark.circle.fill")
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(.green)
                 Text("Up to date")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             case .waiting:
-                Image(systemName: "clock")
+                Image(minisSymbol: "clock")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text("Waiting")
@@ -218,17 +218,9 @@ extension ContentView {
     /// so it is the same whether it goes through SwiftUI layout or the
     /// UIBarButtonItem bridge. `alwaysTemplate` preserves the asset's template
     /// rendering intent so it still follows the toolbar tint.
-    private static let terminalCircleIcon: UIImage = {
-        let side: CGFloat = 24
-        guard let source = UIImage(named: "TerminalCircle") else {
-            return UIImage()
-        }
-        let size = CGSize(width: side, height: side)
-        let scaled = UIGraphicsImageRenderer(size: size).image { _ in
-            source.draw(in: CGRect(origin: .zero, size: size))
-        }
-        return scaled.withRenderingMode(.alwaysTemplate)
-    }()
+    private static var terminalCircleIcon: UIImage {
+        MinisIcons.terminalCircleToolbarImage(pointSize: 22)
+    }
 
     /// [UI-261025-02] Whether the bottom-bar group (search, new chat) is up:
     /// one column, not selecting, past onboarding.
@@ -490,23 +482,23 @@ extension ContentView {
             Button {
                 showTerminal = true
             } label: {
-                Label("Shell Terminal", systemImage: "terminal")
+                Label("Shell Terminal", minisSymbol: "terminal")
             }
             Button {
                 activeToolSheet = .rootfsManagement
             } label: {
-                Label("Rootfs Management", systemImage: "externaldrive")
+                Label("Rootfs Management", minisSymbol: "externaldrive")
             }
             Divider()
             Button {
                 activeToolSheet = .browser
             } label: {
-                Label("Open Browser", systemImage: "globe")
+                Label("Open Browser", minisSymbol: "globe")
             }
             Button {
                 activeToolSheet = .browserManagement
             } label: {
-                Label("Browser Settings", systemImage: "globe.badge.chevron.backward")
+                Label("Browser Settings", minisSymbol: "globe.badge.chevron.backward")
             }
             #if DEBUG
             Divider()
@@ -517,7 +509,7 @@ extension ContentView {
                 keepScreenAwake.toggle()
                 IdleTimerLease.set(.debugMenu, held: keepScreenAwake, reason: "debug menu")
             } label: {
-                Label("Keep Screen Awake", systemImage: keepScreenAwake ? "checkmark.circle.fill" : "sun.max")
+                Label("Keep Screen Awake", minisSymbol: keepScreenAwake ? "checkmark.circle.fill" : "sun.max")
             }
             #endif
         } label: {
@@ -561,7 +553,7 @@ private struct SidebarSettingsCapsuleButton: View {
         let _ = homeWallpaperEnabled
         if #available(iOS 26.0, *) {
             Button(action: onTap) {
-                Image(systemName: "gear")
+                Image(minisSymbol: "gear")
             }
         } else {
             NagramNavBarIconCapsuleButton(
@@ -600,7 +592,7 @@ private struct SidebarAlarmCapsuleButton: View {
         let _ = homeWallpaperEnabled
         if #available(iOS 26.0, *) {
             Button(action: onTap) {
-                Image(systemName: "alarm")
+                Image(minisSymbol: "alarm")
                     .font(.system(size: 15, weight: .medium))
             }
         } else {
@@ -638,7 +630,7 @@ private struct SidebarToolsMenuButton<NativeMenu: View>: View {
     private static func makeNativeUIMenu(from sections: [LiquidGlassMenuSection]) -> UIMenu {
         let sectionMenus: [UIMenuElement] = sections.map { section in
             let actions: [UIMenuElement] = section.items.map { item in
-                let image: UIImage? = item.uiImage ?? item.systemImage.flatMap { UIImage(systemName: $0) }
+                let image: UIImage? = item.uiImage ?? item.systemImage.flatMap { UIImage.minisSymbol($0) }
                 var attributes: UIMenuElement.Attributes = []
                 if item.isDestructive { attributes.insert(.destructive) }
                 if item.isDisabled { attributes.insert(.disabled) }

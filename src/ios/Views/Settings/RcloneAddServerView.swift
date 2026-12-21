@@ -199,7 +199,7 @@ struct RcloneAddServerView: View {
                     if displayName.isEmpty { displayName = defaultName(for: b) }
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: b.icon)
+                        Image(minisSymbol: b.icon)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 28, height: 28)
@@ -213,7 +213,7 @@ struct RcloneAddServerView: View {
                         }
                         Spacer()
                         if backend?.type == b.type {
-                            Image(systemName: "checkmark").foregroundStyle(Color(NagramOpticsThemeBridge.controlTintColor()))
+                            Image(minisSymbol: "checkmark").foregroundStyle(Color(NagramOpticsThemeBridge.controlTintColor()))
                         }
                     }
                 }
@@ -359,7 +359,7 @@ struct RcloneAddServerView: View {
                     let parent = (currentDir as NSString).deletingLastPathComponent
                     Task { await list(dir: parent == "." ? "" : parent) }
                 } label: {
-                    Label("Up one level", systemImage: "arrow.up.left")
+                    Label("Up one level", minisSymbol: "arrow.up.left")
                 }
             }
             if isListing {
@@ -376,9 +376,9 @@ struct RcloneAddServerView: View {
                         Task { await list(dir: e.path) }
                     } label: {
                         HStack {
-                            Label(e.name, systemImage: "folder.fill")
+                            Label(e.name, minisSymbol: "folder.fill")
                             Spacer()
-                            Image(systemName: "chevron.right")
+                            Image(minisSymbol: "chevron.right")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
                         }
@@ -416,7 +416,7 @@ struct RcloneAddServerView: View {
                     newFolderName = ""
                     showNewFolder = true
                 } label: {
-                    Label("New Folder", systemImage: "folder.badge.plus")
+                    Label("New Folder", minisSymbol: "folder.badge.plus")
                         .labelStyle(.iconOnly)
                         .font(.system(size: 13, weight: .semibold))
                         .modifier(LiquidGlassSectionHeaderIconChrome(diameter: 28))

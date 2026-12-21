@@ -212,7 +212,7 @@ final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKU
         let button = UIButton(type: .custom)
         button.translatesAutoresizingMaskIntoConstraints = false
         let cfg = UIImage.SymbolConfiguration(pointSize: 20, weight: .bold)
-        let glyph = UIImage(systemName: "ellipsis", withConfiguration: cfg)?
+        let glyph = UIImage.minisSymbol("ellipsis", withConfiguration: cfg)?
             .withRenderingMode(.alwaysTemplate)
         button.setImage(glyph, for: .normal)
         button.tintColor = usesLegacyGlass ? .label : .white
@@ -281,15 +281,15 @@ final class WebAppWebViewController: UIViewController, WKNavigationDelegate, WKU
 
     private func makeMenu() -> UIMenu {
         let reload = UIAction(title: NSLocalizedString("Reload", comment: ""),
-                              image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in
+                              image: UIImage.minisSymbol("arrow.clockwise")) { [weak self] _ in
             self?.reload()
         }
         let share = UIAction(title: NSLocalizedString("Share", comment: ""),
-                             image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
+                             image: UIImage.minisSymbol("square.and.arrow.up")) { [weak self] _ in
             self?.share()
         }
         let close = UIAction(title: NSLocalizedString("Close", comment: ""),
-                             image: UIImage(systemName: "xmark"),
+                             image: UIImage.minisSymbol("xmark"),
                              attributes: .destructive) { [weak self] _ in
             self?.dismiss(animated: true)
         }

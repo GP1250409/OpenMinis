@@ -163,7 +163,7 @@ struct UserAskCardView: View {
     /// re-measures the cell (AIChatViewModel.regroupUserAskNotSent).
     private var notAskedRow: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.bubble")
+            Image(minisSymbol: "exclamationmark.bubble")
                 .foregroundStyle(ChatColors.tertiaryText)
             VStack(alignment: .leading, spacing: 2) {
                 Text(UserAskSummary.notSentTitle(count: notSent.role(block.id).count))
@@ -231,7 +231,7 @@ struct UserAskCardView: View {
     /// No live state yet (e.g. just relaunched, recovery still scanning).
     private var waitingPlaceholder: some View {
         HStack(spacing: 10) {
-            Image(systemName: "questionmark.bubble")
+            Image(minisSymbol: "questionmark.bubble")
                 .foregroundStyle(ChatColors.tint)
             Text(AppLocalized("Waiting for your answer…"))
                 .font(.system(size: t.secondary))
@@ -378,7 +378,7 @@ private struct UserAskPendingCard: View {
         HStack(spacing: 8) {
             ZStack {
                 Circle().fill(tint.opacity(0.15)).frame(width: 28, height: 28)
-                Image(systemName: q.type == .confirm ? "exclamationmark.shield.fill" : "questionmark.bubble.fill")
+                Image(minisSymbol: q.type == .confirm ? "exclamationmark.shield.fill" : "questionmark.bubble.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(tint)
             }
@@ -403,7 +403,7 @@ private struct UserAskPendingCard: View {
             if let expires = ask.expiresAt {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     let left = max(0, Int(expires.timeIntervalSince(ctx.date)))
-                    Label(String(format: "%d:%02d", left / 60, left % 60), systemImage: "timer")
+                    Label(String(format: "%d:%02d", left / 60, left % 60), minisSymbol: "timer")
                         .font(.system(size: t.meta, weight: .medium).monospacedDigit())
                         .foregroundStyle(left <= 30 ? ChatColors.warning : ChatColors.secondaryText)
                         .accessibilityLabel(left <= 30 ? AppLocalized("\(left) seconds left") : AppLocalized("Time left"))
@@ -540,7 +540,7 @@ private struct UserAskPendingCard: View {
             haptic()
         } label: {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: icon)
+                Image(minisSymbol: icon)
                     .font(.system(size: t.icon))
                     .foregroundStyle(selected ? tint : ChatColors.tertiaryText)
                     .frame(width: t.icon + 4)
@@ -590,7 +590,7 @@ private struct UserAskPendingCard: View {
             UserAskInputPresenter.present(kind: .note, ask: ask, index: index)
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: note.isEmpty ? "plus" : "note.text")
+                Image(minisSymbol: note.isEmpty ? "plus" : "note.text")
                 Text(note.isEmpty ? AppLocalized("Add a note") : note)
                     .lineLimit(1)
             }
@@ -606,7 +606,7 @@ private struct UserAskPendingCard: View {
     private func choiceRow(icon: String, label: String, selected: Bool, trailingIcon: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: icon)
+                Image(minisSymbol: icon)
                     .font(.system(size: t.icon))
                     .foregroundStyle(selected ? tint : ChatColors.tertiaryText)
                     .frame(width: t.icon + 4)
@@ -616,7 +616,7 @@ private struct UserAskPendingCard: View {
                     .lineLimit(2)
                 Spacer(minLength: 0)
                 if let trailingIcon {
-                    Image(systemName: trailingIcon)
+                    Image(minisSymbol: trailingIcon)
                         .font(.system(size: t.secondary))
                         .foregroundStyle(ChatColors.tertiaryText)
                 }
@@ -632,7 +632,7 @@ private struct UserAskPendingCard: View {
     private var confirmBody: some View {
         if let impact = q.impact, !impact.isEmpty {
             HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(minisSymbol: "exclamationmark.triangle.fill")
                     .font(.system(size: t.meta))
                     .foregroundStyle(tint)
                 Text(impact)
@@ -647,7 +647,7 @@ private struct UserAskPendingCard: View {
             UserAskInputPresenter.present(kind: .denyReason, ask: ask, index: index)
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: reason.isEmpty ? "plus" : "arrow.uturn.backward")
+                Image(minisSymbol: reason.isEmpty ? "plus" : "arrow.uturn.backward")
                 Text(reason.isEmpty ? AppLocalized("Cancel with a reason / do this instead") : reason)
                     .lineLimit(2)
             }
@@ -859,7 +859,7 @@ private struct UserAskResolvedCard: View {
                 HStack(alignment: .center, spacing: 12) {
                     ZStack {
                         Circle().fill(tint.opacity(0.15)).frame(width: 34, height: 34)
-                        Image(systemName: glyph)
+                        Image(minisSymbol: glyph)
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(tint)
                     }
@@ -899,7 +899,7 @@ private struct UserAskResolvedCard: View {
                         }
                     }
                     Spacer(minLength: 4)
-                    Image(systemName: block.isThinkingExpanded ? "chevron.up" : "chevron.down")
+                    Image(minisSymbol: block.isThinkingExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(ChatColors.tertiaryText)
                 }
@@ -1173,7 +1173,7 @@ private struct UserAskInputSheet: View {
                         voiceActive ? leaveVoice() : enterVoice()
                     } label: {
                         Label(voiceActive ? AppLocalized("Stop dictation") : AppLocalized("Dictate"),
-                              systemImage: voiceActive ? "keyboard" : "mic.fill")
+                              minisSymbol: voiceActive ? "keyboard" : "mic.fill")
                     }
                     .buttonStyle(.bordered)
                     Spacer()
@@ -1734,7 +1734,7 @@ struct UserAskSummaryView: View {
     private var sheet: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Label(AppLocalized("Question for you"), systemImage: "questionmark.bubble")
+                Label(AppLocalized("Question for you"), minisSymbol: "questionmark.bubble")
                     .font(.system(size: t.title, weight: .semibold))
                     .foregroundStyle(ChatColors.primaryText)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in

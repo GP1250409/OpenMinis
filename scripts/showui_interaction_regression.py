@@ -165,7 +165,7 @@ APP.mkdir(exist_ok=True)
 sdk = subprocess.check_output(['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-path'], text=True).strip()
 sources = [UI / n for n in ['MinisUICore.swift', 'MinisUIMapCore.swift', 'MinisUIMapData.swift',
                             'MinisUIMapPack.swift', 'MinisUIMapView.swift']]
-sources += [UI.parent / 'Support/ChatColors.swift', OUT / 'ProductionRenderer.swift']
+sources += [ROOT / 'src/ios/Shared/MinisIcons.swift', UI.parent / 'Support/ChatColors.swift', OUT / 'ProductionRenderer.swift']
 r = subprocess.run(['xcrun', '--sdk', 'iphonesimulator', 'swiftc', '-swift-version', '5', '-sdk', sdk,
                     '-target', f'{platform.machine()}-apple-ios16.0-simulator', '-parse-as-library',
                     *map(str, sources), '-o', str(APP / 'ShowUIInteraction')],

@@ -123,7 +123,7 @@ struct AssistantBlockView: View {
                 }
                 if let switchedLine {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Image(minisSymbol: "arrow.triangle.2.circlepath")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(ChatColors.warning)
                             .accessibilityHidden(true)
@@ -525,7 +525,7 @@ struct ToolCapsuleView: View {
                 Button {
                     showBgHintAlert = true
                 } label: {
-                    Image(systemName: "info.circle.fill")
+                    Image(minisSymbol: "info.circle.fill")
                         .font(.system(size: 15))
                         .foregroundStyle(ChatColors.caution)
                 }
@@ -599,7 +599,7 @@ struct ToolCapsuleView: View {
 
     @ViewBuilder
     private var statusOrIcon: some View {
-        Image(systemName: icon)
+        Image(minisSymbol: icon)
             .font(.system(size: 13))
             .foregroundStyle(iconColor)
     }
@@ -756,7 +756,7 @@ struct ToolGroupRowView: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 5) {
-                Image(systemName: "chevron.right")
+                Image(minisSymbol: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(ChatColors.secondaryText)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
@@ -967,7 +967,7 @@ struct ThinkingBlockView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Header
             HStack(spacing: 6) {
-                Image("ThinkingIcon")
+                Image(minisAsset: "ThinkingIcon")
                     .resizable()
                     .frame(width: 14, height: 14)
                     .foregroundStyle(ChatColors.thinkingAccent)
@@ -996,7 +996,7 @@ struct ThinkingBlockView: View {
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .foregroundStyle(ChatColors.thinkingAccent.opacity(0.6))
                     }
-                    Image(systemName: isExpanded.wrappedValue ? "chevron.up" : "chevron.down")
+                    Image(minisSymbol: isExpanded.wrappedValue ? "chevron.up" : "chevron.down")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(ChatColors.thinkingAccent.opacity(0.5))
                 }
@@ -1477,7 +1477,7 @@ struct ThinkingLevelSheetView: View {
             onSelect(level)
         } label: {
             HStack {
-                Image("ThinkingIcon")
+                Image(minisAsset: "ThinkingIcon")
                     .resizable()
                     .frame(width: 16, height: 16)
                     .opacity(level == .off ? 0.4 : 1.0)
@@ -1485,7 +1485,7 @@ struct ThinkingLevelSheetView: View {
                     .foregroundStyle(ChatColors.primaryText)
                 Spacer()
                 if isSelected {
-                    Image(systemName: "checkmark")
+                    Image(minisSymbol: "checkmark")
                         .foregroundStyle(ChatColors.thinkingAccent)
                         .fontWeight(.semibold)
                 }
@@ -1509,7 +1509,7 @@ private struct ToolCopyButton: View {
                 copied = false
             }
         } label: {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            Image(minisSymbol: copied ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 11))
                 .frame(width: 16, height: 16)
                 .foregroundStyle(copied ? accentColor : accentColor.opacity(0.4))
@@ -1595,23 +1595,23 @@ private struct ToolCapsuleContextMenuModifier: ViewModifier {
                     Button {
                         UIPasteboard.general.string = buildClipboard()
                     } label: {
-                        Label(AppLocalized("Copy Tool Details"), systemImage: "doc.on.doc")
+                        Label(AppLocalized("Copy Tool Details"), minisSymbol: "doc.on.doc")
                     }
                     if let onSearchInChat {
                         Button(action: onSearchInChat) {
-                            Label(AppLocalized("Search in Chat"), systemImage: "magnifyingglass")
+                            Label(AppLocalized("Search in Chat"), minisSymbol: "magnifyingglass")
                         }
                     }
                     if !isProcessing {
                         Divider()
                         Button(role: .destructive, action: onRerunFromHere) {
-                            Label(AppLocalized("Re-run From Here"), systemImage: "arrow.clockwise")
+                            Label(AppLocalized("Re-run From Here"), minisSymbol: "arrow.clockwise")
                         }
                     }
                     if canRevokeMemoryWrite {
                         Divider()
                         Button(role: .destructive, action: onRevokeMemory) {
-                            Label(AppLocalized("Undo This Memory Write"), systemImage: "trash.slash")
+                            Label(AppLocalized("Undo This Memory Write"), minisSymbol: "trash.slash")
                         }
                     }
                 }
@@ -1655,7 +1655,7 @@ private struct InfoBlockCopyContextMenuModifier: ViewModifier {
                     Button {
                         UIPasteboard.general.string = contentText
                     } label: {
-                        Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
+                        Label(AppLocalized("Copy Error"), minisSymbol: "doc.on.doc")
                     }
                 }
         }

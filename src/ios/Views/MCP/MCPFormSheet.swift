@@ -134,22 +134,22 @@ struct MCPFormSheet: View {
                 // so the tap appeared to do nothing.
                 DispatchQueue.main.async { copyJSON() }
             } label: {
-                Label(AppLocalized("Copy JSON"), systemImage: "doc.on.doc")
+                Label(AppLocalized("Copy JSON"), minisSymbol: "doc.on.doc")
             }
             Button {
                 DispatchQueue.main.async { shareJSON() }
             } label: {
-                Label(AppLocalized("Share JSON"), systemImage: "square.and.arrow.up")
+                Label(AppLocalized("Share JSON"), minisSymbol: "square.and.arrow.up")
             }
     }
 
     private var exportIcon: some View {
         #if os(iOS)
-        Image(systemName: "ellipsis")
+        Image(minisSymbol: "ellipsis")
             .font(.system(size: 15, weight: .medium))
             .modifier(LiquidGlassNavBarIconChrome())
         #else
-        Image(systemName: "ellipsis.circle")
+        Image(minisSymbol: "ellipsis.circle")
         #endif
     }
 
@@ -261,7 +261,7 @@ struct MCPFormSheet: View {
             .overlay(alignment: .bottom) {
                 if copiedToast {
                     #if os(iOS)
-                    Label(AppLocalized("Copied"), systemImage: "checkmark.circle.fill")
+                    Label(AppLocalized("Copied"), minisSymbol: "checkmark.circle.fill")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Color(NagramOpticsThemeBridge.primaryTextColor()))
                         .padding(.horizontal, 16)
@@ -275,7 +275,7 @@ struct MCPFormSheet: View {
                         .allowsHitTesting(false)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     #else
-                    Label(AppLocalized("Copied"), systemImage: "checkmark.circle.fill")
+                    Label(AppLocalized("Copied"), minisSymbol: "checkmark.circle.fill")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16)
@@ -345,7 +345,7 @@ struct MCPFormSheet: View {
             }
             if authMode == .oauthStatic {
                 if let manualFallbackNote {
-                    Label(manualFallbackNote, systemImage: "info.circle")
+                    Label(manualFallbackNote, minisSymbol: "info.circle")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -387,11 +387,11 @@ struct MCPFormSheet: View {
 
                 HStack {
                     if isAuthorized {
-                        Label(AppLocalized("Authorized"), systemImage: "checkmark.seal.fill")
+                        Label(AppLocalized("Authorized"), minisSymbol: "checkmark.seal.fill")
                             .foregroundStyle(.green)
                             .font(.subheadline)
                     } else {
-                        Label(AppLocalized("Not authorized"), systemImage: "xmark.seal")
+                        Label(AppLocalized("Not authorized"), minisSymbol: "xmark.seal")
                             .foregroundStyle(.secondary)
                             .font(.subheadline)
                     }
@@ -454,15 +454,15 @@ struct MCPFormSheet: View {
                 .foregroundStyle(.secondary)
             HStack {
                 if isAuthorized {
-                    Label(AppLocalized("Signed in"), systemImage: "checkmark.seal.fill")
+                    Label(AppLocalized("Signed in"), minisSymbol: "checkmark.seal.fill")
                         .foregroundStyle(.green)
                         .font(.subheadline)
                 } else if needsSignInAgain {
-                    Label(AppLocalized("Sign-in expired"), systemImage: "exclamationmark.triangle.fill")
+                    Label(AppLocalized("Sign-in expired"), minisSymbol: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                         .font(.subheadline)
                 } else {
-                    Label(AppLocalized("Not signed in"), systemImage: "xmark.seal")
+                    Label(AppLocalized("Not signed in"), minisSymbol: "xmark.seal")
                         .foregroundStyle(.secondary)
                         .font(.subheadline)
                 }
@@ -697,7 +697,7 @@ struct MCPFormSheet: View {
         let names = MCPEnvReferences.names(in: values).filter { disabledEnvKeys.contains($0) }
         if !names.isEmpty {
             Label(AppLocalized("\(names.map { "$$" + $0 }.joined(separator: ", ")) refers to a disabled environment variable and resolves to an empty value."),
-                  systemImage: "exclamationmark.triangle.fill")
+                  minisSymbol: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
         }
     }
@@ -758,7 +758,7 @@ struct MCPFormSheet: View {
                     Button {
                         requestDelete(pair.wrappedValue, in: pairs)
                     } label: {
-                        Image(systemName: "minus.circle.fill")
+                        Image(minisSymbol: "minus.circle.fill")
                             .foregroundStyle(.red)
                     }
                     .buttonStyle(.plain)   // keep it tap-isolated inside the row
@@ -772,7 +772,7 @@ struct MCPFormSheet: View {
             Button {
                 pairs.wrappedValue.append(KeyValue())
             } label: {
-                Label(AppLocalized("Add"), systemImage: "plus.circle")
+                Label(AppLocalized("Add"), minisSymbol: "plus.circle")
             }
         }
         .confirmationDialog(
@@ -829,7 +829,7 @@ struct MCPFormSheet: View {
     /// env values (so refs/literals don't fuse into one token), empty for the URL
     /// (a base + token segment is contiguous).
     @ViewBuilder private func envReferenceMenu(into value: Binding<String>, separator: String = " ") -> some View {
-        let icon = Image(systemName: "curlybraces").foregroundStyle(.secondary)
+        let icon = Image(minisSymbol: "curlybraces").foregroundStyle(.secondary)
         #if os(iOS)
         DirectGlassToolbarMenu(horizontalAnchor: .auto) {
             if appEnvKeys.isEmpty {
@@ -864,7 +864,7 @@ struct MCPFormSheet: View {
                         Button {
                             insertEnvReference(key, into: value, separator: separator)
                         } label: {
-                            Label(AppLocalized("$$\(key) (disabled)"), systemImage: "nosign")
+                            Label(AppLocalized("$$\(key) (disabled)"), minisSymbol: "nosign")
                         }
                     } else {
                         Button("$$\(key)") {

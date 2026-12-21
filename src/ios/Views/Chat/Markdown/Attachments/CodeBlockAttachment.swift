@@ -311,7 +311,7 @@ final class CodeBlockAttachment: NSTextAttachment {
         // Copy button — 44x44 hit area per Apple HIG, icon stays small visually
         let iconConfig = UIImage.SymbolConfiguration(pointSize: 9, weight: .medium)
         let copyButton = CodeCopyButton(type: .system)
-        copyButton.setImage(UIImage(systemName: "doc.on.doc", withConfiguration: iconConfig), for: .normal)
+        copyButton.setImage(UIImage.minisSymbol("doc.on.doc", withConfiguration: iconConfig), for: .normal)
         copyButton.tintColor = ChatMarkdownColors.codeChrome ?? .white.withAlphaComponent(0.5)
         copyButton.frame = CGRect(x: contentWidth - 44, y: 0, width: 44, height: 44)
         let debounce = CopyDebounce()
@@ -340,10 +340,10 @@ final class CodeBlockAttachment: NSTextAttachment {
             let after = pasteboard.changeCount
             let state = UIApplication.shared.applicationState.rawValue
             Self.copyLogger.info("[CodeCopy] \(path) copied \(text.count) chars changeCount \(before)->\(after) appState=\(state) inWindow=\(copyButton?.window != nil)")
-            copyButton?.setImage(UIImage(systemName: "checkmark", withConfiguration: iconConfig), for: .normal)
+            copyButton?.setImage(UIImage.minisSymbol("checkmark", withConfiguration: iconConfig), for: .normal)
             copyButton?.tintColor = ChatMarkdownColors.success ?? .systemGreen
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                copyButton?.setImage(UIImage(systemName: "doc.on.doc", withConfiguration: iconConfig), for: .normal)
+                copyButton?.setImage(UIImage.minisSymbol("doc.on.doc", withConfiguration: iconConfig), for: .normal)
                 copyButton?.tintColor = ChatMarkdownColors.codeChrome ?? .white.withAlphaComponent(0.5)
             }
         }

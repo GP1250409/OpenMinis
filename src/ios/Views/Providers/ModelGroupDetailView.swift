@@ -110,7 +110,7 @@ struct ModelGroupDetailView: View {
                             ]
                         }
                     ) {
-                        Image(systemName: "ellipsis")
+                        Image(minisSymbol: "ellipsis")
                             .font(.system(size: 15, weight: .medium))
                             .modifier(LiquidGlassNavBarIconChrome())
                     }
@@ -136,10 +136,10 @@ struct ModelGroupDetailView: View {
                 Pasteboard.string = "group:\(group.id)"
                 MinisToast.show(AppLocalized("Copied: \(group.name)"))
             } label: {
-                Label(AppLocalized("Copy Shortcut Model ID"), systemImage: "link")
+                Label(AppLocalized("Copy Shortcut Model ID"), minisSymbol: "link")
             }
         } label: {
-            Image(systemName: "ellipsis")
+            Image(minisSymbol: "ellipsis")
                 .font(.system(size: 15, weight: .medium))
                 .modifier(LiquidGlassNavBarIconChrome())
         }
@@ -262,7 +262,7 @@ struct ModelGroupDetailView: View {
                 Button {
                     showAddModels = true
                 } label: {
-                    Label("Add Models", systemImage: "plus.circle")
+                    Label("Add Models", minisSymbol: "plus.circle")
                         .font(.subheadline)
                 }
             } header: {
@@ -508,7 +508,7 @@ struct ModelGroupDetailView: View {
         let isTTS = entry.model.id == "system-tts"
             || (entry.model.modalityOverride?.contains(.audioOutput) ?? false)
         return HStack(spacing: 10) {
-            Image(systemName: isTTS ? "speaker.wave.2.fill" : "mic.fill")
+            Image(minisSymbol: isTTS ? "speaker.wave.2.fill" : "mic.fill")
                 .font(.system(size: 12))
                 .foregroundStyle(.blue)
 
@@ -533,7 +533,7 @@ struct ModelGroupDetailView: View {
     /// typically because the provider's model list changed and dropped this model.
     private func staleMemberRow(entryId: String, group: ModelGroup) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(minisSymbol: "exclamationmark.triangle.fill")
                 .font(.system(size: 12))
                 .foregroundStyle(.orange)
 
@@ -553,7 +553,7 @@ struct ModelGroupDetailView: View {
             Button {
                 removeMember(entryId: entryId, from: group)
             } label: {
-                Image(systemName: "trash")
+                Image(minisSymbol: "trash")
                     .font(.caption)
                     .foregroundStyle(.red)
             }

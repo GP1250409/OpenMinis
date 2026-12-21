@@ -136,12 +136,12 @@ struct AboutView: View {
                             Text("GitHub Repository")
                                 .foregroundStyle(Color(UIColor.label))
                             Spacer()
-                            Image(systemName: "arrow.up.right.square")
+                            Image(minisSymbol: "arrow.up.right.square")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     } icon: {
-                        Image(systemName: "link.circle.fill")
+                        Image(minisSymbol: "link.circle.fill")
                     }
                 }
                 Link(destination: URL(string: "https://github.com/OpenMinis/OpenMinis/issues")!) {
@@ -150,12 +150,12 @@ struct AboutView: View {
                             Text("Report an Issue")
                                 .foregroundStyle(Color(UIColor.label))
                             Spacer()
-                            Image(systemName: "arrow.up.right.square")
+                            Image(minisSymbol: "arrow.up.right.square")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     } icon: {
-                        Image(systemName: "exclamationmark.circle.fill")
+                        Image(minisSymbol: "exclamationmark.circle.fill")
                     }
                 }
             }

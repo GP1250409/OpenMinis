@@ -45,7 +45,7 @@ struct SyncLogView: View {
                             .lineLimit(1)
                         if let deviceName = entry.deviceName {
                             HStack(spacing: 4) {
-                                Image(systemName: "iphone")
+                                Image(minisSymbol: "iphone")
                                     .font(.system(size: 9))
                                 Text(deviceName)
                             }
@@ -79,7 +79,7 @@ struct SyncLogView: View {
                 try? report.write(to: tempURL, atomically: true, encoding: .utf8)
                 shareItem = ShareFileItem(url: tempURL)
             } label: {
-                Image(systemName: "square.and.arrow.up")
+                Image(minisSymbol: "square.and.arrow.up")
                     .font(.system(size: 15, weight: .medium))
                     .modifier(LiquidGlassNavBarIconChrome())
             }
@@ -102,7 +102,7 @@ struct SyncLogView: View {
                     try? report.write(to: tempURL, atomically: true, encoding: .utf8)
                     shareItem = ShareFileItem(url: tempURL)
                 } label: {
-                    Image(systemName: "square.and.arrow.up")
+                    Image(minisSymbol: "square.and.arrow.up")
                 }
                 .disabled(store.entries.isEmpty)
 
@@ -122,16 +122,16 @@ struct SyncLogView: View {
         Group {
             switch direction {
             case .sent:
-                Image(systemName: "arrow.up.circle.fill")
+                Image(minisSymbol: "arrow.up.circle.fill")
                     .foregroundStyle(.blue)
             case .received:
-                Image(systemName: "arrow.down.circle.fill")
+                Image(minisSymbol: "arrow.down.circle.fill")
                     .foregroundStyle(.green)
             case .conflict:
-                Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                Image(minisSymbol: "arrow.triangle.2.circlepath.circle.fill")
                     .foregroundStyle(.yellow)
             case .error:
-                Image(systemName: "exclamationmark.circle.fill")
+                Image(minisSymbol: "exclamationmark.circle.fill")
                     .foregroundStyle(.red)
             }
         }
