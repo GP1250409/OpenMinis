@@ -1339,6 +1339,12 @@ def check_wiring_contracts():
          and '.overlay(Color(.systemFill)' not in slice_between(rows, 'struct SessionRowPressStyle', 'struct ThemedSidebarPageBackground', 'SessionRowPressStyle')
          and slice_between(rows, 'struct SessionRowPressStyle', 'struct ThemedSidebarPageBackground', 'SessionRowPressStyle').count('FolderLiftedCard(') == 2,
          'Ungrouped session rows use FolderLiftedCard and FolderLiftPreviewShape on long-press, matching grouped member rows'),
+        # 74. AppearanceSettingsView exposes Tabler / SF icon style picker with safe remount recovery and MinisApp re-keys on minisIconStyle.
+        ('"Tabler 图标"' in read('Views/Settings/AppearanceSettingsView.swift')
+         and '"SF 图标"' in read('Views/Settings/AppearanceSettingsView.swift')
+         and '.id(appLanguage)' in read('MinisApp.swift')
+         and '.id(minisIconStyle)' in read('MinisApp.swift'),
+         'AppearanceSettingsView exposes Tabler / SF icon style picker and MinisApp re-keys on minisIconStyle alongside appLanguage'),
     ]
 
     for ok, msg in checks:

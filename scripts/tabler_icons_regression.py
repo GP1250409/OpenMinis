@@ -105,9 +105,13 @@ def main():
 
     # 4. Verify AppearanceSettingsView & MinisApp icon style toggle wiring
     app_txt = (IOS / "MinisApp.swift").read_text(encoding="utf-8")
-    assert 'MinisIcons.defaultsKey' in app_txt and 'minisIconStyle' in app_txt
+    assert 'MinisIcons.defaultsKey' in app_txt and '.id(appLanguage)' in app_txt and '.id(minisIconStyle)' in app_txt
     appear_txt = (IOS / "Views/Settings/AppearanceSettingsView.swift").read_text(encoding="utf-8")
-    assert '@AppStorage("minisIconStyle")' in appear_txt and '"Tabler 极简"' in appear_txt
+    assert '@AppStorage("minisIconStyle")' in appear_txt
+    assert '"Tabler 图标"' in appear_txt and '"SF 图标"' in appear_txt
+    assert '"Tabler Icons"' in appear_txt and '"SF Symbols"' in appear_txt
+    icon_sec = appear_txt[appear_txt.index('isZhLocale ? "图标风格" : "Icon Style"'):appear_txt.index('isZhLocale ? "图标" : "Icons"')]
+    assert icon_sec.index('UserDefaults.standard.set("appearance", forKey: "pendingSettingsReopen")') < icon_sec.index('ViewModelCache.shared.suspendAllForTreeRemount()') < icon_sec.index('minisIconStyle = newValue')
 
     print(f"TABLER_ICONS_REGRESSION_PASS mapped={len(mapped)} symbolsets={svg_checks} stray=0")
 

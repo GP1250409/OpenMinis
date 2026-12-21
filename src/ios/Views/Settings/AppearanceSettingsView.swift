@@ -679,8 +679,15 @@ struct AppearanceSettingsView: View {
                         get: { minisIconStyle == "system" ? "system" : "tabler" },
                         set: { newValue in
                             guard minisIconStyle != newValue else { return }
-                            minisIconStyle = newValue
+                            // Persist reopen-hint + suspend streaming chat VMs BEFORE flipping
+                            // `minisIconStyle` (same remount contract as `LanguageSettingsView`),
+                            // so the root `.id(minisIconStyle)` rebuild refreshes every SwiftUI
+                            // and UIKit icon across the app while landing the user right back
+                            // on Settings → Appearance.
+                            UserDefaults.standard.set("appearance", forKey: "pendingSettingsReopen")
+                            ViewModelCache.shared.suspendAllForTreeRemount()
                             UserDefaults(suiteName: "group.com.minismod")?.set(newValue, forKey: "minisIconStyle")
+                            minisIconStyle = newValue
                             NotificationCenter.default.post(
                                 name: Notification.Name("MinisIconStyleDidChange"),
                                 object: nil
@@ -688,8 +695,8 @@ struct AppearanceSettingsView: View {
                         }
                     )
                 ) {
-                    Text(isZhLocale ? "Tabler 极简" : "Tabler Minimal").tag("tabler")
-                    Text(isZhLocale ? "系统 SF Symbols" : "System SF Symbols").tag("system")
+                    Text(isZhLocale ? "Tabler 图标" : "Tabler Icons").tag("tabler")
+                    Text(isZhLocale ? "SF 图标" : "SF Symbols").tag("system")
                 }
                 .pickerStyle(.menu)
                 .tint(Color(uiColor: .secondaryLabel))
@@ -698,8 +705,8 @@ struct AppearanceSettingsView: View {
             } footer: {
                 Text(
                     isZhLocale
-                        ? "默认使用 Tabler 1.5px 极简线性与实心图标（含定制思考与终端图标）；可随时切回系统 SF Symbols。"
-                        : "Uses minimalist 1.5px Tabler Icons (with custom Thinking and Terminal glyphs) by default; switch back to Apple SF Symbols anytime."
+                        ? "切换应用与灵动岛界面的图标风格：Tabler 图标为 1.5px 极简线性与实心风格（含定制思考与终端图标）；SF 图标为系统原生样式，切换后立即生效。"
+                        : "Choose the icon style across the app and Live Activities: Tabler Icons use minimalist 1.5px outline and filled glyphs (with custom Thinking and Terminal icons); SF Symbols restore Apple's native icons and apply immediately."
                 )
             }
 

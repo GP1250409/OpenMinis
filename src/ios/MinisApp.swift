@@ -259,7 +259,8 @@ struct MinisApp: App {
                 // lookups but does not invalidate the existing view tree.
                 // Re-keying the root drops + re-mounts every descendant,
                 // re-running their bodies under the new languageBundle.
-                .id("\(appLanguage)-\(minisIconStyle)")
+                .id(appLanguage)
+                .id(minisIconStyle)
                 // Confirmation gate for every minis-config write. Mounted
                 // at the root so the sheet appears regardless of which
                 // screen is active when the agent triggers a change.
