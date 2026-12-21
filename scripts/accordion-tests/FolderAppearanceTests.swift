@@ -149,6 +149,11 @@ extension AccordionTestApp {
         let rect = CGRect(x: 0, y: 0, width: 390, height: 56)
         let lifted = FolderLiftPreviewShape(compactSidebar: true).path(in: rect).boundingRect
         check(lifted == rect.insetBy(dx: 12, dy: 4), "compact member lift matches folder card height and 12pt sides")
+        let looseRect = CGRect(x: 0, y: 0, width: 390, height: 48)
+        let looseLifted = FolderLiftPreviewShape(compactSidebar: true, verticalInset: 0).path(in: looseRect).boundingRect
+        check(looseLifted == CGRect(x: 12, y: 0, width: 366, height: 48)
+              && looseLifted.size == lifted.size && looseLifted.minX == lifted.minX,
+              "compact ungrouped session lift matches grouped member card width, height and 12pt sides")
         let header = FolderCardPreviewShape(expanded: false, compactSidebar: true).path(in: rect).boundingRect
         check(header == rect.insetBy(dx: 8, dy: 0), "compact header lift keeps a symmetric 4pt band outside the card")
         for style in [UIUserInterfaceStyle.light, .dark] {

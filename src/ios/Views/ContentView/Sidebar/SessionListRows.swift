@@ -158,13 +158,13 @@ private struct SessionRowDraggableModifier: ViewModifier {
 
 /// MOD: long-press menu of a stack row.
 ///
-/// Folder member rows: the platter's snapshot is masked by
-/// FolderLiftPreviewShape — the lone folder card rect (6pt sides, 4pt top and
-/// bottom, radius 16) — so the held row reads as a floating card with a
-/// uniform 4pt gap and the unpressed card colour. The row keeps its welded
-/// segment while held (SessionRowPressStyle draws the card on top of it), so
-/// the platter is never lifted out of a hole in the group and lands back on
-/// the same continuous surface when the menu is cancelled.
+/// Both folder member rows and ungrouped session rows mask the context-menu
+/// platter snapshot with `FolderLiftPreviewShape` (12pt compact / 6pt non-compact
+/// side insets, matching card height and continuous corner radius 16/15) and
+/// render `FolderLiftedCard` behind the row label while pressed, so non-grouped
+/// and grouped rows lift with the exact same card surface, hairline edge, corner
+/// radius, and full-contrast text. Folder member rows keep their welded segment
+/// outside the context-menu source so the group is never carved open while held.
 struct SessionRowContextMenu: ViewModifier {
     let key: MenuKey
     let actions: SessionMenuActionChannel
@@ -185,27 +185,23 @@ struct SessionRowContextMenu: ViewModifier {
         let _ = compact40ptIconEnabled
         let side = CompactSidebarRowMetrics.sideInset(compact: compactSidebar)
         let memberVertical = CompactSidebarRowMetrics.memberContextPreviewVerticalInset
-        let looseVertical: CGFloat = compactSidebar ? 0 : 4
+        let looseVertical: CGFloat = compactSidebar ? 0 : memberVertical
+        let previewVertical = inFolder ? memberVertical : looseVertical
         if usesLegacyGlassMenu {
             content
                 .modifier(LiquidGlassLongPressMenuModifier(
-                    previewInsets: inFolder
-                        ? EdgeInsets(top: memberVertical, leading: side, bottom: memberVertical, trailing: side)
-                        : EdgeInsets(top: looseVertical, leading: side, bottom: looseVertical, trailing: side),
+                    previewInsets: EdgeInsets(top: previewVertical, leading: side, bottom: previewVertical, trailing: side),
                     previewCornerRadius: CompactSidebarRowMetrics.folderCardCornerRadius,
                     dragPayload: LiquidGlassLongPressDragPayload(sessionId: key.sid, sourceFolderId: sourceFolderId)
                 ) {
                     SessionContextMenu.liquidGlassSections(key: key, actions: actions)
                 })
-        } else if inFolder {
-            content
-                .contentShape(.contextMenuPreview, FolderLiftPreviewShape(compactSidebar: compactSidebar))
-                .contextMenu {
-                    // [T-ios-crash-contextmenu-uaf] Value-only menu view, no closure captures.
-                    SessionContextMenu(key: key, actions: actions).equatable()
-                }
         } else {
             content
+                .contentShape(.contextMenuPreview, FolderLiftPreviewShape(
+                    compactSidebar: compactSidebar,
+                    verticalInset: previewVertical
+                ))
                 .contextMenu {
                     // [T-ios-crash-contextmenu-uaf] Value-only menu view, no closure captures.
                     SessionContextMenu(key: key, actions: actions).equatable()
@@ -451,10 +447,19 @@ struct SessionRowPressStyle: ButtonStyle {
                     }
                 }
         } else {
+            let looseVertical: CGFloat = compactSidebar ? 0 : CompactSidebarRowMetrics.memberContextPreviewVerticalInset
             configuration.label
                 .contentShape(Rectangle())
-                .overlay(Color(.systemFill).opacity(configuration.isPressed ? 1 : 0).allowsHitTesting(false))
-                .background(ThemedSidebarPageBackground())
+                .background {
+                    ThemedSidebarPageBackground()
+                    if configuration.isPressed {
+                        FolderLiftedCard(
+                            topInset: looseVertical,
+                            bottomInset: looseVertical,
+                            compactSidebar: compactSidebar
+                        ).allowsHitTesting(false)
+                    }
+                }
         }
     }
 }
@@ -481,39 +486,43 @@ struct ThemedSidebarPageBackground: View {
     }
 }
 
-/// MOD: the lone folder card surface a member row draws ON TOP of its welded
-/// segment while the context menu holds it: 6pt side insets, 4pt top and
-/// `bottomInset`, all corners 16. Solid on purpose — it is what the platter's
-/// snapshot shows, and a segment is a material on iOS 26.
+/// MOD: the lone folder card surface a session row draws behind its content
+/// while pressed / held by the context menu: matching `FolderSurface(kind: .lone)`
+/// fill, hairline edge, continuous corner radius, and horizontal side insets.
+/// Solid on purpose — it is what the platter's snapshot shows, and a segment
+/// is a material on iOS 26.
 struct FolderLiftedCard: View {
     var isDropTarget = false
+    var topInset: CGFloat = CompactSidebarRowMetrics.memberContextPreviewVerticalInset
     let bottomInset: CGFloat
     var compactSidebar = false
     var body: some View {
         Color.clear
             .modifier(FolderCardBackground(isDropTarget: isDropTarget, isExpanded: false))
             .padding(.horizontal, CompactSidebarRowMetrics.sideInset(compact: compactSidebar))
-            .padding(.top, CompactSidebarRowMetrics.memberContextPreviewVerticalInset)
+            .padding(.top, topInset)
             .padding(.bottom, bottomInset)
     }
 }
 
-/// MOD: context-menu preview mask for a folder member row: the lone folder
-/// card exactly — 6pt side insets, 4pt top/bottom, radius 16.
+/// MOD: context-menu preview mask for a session row: the lone folder card
+/// exactly — 12pt compact / 6pt non-compact side insets, `verticalInset`
+/// top/bottom (4pt for member rows, 0pt for compact ungrouped rows), and
+/// continuous corner radius matching `FolderCardBackground`.
 ///
 /// `.contentShape(.contextMenuPreview, _)` masks the platter's snapshot, so
-/// this is the shape the held row is seen in: exactly the card drawn by
-/// FolderLiftedCard, with the uniform 4pt gap and rounded corners, and nothing
-/// of the welded segment around it bleeding into the lift.
+/// both grouped and ungrouped held rows appear in the exact card drawn by
+/// `FolderLiftedCard`, with nothing outside the rounded card bleeding into the lift.
 struct FolderLiftPreviewShape: Shape {
     var compactSidebar = false
+    var verticalInset: CGFloat = CompactSidebarRowMetrics.memberContextPreviewVerticalInset
     static var cornerRadius: CGFloat { CompactSidebarRowMetrics.folderCardCornerRadius }
 
     func path(in rect: CGRect) -> Path {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
             .path(in: rect.insetBy(
                 dx: CompactSidebarRowMetrics.sideInset(compact: compactSidebar),
-                dy: CompactSidebarRowMetrics.memberContextPreviewVerticalInset
+                dy: verticalInset
             ))
     }
 }

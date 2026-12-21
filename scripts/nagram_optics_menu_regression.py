@@ -1331,6 +1331,14 @@ def check_wiring_contracts():
          and '"胶囊尺寸"' in read('Views/Settings/AppearanceSettingsView.swift')
          and '"图标尺寸"' in read('Views/Settings/AppearanceSettingsView.swift'),
          'Image-only enqueue/swipe-send, failover card 20pt preview corners, native edge pop committed haptic, and independent Capsule/Icon sizing are wired'),
+        # 73. Non-grouped session rows share FolderLiftedCard & FolderLiftPreviewShape on long-press (matching grouped member rows).
+        ('var topInset: CGFloat = CompactSidebarRowMetrics.memberContextPreviewVerticalInset' in rows
+         and 'var verticalInset: CGFloat = CompactSidebarRowMetrics.memberContextPreviewVerticalInset' in rows
+         and '.contentShape(.contextMenuPreview, FolderLiftPreviewShape(' in rows
+         and '} else if inFolder {' not in slice_between(rows, 'struct SessionRowContextMenu', 'struct SessionSplitRow', 'SessionRowContextMenu')
+         and '.overlay(Color(.systemFill)' not in slice_between(rows, 'struct SessionRowPressStyle', 'struct ThemedSidebarPageBackground', 'SessionRowPressStyle')
+         and slice_between(rows, 'struct SessionRowPressStyle', 'struct ThemedSidebarPageBackground', 'SessionRowPressStyle').count('FolderLiftedCard(') == 2,
+         'Ungrouped session rows use FolderLiftedCard and FolderLiftPreviewShape on long-press, matching grouped member rows'),
     ]
 
     for ok, msg in checks:
