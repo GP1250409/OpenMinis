@@ -138,7 +138,7 @@ check("the foreground return itself starts no focus", !scene.contains("inputFocu
 
 print("\n4. A focus the user asks for is not held back")
 check("a tap on the composer's bar", inputBar.contains(".onTapGesture { inputFocused = true }"))
-check("swipe up on an empty composer", inputBar.contains("} else if swipedUp && !hasText && !inputFocused {"))
+check("swipe up on an empty composer", inputBar.contains("} else if swipedUp && !hasSendable && !inputFocused {"))
 check("Edit message", inputBar.contains("vm.editMessage(id)\n                inputFocused = true"))
 check("the slash button", controls.contains("vm.showSlashMenuOverInput()\n                inputFocused = true"))
 check("Add to Chat Input", assistant.contains("DispatchQueue.main.async {\n                inputFocused = true\n            }"))

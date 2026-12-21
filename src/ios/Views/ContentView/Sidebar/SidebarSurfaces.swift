@@ -425,7 +425,7 @@ struct FolderCardBackground: ViewModifier {
 /// (12pt outer + 4pt inner) while giving both sides of the card equal gutters
 /// and concentric outer corners (`16pt` in 44pt mode / `15pt` in 40pt mode).
 enum CompactSidebarRowMetrics {
-    static var icon: CGFloat { LiquidGlassChromeSizeSettings.controlDiameter }
+    static var icon: CGFloat { LiquidGlassChromeSizeSettings.iconDiameter }
     static let textGap: CGFloat = 4
     static let normalRowVerticalInset: CGFloat = 4
     static let folderSideInset: CGFloat = 12
@@ -433,7 +433,7 @@ enum CompactSidebarRowMetrics {
     static let folderOuterGap: CGFloat = 4
     /// Keep the header and its preview unchanged; add 2pt after each card.
     static let folderFooterGap: CGFloat = folderOuterGap + 2
-    static var folderCardCornerRadius: CGFloat { LiquidGlassChromeSizeSettings.isCompact40ptNow ? 15 : 16 }
+    static var folderCardCornerRadius: CGFloat { LiquidGlassChromeSizeSettings.isCompact40ptIconNow ? 15 : 16 }
     /// Loose session avatars have 20pt between their edges: 4 + 12 + 4.
     static let sessionRowSpacing: CGFloat = 12
     /// Keep the member row height unchanged; the card fills the separate slot.
@@ -443,10 +443,10 @@ enum CompactSidebarRowMetrics {
     static let folderEdgeWidth: CGFloat = 1
     static var folderCardHeight: CGFloat { icon + 2 * folderContentInset }
     static var folderHeaderHeight: CGFloat { folderCardHeight + folderOuterGap }
-    /// Home section headers (Groups, Today, Recent, etc.) get 2pt more above
-    /// their text. Bottom alignment and padding preserve the gap to the first row.
-    static let sectionLabelHeight: CGFloat = 30
-    static let sectionLabelBottomPadding: CGFloat = 1
+    /// Home section headers (Groups, Today, Recent, Pinned, etc.) keep clear
+    /// breathing room between the label baseline and the first row/folder card.
+    static let sectionLabelHeight: CGFloat = 36
+    static let sectionLabelBottomPadding: CGFloat = 7
     /// Leading top clearance above section 0 when no floating top capsule sits above
     /// the list, placing the first section's glyph top `4 + ~12 = ~16pt` below
     /// both the navigation bar capsules (search hidden) and the pulled-down search pill.

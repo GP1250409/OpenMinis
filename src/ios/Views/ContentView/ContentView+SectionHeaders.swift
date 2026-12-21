@@ -22,6 +22,7 @@ private struct FolderHeaderContextMenuModifier<NativeMenu: View>: ViewModifier {
     @ViewBuilder let nativeMenu: () -> NativeMenu
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(LiquidGlassChromeSizeSettings.iconDefaultsKey) private var compact40ptIconEnabled: Bool = false
 
     private var usesLegacyGlassMenu: Bool {
         if #available(iOS 26.0, *) { return false }
@@ -30,6 +31,7 @@ private struct FolderHeaderContextMenuModifier<NativeMenu: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         let _ = compact40ptEnabled
+        let _ = compact40ptIconEnabled
         let sideInset = CompactSidebarRowMetrics.sideInset(compact: compactSidebar)
         if usesLegacyGlassMenu {
             content

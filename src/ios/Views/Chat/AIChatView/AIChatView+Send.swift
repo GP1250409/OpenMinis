@@ -23,18 +23,27 @@ import WebKit
 private let minisLogger = AppLogger(category: "MinisURL")
 
 extension AIChatView {
+    var hasReadyAttachment: Bool {
+        vm.attachments.contains { $0.loadState == .ready }
+    }
+
+    var hasSendableComposerContent: Bool {
+        let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return !vm.hasLoadingAttachments && (hasText || hasReadyAttachment)
+    }
+
     var canSend: Bool {
         let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let ready = vm.isReady
         // [T-ios-photo-pick-placeholder] Block sending while any picked photo is
         // still loading. Only count `.ready` attachments as sendable content, so
         // a composer holding ONLY failed/loading chips (and no text) can't send.
-        let hasReadyAttachment = vm.attachments.contains { $0.loadState == .ready }
         return ready && !vm.hasLoadingAttachments && (hasText || hasReadyAttachment || voiceOwesText)
     }
 
     var canEnqueue: Bool {
-        vm.isProcessing && (!vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || voiceOwesText)
+        let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return vm.isProcessing && !vm.hasLoadingAttachments && (hasText || hasReadyAttachment || voiceOwesText)
     }
 
     /// [T-voice-send-waits-for-asr] Voice mode has captured speech that is not
@@ -96,13 +105,13 @@ extension AIChatView {
             vm.inputText = transcript
         }
         let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasReadyAttachment = vm.attachments.contains { $0.loadState == .ready }
-        if vm.isProcessing && hasText {
+        let readyAttachment = hasReadyAttachment
+        if vm.isProcessing && !vm.hasLoadingAttachments && (hasText || readyAttachment) {
             performEnqueue(afterVoice: true)
-        } else if vm.isReady && !vm.hasLoadingAttachments && (hasText || hasReadyAttachment) {
+        } else if vm.isReady && !vm.hasLoadingAttachments && (hasText || readyAttachment) {
             performSend(afterVoice: true)
         } else {
-            minisLogger.info("[voice-send] nothing to send after recognition finished (text=\(hasText) attachment=\(hasReadyAttachment) ready=\(vm.isReady))")
+            minisLogger.info("[voice-send] nothing to send after recognition finished (text=\(hasText) attachment=\(readyAttachment) ready=\(vm.isReady))")
         }
     }
 

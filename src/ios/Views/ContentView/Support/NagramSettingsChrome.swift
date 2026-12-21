@@ -2179,6 +2179,7 @@ private final class NagramSettingsNavBackdropAttachment {
 
     private func installPopGestureDelegateIfNeeded(on nav: UINavigationController) {
         guard let pop = nav.interactivePopGestureRecognizer else { return }
+        NativeInteractivePopHapticBridge.attachIfNeeded(to: nav)
         if let existing = popGestureDelegate {
             if pop.delegate !== existing {
                 existing.previousDelegate = pop.delegate
@@ -6290,6 +6291,7 @@ final class NagramMainNavPlatterCoordinator {
     /// recognizer. A re-install (host remount, session swap) keeps the existing
     /// observer so no duplicate target signals can arrive.
     private func installFixedChromeGestureObserver(in nav: UINavigationController) {
+        NativeInteractivePopHapticBridge.attachIfNeeded(to: nav)
         guard NagramChatFixedChromeSettings.isEnabledNow else { return }
         let recognizer = nav.interactivePopGestureRecognizer
         if let existing = fixedChromeGestureObserver, existing.nav === nav, existing.coordinator === self,
@@ -8218,7 +8220,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressGlow: 0.0,
                     signature: "home.home.nav.settings",
                     usesWallpaperTint: homeUsesWallpaperTint,
-                    suppressesShadowInLightMode: false
+                    suppressesShadowInLightMode: true
                 )
                 slots[.trailing(0)] = NagramSettingsPlatterTransitionView.SideSlot(
                     role: .trailing(0),
@@ -8229,7 +8231,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressGlow: 0.0,
                     signature: "home.home.nav.tools",
                     usesWallpaperTint: homeUsesWallpaperTint,
-                    suppressesShadowInLightMode: false
+                    suppressesShadowInLightMode: true
                 )
             }
         } else {
@@ -8244,7 +8246,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressGlow: item.pressGlow,
                     signature: "home.\(item.identifier)",
                     usesWallpaperTint: homeUsesWallpaperTint,
-                    suppressesShadowInLightMode: false
+                    suppressesShadowInLightMode: true
                 )
             }
         }
@@ -8263,7 +8265,7 @@ final class NagramMainNavPlatterCoordinator {
                     pressGlow: capsule.pressGlow,
                     signature: capsule.signature,
                     usesWallpaperTint: homeUsesWallpaperTint,
-                    suppressesShadowInLightMode: false
+                    suppressesShadowInLightMode: true
                 )
             }
         }

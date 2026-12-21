@@ -83,7 +83,13 @@ extension AIChatViewModel {
                        overrideText: String? = nil, overrideAttachments: [InputAttachment] = []) {
         let usingComposer = overrideText == nil
         let text = (overrideText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
-        let pendingAttachments = usingComposer ? attachments : overrideAttachments
+        let pendingAttachments: [InputAttachment]
+        if usingComposer {
+            attachments.removeAll { $0.loadState != .ready }
+            pendingAttachments = attachments
+        } else {
+            pendingAttachments = overrideAttachments.filter { $0.loadState == .ready }
+        }
         guard !text.isEmpty || !pendingAttachments.isEmpty, isProcessing else { return }
         if !silent {
             Haptics.impact(.light)

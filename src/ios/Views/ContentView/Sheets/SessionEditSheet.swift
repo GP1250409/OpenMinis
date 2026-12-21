@@ -17,6 +17,8 @@ struct SessionEditSheet: View {
     let onSave: (String, String?) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(LiquidGlassChromeSizeSettings.iconDefaultsKey) private var compact40ptIconEnabled: Bool = false
     @State private var editTitle: String = ""
     @State private var editCategory: String = ""
     @State private var isRegenerating = false
@@ -42,6 +44,8 @@ struct SessionEditSheet: View {
     ]
 
     var body: some View {
+        let _ = compact40ptEnabled
+        let _ = compact40ptIconEnabled
         NavigationStack {
             List {
                 Section("Title") {
@@ -56,11 +60,11 @@ struct SessionEditSheet: View {
                             } label: {
                                 VStack(spacing: 6) {
                                     Image(systemName: cat.icon)
-                                        .font(.system(size: LiquidGlassChromeSizeSettings.isCompact40ptNow ? 18 : 20))
+                                        .font(.system(size: LiquidGlassChromeSizeSettings.isCompact40ptIconNow ? 18 : 20))
                                         .foregroundStyle(editCategory == cat.key ? .white : cat.color)
                                         .frame(
-                                            width: LiquidGlassChromeSizeSettings.controlDiameter,
-                                            height: LiquidGlassChromeSizeSettings.controlDiameter
+                                            width: LiquidGlassChromeSizeSettings.iconDiameter,
+                                            height: LiquidGlassChromeSizeSettings.iconDiameter
                                         )
                                         .background(
                                             Circle()

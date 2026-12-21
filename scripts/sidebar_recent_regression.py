@@ -110,8 +110,8 @@ def source_checks():
                     '(group.showsUnreadHeader || index > 0 || group.label == "Pinned" || group.label == "Recent")'):
         assert literal in native, f'accordion geometry drifted: {literal!r}'
         checks += 1
-    for literal in ('static let sectionLabelHeight: CGFloat = 30',
-                    'static let sectionLabelBottomPadding: CGFloat = 1',
+    for literal in ('static let sectionLabelHeight: CGFloat = 36',
+                    'static let sectionLabelBottomPadding: CGFloat = 7',
                     'static let listTopPadding: CGFloat = 4'):
         assert literal in surfaces, f'CompactSidebarRowMetrics drifted: {literal!r}'
         checks += 1
@@ -238,9 +238,9 @@ def source_checks():
     for key, old in [('enabledKey','sidebarRecentSectionEnabled'),('maxVisibleKey','sidebarRecentSectionCount')]:
         assert f'd.object(forKey: Self.{key}) == nil' in store and f'd.object(forKey: "{old}")' in store
         assert f'd.set(old, forKey: Self.{key})' in store
-    # The appearance gate counts the seven gray menu pickers (including Capsule & Icon Size).
+    # The appearance gate counts the eight gray menu pickers (Capsule Size and Icon Size are independent).
     assert len(re.findall(r'\.pickerStyle\(\.menu\)\s*\.tint\(Color\(uiColor: \.secondaryLabel\)\)',
-                          settings)) == 7, 'the seven gray menu pickers must stay exactly seven'
+                          settings)) == 8, 'the eight gray menu pickers must stay exactly eight'
     checks += 1
 
     # --- catalog: every new key is translated, the footer key matches the view -

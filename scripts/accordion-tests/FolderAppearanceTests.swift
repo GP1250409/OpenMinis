@@ -82,9 +82,15 @@ extension AccordionTestApp {
     func compactSidebarGeometryTest() {
         let m = CompactSidebarRowMetrics.self
         UserDefaults.standard.removeObject(forKey: LiquidGlassChromeSizeSettings.defaultsKey)
-        defer { UserDefaults.standard.removeObject(forKey: LiquidGlassChromeSizeSettings.defaultsKey) }
+        UserDefaults.standard.removeObject(forKey: LiquidGlassChromeSizeSettings.iconDefaultsKey)
+        defer {
+            UserDefaults.standard.removeObject(forKey: LiquidGlassChromeSizeSettings.defaultsKey)
+            UserDefaults.standard.removeObject(forKey: LiquidGlassChromeSizeSettings.iconDefaultsKey)
+        }
 
         // Default Standard (44pt) mode
+        check(LiquidGlassChromeSizeSettings.controlDiameter == 44 && LiquidGlassChromeSizeSettings.iconDiameter == 44,
+              "default mode keeps both capsules and icons at 44pt")
         check(m.icon == 44 && m.folderCardHeight == 52 && m.folderHeaderHeight + m.folderFooterGap == 62,
               "default 44pt standard folder keeps a 52pt card plus 10pt separation")
         check(m.folderMemberHeight(title: 19, subtitle: 16.5) == 60 && m.folderMemberSpacing == 4,
@@ -94,7 +100,16 @@ extension AccordionTestApp {
         check(m.sessionHeight(title: 19, subtitle: 16.5) == 52 && m.sessionHeight(title: 30.5, subtitle: 24) == 67,
               "default 44pt session preserves its 44pt icon and grows for larger text")
 
-        // Compact (40pt) mode
+        // Mixed mode: 44pt capsules + 40pt icons
+        UserDefaults.standard.set(false, forKey: LiquidGlassChromeSizeSettings.defaultsKey)
+        UserDefaults.standard.set(true, forKey: LiquidGlassChromeSizeSettings.iconDefaultsKey)
+        check(LiquidGlassChromeSizeSettings.controlDiameter == 44 && LiquidGlassChromeSizeSettings.iconDiameter == 40,
+              "independent icon setting supports 44pt capsules with 40pt icons")
+        check(m.icon == 40 && m.folderCardHeight == 48 && m.folderCardCornerRadius == 15,
+              "44pt capsule + 40pt icon mode scales list icons and concentric folder corners to 40pt/15pt")
+
+        // Compact (40pt) mode (with explicit icon key cleared, falls back to capsule key)
+        UserDefaults.standard.removeObject(forKey: LiquidGlassChromeSizeSettings.iconDefaultsKey)
         UserDefaults.standard.set(true, forKey: LiquidGlassChromeSizeSettings.defaultsKey)
         check(m.icon == 40 && m.folderCardHeight == 48 && m.folderHeaderHeight + m.folderFooterGap == 58,
               "compact folder keeps a 48pt card plus 10pt separation")

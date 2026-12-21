@@ -410,7 +410,7 @@ extension AIChatView {
                                 // queues the prompt instead of sending it,
                                 // so the capsule advertises that — matches
                                 // the send-button's send/enqueue toggle.
-                                isEnqueue: vm.isProcessing && !canSend)
+                                isEnqueue: vm.isProcessing && canEnqueue)
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 20, coordinateSpace: .local)
@@ -442,11 +442,12 @@ extension AIChatView {
                             if sendSwipeProgress != 0 { sendSwipeProgress = 0 }
                             return
                         }
-                        // Empty input: no swipe-to-send hint. Keyboard
-                        // activation (if collapsed) is handled in onEnded so
-                        // we don't pop the keyboard during scroll-like drags.
-                        let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        guard hasText else {
+                        // Empty input (no text and no ready attachment): no
+                        // swipe-to-send hint. Keyboard activation (if collapsed)
+                        // is handled in onEnded so we don't pop the keyboard
+                        // during scroll-like drags.
+                        let hasSendable = hasSendableComposerContent
+                        guard hasSendable else {
                             if sendSwipeProgress != 0 { sendSwipeProgress = 0 }
                             return
                         }
@@ -495,30 +496,22 @@ extension AIChatView {
                         }
                         let isVertical = abs(value.translation.height) > abs(value.translation.width)
                         let endY = value.location.y
-                        let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        let hasSendable = hasSendableComposerContent
                         // Measure the send-relevant travel from the hand-off
                         // anchor, not the drag origin, so the scrolling portion
                         // of a scroll-then-pull drag doesn't read as a swipe-up.
                         let anchoredHeight = value.translation.height - anchor
                         let swipedUp = isVertical && anchoredHeight < 0
-                        if swipedUp && hasText {
-                            // Swipe-up release with text: send if past
-                            // arming fraction (0.8). When the agent is
-                            // mid-stream the request is queued instead —
+                        if swipedUp && hasSendable {
+                            // Swipe-up release with text or ready attachments:
+                            // send if past arming fraction (0.8). When the agent
+                            // is mid-stream the request is queued instead —
                             // mirrors the send-button which falls back to
-                            // performEnqueue while `vm.isProcessing` makes
-                            // `canSend` false. Without this branch a long
-                            // run blocked the swipe gesture entirely.
+                            // performEnqueue while `vm.isProcessing` is true.
                             if sendSwipeProgress >= Self.kSendSwipeArmFraction {
                                 // Match the tap/return-key precedence:
                                 // when the agent is busy AND a queue slot
-                                // is available, ENQUEUE first. Previously
-                                // this branch checked `canSend` first —
-                                // and `canSend = vm.isReady && hasText`
-                                // doesn't consult `isProcessing`, so a
-                                // busy run with text in the composer
-                                // bypassed enqueue and started a fresh
-                                // send that got dropped (T-drag-send-queue).
+                                // is available, ENQUEUE first.
                                 if canEnqueue {
                                     performEnqueue()
                                 } else if canSend {
@@ -528,7 +521,7 @@ extension AIChatView {
                             withAnimation(.easeOut(duration: 0.18)) {
                                 sendSwipeProgress = 0
                             }
-                        } else if swipedUp && !hasText && !inputFocused {
+                        } else if swipedUp && !hasSendable && !inputFocused {
                             // Swipe-up release with empty input + collapsed
                             // keyboard -> activate the keyboard (enter input
                             // mode). If the keyboard is already up, do

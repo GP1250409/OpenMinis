@@ -44,17 +44,31 @@ enum LiquidGlassLegacySettings {
 }
 
 enum LiquidGlassChromeSizeSettings {
-    /// Persisted toggle key (`false` = standard 44pt / 38pt, `true` = compact 40pt / 36pt).
+    /// Persisted capsule/control toggle key (`false` = standard 44pt / 38pt, `true` = compact 40pt / 36pt).
     /// Literal string is mirrored in `AppearanceSettingsView` so standalone harnesses compile cleanly.
     nonisolated static let defaultsKey = "compact40ptChromeEnabled"
+    /// Persisted icon toggle key (`false` = standard 44pt, `true` = compact 40pt).
+    /// When unset in `UserDefaults`, falls back to `isCompact40ptNow` so existing users keep their choice.
+    nonisolated static let iconDefaultsKey = "compact40ptIconEnabled"
     nonisolated static let didChangeNotification = Notification.Name("LiquidGlassChromeSizeSettingsDidChange")
 
     nonisolated static var isCompact40ptNow: Bool {
         UserDefaults.standard.bool(forKey: defaultsKey)
     }
 
+    nonisolated static var isCompact40ptIconNow: Bool {
+        if let explicit = UserDefaults.standard.object(forKey: iconDefaultsKey) as? Bool {
+            return explicit
+        }
+        return isCompact40ptNow
+    }
+
     nonisolated static var controlDiameter: CGFloat {
         isCompact40ptNow ? 40 : 44
+    }
+
+    nonisolated static var iconDiameter: CGFloat {
+        isCompact40ptIconNow ? 40 : 44
     }
 
     nonisolated static var sheetCornerRadius: CGFloat {
@@ -1163,6 +1177,78 @@ final class LiquidGlassUIKitDiscView: UIView {
 
 // MARK: - Interactive Pop Gesture Restorer (for custom glass back button on iOS < 26)
 
+/// Fires a single `.light` impact haptic when UIKit's native left-edge
+/// `interactivePopGestureRecognizer` commits a pop (never on cancel, never on
+/// programmatic pops), matching `ChatSwipeBackDriver`'s committed page-swipe
+/// feedback across both Chat ↔ Home and Settings subpages.
+@MainActor
+final class NativeInteractivePopHapticBridge: NSObject {
+    private static let bridges = NSMapTable<UIGestureRecognizer, NativeInteractivePopHapticBridge>.weakToStrongObjects()
+
+    weak var nav: UINavigationController?
+    private let feedback = UIImpactFeedbackGenerator(style: .light)
+    private var boundCoordinatorId: ObjectIdentifier?
+    private var firedCoordinatorId: ObjectIdentifier?
+
+    static func attachIfNeeded(to nav: UINavigationController) {
+        guard let pop = nav.interactivePopGestureRecognizer else { return }
+        if let existing = bridges.object(forKey: pop) {
+            existing.nav = nav
+            return
+        }
+        let bridge = NativeInteractivePopHapticBridge()
+        bridge.nav = nav
+        bridges.setObject(bridge, forKey: pop)
+        pop.addTarget(bridge, action: #selector(handlePopGesture(_:)))
+    }
+
+    @objc private func handlePopGesture(_ recognizer: UIGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            feedback.prepare()
+            bindCurrentTransitionCoordinatorIfNeeded()
+        case .changed:
+            bindCurrentTransitionCoordinatorIfNeeded()
+        case .ended:
+            bindCurrentTransitionCoordinatorIfNeeded()
+        case .cancelled, .failed:
+            boundCoordinatorId = nil
+        default:
+            break
+        }
+    }
+
+    private func bindCurrentTransitionCoordinatorIfNeeded() {
+        guard let coordinator = nav?.transitionCoordinator else { return }
+        let cid = ObjectIdentifier(coordinator)
+        guard boundCoordinatorId != cid else { return }
+        boundCoordinatorId = cid
+        coordinator.notifyWhenInteractionChanges { [weak self] context in
+            MainActor.assumeIsolated {
+                guard let self, !context.isCancelled else { return }
+                self.fireOnce(for: cid)
+            }
+        }
+        coordinator.animate(alongsideTransition: nil) { [weak self] context in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if !context.isCancelled {
+                    self.fireOnce(for: cid)
+                }
+                if self.boundCoordinatorId == cid {
+                    self.boundCoordinatorId = nil
+                }
+            }
+        }
+    }
+
+    private func fireOnce(for coordinatorId: ObjectIdentifier) {
+        guard firedCoordinatorId != coordinatorId else { return }
+        firedCoordinatorId = coordinatorId
+        feedback.impactOccurred()
+    }
+}
+
 /// Re-enables `UINavigationController.interactivePopGestureRecognizer` when a
 /// pushed page hides the system back button to draw a custom Liquid Glass back
 /// circle. Explicitly guards `viewControllers.count > 1` so swiping on the root
@@ -1201,6 +1287,7 @@ struct LiquidGlassInteractivePopRestorer: UIViewRepresentable {
                             pop.delegate = self
                             pop.isEnabled = true
                         }
+                        NativeInteractivePopHapticBridge.attachIfNeeded(to: nav)
                         // Defense-in-depth: if any child hosting controller or
                         // sheet dismissal resurfaces the hidden UINavigationBar
                         // while this custom-glass chat page is resting at the

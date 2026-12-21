@@ -107,7 +107,7 @@ check('lockStore.isVisuallyLocked(item.id)' in capsule, 'locked title not leaked
 check('onDismiss: { finishRecentPinnedListDismissal() }' in content, 'navigation after sheet dismissal')
 check(data.index('pendingCapsuleSessionId = id') < data.index('recentPinnedListRoute = nil'), 'queue before dismiss')
 check('guard sessionForRow(id) != nil else { return }' in data, 'deleted session guarded')
-check('NagramGlassSwiftUIBackdrop(' in capsule and 'usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper()' in capsule and 'showsShadow: true' in capsule and 'showsShadow: colorScheme != .light' not in capsule, 'nav-bar capsule glass matches floating group mini-bar and flanking Home nav bar circles')
+check('NagramGlassSwiftUIBackdrop(' in capsule and 'usesWallpaperTint: NagramOpticsThemeBridge.hasActiveHomeWallpaper()' in capsule and 'showsShadow: colorScheme != .light' in capsule, 'nav-bar capsule glass matches flanking Home nav bar circles')
 check('.accessibilityIdentifier("home.nav.recentPinnedCapsule")' in capsule, 'nav-bar capsule publishes stable accessibility identifier')
 check('private func isHomeNavPrincipalCapsule(_ view: UIView, in bar: UINavigationBar) -> Bool' in settings_chrome and '"home.nav.recentPinnedCapsule"' in settings_chrome and 'cachedHomeHasPrincipalCapsule = sawPrincipalCapsule' in settings_chrome, 'nav platter coordinator isolates centered capsule from edge slot capture and chrome hiding')
 check('var usesHomeWallpaperSurface = false' in session_row and 'activeHomeWallpaperTileFill' in session_row and 'NagramOpticsThemeBridge.activeWallpaperCardColor(isDark)' in session_row, 'FolderComposedIcon harmonizes squircle tile fill with Home wallpaper card surface')

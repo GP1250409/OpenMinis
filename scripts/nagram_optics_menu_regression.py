@@ -959,8 +959,8 @@ def check_wiring_contracts():
          and 'static let topPadding: CGFloat = 14.0' in sidebar_chrome
          and 'static let bottomPadding: CGFloat = 0.0' in sidebar_chrome
          and 'static let activeTopPadding: CGFloat = 5.0' in sidebar_chrome
-         and 'static let sectionLabelHeight: CGFloat = 30' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
-         and 'static let sectionLabelBottomPadding: CGFloat = 1' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+         and 'static let sectionLabelHeight: CGFloat = 36' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+         and 'static let sectionLabelBottomPadding: CGFloat = 7' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
          and 'static let listTopPadding: CGFloat = 4' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
          and 'var topContentPadding: CGFloat = 0' in accordion_layout
          and 'static let searchBarDrawerBottomCompensation: CGFloat = 14.0' in grouped_list
@@ -1278,7 +1278,11 @@ def check_wiring_contracts():
          and 'static func dismissForDrag() -> CGRect?' in popover
          and 'func beginLiftPreview(' in popover
          and 'func promoteLiftToDrag(' in popover
-         and 'func handoffLiftToMenu() -> CGRect?' in popover
+         and 'func cancelLiftPreview()' in popover
+         and 'func handoffLiftToMenu() -> (frame: CGRect, sourceView: UIView?)?' in popover
+         and 'func shouldRoutePresentedLongPressToDrag(' in popover
+         and 'func updateExternalGlide(at pointInPage: CGPoint)' in popover
+         and 'func commitExternalGlide(at pointInPage: CGPoint)' in popover
          and 'func adoptOrphanedGesture(' in popover
          and 'dragPayload: LiquidGlassLongPressDragPayload(sessionId: key.sid, sourceFolderId: sourceFolderId)' in rows
          and 'func bindInAppSessionDrag()' in read('Views/ContentView/Sidebar/FolderFileDrop.swift')
@@ -1287,7 +1291,7 @@ def check_wiring_contracts():
          and 'LiquidGlassSessionDragBridge.shared.isDragging' in read('Views/ContentView/Sidebar/HomeListDragGuard.swift')
          and 'LiquidGlassSessionDragBridge.shared.isDragging' in accordion
          and 'FolderDropZone(role: .dateHeader(key: Self.dateHeaderDropKey("Recent")))' in native_accordion,
-         'In-app Liquid Glass session drag-to-folder bridges long-press rows to FolderDropRouter with offscreen-recycling survival, drag guard deferral, swipe arbitration, and Recent drop target support'),
+         'In-app Liquid Glass session drag-to-folder bridges long-press rows to FolderDropRouter with Minis-Bot-aligned lift/glide/drag state machine, offscreen-recycling survival, drag guard deferral, swipe arbitration, and Recent drop target support'),
         # 69. BrowserSheetView reader mode keeps WebViewSlotView full-bleed from y=0 with inner WKWebView topViewportOffset, unclipped top bleed, webpage backdrop color sync, and no folded gradient veil.
         ('topViewportOffset: topViewportOffset' in browser_sheet
          and '.padding(.top, topViewportOffset)' not in browser_sheet
@@ -1296,16 +1300,15 @@ def check_wiring_contracts():
          and 'slot.syncBackdropColor(enabled: allowsTopBleed)' in read('Agent/BrowserUse/BrowserWebView.swift')
          and 'var webViewFrame: CGRect' in read('Views/Chat/AIChatView/Support/WebViewPlacement.swift'),
          'BrowserSheetView keeps full-bleed WebViewSlotView with inner WKWebView sticky clearance, unclipped top bleed, webpage backdrop color, and no folded pageBg veil'),
-        # 70. Home top navigation capsules & Home<->Chat platter transitions enable light-mode ambient float shadows matching AccordionMiniBarSurface.
-        ('suppressesShadowInLightMode: true' not in sidebar_toolbar
-         and sidebar_toolbar.count('suppressesShadowInLightMode: false') == 3
-         and sidebar_toolbar.count('LiquidGlassNavBarPillChrome(shadowPolicy: .standard)') == 2
-         and 'showsShadow: true,' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
-         and 'showsShadow: colorScheme != .light' not in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
-         and 'shadowPolicy: .noneInLightMode' not in sidebar_chrome
-         and 'showsShadow: colorScheme != .light' not in sidebar_chrome
-         and 'suppressesShadowInLightMode: true' not in settings_chrome.split('private func buildHomeSide(', 1)[1].split('private func buildChatSide(', 1)[0],
-         'Home top navigation capsules, Recent/Pinned capsule, active top search controls, and Home platter transitions retain ambient float shadows in light mode matching AccordionMiniBarSurface'),
+        # 70. Home top navigation capsules & Home<->Chat platter transitions suppress light-mode ambient shadow (19138b45 reverted).
+        ('suppressesShadowInLightMode: false' not in sidebar_toolbar
+         and sidebar_toolbar.count('suppressesShadowInLightMode: true') == 3
+         and sidebar_toolbar.count('LiquidGlassNavBarPillChrome()') == 2
+         and 'showsShadow: colorScheme != .light' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
+         and 'shadowPolicy: .noneInLightMode' in sidebar_chrome
+         and 'showsShadow: colorScheme != .light' in sidebar_chrome
+         and 'suppressesShadowInLightMode: false' not in settings_chrome.split('private func buildHomeSide(', 1)[1].split('private func buildChatSide(', 1)[0],
+         'Home top navigation capsules, Recent/Pinned capsule, active top search controls, and Home platter transitions keep light-mode ambient shadow suppressed'),
         # 71. Dynamic insetGrouped section shrinkage (e.g. AddProviderView step transitions) bounds-checks currentCounts before indexing.
         ('static func shouldRestyleVisibleCellSection(' in grouped_list
          and 'guard section >= 0, section < currentCounts.count else {' in grouped_list
@@ -1313,6 +1316,21 @@ def check_wiring_contracts():
          and 'ip.section >= prev.count || prev[ip.section] != currentCounts[ip.section]' not in grouped_list
          and 'DynamicSectionShrinkFixtureView' in (ROOT / 'scripts/accordion-tests/GroupedListCornerTests.swift').read_text(encoding='utf-8'),
          'NagramGroupedListStyler guards currentCounts upper bound when dynamic insetGrouped Lists shrink sections (preventing AddProviderView crash), covered by GroupedListCornerTests'),
+        # 72. Attachment-only drafts support enqueue & swipe-to-send; failover .info card matches 20pt context-menu preview corners; native edge interactive pop fires committed light haptic; Capsule Size & Icon Size are independent.
+        ('var hasSendableComposerContent: Bool' in read('Views/Chat/AIChatView/AIChatView+Send.swift')
+         and 'hasReadyAttachment || voiceOwesText' in read('Views/Chat/AIChatView/AIChatView+Send.swift')
+         and 'let hasSendable = hasSendableComposerContent' in read('Views/Chat/AIChatView/AIChatView+InputBar.swift')
+         and 'InfoBlockCopyContextMenuModifier(contentText: block.content)' in read('Views/Chat/AssistantBlockView.swift')
+         and '.contentShape(.contextMenuPreview, previewShape)' in read('Views/Chat/AssistantBlockView.swift')
+         and 'final class NativeInteractivePopHapticBridge: NSObject' in surface
+         and 'NativeInteractivePopHapticBridge.attachIfNeeded(to: nav)' in surface
+         and settings_chrome.count('NativeInteractivePopHapticBridge.attachIfNeeded(to: nav)') >= 2
+         and 'iconDefaultsKey = "compact40ptIconEnabled"' in surface
+         and 'static var iconDiameter: CGFloat' in surface
+         and 'static var icon: CGFloat { LiquidGlassChromeSizeSettings.iconDiameter }' in read('Views/ContentView/Sidebar/SidebarSurfaces.swift')
+         and '"胶囊尺寸"' in read('Views/Settings/AppearanceSettingsView.swift')
+         and '"图标尺寸"' in read('Views/Settings/AppearanceSettingsView.swift'),
+         'Image-only enqueue/swipe-send, failover card 20pt preview corners, native edge pop committed haptic, and independent Capsule/Icon sizing are wired'),
     ]
 
     for ok, msg in checks:
@@ -1674,17 +1692,25 @@ check(NagramGroupedListMetrics.shouldRestyleVisibleCellSection(1, previousCounts
 check(!NagramGroupedListMetrics.shouldRestyleVisibleCellSection(1, previousCounts: [3, 2], currentCounts: [1, 2]),
       "unchanged surviving section skips redundant restyle")
 
-// 6. LiquidGlassSessionDragMath — drag-priority lift threshold, post-menu threshold, quadratic edge auto-scroll, and grab offset clamp
-check(LiquidGlassSessionDragMath.liftDuration < 0.30 && LiquidGlassSessionDragMath.menuHoldDelayAfterLift >= 0.25,
-      "drag-priority lift triggers quickly while holding still opens context menu")
-check(!LiquidGlassSessionDragMath.shouldPromoteLiftToDrag(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 103, y: 203)),
-      "sub-6pt tremor during lift stays eligible for context menu")
-check(LiquidGlassSessionDragMath.shouldPromoteLiftToDrag(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 100, y: 194)),
-      "6pt movement while lifted promotes immediately into drag without flashing menu")
+// 6. LiquidGlassSessionDragMath — charge-lift threshold, post-menu glide vs drag routing, quadratic edge auto-scroll, and grab offset clamp
+check(LiquidGlassSessionDragMath.liftDuration < 0.20
+      && abs((LiquidGlassSessionDragMath.liftDuration + LiquidGlassSessionDragMath.menuHoldDelayAfterLift) - 0.36) < 0.02,
+      "charge lift starts quickly and total menu trigger matches native ~0.36s")
+check(!LiquidGlassSessionDragMath.shouldPromoteLiftToDrag(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 104, y: 204)),
+      "sub-8pt tremor during charge stays eligible for context menu")
+check(LiquidGlassSessionDragMath.shouldPromoteLiftToDrag(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 100, y: 192)),
+      "8pt movement while charging promotes immediately into drag without flashing menu")
 check(!LiquidGlassSessionDragMath.shouldEngageDrag(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 108, y: 206)),
       "small 10pt jitter stays in context menu without engaging drag")
 check(LiquidGlassSessionDragMath.shouldEngageDrag(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 100, y: 186)),
       "14pt movement engages session drag")
+let belowMenu = CGRect(x: 80, y: 230, width: 230, height: 180)
+check(!LiquidGlassSessionDragMath.shouldRoutePresentedLongPressToDrag(from: CGPoint(x: 150, y: 200), to: CGPoint(x: 150, y: 260), menuFrame: belowMenu),
+      "gliding downward into presented menu selects items instead of hijacking into drag")
+check(!LiquidGlassSessionDragMath.shouldRoutePresentedLongPressToDrag(from: CGPoint(x: 150, y: 200), to: CGPoint(x: 150, y: 218), menuFrame: belowMenu),
+      "moving straight across the gap toward the menu stays in glide mode")
+check(LiquidGlassSessionDragMath.shouldRoutePresentedLongPressToDrag(from: CGPoint(x: 150, y: 200), to: CGPoint(x: 150, y: 175), menuFrame: belowMenu),
+      "dragging away from the presented menu hands off into folder drag")
 check(LiquidGlassSessionDragMath.edgeScrollVelocity(fingerY: 400, visibleMinY: 100, visibleMaxY: 800) == 0,
       "middle of viewport produces zero auto-scroll")
 let topSlow = LiquidGlassSessionDragMath.edgeScrollVelocity(fingerY: 150, visibleMinY: 100, visibleMaxY: 800)

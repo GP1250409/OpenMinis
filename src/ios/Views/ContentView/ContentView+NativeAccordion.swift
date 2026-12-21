@@ -4,6 +4,7 @@ import UIKit
 extension ContentView {
     var nativeAccordionSidebar: AnyView {
         let _ = compact40ptChromeEnabled
+        let _ = compact40ptIconEnabled
         let groups = capsuleAdjustedGroups(groupedSessionIDs(filteredSessions)).filter { !$0.isUnreadSection || $0.showsUnreadHeader }
         // Normal (non-search) rows have exactly two single-line texts and a
         // 44pt icon. Calculate their invariant height without instantiating

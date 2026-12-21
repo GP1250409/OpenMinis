@@ -560,17 +560,20 @@ extension ContentView {
                         if group.label == "Pinned", !isSelecting, !isSearching,
                            !PinnedSectionState.isCollapsedNow {
                             sectionHeader(index: index, group: group)
+                                .padding(.bottom, CompactSidebarRowMetrics.sectionLabelBottomPadding)
                                 .opacity(0.001)
                                 .accessibilityHidden(true)
                                 .background(PinnedBoundaryProbe(owner: stablePinnedTitle, edge: .header))
                         } else {
                             sectionHeader(index: index, group: group)
+                                .padding(.bottom, CompactSidebarRowMetrics.sectionLabelBottomPadding)
                         }
                     } else if group.showsGroupsHeader {
                         Text("Groups")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
                             .textCase(nil)
+                            .padding(.bottom, CompactSidebarRowMetrics.sectionLabelBottomPadding)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             // [FIX-261103-10] A drop just above the first card lands
                             // here; the zone fills the header's insets too.
@@ -708,12 +711,14 @@ extension ContentView {
                     if group.folderId == nil || isSelecting {
                         sectionHeader(index: index, group: group)
                             .padding(.leading, isSelecting ? 0 : 7)
+                            .padding(.bottom, CompactSidebarRowMetrics.sectionLabelBottomPadding)
                     } else if group.showsGroupsHeader {
                         Text("Groups")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color(NagramOpticsThemeBridge.secondaryTextColor()))
                             .textCase(nil)
                             .padding(.leading, 7)
+                            .padding(.bottom, CompactSidebarRowMetrics.sectionLabelBottomPadding)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             // [FIX-261103-10] A drop just above the first card lands
                             // here; the zone fills the header's insets too.

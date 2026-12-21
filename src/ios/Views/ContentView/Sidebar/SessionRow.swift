@@ -96,6 +96,7 @@ struct FolderComposedIcon: View {
     /// theme `controlFill`.
     var usesHomeWallpaperSurface = false
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(LiquidGlassChromeSizeSettings.iconDefaultsKey) private var compact40ptIconEnabled: Bool = false
     @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
     @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
     @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
@@ -137,8 +138,9 @@ struct FolderComposedIcon: View {
 
     var body: some View {
         let _ = compact40ptEnabled
+        let _ = compact40ptIconEnabled
         let iconScale = min(1.0, fontSettings.scaledApp(1.0))
-        let resolvedDiameter = diameter ?? (LiquidGlassChromeSizeSettings.controlDiameter * iconScale).rounded()
+        let resolvedDiameter = diameter ?? (LiquidGlassChromeSizeSettings.iconDiameter * iconScale).rounded()
         let scale = resolvedDiameter / 44
         let shape = RoundedRectangle(cornerRadius: 12 * scale, style: .continuous)
         ZStack(alignment: .topLeading) {
@@ -589,6 +591,7 @@ struct SessionRow: View, Equatable {
     // Dynamic Type, so we must explicitly multiply by the App Base scale.
     @ObservedObject private var fontSettings = FontSettings.shared
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(LiquidGlassChromeSizeSettings.iconDefaultsKey) private var compact40ptIconEnabled: Bool = false
     @Environment(\.appTheme) private var appTheme
 
     init(session: ChatSession,
@@ -684,8 +687,9 @@ struct SessionRow: View, Equatable {
 
     var body: some View {
         let _ = compact40ptEnabled
+        let _ = compact40ptIconEnabled
         let iconScale = min(1.0, fontSettings.scaledApp(1.0))
-        let iconSize = (LiquidGlassChromeSizeSettings.controlDiameter * iconScale).rounded()
+        let iconSize = (LiquidGlassChromeSizeSettings.iconDiameter * iconScale).rounded()
         let ringSize = iconSize - 2
         HStack(spacing: 8) {
             // Provider icon with optional spinning/suspended ring
@@ -1076,12 +1080,14 @@ private struct LockedRowEffect: ViewModifier {
 struct RemoteSessionRow: View {
     let session: ChatSession
     @AppStorage(LiquidGlassChromeSizeSettings.defaultsKey) private var compact40ptEnabled: Bool = false
+    @AppStorage(LiquidGlassChromeSizeSettings.iconDefaultsKey) private var compact40ptIconEnabled: Bool = false
     @ObservedObject private var fontSettings = FontSettings.shared
     @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         let _ = compact40ptEnabled
-        let iconSize = (LiquidGlassChromeSizeSettings.controlDiameter * min(1.0, fontSettings.scaledApp(1.0))).rounded()
+        let _ = compact40ptIconEnabled
+        let iconSize = (LiquidGlassChromeSizeSettings.iconDiameter * min(1.0, fontSettings.scaledApp(1.0))).rounded()
         HStack(spacing: 8) {
             // Category icon with iCloud badge
             providerIcon

@@ -80,8 +80,8 @@ def run_source_checks() -> tuple[str, str, str, str]:
     checks += 1
 
     gray_menus = re.findall(r'\.pickerStyle\(\.menu\)\s*\.tint\(Color\(uiColor: \.secondaryLabel\)\)', appearance)
-    assert len(gray_menus) == 7, f'Expected 7 menu pickers with secondaryLabel tint, got {len(gray_menus)}'
-    assert appearance.count(secondary_tint) == 7, 'secondaryLabel tint must stay local to the 7 pickers'
+    assert len(gray_menus) == 8, f'Expected 8 menu pickers with secondaryLabel tint, got {len(gray_menus)}'
+    assert appearance.count(secondary_tint) == 8, 'secondaryLabel tint must stay local to the 8 pickers'
     assert '.fill(Color.accentColor)' in appearance
     checks += 1
 

@@ -387,7 +387,7 @@ final class AccordionTestApp: UIResponder, UIApplicationDelegate {
         collection.contentInset = .zero
         let labelSlot: CGFloat = CompactSidebarRowMetrics.sectionLabelHeight
         let topPad: CGFloat = CompactSidebarRowMetrics.listTopPadding
-        check(labelSlot == 30, "Plan A sectionLabelHeight is 30pt")
+        check(labelSlot == 36, "Plan A sectionLabelHeight is 36pt")
         check(topPad == 4, "Plan A listTopPadding is 4pt")
         layout.topContentPadding = topPad
         layout.sections = [

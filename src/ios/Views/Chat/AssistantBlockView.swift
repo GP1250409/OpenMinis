@@ -142,13 +142,7 @@ struct AssistantBlockView: View {
                 fallbackFill: ChatColors.primaryText.opacity(0.055),
                 fallbackBorder: ChatColors.primaryText.opacity(0.12)
             ))
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = block.content
-                } label: {
-                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
-                }
-            }
+            .modifier(InfoBlockCopyContextMenuModifier(contentText: block.content))
         }
     }
 
@@ -1589,7 +1583,9 @@ private struct ToolCapsuleContextMenuModifier: ViewModifier {
                 buildGlassSections()
             })
         } else {
-            content.contextMenu {
+            content
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous))
+                .contextMenu {
                 EquatableMenuGate(key: ToolMenuKey(
                     blockId: blockId,
                     isProcessing: isProcessing,
@@ -1621,6 +1617,47 @@ private struct ToolCapsuleContextMenuModifier: ViewModifier {
                 }
                 .equatable()
             }
+        }
+    }
+}
+
+/// Long-press copy menu for `.info` failover/switch cards:
+/// keeps the context-menu lift preview strictly aligned to the card's `20pt`
+/// continuous rounded corners in both legacy Liquid Glass and native modes.
+private struct InfoBlockCopyContextMenuModifier: ViewModifier {
+    let contentText: String
+    @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+
+    private var usesLegacyGlassMenu: Bool {
+        if #available(iOS 26.0, *) { return false }
+        return liquidGlassEnabled
+    }
+
+    func body(content: Content) -> some View {
+        let previewShape = RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
+        if usesLegacyGlassMenu {
+            content.modifier(LiquidGlassLongPressMenuModifier(
+                previewCornerRadius: LiquidGlassPopupMetrics.cornerRadius
+            ) {
+                [LiquidGlassMenuSection(items: [
+                    LiquidGlassMenuItem(
+                        title: AppLocalized("Copy Error"),
+                        systemImage: "doc.on.doc"
+                    ) {
+                        UIPasteboard.general.string = contentText
+                    }
+                ])]
+            })
+        } else {
+            content
+                .contentShape(.contextMenuPreview, previewShape)
+                .contextMenu {
+                    Button {
+                        UIPasteboard.general.string = contentText
+                    } label: {
+                        Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
+                    }
+                }
         }
     }
 }
