@@ -28,6 +28,21 @@ enum MinisIcons {
     private final class BundleToken {}
     static let resourceBundle: Bundle = Bundle(for: BundleToken.self)
 
+    /// Verifies once per process whether `TablerIcons.xcassets` is compiled into
+    /// `resourceBundle` (true in the shipping app & widget; false in standalone
+    /// `swiftc` simulator regression harnesses that skip `actool`). Prevents
+    /// `Image(_:bundle:)` from rendering blank views in assetless harnesses by
+    /// falling back automatically to Apple SF Symbols.
+    static let hasBundledTablerAssets: Bool = {
+        #if canImport(UIKit)
+        return UIImage(named: "tb.check", in: resourceBundle, compatibleWith: nil) != nil
+        #elseif canImport(AppKit)
+        return resourceBundle.image(forResource: "tb.check") != nil
+        #else
+        return false
+        #endif
+    }()
+
     /// Current user-selected icon style. Defaults to `.tabler` (minimalist 1.5px Tabler Icons).
     static var currentStyle: MinisIconStyle {
         if let raw = UserDefaults.standard.string(forKey: defaultsKey),
@@ -52,16 +67,16 @@ enum MinisIcons {
     }
 
     /// Maps an SF Symbol name to its bundled Tabler Custom SF Symbol asset name,
-    /// or `nil` when system mode is active or the symbol has no mapping.
+    /// or `nil` when system mode is active, assets are absent, or unmapped.
     static func resolvedAssetName(for systemName: String) -> String? {
-        guard useTabler else { return nil }
+        guard useTabler, hasBundledTablerAssets else { return nil }
         return sfToTabler[systemName]
     }
 
     /// Maps legacy custom bitmap asset names (`ThinkingIcon`, `TerminalCircle`)
     /// to their hand-crafted Tabler-1.5px vector Custom SF Symbol counterparts.
     static func resolvedAssetName(forAsset assetName: String) -> String? {
-        guard useTabler else { return nil }
+        guard useTabler, hasBundledTablerAssets else { return nil }
         return customAssetToTabler[assetName]
     }
 

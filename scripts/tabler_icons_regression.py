@@ -80,12 +80,14 @@ def main():
             sym = m.group(1)
             if sym not in mapped:
                 unmapped_literals.add((sp.replace(str(IOS) + "/", ""), sym))
-        # Check for stray real Image(systemName:) / UIImage(systemName:) outside comments/strings
+        # Check for stray real Image(systemName:) / UIImage(systemName:) / Label(..., systemImage:) outside comments/strings
         # Simple check: exclude triple-quoted sample blocks in Debug/SessionDataSimulator.swift
         if not sp.endswith("Debug/SessionDataSimulator.swift"):
             for i, line in enumerate(txt.splitlines(), 1):
                 code = line.split("//", 1)[0]
                 if re.search(r'\b(?:Image|UIImage)\s*\(\s*systemName:', code):
+                    stray_system_calls.append(f"{sp.replace(str(IOS)+'/', '')}:{i}: {code.strip()}")
+                elif re.search(r'\bLabel\s*\([^;\n]*\bsystemImage:', code):
                     stray_system_calls.append(f"{sp.replace(str(IOS)+'/', '')}:{i}: {code.strip()}")
 
     assert not unmapped_literals, f"Unmapped minisSymbol literals: {sorted(unmapped_literals)[:20]}"
