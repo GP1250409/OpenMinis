@@ -1346,6 +1346,14 @@ def check_wiring_contracts():
          and 'recentPinnedCapsuleEnabled && !isSelecting' in read('Views/ContentView/ContentView+RecentPinnedCapsule.swift')
          and 'guard usesRecentPinnedCapsule && !isSearching else { return groups }' in read('Views/ContentView/ContentView+RecentPinnedCapsule.swift'),
          'Recent/Pinned capsule stripe geometry, full-list sheet lifted card, and search persistence contracts are wired'),
+        # 75. Non-glass mode harmonizes Home section headers & mini-bar and Chat capsules, status bar, scroll buttons, composer, popups, and nav bar with active wallpapers.
+        ('if NagramOpticsThemeBridge.hasActiveHomeWallpaper() { return true }' in native_accordion
+         and 'else if NagramOpticsThemeBridge.hasActiveHomeWallpaper(),' in accordion
+         and 'private func nonGlassWallpaperFill(_ wallpaperCard: UIColor) -> Color' in surface
+         and 'private var nonGlassWallpaperTint: UIColor?' in composer_surface
+         and 'NagramOpticsThemeBridge.activeWallpaperTintColor(dark)' in tool_live
+         and 'private var nonGlassNavBarBackground: Color' in nav_mod,
+         'Non-glass Home section headers/mini-bar and Chat capsules/status bar/floating buttons/composer/nav bar harmonize with active wallpapers'),
     ]
 
     for ok, msg in checks:

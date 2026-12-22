@@ -316,8 +316,15 @@ extension AIChatView {
     private struct InputBarPopupSurface: ViewModifier {
         let shape: RoundedRectangle
         @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+        @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+        @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+        @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+        @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
 
         func body(content: Content) -> some View {
+            let _ = wallpaperId
+            let _ = wallpaperDimPercent
             if #available(iOS 26.0, *) {
                 content
                     .glassEffect(.regular, in: shape)
@@ -327,6 +334,21 @@ extension AIChatView {
                     .clipShape(shape)
                     .modifier(LiquidGlassSurface(shape: shape, style: .popup,
                                                shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
+            } else if chatWallpaperTintEnabled,
+                      let wpTint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
+                let isDark = (colorScheme == .dark)
+                let fillAlpha: CGFloat = reduceTransparency ? 1.0 : (isDark ? 0.94 : 0.92)
+                let edgeAnchor: UIColor = isDark ? .white : .black
+                let edgeColor = Color(NagramGlassUIView.blend(edgeAnchor, with: wpTint, fraction: 0.55))
+                    .opacity(isDark ? 0.28 : 0.22)
+                content
+                    .background(shape.fill(Color(wpTint.withAlphaComponent(fillAlpha))))
+                    .clipShape(shape)
+                    .overlay(
+                        shape.strokeBorder(edgeColor, lineWidth: 0.5)
+                    )
+                    .shadow(color: Color.black.opacity(0.06), radius: 2, x: 0, y: 1)
+                    .shadow(color: Self.ambientShadow, radius: 18, x: 0, y: 8)
             } else {
                 content
                     .background(.regularMaterial, in: shape)

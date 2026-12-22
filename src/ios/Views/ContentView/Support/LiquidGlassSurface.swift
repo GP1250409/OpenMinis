@@ -2541,12 +2541,27 @@ struct LiquidGlassChatCardSurface<S: InsettableShape>: ViewModifier {
                     }
                     .allowsHitTesting(false)
                 }
+        } else if let wallpaperCard = activeWallpaperCardTint {
+            content
+                .background(nonGlassWallpaperFill(wallpaperCard))
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(themedBorderStroke, lineWidth: accentBorder != nil ? 0.9 : 0.75))
         } else {
             content
                 .background(fallbackFill)
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(fallbackBorder, lineWidth: fallbackBorderWidth))
         }
+    }
+
+    private func nonGlassWallpaperFill(_ wallpaperCard: UIColor) -> Color {
+        let isDark = (colorScheme == .dark)
+        let targetAlpha: CGFloat = reduceTransparency ? 1.0 : (isDark ? 0.86 : 0.84)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        if wallpaperCard.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            return Color(UIColor(red: r, green: g, blue: b, alpha: targetAlpha))
+        }
+        return Color(wallpaperCard.withAlphaComponent(targetAlpha))
     }
 
     private var themedTranslucentFill: Color {

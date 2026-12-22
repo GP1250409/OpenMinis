@@ -571,8 +571,15 @@ final class InputBarGeometryBookkeeping {
 
 private struct MoveToPillSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
 
     func body(content: Content) -> some View {
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: .capsule)
         } else if liquidGlassEnabled {
@@ -580,6 +587,13 @@ private struct MoveToPillSurface: ViewModifier {
                 .clipShape(Capsule())
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
                 .nagramTouchEffect()
+        } else if chatWallpaperTintEnabled,
+                  let wpTint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
+            let isDark = (colorScheme == .dark)
+            let fillAlpha: CGFloat = reduceTransparency ? 1.0 : (isDark ? 0.90 : 0.88)
+            content
+                .background(Capsule().fill(Color(wpTint.withAlphaComponent(fillAlpha))))
+                .clipShape(Capsule())
         } else {
             content
                 .background(.ultraThinMaterial)

@@ -52,8 +52,21 @@ struct NavTitleFrameModifier: ViewModifier {
 struct NavBarStyleModifier: ViewModifier {
     @Binding var topSafeAreaInset: CGFloat
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var nonGlassNavBarBackground: Color {
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
+        if NagramOpticsThemeBridge.hasActiveWallpaper(),
+           let wpTint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
+            return Color(wpTint.withAlphaComponent(1.0))
+        }
+        return ChatColors.background
+    }
 
     /// [T-agent-transcript-navbar-lost] When false, the iOS 16-18 branch skips
     /// the safe-area measuring overlay entirely.
@@ -136,9 +149,9 @@ struct NavBarStyleModifier: ViewModifier {
                     }
                 }
         } else {
-            // iOS 16–18: opaque navbar background
+            // iOS 16–18: opaque navbar background (harmonized with active wallpaper)
             content
-                .toolbarBackground(ChatColors.background, for: .navigationBar)
+                .toolbarBackground(nonGlassNavBarBackground, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
                 .overlay(alignment: .top) {
                     if measuresSafeArea {

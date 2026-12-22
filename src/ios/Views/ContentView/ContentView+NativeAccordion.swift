@@ -149,11 +149,15 @@ extension ContentView {
 /// Transparency is enabled.
 private struct StickySectionLabelBackdrop: View {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
     @Environment(\.appTheme) private var appTheme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var usesTransparentStickyLabel: Bool {
+        if NagramOpticsThemeBridge.hasActiveHomeWallpaper() { return true }
         guard !reduceTransparency else { return false }
         if #available(iOS 26.0, *) { return true }
         return liquidGlassEnabled
@@ -161,6 +165,9 @@ private struct StickySectionLabelBackdrop: View {
 
     var body: some View {
         let _ = colorScheme
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
+        let _ = wallpaperDimPercent
         (usesTransparentStickyLabel
             ? Color.clear
             : (appTheme.isDefault ? Color(NagramOpticsThemeBridge.fallbackPageBackground()) : appTheme.pageBg))

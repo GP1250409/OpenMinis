@@ -46,7 +46,11 @@ struct FloatingCircleButtonSurface: ViewModifier {
     var legacyShadowRadius: CGFloat = 5
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
 
     /// Glyph style for icons on this surface. Inside a default-styled Button
     /// both resolve against the button tint (accent): `.secondary` is a faded
@@ -61,6 +65,8 @@ struct FloatingCircleButtonSurface: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
         if #available(iOS 26.0, *) {
             content
                 .glassEffect(.regular.interactive(), in: .circle)
@@ -70,6 +76,19 @@ struct FloatingCircleButtonSurface: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: Circle(), style: .floatingButton))
                 .contentShape(Circle())
                 .nagramTouchEffect(pressedScale: 1.09)
+        } else if chatWallpaperTintEnabled,
+                  let wpTint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
+            let isDark = (colorScheme == .dark)
+            let fillAlpha: CGFloat = reduceTransparency ? 1.0 : (isDark ? 0.88 : legacyLightOpacity)
+            let edgeAnchor: UIColor = isDark ? .white : .black
+            let edgeColor = Color(NagramGlassUIView.blend(edgeAnchor, with: wpTint, fraction: 0.55))
+                .opacity(isDark ? 0.28 : 0.24)
+            content
+                .background {
+                    Circle().fill(Color(wpTint.withAlphaComponent(fillAlpha)))
+                }
+                .overlay(Circle().stroke(edgeColor, lineWidth: 0.5))
+                .shadow(color: .black.opacity(legacyShadowOpacity), radius: legacyShadowRadius, y: 2)
         } else {
             content
                 .background {
@@ -219,6 +238,11 @@ enum ComposerGeometry {
 
 struct ComposerSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.chatWallpaperTintEnabled) private var chatWallpaperTintEnabled
 
     /// [MOD composer-compact-20261210] Outer radius. Defaults to the legacy
     /// Dock-concentric value so every existing call site keeps its geometry;
@@ -229,7 +253,16 @@ struct ComposerSurface: ViewModifier {
         RoundedRectangle(cornerRadius: cornerRadius, style: cornerRadius == ComposerCompactLayout.cornerRadius ? .circular : .continuous)
     }
 
+    private var nonGlassWallpaperTint: UIColor? {
+        _ = wallpaperId
+        _ = wallpaperDimPercent
+        guard chatWallpaperTintEnabled else { return nil }
+        return NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark)
+    }
+
     func body(content: Content) -> some View {
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
         if #available(iOS 26.0, *), ChatThemeStore.current == nil {
             content
                 .glassEffect(.regular, in: shape)
@@ -243,12 +276,29 @@ struct ComposerSurface: ViewModifier {
                     shadowCornerRadius: cornerRadius
                 ))
         } else {
+            let isDark = (colorScheme == .dark)
+            let wpTint = nonGlassWallpaperTint
+            let fillColor: Color = {
+                if let wpTint {
+                    let alpha: CGFloat = reduceTransparency ? 1.0 : (isDark ? 0.92 : 0.90)
+                    return Color(wpTint.withAlphaComponent(alpha))
+                }
+                return ChatColors.inputBg
+            }()
+            let borderColor: Color = {
+                if let wpTint {
+                    let edgeAnchor: UIColor = isDark ? .white : .black
+                    return Color(NagramGlassUIView.blend(edgeAnchor, with: wpTint, fraction: 0.55))
+                        .opacity(isDark ? 0.28 : 0.22)
+                }
+                return ChatThemeStore.current != nil ? ChatColors.inputBorder : Color.clear
+            }()
             content
-                .background(shape.fill(ChatColors.inputBg))
+                .background(shape.fill(fillColor))
                 .clipShape(shape)
-                // [MOD theme-tokens] inputBorder: only themes draw it, so the
-                // Default Theme keeps its original borderless composer.
-                .overlay(shape.strokeBorder(ChatThemeStore.current != nil ? ChatColors.inputBorder : Color.clear, lineWidth: 0.5))
+                // [MOD theme-tokens] inputBorder: only themes or active wallpapers
+                // draw it, so the plain Default Theme keeps its borderless composer.
+                .overlay(shape.strokeBorder(borderColor, lineWidth: 0.5))
                 .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 2)
                 .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.5) : UIColor(white: 0, alpha: 0) }), radius: 8, x: 0, y: -4)
         }

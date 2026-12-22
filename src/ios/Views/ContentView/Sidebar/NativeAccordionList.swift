@@ -1680,8 +1680,16 @@ private struct AccordionMiniBarView: View {
 private struct AccordionMiniBarSurface: ViewModifier {
     let liquidGlassEnabled: Bool
     var separatorColor: Color = Color(UIColor.separator)
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.homeWallpaperStorageKey) private var homeWallpaperEnabled: Bool = false
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
 
     func body(content: Content) -> some View {
+        let _ = wallpaperId
+        let _ = homeWallpaperEnabled
+        let _ = wallpaperDimPercent
         if #available(iOS 26.0, *) {
             content
                 .glassEffect(.regular, in: .capsule)
@@ -1689,6 +1697,17 @@ private struct AccordionMiniBarSurface: ViewModifier {
             content
                 .modifier(LiquidGlassSurface(shape: Capsule(), style: .pill))
                 .nagramTouchEffect()
+        } else if NagramOpticsThemeBridge.hasActiveHomeWallpaper(),
+                  let wpTint = NagramOpticsThemeBridge.activeWallpaperTintColor(colorScheme == .dark) {
+            let isDark = (colorScheme == .dark)
+            let fillAlpha: CGFloat = reduceTransparency ? 1.0 : (isDark ? 0.90 : 0.88)
+            let edgeAnchor: UIColor = isDark ? .white : .black
+            let edgeColor = Color(NagramGlassUIView.blend(edgeAnchor, with: wpTint, fraction: 0.55))
+                .opacity(isDark ? 0.28 : 0.22)
+            content
+                .background(Capsule().fill(Color(wpTint.withAlphaComponent(fillAlpha))))
+                .overlay(Capsule().stroke(edgeColor, lineWidth: 0.5))
+                .shadow(color: Color.black.opacity(0.15), radius: 8, y: 2)
         } else {
             content
                 .background(.ultraThinMaterial, in: Capsule())

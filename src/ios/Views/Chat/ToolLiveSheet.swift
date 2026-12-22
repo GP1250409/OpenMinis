@@ -3547,6 +3547,10 @@ private struct ToolPreviewThumbnail: View {
 private struct ToolStatusBarSurface: ViewModifier {
     @AppStorage(LiquidGlassLegacySettings.defaultsKey) private var liquidGlassEnabled: Bool = true
     @AppStorage(ChatThemeStore.key) private var chatThemeId: String = ""
+    @AppStorage(NagramOpticsThemeBridge.wallpaperStorageKey) private var wallpaperId: String = "none"
+    @AppStorage(NagramOpticsThemeBridge.wallpaperDimStorageKey) private var wallpaperDimPercent: Int = 0
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: LiquidGlassPopupMetrics.cornerRadius, style: .continuous)
@@ -3554,6 +3558,8 @@ private struct ToolStatusBarSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         let _ = chatThemeId
+        let _ = wallpaperId
+        let _ = wallpaperDimPercent
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: shape)
         } else if liquidGlassEnabled {
@@ -3562,17 +3568,32 @@ private struct ToolStatusBarSurface: ViewModifier {
                 .modifier(LiquidGlassSurface(shape: shape, style: .popup,
                                            shadowCornerRadius: LiquidGlassPopupMetrics.cornerRadius))
         } else {
+            let isDark = (colorScheme == .dark)
+            let wpTint = NagramOpticsThemeBridge.activeWallpaperTintColor(isDark)
+            let strokeColor: Color = {
+                if let wpTint {
+                    let edgeAnchor: UIColor = isDark ? .white : .black
+                    return Color(NagramGlassUIView.blend(edgeAnchor, with: wpTint, fraction: 0.55))
+                        .opacity(isDark ? 0.28 : 0.24)
+                }
+                return ChatColors.divider.opacity(0.3)
+            }()
             content
                 .background(Color(UIColor { traits in
+                    let dark = traits.userInterfaceStyle == .dark
+                    if let wpTint = NagramOpticsThemeBridge.activeWallpaperTintColor(dark) {
+                        let alpha: CGFloat = reduceTransparency ? 1.0 : (dark ? 0.92 : 0.90)
+                        return wpTint.resolvedColor(with: traits).withAlphaComponent(alpha)
+                    }
                     if let themed = ChatThemeStore.current {
                         return themed.inputBg.uiColor.resolvedColor(with: traits)
                     }
-                    return traits.userInterfaceStyle == .dark ? UIColor(white: 0.15, alpha: 1) : UIColor.systemBackground
+                    return dark ? UIColor(white: 0.15, alpha: 1) : UIColor.systemBackground
                 }))
                 .clipShape(shape)
                 .overlay(
                     shape
-                        .stroke(ChatColors.divider.opacity(0.3), lineWidth: 0.5)
+                        .stroke(strokeColor, lineWidth: 0.5)
                 )
                 .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.08, alpha: 0.75) : UIColor(white: 0, alpha: 0.12) }), radius: 8, x: 0, y: 4)
         }
