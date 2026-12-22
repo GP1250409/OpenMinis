@@ -1339,6 +1339,13 @@ def check_wiring_contracts():
          and '.overlay(Color(.systemFill)' not in slice_between(rows, 'struct SessionRowPressStyle', 'struct ThemedSidebarPageBackground', 'SessionRowPressStyle')
          and slice_between(rows, 'struct SessionRowPressStyle', 'struct ThemedSidebarPageBackground', 'SessionRowPressStyle').count('FolderLiftedCard(') == 2,
          'Ungrouped session rows use FolderLiftedCard and FolderLiftPreviewShape on long-press, matching grouped member rows'),
+        # 74. Recent/Pinned capsule stripe clears the glass arc & avatar height, full-list sheet shares SessionRowPressStyle lifted card, and capsule stays mounted during search.
+        ('static func leadingInset(showsCapsuleShell: Bool) -> CGFloat' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
+         and 'static func stripeHeight(showsCapsuleShell: Bool) -> CGFloat' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
+         and '.buttonStyle(SessionRowPressStyle(inFolder: false, isLast: false, compactSidebar: true))' in read('Views/ContentView/Sidebar/RecentPinnedFloatingCapsule.swift')
+         and 'recentPinnedCapsuleEnabled && !isSelecting' in read('Views/ContentView/ContentView+RecentPinnedCapsule.swift')
+         and 'guard usesRecentPinnedCapsule && !isSearching else { return groups }' in read('Views/ContentView/ContentView+RecentPinnedCapsule.swift'),
+         'Recent/Pinned capsule stripe geometry, full-list sheet lifted card, and search persistence contracts are wired'),
     ]
 
     for ok, msg in checks:

@@ -40,10 +40,23 @@ enum RecentPinnedCapsuleMetrics {
     static var avatarCornerRadius: CGFloat { avatarSize * 0.5 }
     static var avatarIconFontSize: CGFloat { isCompact ? 11.5 : 13.0 }
     static var leadingInset: CGFloat { isCompact ? 11.0 : 12.0 }
+    /// In glass / capsule-shell mode, place the left vertical stripe outside
+    /// the capsule's semicircular arc (`x >= barHeight * 0.5`) so the straight
+    /// top/bottom inner edges sit cleanly above and below it with breathing room.
+    static func leadingInset(showsCapsuleShell: Bool) -> CGFloat {
+        showsCapsuleShell ? (barHeight * 0.5) : leadingInset
+    }
+    /// Non-glass: strictly match the circular avatar height (`28pt`/`24pt`) so
+    /// the stripe never rises above or below the icon.
+    /// Glass: inset `7pt` from both top and bottom capsule borders (`30pt`/`26pt`)
+    /// so the stripe never touches or exceeds the capsule's inner border.
+    static func stripeHeight(showsCapsuleShell: Bool) -> CGFloat {
+        showsCapsuleShell ? (barHeight - 14.0) : avatarSize
+    }
     static var trailingInset: CGFloat { isCompact ? 5.0 : 6.0 }
-    static var stripeToAvatarGap: CGFloat { isCompact ? 6.0 : 7.0 }
-    static var avatarToTextGap: CGFloat { isCompact ? 6.0 : 7.0 }
-    static var trailingButtonWidth: CGFloat { isCompact ? 36.0 : 38.0 }
+    static var stripeToAvatarGap: CGFloat { isCompact ? 5.5 : 6.0 }
+    static var avatarToTextGap: CGFloat { isCompact ? 5.5 : 6.0 }
+    static var trailingButtonWidth: CGFloat { isCompact ? 32.0 : 34.0 }
     static var trailingIconSize: CGFloat { isCompact ? 21.5 : 24.0 }
     static var headerFontSize: CGFloat { isCompact ? 11.5 : 12.5 }
     static var previewFontSize: CGFloat { isCompact ? 10.5 : 11.5 }
@@ -127,6 +140,8 @@ final class NagramNavigationStripeUIView: UIView {
     private var currentForegroundColor: UIColor = .label
     private var currentBackgroundColor: UIColor = UIColor.label.withAlphaComponent(0.38)
     private var lastLayoutHeight: CGFloat = 0
+    private var topOverflows: Bool = false
+    private var bottomOverflows: Bool = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -149,11 +164,35 @@ final class NagramNavigationStripeUIView: UIView {
         ]
         maskGradient.startPoint = CGPoint(x: 0.5, y: 0.0)
         maskGradient.endPoint = CGPoint(x: 0.5, y: 1.0)
-        layer.mask = maskGradient
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    private func updateOverflowMask(height h: CGFloat) {
+        if !topOverflows && !bottomOverflows {
+            layer.mask = nil
+            return
+        }
+        let fadePx: CGFloat = h <= 32.0 ? 4.5 : 7.0
+        let fadeFraction = min(h <= 32.0 ? 0.32 : 0.45, fadePx / max(1.0, h))
+        maskGradient.frame = bounds
+        maskGradient.colors = [
+            (topOverflows ? UIColor.clear : UIColor.white).cgColor,
+            UIColor.white.cgColor,
+            UIColor.white.cgColor,
+            (bottomOverflows ? UIColor.clear : UIColor.white).cgColor
+        ]
+        maskGradient.locations = [
+            0.0 as NSNumber,
+            fadeFraction as NSNumber,
+            (1.0 - fadeFraction) as NSNumber,
+            1.0 as NSNumber
+        ]
+        if layer.mask !== maskGradient {
+            layer.mask = maskGradient
+        }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -162,14 +201,7 @@ final class NagramNavigationStripeUIView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         stripeContainer.frame = bounds
-        maskGradient.frame = bounds
-        let fadeFraction = min(0.45, 7.0 / max(1.0, h))
-        maskGradient.locations = [
-            0.0 as NSNumber,
-            fadeFraction as NSNumber,
-            (1.0 - fadeFraction) as NSNumber,
-            1.0 as NSNumber
-        ]
+        updateOverflowMask(height: h)
         CATransaction.commit()
         if abs(h - lastLayoutHeight) > 0.25 {
             lastLayoutHeight = h
@@ -239,8 +271,9 @@ final class NagramNavigationStripeUIView: UIView {
 
         let segmentWidth: CGFloat = 2.0
         let segmentSpacing: CGFloat = 2.0
-        let defaultVerticalInset: CGFloat = height <= 44.0 ? 8.5 : 7.0
-        let minSegmentHeight: CGFloat = height <= 44.0 ? 6.5 : 8.0
+        let isCompactBounded = height <= 32.0
+        let defaultVerticalInset: CGFloat = isCompactBounded ? 0.0 : (height <= 44.0 ? 8.5 : 7.0)
+        let minSegmentHeight: CGFloat = isCompactBounded ? 4.5 : (height <= 44.0 ? 6.5 : 8.0)
 
         let availableHeight = max(minSegmentHeight, height - defaultVerticalInset * 2.0)
         let proposedHeight = (availableHeight - segmentSpacing * CGFloat(count - 1)) / CGFloat(count)
@@ -248,7 +281,7 @@ final class NagramNavigationStripeUIView: UIView {
 
         let allItemsHeight = CGFloat(count) * segmentHeight + CGFloat(max(0, count - 1)) * segmentSpacing
         var verticalInset = defaultVerticalInset
-        if allItemsHeight > availableHeight && allItemsHeight - 2.0 <= availableHeight {
+        if !isCompactBounded && allItemsHeight > availableHeight && allItemsHeight - 2.0 <= availableHeight {
             verticalInset -= 2.0
         }
 
@@ -263,11 +296,15 @@ final class NagramNavigationStripeUIView: UIView {
             itemScreenOffset = height - verticalInset - (segmentHeight + bottomItemsHeight)
         }
 
+        topOverflows = (itemScreenOffset - topItemsHeight) < -0.5
+        bottomOverflows = (itemScreenOffset + segmentHeight + bottomItemsHeight) > (height + 0.5)
+
         let duration: CFTimeInterval = animated ? 0.26 : 0.0
         CATransaction.begin()
         CATransaction.setAnimationDuration(duration)
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0))
         CATransaction.setDisableActions(!animated)
+        updateOverflowMask(height: height)
 
         var validIndices = Set<Int>()
         for i in 0..<count {
@@ -310,7 +347,8 @@ final class NagramNavigationStripeUIView: UIView {
             stripeContainer.removeAnimation(forKey: "cycleShake")
             let shake = CAKeyframeAnimation(keyPath: "bounds.origin.y")
             let baseY = stripeContainer.bounds.origin.y
-            shake.values = [baseY, baseY - 8.0, baseY]
+            let bounce: CGFloat = isCompactBounded ? 5.0 : 8.0
+            shake.values = [baseY, baseY - bounce, baseY]
             shake.keyTimes = [0.0, 0.5, 1.0]
             shake.duration = 0.22
             shake.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -971,9 +1009,17 @@ struct RecentPinnedFloatingCapsule: View {
         }
     }
 
+    private var showsCapsuleShell: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return liquidGlassEnabled
+    }
+
     private func capsuleBody(item: RecentPinnedCapsuleItem, barHeight: CGFloat) -> some View {
         let isCompact = RecentPinnedCapsuleMetrics.isCompact
         let avatarSize = RecentPinnedCapsuleMetrics.avatarSize
+        let hasShell = showsCapsuleShell
+        let stripeHeight = RecentPinnedCapsuleMetrics.stripeHeight(showsCapsuleShell: hasShell)
+        let stripeLeadingInset = RecentPinnedCapsuleMetrics.leadingInset(showsCapsuleShell: hasShell)
         let trailingZoneWidth = RecentPinnedCapsuleMetrics.trailingButtonWidth
         let trailingInset = RecentPinnedCapsuleMetrics.trailingInset
         return HStack(spacing: 0) {
@@ -984,8 +1030,8 @@ struct RecentPinnedFloatingCapsule: View {
                 foregroundColor: stripeUIColor,
                 isDark: colorScheme == .dark
             )
-            .frame(width: 2, height: barHeight)
-            .padding(.leading, RecentPinnedCapsuleMetrics.leadingInset)
+            .frame(width: 2, height: stripeHeight)
+            .padding(.leading, stripeLeadingInset)
             .opacity(isBodyPressed ? 0.4 : 1.0)
 
             // Left-middle: circular category avatar + two-line sliding content
@@ -1450,6 +1496,7 @@ struct RecentPinnedFullListView: View {
                 ForEach(activeItems) { item in
                     if let session = resolveSession(item.id) {
                         Button {
+                            guard !LiquidGlassPopoverMenu.wasJustPresented else { return }
                             if isPresentedAsSheet { dismiss() }
                             onSelectSession(session.id)
                         } label: {
@@ -1468,10 +1515,11 @@ struct RecentPinnedFullListView: View {
                             )
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SessionRowPressStyle(inFolder: false, isLast: false, compactSidebar: true))
                         .background { if menuActions != nil { ListSwipeFeedbackProbe() } }
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
+                        .listRowSeparatorTint(.clear)
                         .listRowBackground(Color.clear)
                         .modifier(OptionalSessionRowContextMenu(
                             session: session,

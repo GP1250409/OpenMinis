@@ -39,8 +39,9 @@ check('private struct HomeWallpaperBackdrop' not in listing and 'struct HomeWall
       'HomeWallpaperBackdrop is internal for capsule full list')
 check('private struct HomeWallpaperTintEnvironmentModifier' not in listing and 'struct HomeWallpaperTintEnvironmentModifier:' in listing,
       'HomeWallpaperTintEnvironmentModifier is internal for capsule full list')
-check('recentPinnedCapsuleEnabled && !isSelecting && !isSearching && !showSearchBar' in data,
-      'search/select retain original renderer')
+check('recentPinnedCapsuleEnabled && !isSelecting' in data
+      and 'guard usesRecentPinnedCapsule && !isSearching else { return groups }' in data,
+      'capsule stays active in Home nav bar during search while active search still surfaces pinned hits and select retains original chrome')
 check('list: sessions, folders: folders, snapshot: snapshot' in data, 'real complete source including folders')
 check('collapsed: false, showAll: true' in data, 'full list ignores collapsed/page state')
 check('aboveFoldCount:' not in data, 'capsule not suppressed by traditional above-fold threshold')
@@ -161,4 +162,15 @@ check('let showReducedTransparencyFallback = reduceTransparency && liquidGlassEn
       and '} else if showReducedTransparencyFallback {' in capsule
       and 'if showReducedTransparencyFallback {' in capsule,
       'non-glass mode omits the capsule fill and border so Recent/Pinned sits flat beside bare nav icons')
+check('static func leadingInset(showsCapsuleShell: Bool) -> CGFloat {\n        showsCapsuleShell ? (barHeight * 0.5) : leadingInset\n    }' in capsule
+      and 'static func stripeHeight(showsCapsuleShell: Bool) -> CGFloat {\n        showsCapsuleShell ? (barHeight - 14.0) : avatarSize\n    }' in capsule
+      and '.frame(width: 2, height: stripeHeight)\n            .padding(.leading, stripeLeadingInset)' in capsule
+      and 'private func updateOverflowMask(height h: CGFloat)' in capsule,
+      'capsule left stripe clears the semicircular glass arc with inner-border breathing room and stays within avatar height in non-glass mode')
+sheet_list = capsule[capsule.index('struct RecentPinnedFullListView:'):capsule.index('private struct OptionalSessionRowContextMenu:')]
+check('.buttonStyle(SessionRowPressStyle(inFolder: false, isLast: false, compactSidebar: true))' in sheet_list
+      and '.listRowInsets(EdgeInsets())' in sheet_list
+      and '.buttonStyle(.plain)' not in sheet_list
+      and '.listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))' not in sheet_list,
+      'RecentPinnedFullListView sheet rows share Home SessionRowPressStyle and zero listRowInsets for unified long-press lifted cards')
 print(f'RECENT_PINNED_CAPSULE_SOURCE_PASS checks={checks}')

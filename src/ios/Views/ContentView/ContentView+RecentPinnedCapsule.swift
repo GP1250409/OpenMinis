@@ -1,9 +1,10 @@
 import SwiftUI
 
 extension ContentView {
-    /// Search and selection retain the original rows, identities and hit targets.
+    /// Keep the Recent/Pinned capsule active during search (both empty-query
+    /// search bar open and active typing); only multi-select replaces top bar chrome.
     var usesRecentPinnedCapsule: Bool {
-        recentPinnedCapsuleEnabled && !isSelecting && !isSearching && !showSearchBar
+        recentPinnedCapsuleEnabled && !isSelecting
     }
 
     var recentPinnedCapsuleData: RecentPinnedCapsuleData {
@@ -73,7 +74,10 @@ extension ContentView {
     }
 
     func capsuleAdjustedGroups(_ groups: [SidebarGroup]) -> [SidebarGroup] {
-        guard usesRecentPinnedCapsule else { return groups }
+        // Keep Recent/Pinned buckets hidden when the search bar opens with an
+        // empty query, while still surfacing matching standalone Pinned chats
+        // once an active search query (`isSearching`) filters the list.
+        guard usesRecentPinnedCapsule && !isSearching else { return groups }
         return groups.filter { group in
             !group.isUnreadSection && !(group.folderId == nil && group.label == "Pinned")
         }
