@@ -248,11 +248,12 @@ def check_wiring_contracts():
          and '.environment(\\.defaultMinListRowHeight, 44)' in browser_sheet
          and session_list.count('.environment(\\.defaultMinListRowHeight, 44)') >= 2,
          'All non-debug .listStyle(.plain) lists explicitly keep default 44pt min row height'),
-        # 9. Full-screen Nagram Settings chrome & 29×29pt System-scale icons
-        ('isFullScreen: { $0 == .settings }' in content_view
+        # 9. Modal sheet Settings presentation with Nagram Settings chrome & 29×29pt System-scale icons
+        ('isFullScreen: { $0 == .settings }' not in content_view
+         and '.browserAwareSheet(item: $activeToolSheet, isBrowser: { $0 == .browser })' in content_view
          and browser_sheet.count('.fullScreenCover(item:') == 1
          and 'usesHorizontalFullScreen(for:' in browser_sheet,
-         'SettingsSheet presents via horizontal full-screen cover without conflicting with browser raised fullScreenCover'),
+         'SettingsSheet presents via modal sheet without conflicting with browser raised fullScreenCover'),
         ('.modifier(NagramSettingsChrome())' in settings_sheet
          and 'LiquidGlassSheetChrome()' not in settings_sheet
          and 'frame(width: 21, height: 21)' not in settings_sheet
