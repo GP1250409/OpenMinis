@@ -462,6 +462,8 @@ struct AOJITRuntimeStatus {
         var moved = 0
     }
     var mode: RuntimeMode = .unknown
+    var policy: String?
+    var aotEnabled: Bool?
     var codeRegion: String?
     var rejected: Set<String> = []
     var accepted: Set<String> = []
@@ -487,6 +489,14 @@ struct AOJITRuntimeStatus {
                     mode = .aotOnly
                 } else if value.hasPrefix("off") {
                     mode = .off
+                }
+            } else if line.hasPrefix("policy: ") {
+                policy = String(line.dropFirst(8))
+            } else if line.hasPrefix("AOT: ") {
+                switch line.split(separator: " ").dropFirst().first {
+                case "on": aotEnabled = true
+                case "off": aotEnabled = false
+                default: break
                 }
             } else if line.hasPrefix("code region: ") {
                 codeRegion = String(line.dropFirst("code region: ".count))
@@ -544,3 +554,32 @@ enum RuntimeJITState: Equatable {
         }
     }
 }
+
+#if MINIS_SIDELOAD
+struct SideloadJITDisplay {
+    enum Mode { case jit, aot, off, pending }
+    let mode: Mode
+    let reason: String
+
+    init(report: String, automatic: Bool, preview: String) {
+        let runtime = AOJITRuntimeStatus(report: report)
+        switch runtime.mode {
+        case .jit: mode = .jit
+        case .aotOnly: mode = runtime.aotEnabled.map { $0 ? Mode.aot : .off } ?? .pending
+        case .off: mode = .off
+        case .unknown: mode = .pending
+        }
+        if let applied = runtime.policy {
+            if (applied == "manual") == automatic || (!automatic && mode == .jit) {
+                reason = "restart"
+            } else if applied == "authorized" && mode != .jit {
+                reason = "inactive"
+            } else {
+                reason = applied
+            }
+        } else {
+            reason = automatic ? preview : "manual"
+        }
+    }
+}
+#endif

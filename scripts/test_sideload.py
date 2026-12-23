@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import plistlib
+from check_jit_symbols import check
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,7 +27,7 @@ class SideloadTests(unittest.TestCase):
             z.writestr(INFO, plistlib.dumps(p))
             item = ZipInfo(MAIN)
             item.external_attr = 0o100755 << 16
-            z.writestr(item, b'AppGroupFallback MinisSideloadAOTOnly' if flags else b'original')
+            z.writestr(item, b'AppGroupFallback MinisSideloadAutoV1 MinisPreMapGuardV1' if flags is True else flags or b'original')
             z.writestr(BASE+'Frameworks/Example.framework/Example', b'unchanged')
             z.writestr(BASE+'docs/中文.md', b'test')
             if signed: z.writestr(BASE+'embedded.mobileprovision',b'fixture')
@@ -56,6 +57,25 @@ class SideloadTests(unittest.TestCase):
             self.fixture(**opts)
             with self.subTest(opts=opts), self.assertRaises(ValueError): convert(self.src,self.out,ORIGINAL)
 
+    def test_policy_markers(self):
+        for binary in [b'AppGroupFallback MinisSideloadAOTOnly',
+                       b'AppGroupFallback MinisSideloadAutoV1',
+                       b'AppGroupFallback MinisPreMapGuardV1',
+                       b'MinisSideloadAutoV1 MinisPreMapGuardV1',
+                       b'AppGroupFallback MinisSideloadAutoV1 MinisPreMapGuardV1 MinisSideloadAOTOnly']:
+            self.fixture(flags=binary)
+            with self.subTest(binary=binary), self.assertRaises(ValueError):
+                convert(self.src,self.out,ORIGINAL)
+
+    def test_library_flavor(self):
+        common = ['0000 T _jit_describe', '0001 T _jit_control', '0002 T _jit_units_begin']
+        side = common + ['0003 T _minis_sideload_guard_version', '  U _minis_sideload_jit_authorization']
+        check(common, 'original')
+        check(side, 'sideload')
+        for symbols, flavor in [(common,'sideload'), (side,'original'), (side[:-1],'sideload'),
+                                (side[1:],'sideload'), (side,'unknown')]:
+            with self.assertRaises(ValueError): check(symbols, flavor)
+
     def test_storage(self):
         self.assertIn('appendingPathComponent("AppGroupFallback"',text('Shared/Platform/AppDirectories.swift'))
         self.assertEqual(text('Agent/Chat/AIChatViewModel+RequestBudget.swift').count('AppDirectories.minisDataRoot'),2)
@@ -73,7 +93,12 @@ class SideloadTests(unittest.TestCase):
 
     def test_modes(self):
         kernel=text('iSH/ISHKernel.m')
-        self.assertIn('isRuntimeJITEnabled {\n#if MINIS_SIDELOAD\n    return NO;',kernel)
+        self.assertIn('atomic_store(&minisJITDenial, decision)', kernel)
+        self.assertIn('return denial ?: minisEvaluateJIT(choice)', kernel)
+        self.assertIn('minis_sideload_guard_version()', kernel)
+        self.assertIn('if (on && forced', kernel)
+        self.assertIn('dispatch_once(&once, ^{', kernel)
+        self.assertIn('scripts/test_jit.py', (ROOT/'.github/workflows/build-ios.yml').read_text())
         self.assertIn('setenv("ISH_JIT_AOT_ONLY", "1", 1)',kernel)
         self.assertIn('objectForKey:AOJITEnabledDefaultsKey] == nil) return YES;',kernel)
         self.assertIn('static var isEnabled: Bool {\n        #if MINIS_SIDELOAD\n        return false',text('Agent/Sync/V2/SyncV2Bootstrap.swift'))

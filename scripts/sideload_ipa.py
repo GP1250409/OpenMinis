@@ -34,7 +34,7 @@ def tasks(bundle):
 def check_main(z):
     entry = z.getinfo(MAIN)
     require((entry.external_attr >> 16) & 0o111, 'Missing executable bit')
-    markers = [b'AppGroupFallback', b'MinisSideloadAOTOnly']
+    markers = [b'AppGroupFallback', b'MinisSideloadAutoV1', b'MinisPreMapGuardV1']
     used = set()
     with z.open(entry) as src:
         last = b''
@@ -44,6 +44,7 @@ def check_main(z):
             buf = last + block
             used.update(m for m in markers if m in buf)
             require(b'MinisModGroupFix' not in buf, 'Unexpected injected fix')
+            require(b'MinisSideloadAOTOnly' not in buf, 'Stale AOT-only build')
             last = buf[-64:]
     require(len(used) == len(markers), 'Not a native Sideload build (Swift/ObjC flags missing)')
 

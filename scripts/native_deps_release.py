@@ -44,6 +44,7 @@ SENTINELS = [
 KEY_PATHSPECS = [
     ".gitmodules",
     "deps/*.sh",
+    "deps/sideload_jit.py",
     "deps/aot/README.md",
     "src/ios/Agent/ISH/AOJITCatalog.swift",
     "scripts/verify_aot_inputs.py",
@@ -67,6 +68,8 @@ def compute_deps_key() -> str:
     )
     h = hashlib.sha256()
     h.update(f"{FORMAT_VERSION}\0{AOT_TAG}\0".encode())
+    if os.environ.get("MM_FLAVOR") == "sideload":
+        h.update(b"sideload-premap-v1\0")
     h.update(out)
     return h.hexdigest()[:16]
 

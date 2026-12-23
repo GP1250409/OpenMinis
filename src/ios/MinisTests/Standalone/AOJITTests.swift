@@ -478,6 +478,14 @@ check(".S images kept out of git", gitignore.contains("deps/aot/*.S"))
 
 print("\n▶️  5. Runtime JIT UI & wiring")
 let rootfsView = read(ios.appendingPathComponent("Views/Rootfs/RootfsManagementView.swift"))
+check("Sideload keeps the same live section, not a static Off label",
+      !rootfsView.contains("Off (Sideload)") && view.contains("SideloadJITDisplay(report:"))
+check("Sideload UI reads the kernel decision, not a map probe",
+      view.contains("let applied = runtime.policy") && view.contains("case .unknown: mode = .pending")
+      && !view.components(separatedBy: "#else")[0].contains("canMapExecutableMemoryForJIT"))
+check("Sideload revalidates the current process at first translation",
+      kernel.contains("minis_sideload_jit_authorization") && kernel.contains("MMValidationCategory")
+      && kernel.contains("minis_sideload_guard_version()"))
 let jitSectionIdx = rootfsView.range(of: "RuntimeJITSettingsSection()")
 let aojitSectionIdx = rootfsView.range(of: "AOJITSettingsSection()")
 check("RootfsManagementView mounts RuntimeJITSettingsSection above AOJITSettingsSection",

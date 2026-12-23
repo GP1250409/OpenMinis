@@ -250,10 +250,8 @@ build_ish() {
 
         # [T-ios-aojit / MOD dynamic-jit] -Djit=true -Djit_emit=true: build the
         # full ARM64 native JIT emitter alongside AOT images (libish_aot.a).
-        # On iOS, jit_init() tries a dual mapping (map_dual); when executable
-        # memory is permitted (e.g. TrollStore / StikDebug / AltJIT / Xcode),
-        # dynamic JIT + AOT run together; when restricted, map_dual() fails
-        # gracefully and falls back to AOT-only (or gadgets with no image).
+        # Mapping success does not prove execution permission. The sideload
+        # copy checks process policy before even trying map_dual().
         meson setup "$BUILD_DIR" \
             --cross-file "$CROSS_FILE" \
             --buildtype="$MESON_BUILDTYPE" \
@@ -492,6 +490,13 @@ main() {
 
     check_prerequisites
     init_submodules
+    if [ "${MM_FLAVOR:-original}" = sideload ]; then
+        # Never patch the checked-out submodule or reuse original Meson objects.
+        SIDE_TMP="$(mktemp -d)"
+        trap 'rm -rf -- "$SIDE_TMP"' EXIT
+        python3 "$SCRIPT_DIR/sideload_jit.py" "$ISH_DIR" "$SIDE_TMP/ish"
+        ISH_DIR="$SIDE_TMP/ish"
+    fi
     for platform in $PLATFORMS; do
         select_platform "$platform"
         setup_cross_compile

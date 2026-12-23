@@ -14,6 +14,82 @@ import SwiftUI
 import UIKit
 #endif
 
+#if MINIS_SIDELOAD
+@MainActor
+private final class SideloadJITModel: ObservableObject {
+    @Published var automatic = ISHKernel.isRuntimeJITEnabled()
+    @Published var display: SideloadJITDisplay?
+
+    func refresh() async {
+        let report = await Task.detached(priority: .utility) { ISHKernel.aojitStatusReport() }.value
+        guard !Task.isCancelled else { return }
+        automatic = ISHKernel.isRuntimeJITEnabled()
+        display = SideloadJITDisplay(report: report, automatic: automatic, preview: ISHKernel.sideloadJITPreview())
+    }
+}
+
+struct RuntimeJITSettingsSection: View {
+    @StateObject private var model = SideloadJITModel()
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        Section {
+            Picker(selection: Binding(get: { model.automatic }, set: { value in
+                ISHKernel.setRuntimeJITEnabled(value)
+                model.automatic = value
+            })) {
+                Text("Automatic (if authorized)").tag(true)
+                Text("Disable Runtime JIT").tag(false)
+            } label: {
+                Label("Runtime JIT", systemImage: "bolt.circle")
+            }
+            HStack {
+                Text("Status")
+                Spacer()
+                if let display = model.display {
+                    Text(title(display.mode)).foregroundStyle(.secondary)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+        } header: {
+            Text("JIT")
+        } footer: {
+            if let display = model.display { Text(detail(display.reason)) }
+        }
+        .task(id: phase == .active ? (model.automatic ? 1 : 2) : 0) {
+            guard phase == .active else { return }
+            while !Task.isCancelled {
+                await model.refresh()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    private func title(_ mode: SideloadJITDisplay.Mode) -> LocalizedStringKey {
+        switch mode {
+        case .jit: return "Runtime JIT active"
+        case .aot: return "AOJIT only"
+        case .off: return "Interpreter only"
+        case .pending: return "Waiting for shell status"
+        }
+    }
+
+    private func detail(_ reason: String) -> LocalizedStringKey {
+        switch reason {
+        case "manual": return "Runtime JIT is disabled by preference. AOJIT has its own switch."
+        case "restricted": return "No debugging entitlement. Distribution and enterprise certificates cannot enable Runtime JIT."
+        case "unsupported": return "This build cannot verify execution permission on this system, including iOS 26 and later."
+        case "debug": return "Development signing alone is insufficient. No authorized debug launch detected."
+        case "mapping": return "The kernel could not allocate a code region."
+        case "restart": return "Restart the app to apply the new preference. Permission is checked again at launch."
+        case "authorized": return "Automatic checks execution permission before the first translation."
+        case "inactive": return "The kernel did not activate Runtime JIT."
+        default: return "Execution permission could not be verified. Runtime JIT stays off."
+        }
+    }
+}
+#else
 /// [MOD dynamic-jit] View model for the Runtime JIT section in Rootfs Management.
 @MainActor
 final class RuntimeJITSettingsModel: ObservableObject {
@@ -109,6 +185,8 @@ struct RuntimeJITSettingsSection: View {
         }
     }
 }
+
+#endif
 
 @MainActor
 final class AOJITSettingsModel: ObservableObject {

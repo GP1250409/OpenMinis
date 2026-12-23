@@ -310,6 +310,10 @@ jobs:
           ./deps/build_ish.sh
           ./deps/prepare_alpine_rootfs.sh
           ./deps/build_rclone_ios.sh
+      - name: Verify iSH flavor before publishing or linking (including cache hits)
+        run: |
+          xcrun nm -g deps/libs/libish_emu.a > "$RUNNER_TEMP/ish-symbols.txt"
+          python3 scripts/check_jit_symbols.py "$RUNNER_TEMP/ish-symbols.txt" "$MM_FLAVOR"
       - name: Publish prebuilt native deps
         if: steps.prebuilt_deps.outputs.hit != 'true'
         env:
@@ -317,6 +321,8 @@ jobs:
         run: python3 scripts/native_deps_release.py publish
       - name: Check Sideload package and policy
         run: |
+          python3 scripts/test_jit.py
+          (cd src/ios/MinisTests/Standalone && swift AOJITTests.swift)
           python3 scripts/test_sideload.py
           bash scripts/test_sideload_storage.sh
       - name: Customization

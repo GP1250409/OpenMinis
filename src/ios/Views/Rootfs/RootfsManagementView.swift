@@ -89,11 +89,7 @@ struct RootfsManagementView: View {
             // [MOD dynamic-jit] Runtime ARM64 JIT toggle and live status.
             #if os(iOS)
             if viewModel.isInstalled {
-#if MINIS_SIDELOAD
-                LabeledContent("Runtime JIT", value: "Off (Sideload)")
-#else
                 RuntimeJITSettingsSection()
-#endif
             }
             #endif
 

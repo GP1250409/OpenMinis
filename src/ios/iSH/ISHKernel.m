@@ -6,6 +6,9 @@
 //
 
 #import "ISHKernel.h"
+#if MINIS_SIDELOAD
+#include "SideloadJITPolicy.h"
+#endif
 #import "CurrentRoot.h"
 #import "../Diagnostics/CrashSignalHandler.h"   // minis_crash_signal_record
 #import "../Diagnostics/CrashSignalPolicy.h"    // minis_signal_finish
@@ -1348,6 +1351,31 @@ static void diag_borrow_scope_end(int *unused) {
     minis_ish_diag_borrow_end();
 }
 
+#if MINIS_SIDELOAD
+// Only arm a preference at boot. No defaults or environment variable can
+// authorize execution. The kernel calls back at pthread_once, on a guest thread.
+static _Atomic int minisJITChoice;
+static _Atomic(const char *) minisJITDenial;
+extern const char *minis_sideload_guard_version(void);
+static const char *minisEvaluateJIT(int choice) {
+    uint32_t category = 0, flags = 0;
+    int major = 0;
+#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR && !TARGET_OS_MACCATALYST && defined(__arm64__)
+    @autoreleasepool {
+        major = (int)[NSProcessInfo processInfo].operatingSystemVersion.majorVersion;
+    }
+#endif
+    bool categoryOK = csops(getpid(), MMValidationCategory, &category, sizeof(category)) == 0;
+    bool statusOK = csops(getpid(), MMStatus, &flags, sizeof(flags)) == 0;
+    return mmJITPolicy(choice, major, categoryOK, category, statusOK, flags);
+}
+const char *minis_sideload_jit_authorization(void) {
+    int choice = atomic_load(&minisJITChoice);
+    const char *denial = atomic_load(&minisJITDenial);
+    return denial ?: minisEvaluateJIT(choice);
+}
+#endif
+
 @implementation ISHKernel {
     BOOL _isBooted;
     struct tty *_consoleTTY;
@@ -1419,25 +1447,44 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
 #pragma mark - Runtime JIT [MOD dynamic-jit]
 
 + (BOOL)isRuntimeJITEnabled {
-#if MINIS_SIDELOAD
-    return NO; // Distribution signing: never trust a restored runtimeJITEnabled preference.
-#else
+    // Preference only. A restored YES means Automatic, never authorization.
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     if ([defaults objectForKey:RuntimeJITEnabledDefaultsKey] == nil) return YES;
     return [defaults boolForKey:RuntimeJITEnabledDefaultsKey];
-#endif
 }
+
+#if MINIS_SIDELOAD
++ (NSString *)sideloadJITPreview {
+    return [NSString stringWithUTF8String:minisEvaluateJIT(MMAutomatic)] ?: @"unknown";
+}
+#endif
 
 + (void)setRuntimeJITEnabled:(BOOL)enabled {
     [NSUserDefaults.standardUserDefaults setBool:enabled forKey:RuntimeJITEnabledDefaultsKey];
+#if !MINIS_SIDELOAD
     [self applyRuntimeJIT];
+#endif
 }
 
 + (void)applyRuntimeJIT {
     BOOL on = [self isRuntimeJITEnabled];
 #if MINIS_SIDELOAD
-    NSLog(@"[ISHKernel] MinisSideloadAOTOnly");
-#endif
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        int choice = on ? MMAutomatic : MMAOTOnly;
+        // Preserve an explicit host AOT restriction. Never clear it here.
+        const char *forced = getenv("ISH_JIT_AOT_ONLY");
+        const char *decision = minisEvaluateJIT(choice);
+        if (on && forced && forced[0] == '1') decision = "unknown";
+        if (strcmp(decision, "authorized") != 0) {
+            atomic_store(&minisJITDenial, decision);
+            // Defense in depth. The pre-map gate is authoritative even on error.
+            if (setenv("ISH_JIT_AOT_ONLY", "1", 1) != 0) choice = MMUnarmed;
+        }
+        atomic_store(&minisJITChoice, choice);
+        NSLog(@"[ISHKernel] MinisSideloadAutoV1 %s", minis_sideload_guard_version());
+    });
+#else
     if (on) {
         unsetenv("ISH_JIT_AOT_ONLY");
     } else {
@@ -1445,6 +1492,7 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
     }
     NSLog(@"ISHKernel: [RuntimeJIT] %s (ISH_JIT_AOT_ONLY=%s)",
           on ? "on" : "off", getenv("ISH_JIT_AOT_ONLY") ?: "<unset>");
+#endif
 }
 
 + (BOOL)isDebuggerAttachedForJIT {

@@ -1,6 +1,246 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Runtime JIT active" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行时 JIT 已启用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行階段 JIT 已啟用"
+          }
+        }
+      }
+    },
+    "AOJIT only" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅 AOJIT"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅 AOJIT"
+          }
+        }
+      }
+    },
+    "Interpreter only" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅解释执行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅直譯執行"
+          }
+        }
+      }
+    },
+    "Waiting for shell status" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待终端状态"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待終端狀態"
+          }
+        }
+      }
+    },
+    "Runtime JIT is disabled by preference. AOJIT has its own switch." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选择不使用运行时 JIT。AOJIT 可单独开关。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已選擇不用執行階段 JIT。AOJIT 可單獨開關。"
+          }
+        }
+      }
+    },
+    "No debugging entitlement. Distribution and enterprise certificates cannot enable Runtime JIT." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺少调试权限。分发和企业证书不能启用运行时 JIT。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缺少除錯權限。發佈和企業憑證無法啟用執行階段 JIT。"
+          }
+        }
+      }
+    },
+    "This build cannot verify execution permission on this system, including iOS 26 and later." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本无法核实当前系统的执行授权，包括 iOS 26 及以上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本無法核實目前系統的執行授權，包括 iOS 26 及以上。"
+          }
+        }
+      }
+    },
+    "Development signing alone is insufficient. No authorized debug launch detected." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅有开发签名不够，未检测到获授权的调试启动。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有開發簽章不足，未偵測到獲授權的除錯啟動。"
+          }
+        }
+      }
+    },
+    "Execution permission could not be verified. Runtime JIT stays off." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认执行授权，运行时 JIT 保持关闭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法確認執行授權，執行階段 JIT 保持關閉。"
+          }
+        }
+      }
+    },
+    "The kernel could not allocate a code region." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核无法分配代码区。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核心無法配置程式碼區。"
+          }
+        }
+      }
+    },
+    "Restart the app to apply the new preference. Permission is checked again at launch." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请完全退出并重新打开应用以应用新选择。每次启动都会重新核验授权。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請完全退出並重新開啟 App 以套用新選擇。每次啟動都會重新核實授權。"
+          }
+        }
+      }
+    },
+    "Automatic checks execution permission before the first translation." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动模式会在首次翻译前检查执行授权。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動模式會在首次翻譯前檢查執行授權。"
+          }
+        }
+      }
+    },
+    "The kernel did not activate Runtime JIT." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内核未启用运行时 JIT。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核心未啟用執行階段 JIT。"
+          }
+        }
+      }
+    },
+    "Automatic (if authorized)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动（需授权）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動（需授權）"
+          }
+        }
+      }
+    },
+    "Disable Runtime JIT" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "禁用运行时 JIT"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停用執行階段 JIT"
+          }
+        }
+      }
+    },
     "Message %@" : {
       "localizations" : {
         "zh-Hans" : {

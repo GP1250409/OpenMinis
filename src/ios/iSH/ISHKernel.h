@@ -47,8 +47,12 @@ extern const int ISHKernelBootDisabledByDiagnostics;
 + (void)setAOJITEnabled:(BOOL)enabled;
 
 /// [MOD dynamic-jit] Runtime ARM64 JIT switch (separate from AOJIT).
-/// On by default (an unset key reads YES). Persisted under `runtimeJITEnabled`
-/// and mapped to `ISH_JIT_AOT_ONLY` before the first guest block triggers
+#if MINIS_SIDELOAD
+/// Preview only; the guarded kernel checks again at first translation.
++ (NSString *)sideloadJITPreview NS_SWIFT_NAME(sideloadJITPreview());
+#endif
+/// Preference, NOT actual mode. YES means Automatic for Sideload.
+/// Applied before the first guest block triggers
 /// `jit_init()` (pthread_once). Toggling after initialization takes effect on
 /// the next app launch.
 + (BOOL)isRuntimeJITEnabled;
@@ -58,9 +62,7 @@ extern const int ISHKernelBootDisabledByDiagnostics;
 /// StikDebug, SideStore, AltJIT, or Xcode debugger).
 + (BOOL)isDebuggerAttachedForJIT;
 
-/// Non-destructive 1-page dual-map probe checking whether RX executable memory
-/// is currently allowed for this process (TrollStore dynamic-codesigning or
-/// attached debugger).
+/// Legacy mapping probe, NOT proof of execution permission. Original UI only.
 + (BOOL)canMapExecutableMemoryForJIT;
 
 /// [FEAT-261107-03] Diagnostics switch "Do Not Start the Shell Runtime"
