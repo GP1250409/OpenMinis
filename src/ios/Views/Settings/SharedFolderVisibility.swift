@@ -29,7 +29,11 @@ enum SharedFolderVisibility {
     private static var store: UserDefaults {
         // Prefer the App Group suite so the FileProvider extension sees the
         // same values; fall back to standard if unavailable.
+#if MINIS_SIDELOAD
+        UserDefaults.standard
+#else
         UserDefaults(suiteName: appGroupID) ?? .standard
+#endif
     }
 
     /// Whether the given folder name (e.g. "shared") is currently visible in Files.

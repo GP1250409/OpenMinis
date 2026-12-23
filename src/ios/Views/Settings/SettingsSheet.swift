@@ -383,6 +383,7 @@ struct SettingsSheet: View {
                         }
                     }
                     .nagramPreseedNavTitle(AppLocalized("Mount External Folders"))
+                    #if !MINIS_SIDELOAD
                     if #available(iOS 17.0, *) {
                         NavigationLink {
                             // v2 is the default sync engine; legacy v1
@@ -397,6 +398,7 @@ struct SettingsSheet: View {
                         }
                         .nagramPreseedNavTitle(AppLocalized("iCloud Sync"))
                     }
+                    #endif
                     NavigationLink {
                         BackupAndRestoreView()
                     } label: {

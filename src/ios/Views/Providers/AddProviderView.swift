@@ -411,7 +411,7 @@ struct AddProviderView: View {
             }
             .macSheetFrame(minHeight: 420, idealHeight: 520)
         }
-        .fileImporter(isPresented: $showImportFile, allowedContentTypes: [.json]) { result in
+        .minisFileImporter(isPresented: $showImportFile, allowedContentTypes: [.json]) { result in
             handleImport(result)
         }
         .alert(AppLocalized("Import"), isPresented: $showImportResult) {
@@ -432,12 +432,17 @@ struct AddProviderView: View {
         importSucceeded = false
         switch result {
         case .success(let url):
+            #if MINIS_SIDELOAD
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            #else
             guard url.startAccessingSecurityScopedResource() else {
                 importMessage = AppLocalized("Cannot access the selected file.")
                 showImportResult = true
                 return
             }
             defer { url.stopAccessingSecurityScopedResource() }
+            #endif
             guard let data = try? Data(contentsOf: url),
                   let json = String(data: data, encoding: .utf8) else {
                 importMessage = AppLocalized("Failed to read file.")

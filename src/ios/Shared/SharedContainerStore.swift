@@ -8,13 +8,19 @@ enum SharedContainerStore {
     private static let pendingShareKey = "pendingShare"
 
     static var sharedDefaults: UserDefaults? {
+#if MINIS_SIDELOAD
+        nil // no Share extension in the packaged app
+#else
         UserDefaults(suiteName: appGroupID)
+#endif
     }
 
     /// Directory in the shared container for transferring attachment files.
     static var sharedFileDirectory: URL? {
         // Also compiled by the iOS Share Extension, which has no AppDirectories.
-        #if os(macOS)
+        #if MINIS_SIDELOAD
+        nil
+        #elseif os(macOS)
         AppDirectories.appGroupContainer(appGroupID)?
             .appendingPathComponent("ShareExtension", isDirectory: true)
         #else

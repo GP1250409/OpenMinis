@@ -1419,9 +1419,13 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
 #pragma mark - Runtime JIT [MOD dynamic-jit]
 
 + (BOOL)isRuntimeJITEnabled {
+#if MINIS_SIDELOAD
+    return NO; // Distribution signing: never trust a restored runtimeJITEnabled preference.
+#else
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     if ([defaults objectForKey:RuntimeJITEnabledDefaultsKey] == nil) return YES;
     return [defaults boolForKey:RuntimeJITEnabledDefaultsKey];
+#endif
 }
 
 + (void)setRuntimeJITEnabled:(BOOL)enabled {
@@ -1431,6 +1435,9 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
 
 + (void)applyRuntimeJIT {
     BOOL on = [self isRuntimeJITEnabled];
+#if MINIS_SIDELOAD
+    NSLog(@"[ISHKernel] MinisSideloadAOTOnly");
+#endif
     if (on) {
         unsetenv("ISH_JIT_AOT_ONLY");
     } else {

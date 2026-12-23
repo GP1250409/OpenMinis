@@ -222,6 +222,9 @@ struct MinisApp: App {
     @available(iOS 17.0, *)
     @MainActor
     private static func startSyncEngines() async {
+        #if MINIS_SIDELOAD
+        return
+        #endif
         await SyncV2Bootstrap.startIfEnabled()
         if !SyncV2Bootstrap.shouldPauseV1() {
             await CloudSyncEngine.shared.start()
@@ -836,7 +839,31 @@ struct MinisApp: App {
         lifecycleLog.info("[FPSyncTrace] app-updated old=\(previous ?? "none") new=\(current) mac=\(onMac)")
     }
 
+    private static func prepareProviderStorage(_ root: URL, _ fm: FileManager) {
+        // Ensure all three subdirectories exist.
+        for sub in ["memory", "skills", "shared"] {
+            try? fm.createDirectory(at: root.appendingPathComponent(sub, isDirectory: true),
+                                    withIntermediateDirectories: true)
+        }
+        // [T-soul-md] Seed SOUL.md with default content on first launch so
+        // the Soul settings page and chat bubble identity have something
+        // to render before the user customizes anything. Never overwrites
+        // an existing file. Cache the parsed metadata so synchronous call
+        // sites (chat bubble header) see the user's name/emoji immediately.
+        SoulStore.ensureExists()
+        // [T-ios-soul-name-sidebar-stale] Refresh synchronously. This runs from
+        // the app's .onAppear (main thread) and refreshCache() is @MainActor, so
+        // the async hop only delayed cachedMetadata for no reason and let the
+        // sidebar title render stale first. App.init() already pre-loads it; this
+        // keeps the cache fresh after ensureExists() seeds a first-launch SOUL.md.
+        SoulStore.refreshCache(source: "onAppear")
+    }
+
     private static func registerFileProviderDomain() {
+        #if MINIS_SIDELOAD
+        prepareProviderStorage(AIChatViewModel.minisAppGroupRoot, FileManager.default)
+        return
+        #endif
         logAppUpdateMarkerForFPTrace()
 
         // [T-ios-fp-mac-bootcrash] Circuit breaker, NOT a blanket disable.
@@ -884,23 +911,7 @@ struct MinisApp: App {
 
         let root = AIChatViewModel.minisAppGroupRoot
         let fm = FileManager.default
-        // Ensure all three subdirectories exist.
-        for sub in ["memory", "skills", "shared"] {
-            try? fm.createDirectory(at: root.appendingPathComponent(sub, isDirectory: true),
-                                    withIntermediateDirectories: true)
-        }
-        // [T-soul-md] Seed SOUL.md with default content on first launch so
-        // the Soul settings page and chat bubble identity have something
-        // to render before the user customizes anything. Never overwrites
-        // an existing file. Cache the parsed metadata so synchronous call
-        // sites (chat bubble header) see the user's name/emoji immediately.
-        SoulStore.ensureExists()
-        // [T-ios-soul-name-sidebar-stale] Refresh synchronously. This runs from
-        // the app's .onAppear (main thread) and refreshCache() is @MainActor, so
-        // the async hop only delayed cachedMetadata for no reason and let the
-        // sidebar title render stale first. App.init() already pre-loads it; this
-        // keeps the cache fresh after ensureExists() seeds a first-launch SOUL.md.
-        SoulStore.refreshCache(source: "onAppear")
+        prepareProviderStorage(root, fm)
 
         // Clean up stale directory created by a bug where workingSet identifier
         // was passed through as a subdirectory name.
@@ -1045,6 +1056,9 @@ struct MinisApp: App {
     }
 
     private static func signalFileProvider() {
+        #if MINIS_SIDELOAD
+        return
+        #endif
         NSFileProviderManager(for: fileProviderDomain)?.signalEnumerator(for: .rootContainer) { error in
             if let error {
                 lifecycleLog.warning("[FileProvider] signal failed: \(error.localizedDescription)")
@@ -1202,7 +1216,7 @@ struct MinisApp: App {
     private static func migrateSharedDirToAppGroup() {
         let fm = FileManager.default
         let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first!
-        let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.minismod")!
+        let container = AppDirectories.minisDataRoot
 
         let migrations: [(source: URL, dest: URL, label: String)] = [
             // Legacy Library/MinisChat/shared → new shared
@@ -1244,7 +1258,7 @@ struct MinisApp: App {
     private static func logFPSyncTracePaths() {
         let fm = FileManager.default
         let groupID = "group.com.minismod"
-        let containerURL = fm.containerURL(forSecurityApplicationGroupIdentifier: groupID)
+        let containerURL: URL? = AppDirectories.minisDataRoot
         let containerPath = containerURL?.path ?? "<nil>"
         let resolvedContainer = containerURL?.resolvingSymlinksInPath().path ?? "<nil>"
         lifecycleLog.info("[FPSyncTrace] appGroup=\(groupID) container=\(containerPath) resolved=\(resolvedContainer)")

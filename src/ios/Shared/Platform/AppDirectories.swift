@@ -21,6 +21,23 @@ enum AppDirectories {
     /// iOS `NSHomeDirectory()` (the sandbox root); macOS the data root.
     static var home: String { MinisHomeDirectory() }
 
+    // The standalone build has no sharing extensions. Pin the same private
+    // root as GroupFix V2, even if the signer grants unrelated App Groups.
+    static let minisDataRoot: URL = {
+        let group = "group.com.minismod"
+        #if !MINIS_SIDELOAD
+        if let native = appGroupContainer(group) { return native }
+        #endif
+        let root = library.appendingPathComponent("AppGroupFallback", isDirectory: true)
+            .appendingPathComponent(group, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        } catch {
+            NSLog("[Minis] Could not prepare private data directory (%ld)", (error as NSError).code)
+        }
+        return root
+    }()
+
     /// The App Group container (`group.com.minismod`). iOS: the system's
     /// group container, unchanged. macOS: <root>/AppGroup - the native app has
     /// no app group, and ~/Library/Group Containers/group.com.minismod

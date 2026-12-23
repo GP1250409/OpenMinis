@@ -137,7 +137,7 @@ struct EnvironmentVariablesView: View {
             }
             .disabled(store.waitingForProtectedData)
         }
-        .fileImporter(isPresented: $showingImportFile, allowedContentTypes: [.json, .plainText, .data]) { result in
+        .minisFileImporter(isPresented: $showingImportFile, allowedContentTypes: [.json, .plainText, .data]) { result in
             switch result {
             case .success(let url):
                 let scoped = url.startAccessingSecurityScopedResource()

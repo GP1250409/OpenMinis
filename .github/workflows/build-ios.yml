@@ -4,6 +4,15 @@ on:
     branches: [mod-folder-corner-fix-20261124]
   workflow_dispatch:
     inputs:
+      flavor:
+        description: 'Build flavor: original four targets or standalone P12 (one app)'
+        type: choice
+        default: original
+        options: [original, sideload]
+      sideload_bundle_id:
+        description: 'Optional public app ID suffix ONLY (never paste certificates or secrets). Empty = com.minismod; set matching ID when signing.'
+        type: string
+        default: ''
       scope:
         description: 'Validation regression scope (incremental by default; full when needed)'
         required: false
@@ -36,6 +45,8 @@ jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 120
+    env:
+      MM_FLAVOR: ${{ inputs.flavor || 'original' }}
     outputs:
       started: ${{ steps.bark_start.outputs.started }}
     steps:
@@ -304,6 +315,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/native_deps_release.py publish
+      - name: Check Sideload package and policy
+        run: |
+          python3 scripts/test_sideload.py
+          bash scripts/test_sideload_storage.sh
       - name: Customization
         run: cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
       - name: Build app
@@ -312,11 +327,19 @@ jobs:
           SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
           SDK_MAJOR=${SDK_VER%%.*}
           EXTRA_ARGS=()
+          SWIFT_FLAGS='$(inherited)'
           if [ "${SDK_MAJOR:-0}" -lt 27 ]; then
             echo "[SDK] iPhoneOS SDK $SDK_VER < 27.0: passing NO_IOS27_SDK guard for iOS 27 Duo APIs"
-            EXTRA_ARGS+=(SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) NO_IOS27_SDK')
+            SWIFT_FLAGS+=" NO_IOS27_SDK"
           else
             echo "[SDK] iPhoneOS SDK $SDK_VER >= 27.0: compiling full iOS 27 Duo APIs"
+          fi
+          if [ "$MM_FLAVOR" = sideload ]; then
+            SWIFT_FLAGS+=" MINIS_SIDELOAD"
+            EXTRA_ARGS+=('GCC_PREPROCESSOR_DEFINITIONS=$(inherited) MINIS_SIDELOAD=1')
+          fi
+          if [ "$SWIFT_FLAGS" != '$(inherited)' ]; then
+            EXTRA_ARGS+=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=$SWIFT_FLAGS")
           fi
           if ! xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
             -configuration Release -destination 'generic/platform=iOS' \
@@ -358,12 +381,19 @@ jobs:
           fi
       - name: Package
         id: package
+        shell: bash
+        env:
+          SIDELOAD_BUNDLE_ID: ${{ inputs.sideload_bundle_id }}
         run: |
           APP="build/Build/Products/Release-iphoneos/MinisMod.app"
           test -x "$APP/MinisMod"
           SHORT_SHA=$(git rev-parse --short=8 HEAD)
           IPA_NAME="Minis-mod-unsigned-${SHORT_SHA}.ipa"
           ARTIFACT_NAME="Minis-mod-unsigned-${SHORT_SHA}"
+          if [ "$MM_FLAVOR" = sideload ]; then
+            ARTIFACT_NAME="MinisMod-Sideload-unsigned-${SHORT_SHA}"
+            IPA_NAME="$ARTIFACT_NAME.ipa"
+          fi
           echo "APP=$APP"
           echo "IPA_NAME=$IPA_NAME"
           echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
@@ -373,9 +403,16 @@ jobs:
           mkdir -p out/Payload && cp -R "$APP" out/Payload/
           /usr/libexec/PlistBuddy -c "Delete :MinisBuildCommit" out/Payload/MinisMod.app/Info.plist 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :MinisBuildCommit string $SHORT_SHA" out/Payload/MinisMod.app/Info.plist
-          (cd out && zip -qry "$IPA_NAME" Payload)
+          if [ "$MM_FLAVOR" = sideload ]; then
+            (cd out && zip -qry original-stage.zip Payload)
+            python3 scripts/bundle_identity_check.py --ipa out/original-stage.zip 2>&1 | tee bundle-identity-ipa.log
+            python3 scripts/sideload_ipa.py out/original-stage.zip "out/$IPA_NAME" 2>&1 | tee -a bundle-identity-ipa.log
+          else
+            (cd out && zip -qry "$IPA_NAME" Payload)
+          fi
           ls -la out
       - name: Bundle identity IPA gate
+        if: env.MM_FLAVOR != 'sideload'
         run: |
           set -o pipefail
           python3 scripts/bundle_identity_check.py --ipa "${{ steps.package.outputs.ipa_path }}" 2>&1 | tee bundle-identity-ipa.log

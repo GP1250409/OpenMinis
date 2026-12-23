@@ -42,6 +42,9 @@ enum SyncV2Bootstrap {
     /// Override via the `cloudSync.v2.enabled` UserDefaults key directly
     /// during development.
     static var isEnabled: Bool {
+        #if MINIS_SIDELOAD
+        return false
+        #endif
         let key = "cloudSync.v2.enabled"
         // [FIX-261019-19] Before the first unlock both keys read as unset, and
         // the bootstrap below would persist "fresh install, OFF" over the
@@ -73,6 +76,9 @@ enum SyncV2Bootstrap {
     }
 
     static func setEnabled(_ enabled: Bool) {
+        #if MINIS_SIDELOAD
+        return
+        #endif
         let prev = UserDefaults.standard.object(forKey: "cloudSync.v2.enabled") as? Bool ?? true
         UserDefaults.standard.set(enabled, forKey: "cloudSync.v2.enabled")
         logger.info("[SyncCore] v2 enabled flag set to \(enabled) (was \(prev))")
@@ -113,6 +119,9 @@ enum SyncV2Bootstrap {
     @available(iOS 17.0, *)
     @MainActor
     static func applyMasterSwitch(_ on: Bool) {
+        #if MINIS_SIDELOAD
+        return
+        #endif
         setEnabled(on)
         guard !on, CloudSyncEngine.shared.isEnabled else { return }
         logger.info("[SyncCore] master switch off - stopping the legacy v1 engine too")

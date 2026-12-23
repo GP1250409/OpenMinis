@@ -1774,7 +1774,7 @@ struct AIChatView: View {
                 }
             }
         }
-        .fileImporter(
+        .minisFileImporter(
             isPresented: $showDocumentPicker,
             allowedContentTypes: [.image, .pdf, .plainText, .json, .sourceCode, .presentation, .spreadsheet, .data],
             allowsMultipleSelection: true

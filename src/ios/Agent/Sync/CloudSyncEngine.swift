@@ -394,7 +394,11 @@ final class CloudSyncEngine: ObservableObject {
         if maxSyncFileSize != ud.integer(forKey: "cloudSync.maxSyncFileSize") {
             maxSyncFileSize = ud.integer(forKey: "cloudSync.maxSyncFileSize")
         }
+#if MINIS_SIDELOAD
+        let enabled = false
+#else
         let enabled = ud.bool(forKey: "cloudSync.enabled")
+#endif
         logger.info("[CloudSync] settings read again after the unlock: enabled=\(enabled) state=\(self.stateSerialization == nil ? "none" : "loaded")")
         if isEnabled != enabled { isEnabled = enabled }
     }
@@ -463,7 +467,11 @@ final class CloudSyncEngine: ObservableObject {
         self.sessionCacheDir = library.appendingPathComponent("MinisChat/sync_etag_cache")
         self.globalEtagCacheURL = library.appendingPathComponent("MinisChat/sync_etag_global.plist")
         try? FileManager.default.createDirectory(at: sessionCacheDir, withIntermediateDirectories: true)
+#if MINIS_SIDELOAD
+        self.isEnabled = false
+#else
         self.isEnabled = UserDefaults.standard.bool(forKey: "cloudSync.enabled")
+#endif
 
         let ud = UserDefaults.standard
         // [FIX-261019-19] Before the first unlock UserDefaults reads as empty:
@@ -580,6 +588,9 @@ final class CloudSyncEngine: ObservableObject {
     }
 
     func start() async {
+        #if MINIS_SIDELOAD
+        return
+        #endif
         guard isEnabled else {
             syncStatus = .disabled
             return

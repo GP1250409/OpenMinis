@@ -1425,9 +1425,17 @@ public struct CGRect: Equatable {{
     public var midX: Double {{ origin.x + size.width * 0.5 }}
     public var maxX: Double {{ origin.x + size.width }}
     public var minY: Double {{ origin.y }}
+    public var midY: Double {{ origin.y + size.height * 0.5 }}
     public var maxY: Double {{ origin.y + size.height }}
     public var width: Double {{ size.width }}
     public var height: Double {{ size.height }}
+    public var isEmpty: Bool {{ width <= 0 || height <= 0 }}
+    public func insetBy(dx: Double, dy: Double) -> CGRect {{
+        CGRect(x: minX + dx, y: minY + dy, width: width - 2 * dx, height: height - 2 * dy)
+    }}
+    public func contains(_ p: CGPoint) -> Bool {{
+        !isEmpty && minX <= p.x && p.x < maxX && minY <= p.y && p.y < maxY
+    }}
     public func intersects(_ other: CGRect) -> Bool {{
         return minX < other.maxX && maxX > other.minX && minY < other.maxY && maxY > other.minY
     }}

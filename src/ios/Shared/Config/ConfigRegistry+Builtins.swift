@@ -914,6 +914,9 @@ extension ConfigRegistry {
     /// v1 only counts when MinisApp would actually boot it (`!shouldPauseV1`).
     @MainActor
     private static func syncAnyEngineEnabled() -> Bool {
+        #if MINIS_SIDELOAD
+        return false
+        #endif
         let v1On = UserDefaults.standard.bool(forKey: "cloudSync.enabled")
         guard #available(iOS 17.0, *) else { return v1On }
         if SyncV2Bootstrap.isEnabled { return true }
@@ -998,6 +1001,9 @@ extension ConfigRegistry {
             },
             writer: { v in
                 guard case .bool(let on) = v else { throw ConfigError.typeMismatch(expected: "bool") }
+                #if MINIS_SIDELOAD
+                if on { throw ConfigError.invalidValue("iCloud sync unavailable in Sideload builds") }
+                #endif
                 if #available(iOS 17.0, *) {
                     SyncV2Bootstrap.applyMasterSwitch(on)
                     return

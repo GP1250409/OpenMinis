@@ -511,7 +511,7 @@ extension AIChatViewModel {
     /// FileProvider extension. Keep ONLY user-facing subdirs (shared, skills,
     /// memory) here — anything else leaks into "On My iPhone → Minis".
     nonisolated static var minisAppGroupRoot: URL {
-        AppDirectories.appGroupContainer(SharedContainerStore.appGroupID)!
+        AppDirectories.minisDataRoot
             .appendingPathComponent("MinisFileProvider", isDirectory: true)
     }
 
@@ -519,7 +519,7 @@ extension AIChatViewModel {
     /// to iOS Files (mounted-folders.json, FileProvider extension logs, etc).
     /// Sibling of `minisAppGroupRoot` inside the same App Group container.
     nonisolated static var minisConfigRoot: URL {
-        let url = AppDirectories.appGroupContainer(SharedContainerStore.appGroupID)!
+        let url = AppDirectories.minisDataRoot
             .appendingPathComponent("MinisConfig", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
