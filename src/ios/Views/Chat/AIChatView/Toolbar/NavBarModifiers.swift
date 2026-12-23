@@ -26,22 +26,16 @@ import WebKit
 struct NavTitleFrameModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            // [NavTitleTopClip 2026-07-23] The principal titleView aligns to the
-            // liquid-glass navbar's ~44pt band. Give it 46pt centered so tall
-            // title glyphs (semibold 16pt + CJK/caps ascenders) render in full.
-            //
-            // [NavTitleTransitionClip 2026-07-23] Do NOT `.clipped()`. During a
-            // push/pop transition the system interpolates the principal item's
-            // frame/scale/alpha; a hard clip rectangle cuts the mid-transition
-            // frames along the 46pt box far more aggressively than the steady
-            // state (users saw the title sliced to half a line during the
-            // animation). The 46pt frame only *sizes* the item for band
-            // alignment — the 3-row stack's natural height already fits within
-            // it at steady state (spacing -2, ~44pt), so there is nothing to clip
-            // away, and letting transition frames render uncropped restores the
-            // standard system title transition.
+            // [NavTitleTransitionClip] Align the principal titleView strictly
+            // to the 44pt liquid-glass navbar band (matching the 44pt glass
+            // bar buttons). During push/pop and interactive swipe transitions
+            // on iOS 26/27, UIKit clips/snapshots the principal item to the
+            // 44pt navigation bar bounds; keeping both this frame and the
+            // 3-row title stack <= 44pt prevents the top of tall CJK/caps
+            // glyphs from overhanging the bar and getting sliced mid-transition.
+            // Do NOT `.clipped()` so system scale/alpha interpolation stays smooth.
             content
-                .frame(height: 46, alignment: .center)
+                .frame(height: 44, alignment: .center)
         } else {
             content
         }

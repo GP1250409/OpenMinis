@@ -305,21 +305,18 @@ extension AIChatView {
                     //                 total stack height instead, so it
                     //                 naturally has breathing room above
                     //                 and below.
-                    // iOS 26 path unchanged (16pt works inside liquid-glass).
-                    .font(.system(size: compactGlassTitle ? 13.5 : (legacyLayout ? 13 : 16), weight: .semibold))
+                    // iOS 26/27: 15pt semibold (matching HelperSheet) without
+                    // extra top padding keeps the 3-row stack strictly inside
+                    // the 44pt liquid-glass navbar band so UIKit's push/pop
+                    // transition clip never slices off the top of tall CJK/caps
+                    // glyphs.
+                    .font(.system(size: compactGlassTitle ? 13.5 : (legacyLayout ? 13 : 15), weight: .semibold))
                     .minimumScaleFactor(legacyLayout ? 0.85 : 1.0)
                     .foregroundStyle(ChatColors.primaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
-                    // [NavTitleTopClip 2026-07-23] Was 4pt on iOS 26 to shove
-                    // the title into the visible band, but combined with the
-                    // now-centered 46pt frame it pushed the title's top past
-                    // the clip line again. 4 → 2: the centered frame already
-                    // positions the stack correctly, and 2pt keeps a little
-                    // breathing room above the semibold cap height without
-                    // re-introducing the top crop.
-                    .padding(.top, compactGlassTitle ? 5 : (legacyLayout ? 0 : 2))
+                    .padding(.top, compactGlassTitle ? 5 : 0)
                     .padding(.bottom, compactGlassTitle ? 1 : 0)
                     .contentShape(Rectangle())
                     .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
@@ -338,8 +335,9 @@ extension AIChatView {
             // -1 still leaves ~2pt visual space (caption2's descender zone +
             // the 9pt row's cap headroom); the calibrated title↔group overlap
             // (outer -3) and the group pill's vertical padding are untouched.
-            // iOS 26 keeps spacing 1 — the liquid-glass band has no crowding.
-            VStack(spacing: legacyLayout ? -1 : 1) {
+            // On iOS 26+, spacing 0 keeps all three rows comfortably inside the
+            // 44pt bar while preserving natural font leading between rows 2–3.
+            VStack(spacing: legacyLayout ? -1 : 0) {
                 if !compactGlassTitle {
                     HStack(spacing: 4) {
                         Button {
@@ -427,7 +425,7 @@ extension AIChatView {
                                     .foregroundStyle(ChatColors.warning)
                                     // Match the row text's descender clearance so
                                     // the badge centers on the same visual band.
-                                    .padding(.bottom, legacyLayout ? 1 : 4)
+                                    .padding(.bottom, legacyLayout ? 1 : 0)
                                     .accessibilityLabel(Text(verbatim: displayedSpeedTier.title))
                             }
                             Button {
@@ -438,19 +436,16 @@ extension AIChatView {
                                     .foregroundStyle(ChatColors.secondaryText)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
-                                    // [NavTitleClip 2026-05-16] Reserve clearance
-                                    // under the resolved-detail line so the final
-                                    // glyph descenders ("g","p","y") don't touch
-                                    // the navbar's bottom safe-area cutoff on
-                                    // iOS 26. 2 → 4pt: 2 wasn't enough when text
-                                    // included descenders ("Fake Hang 1" clipped
-                                    // the lowered "1" stroke).
-                                    // [T-navbar-title-model-gap] Legacy needs only
-                                    // 1pt — the 4pt clearance is an iOS 26
-                                    // liquid-glass-band requirement; on 16-18 it
-                                    // was pure height waste, now traded into the
-                                    // title→model gap (see the outer VStack).
-                                    .padding(.bottom, legacyLayout ? 1 : 4)
+                                    // [T-navbar-title-model-gap] Legacy keeps 1pt
+                                    // bottom clearance. On iOS 26+, the entire
+                                    // stack is centered in a 44pt frame
+                                    // (NavTitleFrameModifier); extra bottom padding
+                                    // here inflated the stack past 44pt and shifted
+                                    // the title row upward past the top clip edge
+                                    // during push/pop transitions. Natural 9pt line
+                                    // metrics + centered 44pt framing already leave
+                                    // full descender clearance below row 3.
+                                    .padding(.bottom, legacyLayout ? 1 : 0)
                                     // Force vertical sizing to fit the full
                                     // glyph including descender so the line's
                                     // own frame doesn't crop before the navbar
@@ -473,24 +468,23 @@ extension AIChatView {
                            vm.currentThinkingLevel.isEnabled || vm.currentModelSupportsReasoning {
                             thinkingLevelBadge(compactGlass: compactGlassTitle)
                                 .fixedSize()
-                                // Match the model-name line's descender
-                                // clearance so the badge sits on the same
-                                // baseline band and isn't clipped at the
-                                // navbar's bottom cutoff.
-                                // [T-navbar-title-gap] Match the
-                                // provider text's legacy clearance.
-                                .padding(.bottom, compactGlassTitle ? 0 : (legacyLayout ? 1 : 4))
+                                // Match the provider text's vertical alignment.
+                                .padding(.bottom, compactGlassTitle ? 0 : (legacyLayout ? 1 : 0))
                         }
                     }
                 }
             }
             .padding(.horizontal, compactGlassTitle ? 0 : (usesCompactGlassNav ? 3 : 8))
-            // [T-navbar-title-model-gap] 3 → 2 on legacy: part of the
-            // height-neutral trade that funds the wider title→model gap.
-            .padding(.vertical, compactGlassTitle ? 0 : (legacyLayout ? 2 : 3))
+            // [T-navbar-title-model-gap] Legacy keeps 2pt vertical padding.
+            // On iOS 26+, keep layout vertical padding at 0 so the 3-row stack
+            // fits inside the 44pt navbar band without overflowing into UIKit's
+            // transition clip, and expand only the fallback-pulse background
+            // visually by 2pt vertically.
+            .padding(.vertical, compactGlassTitle ? 0 : (legacyLayout ? 2 : 0))
             .background(
                 RoundedRectangle(cornerRadius: 8)
                     .fill(ChatColors.danger.opacity(0.35 * fallbackPulseOpacity))
+                    .padding(.vertical, (compactGlassTitle || legacyLayout) ? 0 : -2)
             )
             .onChange(of: vm.fallbackTrigger) { _ in
                 // 3× pulse: fade in then out, repeated 3 times

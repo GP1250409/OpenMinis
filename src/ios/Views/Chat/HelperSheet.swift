@@ -129,7 +129,7 @@ struct HelperTranscriptPage: View {
             // [T-agent-transcript-navbar] The same nav bar the main chat has:
             // liquid-glass with content behind the bar on iOS 26, opaque
             // ChatColors.background on iOS 16–18 (NavBarStyleModifier), and
-            // the 46 pt principal frame so the two-row title is never clipped
+            // the 44 pt principal frame so the two-row title is never clipped
             // (NavTitleFrameModifier).
             .modifier(NavBarStyleModifier(topSafeAreaInset: $topSafeAreaInset, measuresSafeArea: false))
             .navigationBarTitleDisplayMode(.inline)
@@ -344,7 +344,7 @@ struct HelperTranscriptPage: View {
                 }
                 // [T-agent-model-identity] Effective model once confirmed,
                 // resolved name until then — middle-truncated so it never
-                // widens the 46 pt principal frame or hides the timer.
+                // widens the 44 pt principal frame or hides the timer.
                 if let model = identity, let line = model.thumbnailLine(max: 28) {
                     Text(line)
                         .font(.system(size: 11))
