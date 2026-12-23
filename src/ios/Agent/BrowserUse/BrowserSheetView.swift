@@ -485,7 +485,7 @@ struct BrowserSheetView: View {
                 }
                 .modifier(LiquidGlassFloatingSurface(shape: Capsule(), fallbackMaterial: .regularMaterial))
                 .frame(height: BrowserReaderChrome.controlSize, alignment: .top)
-                .offset(y: -(panelLayout?.compactTopTuck ?? 0) * fold)
+                .offset(y: -(panelLayout?.compactTopTuck ?? BrowserReaderChrome.compactTopTuck) * fold)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

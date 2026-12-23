@@ -208,9 +208,10 @@ let original = view.contentInset
 let indicators = view.verticalScrollIndicatorInsets
 coordinator.updatePadding(on: view, enabled: false)
 expect(view.contentInset == original, "glass disabled means no mutation")
+expect(BrowserReaderChrome.topPadding == BrowserReaderChrome.horizontalPadding, "native-sheet top padding matches horizontalPadding for concentric 38pt sheet corners")
 coordinator.updatePadding(on: view, enabled: true)
-expect(view.contentInset == UIEdgeInsets(top: 64, left: 1, bottom: 64, right: 3), "chrome clearance")
-expect(view.contentOffset.y == -64 && view.contentOffset.x == 2, "top stays top")
+expect(view.contentInset == UIEdgeInsets(top: 72, left: 1, bottom: 64, right: 3), "chrome clearance")
+expect(view.contentOffset.y == -72 && view.contentOffset.x == 2, "top stays top")
 let padded = view.contentInset
 coordinator.updatePadding(on: view, enabled: true)
 expect(view.contentInset == padded, "body refresh never stacks insets")

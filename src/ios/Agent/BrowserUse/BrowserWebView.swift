@@ -292,9 +292,16 @@ enum BrowserReaderChrome {
     }
     static let compactControlHeight: CGFloat = 30
     static let horizontalPadding: CGFloat = 16
-    static let topPadding: CGFloat = 8
+    /// Matches `horizontalPadding` so the 44pt top circles (`r = 22pt`) sit at
+    /// `(38, 38)`, concentric with the native iOS 26/27 modal sheet's 38pt top
+    /// corners. `compactTopClearance` derives from this value, so the webpage
+    /// viewport shifts down in lockstep without occlusion.
+    static let topPadding: CGFloat = 16
     static let bottomPadding: CGFloat = 10
     static let toolbarHeight: CGFloat = 44
+    /// Upward tuck applied to the folded domain capsule so it sits neatly near
+    /// the top edge while scrolling (`16 - 7 = 9pt`), matching the raised panel.
+    static let compactTopTuck: CGFloat = 7
     /// Inner top viewport clearance in native-sheet reader mode so webpage
     /// `position: sticky/fixed; top: 0` bars dock cleanly below both the
     /// expanded top controls and the folded domain pill.
