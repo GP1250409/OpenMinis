@@ -34,6 +34,7 @@ on:
         options:
           - macos-latest
           - macos-26
+          - macos-26-intel
       skip_regressions:
         description: 'Skip all regression test suites (keeps bundle ID gates, build & packaging)'
         required: false
